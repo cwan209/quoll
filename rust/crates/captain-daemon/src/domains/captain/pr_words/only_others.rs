@@ -142,7 +142,9 @@ pub(super) fn is_only_of_others(words: &str, url: &str) -> bool {
                     || matches(&OF_IT, s) && holds_nothing(s)
                     || is_order(&order) && holds_nothing(&order)
             };
-            !named.is_empty() && !named.contains(ours) && (holds_it(s) || known())
+            !named.is_empty()
+                && !named.contains(ours)
+                && (holds_it(s) || known() || goes_on_about_them(s))
         })
 }
 
@@ -164,7 +166,59 @@ fn holds_it(sentence: &str) -> bool {
             r"(?i)其[他它余]|剩|都|全|所有|每|一起|它|这[两三几些]|错|\b(?:all|both|others?|rest|it|them|too)\b",
         )
     });
-    matches(&HOLDS, sentence) && !matches(&MORE, sentence) && numbers(sentence).len() == 1
+    // "#3 合了吧，这个先放着": the one that is held is another than the one that is named.
+    static MERGED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"(?i)^\s*(?:[\w.-]+/[\w.-]+)?#\d+[^，,]*(?:合|并|收)[了掉吧]+[\s，,]")
+    });
+    matches(&HOLDS, sentence)
+        && !matches(&MORE, sentence)
+        && !matches(&MERGED, sentence)
+        && numbers(sentence).len() == 1
+}
+
+/// Whether `sentence` begins with other PRs and says no more than that they are to be merged or need more work,
+/// in whatever words: "#70 还要改" and "#65 跟 #66 我都看过了，合上吧" undid clicks on PRs they do not name, four
+/// times in a day (real Claude, 12/26). The order itself is still judged by `refusal`; here it is enough that
+/// nothing points back at the PR before, puts one before the other, or corrects.
+fn goes_on_about_them(sentence: &str) -> bool {
+    static THEM: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)^\s*(?:把\s*)?(?:(?:[\w.-]+/[\w.-]+)?#\d+[\s、,，和与跟及&]*)+",
+            r"(?P<rest>[^#]*?\p{Han}[^#]*)$",
+        ))
+    });
+    static MERGED: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"(?i)合|并|收(?:了|进|掉|下)|进\s*(?:main|master|主干|主分支)"));
+    static MORE_WORK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"^(?:这个|那个|我)*(?:还|再)?(?:要|得|需要|在)(?:再|继续)?(?:改|修|补|写|调)(?:完|好)?(?:一?(?:[下点段行处些]|会儿?))?[吧了呢]?$",
+        )
+    });
+    static BACK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)[它他她这那]|前面|刚才|上面|之前|原来|主意|换|错|是|才|对|只|就[行好够]|够了|更|优先|急|适|[其剩]|别的|另|全|所有|每|",
+            r"而|代|依赖|基于|[先再后]|成\s*[一同]|[到入]\s*$|",
+            r"\b(?:this|that|it|first|instead|only|rest|others?|all|both)\b",
+        ))
+    });
+    let named = numbers(sentence).len();
+    let captures = all(&THEM).and_then(|re| re.captures(sentence));
+    let Some(rest) = captures.as_ref().and_then(|c| c.name("rest")) else {
+        return false;
+    };
+    let rest = rest.as_str().trim();
+    if matches(&MORE_WORK, rest) {
+        return true;
+    }
+    // 都 and 一起 are about the PRs named where these are several.
+    let of_several = named > 1
+        || !["都", "一起", "一块", "一并"]
+            .iter()
+            .any(|w| rest.contains(w));
+    matches(&MERGED, rest)
+        && of_several
+        && !matches(&BACK, rest)
+        && !matches(&NOT, &without(&PRAISE, rest))
 }
 
 /// "#3!", sent alone after an order for the PR at `url`: the number was wrong.
@@ -248,6 +302,13 @@ mod tests {
             "#58 也给我张卡片，一起点",
             "#54 和 #55 分两张卡片给我",
             "give me a card for #3",
+            "#70 还要改",
+            "#70 我还要补一段",
+            "#70 还要改，先别合",
+            "#55、#56、#57 都收了吧，撞上的地方你来理顺",
+            "#65 跟 #66 我都看过了，合上吧",
+            "#62 #63 #64 一块儿进 main 吧",
+            "把 #67 和 #68 一起并进去，辛苦",
         ] {
             assert!(of_others(words), "{words}");
         }
@@ -296,6 +357,22 @@ mod tests {
             "#3 和 #4 检查通过后再合，其他的也是",
             "合并 #3，给我一张卡片，先别合",
             "合并 #2 和 #3，给我一张卡片，我一起点",
+            "#3 还要改，都等一下",
+            "#3 要改的地方它也有",
+            "#3 都收了吧",
+            "#3 一起收了吧",
+            "#3 收了就行",
+            "#3 和 #4 都合了，其他的不动",
+            "#3 和 #4 先合",
+            "#3 和 #4 合了再说",
+            "#3 才要合",
+            "#3 更该合",
+            "#3 和 #4 跟这个一起进 main",
+            "#3 和 #4 合成一个",
+            "等 #3 收了吧",
+            "#3 合了吧，这个先放着",
+            "#3 收了吧，我改主意了",
+            "#3 和 #4 都别进 main",
         ] {
             assert!(!of_others(words), "{words}");
         }

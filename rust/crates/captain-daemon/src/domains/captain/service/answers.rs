@@ -181,11 +181,7 @@ const CARD_CHARS: usize = 400;
 
 /// `> <first line of the question>\n`, cut to `max` characters; empty when there is none.
 fn quote(question: &str, max: usize) -> String {
-    let Some(first) = question
-        .lines()
-        .map(|l| l.trim().trim_start_matches(['#', '>', ' ']).trim())
-        .find(|l| !l.is_empty())
-    else {
+    let Some(first) = question.lines().map(without_mark).find(|l| !l.is_empty()) else {
         return String::new();
     };
     let mut short: String = first.chars().take(max).collect();
@@ -193,6 +189,16 @@ fn quote(question: &str, max: usize) -> String {
         short.push('…');
     }
     format!("> {short}\n")
+}
+
+/// `line` without the marks of a quote or a heading. "#58 and #59" is no heading: it lost its first "#".
+fn without_mark(line: &str) -> &str {
+    let line = line.trim().trim_start_matches(['>', ' ']);
+    let text = line.trim_start_matches('#');
+    if text.starts_with(|c: char| !c.is_whitespace()) && text.len() < line.len() {
+        return line;
+    }
+    text.trim()
 }
 
 #[cfg(test)]
@@ -264,5 +270,9 @@ mod tests {
             format!("> {}…\n", "x".repeat(80))
         );
         assert_eq!(quote("  \n", QUOTE_CHARS), "");
+        assert_eq!(
+            quote("#58、#59 检查一通过就合并吗？", QUOTE_CHARS),
+            "> #58、#59 检查一通过就合并吗？\n"
+        );
     }
 }

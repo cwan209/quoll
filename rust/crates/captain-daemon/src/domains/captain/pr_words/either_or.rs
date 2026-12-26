@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::several::{asked_sentence, prs_by_number};
-use super::{Action, NUMBER, all, is_plain, regex, replaced};
+use super::{Action, NOT, NUMBER, all, is_plain, matches, once_passed, regex, replaced};
 
 static OR: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)[\s，,]*(?:还是说?|或者?|,\s*or\b|\bor\b)\s*"));
@@ -26,6 +26,41 @@ static WHICH: LazyLock<Option<Regex>> =
 /// `question` as it asks for what `answer` chose, when it offers several plain orders and the answer
 /// names the PRs of one of them, neither more nor fewer. Anything else stays as it is.
 pub(super) fn chosen(question: &str, answer: &str, action: Action) -> Option<String> {
+    one_of_two(question, answer, action).or_else(|| by_the_button(question, answer, action))
+}
+
+/// "现在合并 #83、#84 这两个，还是连 #79 一共三个？" with the button "合并 #83、#84": each card words its choice
+/// in another way, and the button says by itself what it is for (real Claude, 12/26). Only where the question
+/// asks for the same and holds nothing up.
+fn by_the_button(question: &str, answer: &str, action: Action) -> Option<String> {
+    /// A condition, or one PR made of several.
+    static MORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)后|如果|要是|只要|的话|成\s*(?:一|同)|[到进入]\s*(?:[\w.-]+/[\w.-]+)?#|",
+            r"\b(?:after|once|when|if|unless|until|before|into|first)\b",
+        ))
+    });
+    static FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"先(合并)"));
+    let sentence = asked_sentence(question)?;
+    if all(&OR)?.split(sentence).count() != 2 {
+        return None;
+    }
+    let asked = replaced(&FIRST, sentence, "$1");
+    let clicked = prs_by_number(answer);
+    let plain = action.asked_for(answer) && is_plain(answer, action);
+    let held = matches(&NOT, &asked) || matches(&MORE, &asked) || once_passed(&asked).is_some();
+    if clicked.is_empty()
+        || !plain
+        || held
+        || !action.asked_for(&asked)
+        || !clicked.is_subset(&prs_by_number(&asked))
+    {
+        return None;
+    }
+    Some(question.replacen(sentence, answer.trim(), 1))
+}
+
+fn one_of_two(question: &str, answer: &str, action: Action) -> Option<String> {
     let sentence = asked_sentence(question)?;
     let asked = replaced(&WHICH, sentence, " ");
     let halves: Vec<&str> = all(&OR)?.split(&asked).collect();
@@ -94,13 +129,31 @@ mod tests {
         let which = "合并哪几个：#66 和 #68，还是连同 #67？";
         assert_eq!(given(which, "合并 #66 和 #68"), [66, 68]);
         assert_eq!(given(which, "合并 #66、#68 和 #67"), [66, 67, 68]);
-        assert_eq!(given(which, "合并 #66"), Vec::<u32>::new());
+        // Neither of the two offers, and plainly said all the same.
+        assert_eq!(given(which, "合并 #66"), [66]);
         let which = "Merge which ones: #66 and #68, or also #67?";
         assert_eq!(given(which, "Merge #66 and #68"), [66, 68]);
         let close = "合并 #66 和 #68，还是关掉 #67？";
         assert_eq!(given(close, "合并 #66 和 #68"), [66, 68]);
         assert_eq!(given(close, "关掉 #67"), Vec::<u32>::new());
+        // The button says it, however the question is put.
+        for q in [
+            "现在合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "先合并 #66、#68，还是三个（加 #67）一起合？",
+            "Merge #66 and #68 now, or make it all three with #67?",
+        ] {
+            assert_eq!(given(q, "合并 #66、#68"), [66, 68], "{q}");
+            assert_eq!(given(q, "合并 #66、#67、#68"), [66, 67, 68], "{q}");
+            assert_eq!(given(q, "先都不合"), Vec::<u32>::new(), "{q}");
+            assert_eq!(given(q, "关掉 #67"), Vec::<u32>::new(), "{q}");
+        }
         for held in [
+            "把 #66 和 #68 合并成一个 PR，还是连 #67？",
+            "把 #66 合并到 #68，还是 #67？",
+            "Rosa 同意后合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "检查通过后合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "Merge #66 and #68 once Rosa agrees, or all three with #67?",
+            "关掉 #66、#68 这两个，还是连 #67 一共三个？",
             "等 Rosa 点头后合并 #66 和 #68，还是连 #67 一起合并？",
             "合并 #66 和 #68，还是先等等？",
         ] {

@@ -1,5 +1,5 @@
 use super::super::tests::{PR, ok};
-use super::super::{Said, refusal};
+use super::super::{Said, asks_for_later, card_refusal, once_passed, refusal};
 use super::*;
 
 const API: &str = "https://github.com/acme/api/pull/7";
@@ -377,4 +377,24 @@ fn a_choice_on_a_card_may_name_its_prs() {
     let same = format!("Merge these 2 PRs? {API} {}", site(7));
     assert!(card_refusal(&same, "Merge #7", Action::Merge, API, None).is_some());
     assert!(card_refusal(&same, "Merge both", Action::Merge, API, None).is_none());
+}
+
+/// The click did nothing for any of the three (real Claude, 12/26).
+#[test]
+fn a_card_may_ask_for_a_merge_as_soon_as_the_checks_pass() {
+    let below = [58, 59, 60].map(|n| format!("- [#{n} A page]({})", site(n)));
+    for asked in [
+        "#58、#59、#60 检查一通过就合并吗？三个的检查现在都还在跑，都没有冲突。",
+        "#58、#59、#60 检查一变绿就合并吗？",
+    ] {
+        let q = format!("{asked}\n{}", below.join("\n"));
+        assert!(asks_for_later(&q), "{asked}");
+        for n in [58, 59, 60] {
+            let refused = |a: &str| card_refusal(&q, a, Action::Merge, &site(n), None);
+            // What the order is once they have passed; the wait itself is `service/pr_after.rs`.
+            let then = once_passed("检查通过后三个都合并").unwrap_or_default();
+            assert_eq!(refused(&then), None, "{asked}");
+            assert!(refused("先都不合").is_some(), "{asked}");
+        }
+    }
 }
