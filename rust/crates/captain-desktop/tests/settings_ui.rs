@@ -87,6 +87,14 @@ fn a_narrow_window_scrolls_to_the_line(cx: &mut TestAppContext) {
         let file = w.find("settings-file").bounds();
         let line = w.find("settings-line-lit").bounds();
         assert!(line.top() >= file.top() && line.bottom() <= file.bottom());
+        // What to write for a default took the box's height: one line of the file was left.
+        support::click_label(w, "全部", cx);
+        w.render_frame(cx);
+        w.click("setting-row-agents.permissionMode", cx);
+        w.render_frame(cx);
+        assert!(w.find("settings-example").visible());
+        let now = w.find("settings-file").bounds();
+        assert_eq!(now.size.height, file.size.height);
     })
     .unwrap();
 }

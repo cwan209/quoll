@@ -11,8 +11,8 @@ use captain_client::CallOptions;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, ClickEvent, Context, FontWeight, SharedString, Subscription, Task,
-    TestSupportExt as _, WeakEntity, Window, div, px,
+    AnyView, App, ClickEvent, Context, FocusHandle, FontWeight, KeyDownEvent, SharedString,
+    Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,6 +38,8 @@ pub struct ArchivePage {
     state: Archive,
     /// The last question asked, still drawn while it folds away.
     asked: Option<(String, String)>,
+    /// Has the keyboard while a delete is asked about, so that Esc takes the question back.
+    focus: FocusHandle,
     loaded: bool,
     reading: Reading,
     rows: usize,
@@ -90,6 +92,7 @@ impl ArchivePage {
         let mut page = Self {
             state: Archive::default(),
             asked: None,
+            focus: cx.focus_handle(),
             loaded: false,
             reading: Reading::default(),
             rows: ROWS,
@@ -316,6 +319,7 @@ impl ArchivePage {
                                     return;
                                 }
                                 if let Some(act) = p.state.ask(&did) {
+                                    window.focus(&p.focus, cx);
                                     p.act(act, window, cx);
                                 }
                                 cx.notify();
@@ -441,6 +445,13 @@ impl Render for ArchivePage {
             "archive-scroll",
             div()
                 .id("archive")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|p, ev: &KeyDownEvent, _, cx| {
+                    if ev.keystroke.key == "escape" && p.state.armed.take().is_some() {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
                 .p_6()
                 .text_color(Tone::Text.hsla(cx))
                 .child(
