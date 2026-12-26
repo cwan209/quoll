@@ -338,3 +338,26 @@ fn what_an_archived_task_made_is_read_from_its_branch(cx: &mut TestAppContext) {
     });
     assert_eq!(*asked.lock().unwrap(), ["old.md", "shot.png"]);
 }
+
+#[gpui_kit::test]
+fn the_arrows_open_the_next_output_found(cx: &mut TestAppContext) {
+    let items = [(3, "第一个"), (2, "别的"), (1, "第二个")];
+    let items = items.map(|(n, title)| art(n, "t_a", "evidence", "全过", title));
+    let app = open(cx, items.to_vec());
+    let title = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        app.window(cx, |w, _| {
+            let title = w.find("article-title");
+            title.label().unwrap_or_default().to_owned()
+        })
+    };
+    assert_eq!(title(cx), "第一个");
+    app.window(cx, |w, cx| w.press("down", cx));
+    assert_eq!(title(cx), "别的");
+    app.window(cx, |w, cx| w.press("secondary-f", cx));
+    app.window(cx, |w, cx| w.input("第", cx));
+    app.window(cx, |w, cx| w.press("down", cx));
+    assert_eq!(title(cx), "第一个", "the open one was not among them");
+    app.window(cx, |w, cx| w.press("down", cx));
+    assert_eq!(title(cx), "第二个");
+}

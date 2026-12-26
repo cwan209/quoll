@@ -23,6 +23,7 @@ use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::archive::page::parse;
 use crate::views::library::article::Text;
+use crate::views::library::keys::{Rows, keys};
 use crate::views::library::view::{self as library, Line};
 use crate::views::library::{self as shelves, Shelf};
 use crate::views::reader::text::prepare;
@@ -247,14 +248,18 @@ impl ArtifactsView {
         }
     }
 
-    fn list(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn found(&self, cx: &App) -> Vec<&Artifact> {
         let words = self.search.read(cx).value();
         let store = nav::store(cx);
         let data = store.read(cx).data();
-        let found = self
-            .items
-            .iter()
-            .filter(|a| matches(a, task_title(a, data, &self.archived), &words));
+        let named = |a: &&Artifact| matches(a, task_title(a, data, &self.archived), &words);
+        self.items.iter().filter(named).collect()
+    }
+
+    fn list(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let store = nav::store(cx);
+        let data = store.read(cx).data();
+        let found = self.found(cx).into_iter();
         let rows: Vec<_> = found
             .enumerate()
             .map(|(i, a)| {
@@ -371,7 +376,7 @@ impl Render for ArtifactsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list = self.list(cx);
         let article = self.article(cx);
-        library::shelf(
+        let frame = library::shelf(
             Shelf::Outputs,
             &self.search,
             &self.scroll,
@@ -379,7 +384,19 @@ impl Render for ArtifactsView {
             article,
             window,
             cx,
-        )
-        .id("artifacts")
+        );
+        let ids = self.found(cx).into_iter().map(|a| a.id.clone());
+        let ids: Vec<_> = ids.collect();
+        let page = cx.weak_entity();
+        let rows = Rows {
+            len: ids.len(),
+            open: ids.iter().position(|id| self.open.as_ref() == Some(id)),
+            go: move |i: usize, cx: &mut App| {
+                if let Some(id) = ids.get(i).cloned() {
+                    let _ = page.update(cx, |p, cx| p.select(id, cx));
+                }
+            },
+        };
+        keys(frame, &self.search, &self.scroll, rows, cx).id("artifacts")
     }
 }
