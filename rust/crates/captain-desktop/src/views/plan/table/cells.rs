@@ -155,7 +155,11 @@ impl TaskTable {
         }
         let (tid, title) = (r.id.clone(), r.title.clone());
         h_flex()
-            .gap_2()
+            // Without it the button beside the title squeezed it to three letters a line in a small
+            // window or with large text.
+            .flex_wrap()
+            .gap_x_2()
+            .gap_y_1()
             .items_center()
             // One of several ways to split the work: the person picks one.
             .children(r.option.then_some("◇"))
@@ -207,6 +211,7 @@ impl TaskTable {
                 .test_support()
                 .cursor_pointer()
                 .line_clamp(2)
+                .text_ellipsis()
                 .child(crate::ui::marks::styled(&r.says, cx))
                 .on_click(cx.listener(move |t, _, _, cx| t.toggle(&tid, cx)))
                 .into_any_element(),

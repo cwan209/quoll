@@ -41,7 +41,8 @@ impl TaskTable {
             .gap_1()
             .child(
                 h_flex()
-                    .gap_3()
+                    .flex_wrap()
+                    .gap_x_3()
                     .items_baseline()
                     .child(
                         div()

@@ -5,6 +5,7 @@ use gpui_kit::test::TestWindowExt as _;
 
 use super::super::data::{Comment, Field, ReviewAsk, Thread};
 use super::super::page_tests::{calls, open, plan};
+use super::super::parts_view_tests::open_demo;
 use super::super::table_tests::act;
 use super::*;
 
@@ -63,4 +64,26 @@ fn a_task_to_break_down_goes_to_the_leader_at_once(cx: &mut TestAppContext) {
     let sent = calls(cx, &store, "comment.add");
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[1].params["body"], insist());
+}
+
+/// In a small window the button took its place beside the title, which was left three letters a line.
+#[gpui_kit::test]
+fn the_button_goes_under_a_title_it_would_squeeze(cx: &mut TestAppContext) {
+    const TASK: &str = "t_00000000000000000000000000000004";
+    let (h, page, _) = open_demo(640., 4000., cx);
+    cx.update(|cx| {
+        page.update(cx, |p, cx| {
+            let mut d = p.data.clone();
+            for n in d.nodes.iter_mut().filter(|n| n.id == TASK) {
+                n.title = "Accounts database tables and their endpoints".into();
+            }
+            p.show(d, cx);
+        });
+    });
+    cx.run_until_parked();
+    act(cx, h, |w, _| {
+        let title = w.find(format!("table-title-{TASK}")).bounds();
+        let down = w.find(format!("table-down-{TASK}")).bounds();
+        assert!(title.bottom() <= down.top(), "{title:?} {down:?}");
+    });
 }
