@@ -19,6 +19,7 @@ use super::ledger::{Step, cost_cell, run_model, slowest, steps_caption};
 use super::list::{Bar, Item, List, Mode, View, What, legend, part_of};
 use super::model::{Kind, Report, Run, role_name, state_name};
 use super::page::ReportTab;
+use crate::ui::language::plural;
 use crate::ui::motion;
 use crate::ui::tone::Tone;
 use crate::views::status_mark::StatusMark;
@@ -164,7 +165,8 @@ fn facts(run: &Run) -> String {
     }
     let failed = run.segments.iter().filter(|s| s.ok == Some(false)).count();
     if t.tool_calls > 0 {
-        out.push(tf!("调用工具 {} 次", "{} tool calls", t.tool_calls));
+        let calls = plural(t.tool_calls == 1, "call", "calls");
+        out.push(tf!("调用工具 {} 次", "{} tool {calls}", t.tool_calls));
     }
     if failed > 0 {
         out.push(tf!("{failed} 步失败", "{failed} failed"));

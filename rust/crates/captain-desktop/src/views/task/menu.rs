@@ -320,8 +320,8 @@ pub fn entries(d: &Data, n: &Node) -> Vec<Entry> {
                 Item::Verify => (n.intent == "cancelled")
                     .then_some(t!("已取消：先重新打开", "Cancelled: reopen it first")),
                 Item::Eval => parent.then_some(t!(
-                    "评测只对叶子任务：有子任务的任务组合太多",
-                    "Eval is for leaf tasks only: a task with subtasks has too many combinations"
+                    "有子任务的任务不能评测",
+                    "Only a task without subtasks can be evaluated"
                 )),
                 Item::Move => nothing_to_pick(d, n, Pick::Move).then_some(t!(
                     "这棵树里没有能移到的任务",

@@ -1,6 +1,7 @@
 //! Why a task's work was not looked at or delivered: its folder shows another branch, so what is
 //! there may be somebody else's (`git/worktrees/stray.rs`).
 
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 const IS_ON: &str = " is on ";
@@ -52,13 +53,23 @@ fn whose(s: &str) -> Option<String> {
     }
     if let Some(rest) = s.strip_prefix(HAS) {
         let n = rest.split_once(COMMITS)?.0;
+        let commits = plural(n == "1", "commit", "commits");
         return Some(tf!(
             "那里有 {n} 个提交还不在任务的分支上。",
-            " It has {n} commits the task's branch does not have."
+            " It has {n} {commits} the task's branch does not have."
         ));
     }
     if s.ends_with(NOT_OURS) {
         let n = s.strip_prefix(THE)?.split_once(COMMITS)?.0;
+        if n == "1" {
+            return Some(
+                t!(
+                    "那里的 1 个提交不是这个任务做的。",
+                    " The 1 commit there is not this task's."
+                )
+                .to_owned(),
+            );
+        }
         return Some(tf!(
             "那里的 {n} 个提交不是这个任务做的。",
             " The {n} commits there are not this task's."
@@ -69,9 +80,10 @@ fn whose(s: &str) -> Option<String> {
         .strip_prefix(", and ")?
         .split_once(" of the ")?;
     let all = all.split_once(COMMITS)?.0;
+    let commits = plural(all == "1", "commit", "commits");
     Some(tf!(
         "那里的 {all} 个提交里，有 {some} 个不确定是不是这个任务做的。",
-        " Of the {all} commits there, {some} may not be this task's."
+        " Of the {all} {commits} there, {some} may not be this task's."
     ))
 }
 

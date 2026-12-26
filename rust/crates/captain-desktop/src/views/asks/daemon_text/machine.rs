@@ -1,6 +1,7 @@
 //! What holds up every agent at once: a full disk, the account's usage limit.
 
 use super::{Next, Said, between, some};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 const DISK_LOW: &str = "The disk with Quoll's data is almost full ";
@@ -39,20 +40,23 @@ fn orphans(rest: &str) -> Option<Said> {
         .map(|l| match l.split_once(UNCOMMITTED) {
             Some((p, n)) => {
                 let n = n.trim_end_matches(')');
+                let files = plural(n == "1", "file", "files");
                 tf!(
                     "{p}（有 {n} 个没提交的文件）",
-                    "{p} ({n} uncommitted files)"
+                    "{p} ({n} uncommitted {files})"
                 )
             }
             None => l.to_owned(),
         })
         .collect();
     let list = list.join("\n");
+    let folders = plural(n == "1", "folder", "folders");
+    let belong = plural(n == "1", "belongs", "belong");
     some(
         t!("多出来的文件夹", "Folders of no task"),
         tf!(
             "Quoll 的文件夹里有 {n} 个文件夹不属于任何任务，多半是恢复过旧备份，或中途断电留下的。什么都没有删：\n{list}\n\n先看看里面有没有要留的，不要的文件夹可以直接删掉。提交过的内容都在分支里，没提交的文件只在文件夹里。",
-            "{n} folders in Quoll's folder belong to no task, probably since an older backup was put back or the power failed. Nothing was deleted:\n{list}\n\nLook whether you want to keep anything, and delete the other folders. What was committed is on its branch; uncommitted files are only in the folder."
+            "{n} {folders} in Quoll's folder {belong} to no task, probably since an older backup was put back or the power failed. Nothing was deleted:\n{list}\n\nLook whether you want to keep anything, and delete what you do not. What was committed is on its branch; uncommitted files are only in the folder."
         ),
         Next::Read,
     )

@@ -3,6 +3,7 @@
 
 use super::{Next, Said, between, some};
 use crate::store::model::{CI_PASSED, PR_NEWS};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 const CI_FAILED: &str = "CI failed on ";
@@ -214,16 +215,18 @@ pub(super) fn needs_you(rest: &str) -> Option<Said> {
     let (label, what) = pr(rest)?;
     let tried = between(rest, TRIED, " times.")
         .map(|n| {
+            let times = plural(n == "1", "time", "times");
             tf!(
                 "agent 已经试着修了 {n} 次。",
-                " An agent already tried to fix it {n} times."
+                " An agent already tried to fix it {n} {times}."
             )
         })
         .or_else(|| {
             let n = between(rest, ANSWERED, " reviews.")?;
+            let reviews = plural(n == "1", "review", "reviews");
             Some(tf!(
                 "agent 已经回应过 {n} 次审查。",
-                " An agent already answered {n} reviews."
+                " An agent already answered {n} {reviews}."
             ))
         })
         .unwrap_or_default();

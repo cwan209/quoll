@@ -4,6 +4,7 @@ use super::fmt::{dur, epoch_ms, money, small_money, tokens};
 use super::ledger::kind_phrase;
 use super::list::{Bar, Item, List, View, What};
 use super::model::{Report, Segment, local_label};
+use crate::ui::language::plural;
 use crate::views::captain::chat::stamp;
 use crate::{t, tf};
 
@@ -51,7 +52,8 @@ fn stretch(s: &Segment, b: &Bar, l: &List) -> String {
     }
     let mut facts = Vec::new();
     if let Some(n) = s.merged {
-        facts.push(tf!("并了 {n} 段", "{n} stretches merged"));
+        let s = plural(n == 1, "stretch", "stretches");
+        facts.push(tf!("并了 {n} 段", "{n} {s} merged"));
     }
     if let Some(tk) = s.tokens.as_ref().map(tokens).filter(|x| !x.is_empty()) {
         facts.push(format!("{tk} tokens"));

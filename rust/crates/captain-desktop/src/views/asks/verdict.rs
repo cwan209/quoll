@@ -5,6 +5,7 @@
 //! sentence and, folded, one sentence a line.
 
 use super::card::Kind;
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 /// The answer that takes the result as it is (`verify/service/answers.rs`).
@@ -123,9 +124,10 @@ pub fn read(body: &str) -> Report {
         .filter(|_| r.checks.is_empty())
         .map(|(p, n)| tf!("{n} 条完成条件里 {p} 条通过。", "{p} of {n} criteria hold."));
     if let Some(n) = given_up(after) {
+        let times = plural(n.to_string() == "1", "time", "times");
         let line = tf!(
             "已经 {n} 次没过，agent 停下来等你决定。",
-            "It failed {n} times; the agent stopped and waits for you."
+            "It failed {n} {times}; the agent stopped and waits for you."
         );
         let lead = format!("{}\n{line}", r.lead);
         lead.trim().clone_into(&mut r.lead);

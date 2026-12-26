@@ -88,7 +88,7 @@ pub fn person_text(a: &Ask) -> Option<String> {
             "检查过程中任务的文件变了，所以这次结论不算数。看一眼有没有不该有的改动，\
                  再点「重新验收」。",
             "The task's files changed while they were being checked, so this verdict does not \
-                 count. Look for changes that should not be there, then click “Re-check”."
+                 count. Look for changes that should not be there, then click “Verify again”."
         );
         // What Captain had begun to undo is on a branch: the person's own edits may be there.
         let kept = b

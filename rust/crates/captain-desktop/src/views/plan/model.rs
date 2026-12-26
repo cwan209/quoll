@@ -8,6 +8,7 @@ use super::anchor::{spans, thread_range};
 use super::data::{PlanData, Thread};
 use super::mockup::Spot;
 use super::table::rows::children;
+use crate::ui::language::plural;
 use crate::views::asks::wording::plan_note;
 use crate::{t, tf};
 
@@ -61,9 +62,10 @@ pub fn bar(d: &PlanData) -> Option<Bar> {
         .drafts
         .saturating_sub(groups + usize::from(root.phase == "draft"));
     let mut lines = vec![if kids > 0 {
+        let subtasks = plural(kids == 1, "subtask", "subtasks");
         tf!(
             "计划等你批准 · {kids} 个子任务",
-            "Plan awaits your approval · {kids} subtasks"
+            "Plan awaits your approval · {kids} {subtasks}"
         )
     } else {
         t!(
@@ -73,9 +75,10 @@ pub fn bar(d: &PlanData) -> Option<Bar> {
         .to_owned()
     }];
     if s.options > 0 {
+        let options = plural(s.options == 1, "option", "options");
         lines.push(tf!(
             "有 {} 个拆分方案没选：在任务表里右键方案选一个",
-            "{} split options not picked: right-click an option in the task table to pick one",
+            "{} split {options} not picked: right-click an option in the task table to pick one",
             s.options
         ));
     } else if !s.missing.is_empty() {

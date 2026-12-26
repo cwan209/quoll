@@ -15,6 +15,7 @@ use super::menu::calls::Call;
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::model::{Data, Node, ago};
+use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::standing::held_by;
@@ -205,10 +206,13 @@ fn moving_line(state: &Draft) -> Option<String> {
             "The plan is written and being checked; you approve it after that."
         )
         .to_owned(),
-        Draft::Changing { subtasks } => tf!(
-            "负责人还在改计划，现在有 {subtasks} 个子任务；停下来后再请你批准。",
-            "The leader is still changing the plan ({subtasks} subtasks so far); you approve it once it stops."
-        ),
+        Draft::Changing { subtasks } => {
+            let s = plural(*subtasks == 1, "subtask", "subtasks");
+            tf!(
+                "负责人还在改计划，现在有 {subtasks} 个子任务；停下来后再请你批准。",
+                "The leader is still changing the plan ({subtasks} {s} so far); you approve it once it stops."
+            )
+        }
         Draft::Stopped => t!(
             "负责人停下来了，计划还没交上来。给它发消息，或到「计划」页点「让它继续」，它会接着写。",
             "The leader stopped and has not handed in the plan. Send it a message, or press “Let it go on” on the Plan page."
@@ -226,9 +230,10 @@ fn moving_line(state: &Draft) -> Option<String> {
 /// What a draft with its plan written says.
 fn ready_line(subtasks: usize, review: bool) -> String {
     let what = if subtasks > 0 {
+        let s = plural(subtasks == 1, "subtask", "subtasks");
         tf!(
             "计划已写好：{} 个子任务。",
-            "The plan is written: {} subtasks. ",
+            "The plan is written: {} {s}. ",
             subtasks
         )
     } else {

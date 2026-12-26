@@ -2,6 +2,7 @@
 
 use super::start::cause;
 use super::{Next, Said, between, reason, some};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 const LEADER_WAITS: &str = " is waiting on you:\n";
@@ -137,11 +138,13 @@ pub(super) fn runs(b: &str) -> Option<Said> {
             .map(|l| l.rsplit_once(" (t_").map_or(l, |(title, _)| title))
             .collect();
         let tasks = tasks.join("\n");
+        let agents = plural(n == "1", "agent", "agents");
+        let their = plural(n == "1", "its session", "their sessions");
         return some(
             t!("换了新会话", "New session"),
             tf!(
                 "Quoll 重启后，{n} 个 agent 的会话接不上，已经按任务说明重新开始。之前的对话它们不记得了，说过的要求可能要再说一遍。\n{tasks}",
-                "After Quoll restarted, {n} agents could not pick up their sessions and started again from their briefs. They do not remember the earlier conversations; repeat anything you told them there.\n{tasks}"
+                "After Quoll restarted, {n} {agents} could not pick up {their} and started again from the brief. What was said before is forgotten; repeat anything you said there.\n{tasks}"
             ),
             Next::Read,
         );
