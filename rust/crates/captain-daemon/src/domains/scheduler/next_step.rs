@@ -393,6 +393,12 @@ impl<'a> Look<'a> {
             if !ours {
                 return Ok(Next::Wait(Wait::Person));
             }
+            // Its worker solves a conflict here and waits for its own test run: a card said that
+            // nothing moved, and closed itself 23 s later (real Claude, 12/26).
+            let waits = |r: &Run| r.state == RunState::Idle && (self.out.background)(&r.id);
+            if self.runs_of(&t.id).iter().any(waits) {
+                return Ok(Next::Wait(Wait::Agent));
+            }
             return Ok(self
                 .not_passed(n, &kids)?
                 .map_or(Next::HandOver, Next::stuck));

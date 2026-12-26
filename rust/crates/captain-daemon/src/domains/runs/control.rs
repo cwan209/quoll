@@ -92,6 +92,10 @@ impl RunControl for RunsDomain {
         self.runs.had_background_work(run_id)
     }
 
+    fn waits_in_background(&self, run_id: &str) -> bool {
+        self.runs.waits_in_background(run_id)
+    }
+
     fn is_preparing(&self, task_id: &str) -> bool {
         self.runs.is_preparing(task_id)
     }

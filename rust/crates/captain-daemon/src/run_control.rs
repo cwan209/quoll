@@ -188,6 +188,11 @@ pub trait RunControl: Send + Sync {
         false
     }
 
+    /// Whether it waits for such work, for as long as nobody needs to look: a command that hangs for good never ends.
+    fn waits_in_background(&self, _run_id: &str) -> bool {
+        false
+    }
+
     /// Whether a start of an agent on the task is under way but has no run yet: checking out its
     /// worktree and installing the dependencies can take minutes. Default: none.
     fn is_preparing(&self, _task_id: &str) -> bool {
