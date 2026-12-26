@@ -57,6 +57,21 @@ async fn a_cancelled_task_never_merges_and_captain_reads_what_to_do() {
 }
 
 #[tokio::test]
+async fn a_deleted_task_says_which_one_waited_for_its_merge() {
+    let (store, first, dep) = waiting();
+    let left = |root: &str| store.query(|c| left_waiting_by(c, root)).unwrap();
+    let found = left(&first.id);
+    let [(then, text)] = &*found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(*then, dep.blocked_id);
+    assert!(text.contains("\"Login\" is merged, but that task was deleted"));
+    assert!(news(&json!({"payload": {"text": text}})).is_some());
+    // Deleting the one that waits leaves nobody waiting.
+    assert!(left(&dep.blocked_id).is_empty());
+}
+
+#[tokio::test]
 async fn a_pr_nobody_has_looked_at_yet_is_not_merged() {
     let (store, first, dep) = waiting();
     testkit::set_intent(&store, &first.id, TaskIntent::Done);
