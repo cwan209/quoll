@@ -21,6 +21,7 @@ use crate::app::routes::Route;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::captain::mode;
+use crate::views::library::keys::{Rows, keys};
 use crate::views::library::view::{self as library, Line};
 use crate::views::library::{self as shelves, Shelf};
 use crate::views::settings::{Settings, config_path};
@@ -537,6 +538,19 @@ impl Render for LessonsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (list, article) = (self.list(cx), self.article(cx));
         let (search, scroll) = (&self.search, &self.scroll);
-        library::shelf(Shelf::Lessons, search, scroll, list, article, window, cx).id("lessons")
+        let frame = library::shelf(Shelf::Lessons, search, scroll, list, article, window, cx);
+        let words = search.read(cx).value();
+        let found = self.items.iter().filter(|l| l.matches(&words));
+        let ids: Vec<_> = found.map(|l| l.id.clone()).collect();
+        let page = cx.weak_entity();
+        let rows = Rows {
+            len: ids.len(),
+            open: ids.iter().position(|id| self.open.as_ref() == Some(id)),
+            go: move |i: usize, cx: &mut App| {
+                let id = ids.get(i).cloned();
+                let _ = page.update(cx, |p, cx| p.select(id, cx));
+            },
+        };
+        keys(frame, search, scroll, rows, cx).id("lessons")
     }
 }
