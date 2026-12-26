@@ -576,7 +576,7 @@ impl Runs {
         }
     }
 
-    fn last_turn(&self, run_id: &str) -> Option<Value> {
+    pub(super) fn last_turn(&self, run_id: &str) -> Option<Value> {
         let text = std::fs::read_to_string(self.sup.run_dir(run_id).join(TURN_FILE)).ok()?;
         serde_json::from_str(&text).ok()
     }

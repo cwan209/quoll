@@ -14,6 +14,7 @@ struct Case {
     room: bool,
     preparing: Option<String>,
     checking: bool,
+    background: Option<String>,
 }
 
 impl Case {
@@ -24,6 +25,7 @@ impl Case {
             room: true,
             preparing: None,
             checking: false,
+            background: None,
         }
     }
 
@@ -81,7 +83,7 @@ impl Case {
             room: self.room,
             preparing: &|id| self.preparing.as_deref() == Some(id),
             checking: &|_| self.checking,
-            background: &|_| false,
+            background: &|id| self.background.as_deref() == Some(id),
             auto_verify: true,
         })
     }
@@ -123,6 +125,22 @@ async fn a_worker_that_ended_by_itself_leaves_its_task_standing() {
     assert_eq!(c.found(), vec![(t.clone(), Why::Ended(run.clone()))]);
     c.card(&t, "user");
     assert_eq!(c.found(), vec![], "the person has been told");
+}
+
+/// It solves a conflict of the whole and waits for its own test run (real Claude, 12/26).
+#[tokio::test]
+async fn a_worker_on_the_whole_that_waits_for_its_command_is_at_work() {
+    let mut c = Case::new().await;
+    let root = c.task(None, "approved").await;
+    let kid = c.task(Some(&root), "approved").await;
+    c.intent(&kid, TaskIntent::Done);
+    let run = c.run(&root, RunRole::Worker, &["working", "idle"]);
+    c.background = Some(run);
+    assert_eq!(c.next()[&root], Next::Wait(Wait::Agent));
+    assert_eq!(c.found(), vec![]);
+    // The command ended, or hangs for good.
+    c.background = None;
+    assert_eq!(c.found(), vec![(root, Why::NotHandedOver)]);
 }
 
 /// Its program was not there when it was to go on: read as a stop, the task stood still for good
