@@ -13,6 +13,7 @@ use crate::app::nav;
 use crate::app::routes::Route;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::views::library::keys::{Rows, keys};
 use crate::views::library::view::{self as library, Line};
 use crate::views::library::{self as shelves, Shelf};
 use crate::{t, tf};
@@ -158,7 +159,7 @@ impl Render for WikiView {
         let scroll = library::list_scroll(cx);
         let list = self.list(cx);
         let article = self.article(cx);
-        library::shelf(
+        let frame = library::shelf(
             Shelf::Knowledge,
             &self.search,
             &scroll,
@@ -166,8 +167,23 @@ impl Render for WikiView {
             article,
             window,
             cx,
-        )
-        .id("wiki")
+        );
+        let names = self.items.iter().map(|i| i.page.name().to_owned());
+        let names: Vec<_> = names.collect();
+        let rows = Rows {
+            len: names.len(),
+            // By the route: the page itself may not be read yet when the next ↓ comes.
+            open: self.items.iter().position(|i| {
+                let slug = self.slug.as_deref();
+                slug == Some(i.page.name()) || slug == Some(&i.page.id)
+            }),
+            go: move |i: usize, cx: &mut App| {
+                let slug = names.get(i).cloned();
+                // Going down a list is one step for 后退.
+                nav::navigator(cx).update(cx, |n, cx| n.replace(Route::Wiki { slug }, cx));
+            },
+        };
+        keys(frame, &self.search, &scroll, rows, cx).id("wiki")
     }
 }
 

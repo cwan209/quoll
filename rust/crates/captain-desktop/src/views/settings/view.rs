@@ -141,8 +141,8 @@ impl SettingsPage {
             ensure_file(path).is_ok() && launcher(cx).run(&Job::Text(path.clone())).is_ok();
         self.notice = Some(if opened {
             t!(
-                "已在编辑器里打开。保存后回来点「重新读取」。",
-                "Opened in the editor. Save, then come back and click “Reload”."
+                "已在编辑器里打开。保存后回到这里，页面会自己更新。",
+                "Opened in the editor. Save and come back; this page updates by itself."
             )
             .to_owned()
         } else {
@@ -366,47 +366,78 @@ impl SettingsPage {
         )
     }
 
-    fn file(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Its path and the two buttons; one line in a narrow window, whose height the lines need.
+    fn file_head(&self, beside: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let said = if self.settings.exists {
+            t!(
+                "改文件就行，保存后马上生效。",
+                "Edit the file; it applies once saved."
+            )
+        } else {
+            t!(
+                "还没有这个文件，全部用默认值。打开时会建一个空的。",
+                "There is no such file yet, so everything is at its default. Opening makes an empty one."
+            )
+        };
+        let path = self.settings.path.display().to_string();
+        let words = v_flex()
+            .when(beside, |d| d.flex_1().min_w_0())
+            .child(div().font_family(mono(cx)).text_sm().child(path))
+            .child(div().text_sm().text_color(Tone::Muted.hsla(cx)).child(said));
+        let open = parts::primary("settings-open", t!("在编辑器里打开", "Open in editor"))
+            .on_click(cx.listener(|p, _, _, cx| p.open_file(cx)));
+        let reload = parts::secondary("settings-reload", t!("重新读取", "Reload"), cx)
+            .on_click(cx.listener(|p, _, _, cx| p.reload(cx)));
+        div()
+            .flex()
+            .gap_3()
+            .when(!beside, gpui_kit::Styled::flex_col)
+            .child(words)
+            .child(h_flex().flex_none().gap_2().child(open).child(reload))
+    }
+
+    /// `beside`: what to write stands beside the lines, not under them. A narrow window's box has
+    /// no height to give away: pointing at a row left one line of the file, or none (Mac mini, 12/26).
+    fn file(&self, beside: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let s = &self.settings;
         let muted = Tone::Muted.hsla(cx);
         let small = move |text: SharedString| div().text_sm().text_color(muted).child(text);
         let lines = s.lines.iter().map(|l| self.line(l, cx)).collect::<Vec<_>>();
         let hidden = s.lines.iter().any(|l| l.text.contains(HIDDEN));
+        let missing = self.missing(cx).map(IntoElement::into_any_element);
+        let written = (s.exists && !s.lines.is_empty()).then(|| {
+            v_flex()
+                .id("settings-file")
+                .test_support()
+                .overflow_y_scroll()
+                .track_scroll(&self.file_scroll)
+                .py_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(Tone::Border.hsla(cx))
+                .bg(Tone::Background.hsla(cx))
+                .font_family(mono(cx))
+                .text_sm()
+                .children(lines)
+        });
+        let (both, under) = match written {
+            Some(file) if beside => {
+                let example = missing.map(|m| div().w(relative(0.4)).flex_none().child(m));
+                let both = h_flex()
+                    .items_start()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_3()
+                    .child(file.flex_1().min_w_0().max_h_full())
+                    .children(example);
+                (Some(both.into_any_element()), None)
+            }
+            file => (file.map(IntoElement::into_any_element), missing),
+        };
         v_flex()
             .size_full()
             .gap_3()
-            .child(
-                v_flex()
-                    .child(
-                        div()
-                            .font_family(mono(cx))
-                            .text_sm()
-                            .child(s.path.display().to_string()),
-                    )
-                    .child(small(
-                        if s.exists {
-                            t!("改文件就行，保存后马上生效。", "Edit the file; it applies once saved.")
-                        } else {
-                            t!(
-                                "还没有这个文件，全部用默认值。打开时会建一个空的。",
-                                "There is no such file yet, so everything is at its default. Opening makes an empty one."
-                            )
-                        }
-                        .into(),
-                    )),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        parts::primary("settings-open", t!("在编辑器里打开", "Open in editor"))
-                            .on_click(cx.listener(|p, _, _, cx| p.open_file(cx))),
-                    )
-                    .child(
-                        parts::secondary("settings-reload", t!("重新读取", "Reload"), cx)
-                            .on_click(cx.listener(|p, _, _, cx| p.reload(cx))),
-                    ),
-            )
+            .child(self.file_head(beside, cx))
             .children(self.notice.clone().map(|n| small(n.into())))
             .children(s.problem.clone().map(|p| {
                 div()
@@ -416,23 +447,7 @@ impl SettingsPage {
                     .text_color(Tone::Failed.hsla(cx))
                     .child(p)
             }))
-            .when(s.exists && !s.lines.is_empty(), |d| {
-                d.child(
-                    v_flex()
-                        .id("settings-file")
-                        .test_support()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.file_scroll)
-                        .py_2()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(Tone::Border.hsla(cx))
-                        .bg(Tone::Background.hsla(cx))
-                        .font_family(mono(cx))
-                        .text_sm()
-                        .children(lines),
-                )
-            })
+            .children(both)
             .when(hidden, |d| {
                 d.child(small(
                     t!(
@@ -442,7 +457,7 @@ impl SettingsPage {
                     .into(),
                 ))
             })
-            .children(self.missing(cx))
+            .children(under)
     }
 
     fn line(&self, l: &Line, cx: &Context<Self>) -> AnyElement {
@@ -527,7 +542,7 @@ impl Render for SettingsPage {
                     .w_full()
                     .children(self.rows(cx)),
             );
-        let file = self.file(cx);
+        let file = self.file(narrow, cx);
         let has_lines = self.settings.exists && !self.settings.lines.is_empty();
         let page = div().size_full().text_color(Tone::Text.hsla(cx));
         // A narrow window keeps the file in sight too, below the rows: a row points at its line.

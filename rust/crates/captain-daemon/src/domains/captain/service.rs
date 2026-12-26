@@ -161,6 +161,7 @@ pub struct Captain {
     merge_refused: pr_when_ready::Refused,
     merge_promises: pr_promised::Promises,
     merge_green: pr_green::Green,
+    remarks_shown: pr_mended::Shown,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
     unrecorded: unrecorded::Rows,
@@ -246,6 +247,7 @@ impl Captain {
             merge_refused,
             merge_promises,
             merge_green,
+            remarks_shown: pr_mended::Shown::default(),
             untold,
             unrecorded,
             pr_orders,

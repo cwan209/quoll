@@ -526,3 +526,42 @@ fn a_page_made_or_changed_elsewhere_shows_up_while_reading(cx: &mut TestAppConte
     let after = app.calls(cx);
     assert!(after[all..].iter().all(|c| !c.method.starts_with("wiki.")));
 }
+
+/// The list could only be clicked, and ⌘F and Esc did nothing (Mac mini, 12/26).
+#[gpui_kit::test]
+fn the_keyboard_searches_and_opens_the_next_page(cx: &mut TestAppContext) {
+    let app = open(cx, None);
+    let at = |cx: &mut TestAppContext| match app.route(cx) {
+        Route::Wiki { slug } => slug.unwrap_or_default(),
+        other => format!("{other:?}"),
+    };
+    let press = |cx: &mut TestAppContext, key: &'static str| {
+        app.window(cx, |w, cx| w.press(key, cx));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    assert_eq!(at(cx), "新决定");
+    press(cx, "down");
+    assert_eq!(at(cx), "旧决定");
+    press(cx, "down");
+    assert_eq!(at(cx), "旧决定", "the last one stays");
+    // Another page is another view: the keys go on there.
+    press(cx, "up");
+    assert_eq!(at(cx), "新决定");
+    press(cx, "secondary-f");
+    for key in ["s", "q", "l"] {
+        press(cx, key);
+    }
+    let second =
+        |cx: &mut TestAppContext| app.window(cx, |w, _| w.try_find(("wiki-row", 1usize)).is_some());
+    assert!(!second(cx), "only what was found");
+    press(cx, "escape");
+    assert!(second(cx), "all of them again");
+    press(cx, "down");
+    assert_eq!(at(cx), "旧决定");
+    // In the editor the arrows move the cursor.
+    app.window(cx, |w, cx| w.click("wiki-edit", cx));
+    press(cx, "up");
+    assert_eq!(at(cx), "旧决定");
+}

@@ -91,16 +91,24 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     settle(cx);
     app.window(cx, |w, cx| w.click("delete-keep", cx));
     folded(&app, cx);
+    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |_, _| ());
+    settle(cx);
+    app.window(cx, |w, cx| {
+        assert!(w.try_find("armed-t_old").is_some());
+        w.press("escape", cx);
+    });
+    folded(&app, cx);
     assert!(deletes(&app, cx).iter().all(|c| c.dry_run));
     app.window(cx, |w, cx| w.click("delete-t_old", cx));
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, cx| w.click("delete-confirm", cx));
     let both = deletes(&app, cx);
-    assert_eq!(both.len(), 4);
-    assert!(both[3].confirmed && !both[3].dry_run);
+    assert_eq!(both.len(), 5);
+    assert!(both[4].confirmed && !both[4].dry_run);
     assert_eq!(
-        both[3].params,
+        both[4].params,
         json!({"id": "t_old"}),
         "never forced unasked"
     );

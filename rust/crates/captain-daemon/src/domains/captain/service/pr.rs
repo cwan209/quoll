@@ -474,7 +474,7 @@ impl Captain {
             return Err(conflict(format!("this PR is already {state}")));
         }
         let wish = given.wish.as_ref().filter(|_| !done);
-        met(&self.opts.home, p, &seen, wish).await?;
+        met(&self.opts.home, p, &seen, (wish, &self.remarks_shown)).await?;
         if let Some(said) = given.condition.as_ref().filter(|_| !done) {
             // A run of the checks that began since the last look went unseen for minutes, and so did
             // its end (real Claude, 12/26).

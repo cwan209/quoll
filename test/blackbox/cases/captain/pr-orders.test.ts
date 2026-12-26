@@ -439,6 +439,18 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await order(w, `merge ${STACKED} --words 那都合了吧`)).toContain('已合并');
   });
 
+  test('a remark that may find a fault is read again first, without a card', async () => {
+    const w = await start();
+    await asCaptain(w, `capi captain say '还开着：${PR} 、${STACKED}'`);
+    await say(w, '#41 很漂亮');
+    await say(w, '都合了吧');
+    const merge = `merge ${PR} --words 都合了吧`;
+    const shown = await order(w, merge);
+    expect(shown).toContain('"#41 很漂亮"');
+    expect(shown).toContain('run the same command again');
+    expect(await order(w, merge)).toContain('已合并');
+  });
+
   test("a draft that Quoll opened is made ready by the order to merge it, another's is not", async () => {
     const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
     const { task } = await w.capJson<{

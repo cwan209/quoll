@@ -60,9 +60,19 @@ static TURNS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
-/// Of what they say about the PR at `url` in `message`: whether they want it changed first. None when
-/// they say nothing of the kind.
-fn wants(message: &str, said: &Said<'_>, url: &str) -> Option<bool> {
+/// What a message says of a PR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Word {
+    /// It is well as it is.
+    Fine,
+    /// They want it changed.
+    Change,
+    /// Words that may or may not find a fault in it.
+    Remark,
+}
+
+/// What they say about the PR at `url` in `message`, or None.
+fn word(message: &str, said: &Said<'_>, url: &str) -> Option<Word> {
     let number = url.rsplit('/').next().unwrap_or_default();
     let this = BTreeSet::from([url.to_owned()]);
     let mut own = own_lines(message);
@@ -86,9 +96,12 @@ fn wants(message: &str, said: &Said<'_>, url: &str) -> Option<bool> {
                 continue;
             }
             if matches(&FINE, part) || matches(&MERGE_IT, &bare(part)) {
-                found = Some(false);
-            } else if !matches(&NO_WISH, part) && (matches(&WISH, part) || finds_fault(part)) {
-                found = Some(true);
+                found = Some(Word::Fine);
+            } else if matches(&NO_WISH, part) {
+            } else if matches(&WISH, part) {
+                found = Some(Word::Change);
+            } else if found != Some(Word::Change) && may_find_fault(part) {
+                found = Some(Word::Remark);
             }
         }
     }
@@ -97,8 +110,9 @@ fn wants(message: &str, said: &Said<'_>, url: &str) -> Option<bool> {
 
 /// Whether `part`, said of a PR, is nothing known to be harmless. "#41 按钮太小了", "#41 会把登录弄坏" and
 /// "#41 breaks the login" have no word for a change, and "都合了吧" merged #41 (22 of 40 such sentences,
-/// exploratory TQ134, 12/26). Such words have no end, so it is the harmless ones that are known here.
-fn finds_fault(part: &str) -> bool {
+/// exploratory TQ134, 12/26). Such words have no end, and neither have the harmless ones: 42 of 55 like "#41
+/// 很漂亮" and "who wrote #41" are not known here. So the chat agent reads them (`pr_mended.rs`).
+fn may_find_fault(part: &str) -> bool {
     !bare(part).is_empty() && (!matches(&HARMLESS, part) || matches(&TURNS, part))
 }
 
@@ -112,27 +126,44 @@ fn bare(part: &str) -> String {
     without(&NAMES, part).split_whitespace().collect()
 }
 
-/// Which of their earlier messages (`said.mine`) asks for a change in the PR at `url` that is still to
-/// come as far as their words tell. None when the order itself names the PR: then they mean it as it is.
+/// What their earlier messages (`said.mine`, by index) leave to be done in a PR, as far as words tell.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToMend {
+    /// This one asks for a change.
+    Change(usize),
+    /// These may find a fault in it, oldest first.
+    Remarks(Vec<usize>),
+}
+
+/// What is still to come in the PR at `url` before the order `said.words`. None when the order itself
+/// names the PR: then they mean it as it is.
 #[must_use]
-pub fn to_mend(said: &Said<'_>, url: &str) -> Option<usize> {
+pub fn to_mend(said: &Said<'_>, url: &str) -> Option<ToMend> {
     let number = url.rsplit('/').next().unwrap_or_default();
     let order = own_lines(said.words);
     if urls(&order).contains(url) || prs_by_number(&numbered(&order, said)).contains(number) {
         return None;
     }
-    let mut newest = said.mine.iter().enumerate().rev();
-    let (at, wanted) = newest.find_map(|(i, m)| Some((i, wants(m, said, url)?)))?;
-    wanted.then_some(at)
+    let mut remarks = Vec::new();
+    for (i, m) in said.mine.iter().enumerate().rev() {
+        match word(m, said, url) {
+            Some(Word::Change) => return Some(ToMend::Change(i)),
+            Some(Word::Fine) => break,
+            Some(Word::Remark) => remarks.insert(0, i),
+            None => {}
+        }
+    }
+    (!remarks.is_empty()).then_some(ToMend::Remarks(remarks))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::ToMend::{Change, Remarks};
     use super::*;
 
     const URL_41: &str = "https://github.com/acme/app/pull/41";
 
-    fn found(mine: &[&str], words: &str) -> Option<usize> {
+    fn found(mine: &[&str], words: &str) -> Option<ToMend> {
         let said = Said {
             words,
             mine: mine.to_vec(),
@@ -154,6 +185,14 @@ mod tests {
             "#41 needs work",
             "PR 41 has a bug",
             "opening hours 那个 PR 还要改",
+        ] {
+            assert_eq!(found(&[m], "都合了吧"), Some(Change(0)), "{m}");
+        }
+    }
+
+    #[test]
+    fn what_may_be_a_fault() {
+        for m in [
             "#41 按钮太小了",
             "#41 会把登录弄坏",
             "#41 看过了，按钮太小了",
@@ -162,8 +201,11 @@ mod tests {
             "#41 breaks the login",
             "#41 is missing a test",
             "add a test to #41",
+            // Not known to be harmless.
+            "#41 很漂亮",
+            "who wrote #41",
         ] {
-            assert_eq!(found(&[m], "都合了吧"), Some(0), "{m}");
+            assert_eq!(found(&[m], "都合了吧"), Some(Remarks(vec![0])), "{m}");
         }
     }
 
@@ -204,15 +246,29 @@ mod tests {
     #[test]
     fn their_newest_word_about_it_counts() {
         assert_eq!(found(&["#41 还要改", "#41 不用改了"], "都合了吧"), None);
-        assert_eq!(found(&["#41 没问题", "#41 还要改"], "都合了吧"), Some(1));
-        assert_eq!(found(&["#41 还要改", "#41 到哪了？"], "都合了吧"), Some(0));
+        assert_eq!(
+            found(&["#41 没问题", "#41 还要改"], "都合了吧"),
+            Some(Change(1))
+        );
+        assert_eq!(
+            found(&["#41 还要改", "#41 到哪了？"], "都合了吧"),
+            Some(Change(0))
+        );
         assert_eq!(
             found(&["#41 按钮太小了", "#41 想好了，合吧"], "都合了吧"),
             None
         );
         assert_eq!(
             found(&["#41 按钮太小了", "#41 改好再合"], "都合了吧"),
-            Some(0)
+            Some(Remarks(vec![0]))
+        );
+        assert_eq!(
+            found(&["#41 还要改", "#41 很漂亮"], "都合了吧"),
+            Some(Change(0))
+        );
+        assert_eq!(
+            found(&["#41 按钮太小了", "几点了", "#41 很漂亮"], "都合了吧"),
+            Some(Remarks(vec![0, 2]))
         );
         assert_eq!(found(&["#41 先别合，我再想想"], "都合了吧"), None);
         assert_eq!(found(&["#41 还要改"], "#41 合了吧"), None);
