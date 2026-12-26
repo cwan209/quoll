@@ -404,6 +404,32 @@ fn never(c: &Core, dep: &TaskDep, why: &str) -> Result<String, CaptainError> {
     ))
 }
 
+/// The tasks that wait for the merge of one at or under `root`, each with what its log is to say once
+/// that is deleted: the wait goes with the task, and nobody heard that the next one never starts
+/// (exploratory test, 12/26).
+pub fn left_waiting_by(c: &Core, root: &str) -> Result<Vec<(String, String)>, CaptainError> {
+    let mut out = Vec::new();
+    for dep in c.deps_until_merged()? {
+        let then = c.task_row(&dep.blocked_id)?;
+        if then.archived_at.is_some()
+            || then.intent != TaskIntent::Todo
+            || !is_under(c, &dep.blocker_id, root)?
+            || is_under(c, &then.id, root)?
+        {
+            continue;
+        }
+        let first = c.task_row(&dep.blocker_id)?;
+        let text = format!(
+            "{NEVER}\"{}\" was to start once the PR of \"{}\" is merged, but that task was deleted. It does not start by itself now. Ask the person in one line with `capi captain say` whether they still want it. If they do: `capi run start {then}`; if not, cancel it.",
+            then.title,
+            first.title,
+            then = then.id,
+        );
+        out.push((then.id, text));
+    }
+    Ok(out)
+}
+
 impl Scheduler {
     /// Whether the merged PRs of `task` lack work it did since: a finished task that was opened
     /// again is done a moment before its next PR is there, or long before when GitHub is away.

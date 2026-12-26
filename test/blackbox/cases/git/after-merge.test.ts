@@ -132,6 +132,17 @@ describe.skipIf(!realDaemonAvailable())('work after a merge', { timeout: 120_000
     expect((await node(w, then.id)).currentRunId).toBeNull();
   });
 
+  // Exploratory test 12/26: the wait went with the task, and nobody heard of the second again.
+  test('does not start when the first is deleted, and Quoll hears why', async () => {
+    const { w, first, then } = await waiting();
+    await w.capJson`task delete ${first.id} --yes`;
+    await until('the news', async () => {
+      const said = await w.capJson<{ items: CaptainMessage[] }>`captain history`;
+      return said.items.some((m) => m.body.includes('but that task was deleted'));
+    });
+    expect((await node(w, then.id)).currentRunId).toBeNull();
+  });
+
   // The person had pushed the first task's commit to a PR of their own, so it got none (12/26): the
   // second then waited for good, and nobody was told.
   test('starts once the PR of the person that has the work is merged', async () => {

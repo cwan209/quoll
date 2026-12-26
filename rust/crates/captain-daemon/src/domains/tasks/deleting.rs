@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use captain_core::domains::tasks::DeleteParams;
+use captain_core::domains::tasks::{DeleteParams, LogParams};
 use captain_protocol::CaptainError;
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
@@ -11,6 +11,7 @@ use super::{Tasks, live_runs_hint};
 use crate::domain::Call;
 use crate::domains::cleanup;
 use crate::domains::git::{StillShips, Worktrees, branch_target};
+use crate::domains::scheduler::after_merge::left_waiting_by;
 use crate::domains::subscriptions::task_prs::task_prs;
 
 #[derive(Debug, Deserialize)]
@@ -50,7 +51,7 @@ impl Tasks {
             None => self.worktrees.repo_of_tree(&p.id).await?,
         };
         let dir = self.worktrees.plain_path_of(&p.id)?;
-        let title = self.store.query(|c| c.task_get(&p.id))?.task.task.title;
+        let root = self.store.query(|c| c.task_get(&p.id))?.task.task;
         let still_ships = self.worktrees.still_ships(&p.id).await?;
         let open_prs = self.open_prs(&p.id)?;
         // A tree without a repository keeps its work only in its directory (§15.2): files there
@@ -100,6 +101,7 @@ impl Tasks {
         if !dry && !all_branches {
             self.worktrees.keep_subtree_commits(&state).await?;
         }
+        let left = self.store.query(|c| left_waiting_by(c, &root.id))?;
         let r = self
             .store
             .command(call, |c, ctx| c.task_delete(ctx, &core_p))
@@ -108,19 +110,10 @@ impl Tasks {
         let bytes_freed = cleanup::bytes_of(&r.log_paths, runs_dir);
         if !dry {
             if let Some(s) = &still_ships {
-                self.worktrees.note_still_ships(&title, "deleted", s);
+                self.worktrees.note_still_ships(&root.title, "deleted", s);
             }
-            // Before the job: git refuses to delete a branch a worktree still has checked out.
-            // Their rows are gone now, so these are found through the repository, not pinned by
-            // row (`remove` does that).
-            for (path, _) in &trials {
-                let path = Path::new(path);
-                if path.exists()
-                    && let Err(e) = self.worktrees.remove(path, true).await
-                {
-                    tracing::warn!(path = %path.display(), error = %e, "trial worktree not removed");
-                }
-            }
+            self.log_left_waiting(left);
+            self.remove_trials(&trials).await;
             // Their refs hold what the person was just told would go.
             self.worktrees.drop_kept(&state).await;
             if let Some(job) = &r.cleanup_job_id {
@@ -150,6 +143,33 @@ impl Tasks {
             still_ships,
             lessons: r.lessons,
         })
+    }
+
+    /// Before the job: git refuses to delete a branch a worktree still has checked out.
+    /// Their rows are gone now, so these are found through the repository, not pinned by
+    /// row (`remove` does that).
+    async fn remove_trials(&self, trials: &[(String, String)]) {
+        for (path, _) in trials {
+            let path = Path::new(path);
+            if path.exists()
+                && let Err(e) = self.worktrees.remove(path, true).await
+            {
+                tracing::warn!(path = %path.display(), error = %e, "trial worktree not removed");
+            }
+        }
+    }
+
+    fn log_left_waiting(&self, left: Vec<(String, String)>) {
+        for (id, text) in left {
+            let kind = "note".into();
+            let p = LogParams { id, kind, text };
+            let logged = self
+                .store
+                .command_as("system", |c, ctx| c.task_log(ctx, &p));
+            if let Err(e) = logged {
+                tracing::warn!(task = p.id, error = %e, "nobody hears that it will not start");
+            }
+        }
     }
 
     /// The PRs of a task's subtree that stay open on GitHub, where nothing here points to them any
