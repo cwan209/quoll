@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use captain_core::domains::tasks::{TaskTree, TaskTreeParams};
-use captain_core::{Core, TaskDep, TaskNode, TaskPhase};
+use captain_core::{Core, Size, TaskDep, TaskNode, TaskPhase, size_minutes};
 use captain_protocol::CaptainError;
 
 use super::is_live_node;
@@ -21,6 +21,9 @@ const IN_A_ROW: usize = 4;
 
 /// This many tasks at the start of a plan with nothing beside them are worth a second look.
 const ALONE: usize = 3;
+
+/// Workers at once, as the guide says too.
+const AT_ONCE: i64 = 3;
 
 /// The live drafts right under each task of the plan that has any, with that task.
 type Rows<'a> = Vec<(&'a TaskNode, Vec<&'a TaskNode>)>;
@@ -160,6 +163,47 @@ pub(super) fn one_at_a_time(c: &Core, root_id: &str) -> Result<Vec<String>, Capt
     )])
 }
 
+/// The biggest tasks of the row that alone decides when the plan ends. A plan of eight tasks took 80
+/// minutes, and so did its longest row, 44 of them one task: starting the others earlier won five
+/// (five real runs, 12/26).
+pub(super) fn longest_row(c: &Core, root_id: &str) -> Result<Vec<String>, CaptainError> {
+    let tree = plan(c, root_id)?;
+    let parts: HashSet<&str> = (tree.nodes.iter())
+        .filter(|n| is_live_node(n))
+        .filter_map(|n| n.task.parent_id.as_deref())
+        .collect();
+    let work: Vec<&TaskNode> = (tree.nodes.iter())
+        .filter(|n| {
+            is_live_node(n)
+                && !n.task.is_option
+                && n.task.phase == TaskPhase::Draft
+                && !parts.contains(n.task.id.as_str())
+        })
+        .collect();
+    let minutes = |of: &[&TaskNode]| of.iter().map(|n| size_minutes(n.task.size)).sum::<i64>();
+    let mut row: Vec<&TaskNode> = (work.iter().copied())
+        .filter(|n| n.on_critical_path)
+        .collect();
+    row.sort_by_key(|n| n.wave);
+    let big: Vec<&TaskNode> = (row.iter().copied())
+        .filter(|n| n.task.size == Some(Size::L) && several(&n.task.acceptance))
+        .collect();
+    let (long, all) = (minutes(&row), minutes(&work));
+    // With more work than that beside it, the places run out before the row ends.
+    if big.is_empty() || row.len() < 2 || row.len() == work.len() || long * AT_ONCE <= all {
+        return Ok(Vec::new());
+    }
+    Ok(vec![format!(
+        "The plan ends no sooner than its longest row: {}, by their sizes {long} of {all} minutes of work, whatever runs beside it. The most of it is {}. Look whether that work has pieces that change different files. Then make them subtasks that run side by side, after a short one for what they share if they need it. Its long proving (a crash test, many cases, big data) can be a subtask of its own that runs beside what comes next, when what comes next does not need the proof. Split only where the row gets shorter by it; pieces that change the same code stay one task. A plan submitted again as it is is taken.",
+        names(&row),
+        names(&big),
+    )])
+}
+
+fn several(acceptance: &str) -> bool {
+    acceptance.lines().filter(|l| !l.trim().is_empty()).count() > 1
+}
+
 /// The longest row in `tasks` where each waits for the one before.
 fn longest<'a>(tasks: &[&'a TaskNode], deps: &[TaskDep]) -> Vec<&'a TaskNode> {
     let mut best: HashMap<&str, Vec<&'a TaskNode>> = HashMap::new();
@@ -223,7 +267,7 @@ mod tests {
     use captain_core::domains::tasks::AddDepParams;
     use serde_json::json;
 
-    use super::{one_at_a_time, one_by_one, too_wide};
+    use super::{longest_row, one_at_a_time, one_by_one, too_wide};
     use crate::store::Store;
     use crate::testkit::{create, runtime_at, store};
 
@@ -257,6 +301,42 @@ mod tests {
         drafts(&store, &root, 1, &json!({}));
         assert_eq!(wide().len(), 2);
         assert!(wide()[0].contains("Each of them keeps its own PR"));
+    }
+
+    /// The media library's plan (12/26): ground, then four side by side, then the whole.
+    #[test]
+    fn the_big_task_of_the_longest_row_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&runtime_at(dir.path()));
+        let root = create(&store, json!({"title": "root", "phase": "draft"}));
+        let sub = |title: &str, size: &str| {
+            let p = json!({"title": title, "parentId": root.id, "phase": "draft", "size": size, "acceptance": "1. a\n2. b"});
+            create(&store, p)
+        };
+        let (ground, engine) = (sub("ground", "M"), sub("engine", "L"));
+        let (scan, pages, whole) = (sub("scan", "M"), sub("pages", "M"), sub("whole", "M"));
+        let wait = |first: &Task, then: &Task| {
+            let p = json!({"blockerId": first.id, "blockedId": then.id});
+            let p: AddDepParams = serde_json::from_value(p).unwrap();
+            store
+                .command_as("user", |c, ctx| c.task_add_dep(ctx, &p))
+                .unwrap();
+        };
+        for t in [&engine, &scan, &pages] {
+            wait(&ground, t);
+            wait(t, &whole);
+        }
+        let said = || store.query(|c| longest_row(c, &root.id)).unwrap();
+        let one = said();
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(one[0].contains("\"ground\", \"engine\", \"whole\", by their sizes 80 of 120"));
+        assert!(one[0].contains("most of it is \"engine\"."));
+
+        // So much beside it that three workers are busy to the end: the row decides nothing.
+        for i in 0..6 {
+            sub(&format!("other {i}"), "M");
+        }
+        assert!(said().is_empty());
     }
 
     #[test]

@@ -669,7 +669,7 @@ CREATE TABLE plans (                     -- 每个顶层任务一份计划的"�
 - **计划和执行是同一棵树。** 计划期节点 `phase='draft'`，"Approve" 把子树改成 `approved`，即"物化成
   任务卡"。PLAN.md = `plans.prose` + 从树生成的任务部分。
 - **显示状态全部派生，不存**：`ready`（approved、blocker 全 done、是叶子）、`running`/`failed`（看
-  当前 run）、`wave`（按依赖分层）、关键路径（依赖图上按 size 权重 S/M/L = 1/2/3 的最长路径）、
+  当前 run）、`wave`（按依赖分层）、关键路径（依赖图上按 size 权重 S/M/L = 5/20/40 分钟的最长路径）、
   子树徽标。
   实现（#98）：批次从 0 开始；任务不早于父任务开始（父任务的 blocker 挡住整棵子树），不早于每个 blocker 结束，父任务在最后一个子任务结束时结束。
   关键路径用剩余工作量算：done 的任务权重 0，没填 size 按 M；每棵顶层树各一条。归档和 cancelled 的任务不参与。

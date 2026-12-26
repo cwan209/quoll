@@ -269,12 +269,14 @@ pub fn derive_nodes(input: &DeriveInput) -> HashMap<String, TaskNode> {
     d.out
 }
 
-/// Plan-time weight of a task (§5.2): S/M/L = 1/2/3; an unsized task counts as M.
-fn size_weight(t: &Task) -> i64 {
-    match t.size {
-        Some(Size::S) => 1,
-        Some(Size::M) | None => 2,
-        Some(Size::L) => 3,
+/// Plan-time weight of a task (§5.2): the minutes its size stands for in the leader's guide; an
+/// unsized task counts as M. As 1, 2 and 3, three small steps weighed as much as one of 40 minutes.
+#[must_use]
+pub fn size_minutes(size: Option<Size>) -> i64 {
+    match size {
+        Some(Size::S) => 5,
+        Some(Size::M) | None => 20,
+        Some(Size::L) => 40,
     }
 }
 
@@ -472,7 +474,7 @@ pub fn schedule_positions(tasks: &[Task], deps: &[TaskDep]) -> SchedulePositions
             if t.intent == TaskIntent::Done {
                 0
             } else {
-                size_weight(t)
+                size_minutes(t.size)
             }
         }),
         critical: &mut critical,
