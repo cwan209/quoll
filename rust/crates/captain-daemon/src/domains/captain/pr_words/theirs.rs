@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use super::everyday::everyday;
 use super::several::{asked_about, is_list};
 use super::{Action, Said, urls};
 
@@ -29,8 +30,19 @@ pub(super) fn unclear(apart: &BTreeSet<String>) -> &'static str {
     if apart.is_empty() {
         "it is not clear which PRs the person means: those named last in the chat are not as many, or not this one"
     } else {
-        "it is not clear that the person means this PR too: no task of yours made it, and \"all\" may be yours alone. Ask about this one by its number"
+        NOT_YOURS
     }
+}
+
+/// `unclear` for a PR that no task of Quoll's made.
+pub const NOT_YOURS: &str = "it is not clear that the person means this PR too: no task of yours made it, and \"all\" may be yours alone";
+
+/// Whether `said` is "all of them" in words that only count for Quoll's own: "都合了" merged those, and of the
+/// colleague's it was told that the words say more than an order (real Claude, 12/27).
+pub(super) fn is_all_but_this(said: &Said<'_>, action: Action, url: &str) -> bool {
+    action == Action::Merge
+        && !apart_from(said, action, url).is_empty()
+        && everyday(said.words).is_some_and(|w| w == "都合了吧") // lang: as-is
 }
 
 #[cfg(test)]
@@ -55,6 +67,24 @@ mod tests {
         };
         let ok = |n: &u8| refusal(&said, Action::Merge, &url(*n), None).is_none();
         [1, 2, 5].into_iter().filter(ok).collect()
+    }
+
+    #[test]
+    fn it_is_told_why_in_whatever_words_all_is_said() {
+        let url = |n: u8| format!("{REPO}{n}");
+        for words in ["都合了吧", "都合了", "这些都合了"] {
+            let said = Said {
+                words,
+                before: vec![LIST],
+                open: [1, 2, 5].map(url).into(),
+                own: [1, 2].map(url).into(),
+                alone: true,
+                ..Said::default()
+            };
+            let why = |n| refusal(&said, Action::Merge, &url(n), None);
+            assert_eq!(why(1), None, "{words}");
+            assert_eq!(why(5).as_deref(), Some(super::NOT_YOURS), "{words}");
+        }
     }
 
     #[test]

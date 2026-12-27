@@ -579,9 +579,9 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     const later = 'https://github.com/acme/app/pull/54';
     const refused = await order(w, `merge ${later} --words '都合了吧'`);
     expect(refused).toContain('no task of yours made it');
-    expect(refused).toContain('is a draft is none');
 
     w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', draft: true }]);
+    expect(await order(w, `merge ${PR} --words merge`)).toContain('is a draft is none');
     await say(w, `merge ${PR}`);
     expect(await order(w, `merge ${PR} --words merge`)).toContain('did not open');
     expect(writes(w).at(-1)?.[2]).toBe('https://github.com/acme/app/pull/53');
@@ -639,6 +639,15 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     await say(w, '那都合了吧');
     expect(await order(w, `merge ${other} --words 那都合了吧`)).toContain('no task of yours');
     expect(await order(w, `merge ${url} --words 那都合了吧`)).toContain('已合并');
+
+    // Each time a card asked about hers as well (real Claude, 12/27): a line in the reply is enough.
+    await say(w, '都合了');
+    const left = await order(w, `merge ${other} --words 都合了`);
+    expect(left).toContain('no task of yours');
+    expect(left).toContain('on no card');
+    expect(left).not.toContain('ask create');
+    await say(w, '#2 也合了吧');
+    expect(await order(w, `merge ${other} --words '#2 也合了吧'`)).toContain('已合并');
   });
 
   // Real Claude, 12/27: Quoll had asked just this, and the yes to it cost a card; so did the range.

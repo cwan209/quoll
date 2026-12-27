@@ -35,6 +35,7 @@ pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
 pub use solve::{keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only};
+pub use theirs::NOT_YOURS;
 use these::{asks_for_these, without_their_yes};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
@@ -460,6 +461,9 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     };
     if action == Action::Merge && own::is_ordered(&words, said, url) {
         return None;
+    }
+    if theirs::is_all_but_this(said, action, url) {
+        return Some(theirs::NOT_YOURS.to_owned());
     }
     let words = match action {
         Action::Merge => own::without_a_fine_one(&words).unwrap_or(words),

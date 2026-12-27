@@ -44,6 +44,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "9119d2e4a3f4fd3514e6c73a081825f998110cd1e7fdd0e4c959d29ff7b56691",
     "83b08ebc0dd717d21a44f208abc73422dcb23e3f3073a86eef62f732a52ebd1e",
     "3718d36d2cb75fb66ac24ef4f17eb4f03490f81da1db70acb15cb69b161e7bb3",
+    "d70b98e68dcea16efa61c282165b0e01c6d500db26956adb2a32095ee5cecfe6",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -191,6 +192,10 @@ mod tests {
     /// The default before Quoll said what it decides where the person left something open (12/27).
     fn old_without_decided() -> String {
         let now = TASK_SIZING_SKILL;
+        // "Merge them all" without one that waits is newer still.
+        let start = now.find("\"Merge them all\" with one").unwrap();
+        let end = now.find("A comment they leave to you to word").unwrap();
+        let now = format!("{}{}", &now[..start], &now[end..]);
         let start = now.find("### Say what you decide for them").unwrap();
         let end = now.find("## The person's word comes first").unwrap();
         format!("{}{}", &now[..start], &now[end..])
@@ -414,7 +419,7 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "d70b98e68dcea16efa61c282165b0e01c6d500db26956adb2a32095ee5cecfe6",
+            "fdd96fe30dd08f1fd730331b785890253874b76f014c0bb54d1e6c8afa5e5828",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
