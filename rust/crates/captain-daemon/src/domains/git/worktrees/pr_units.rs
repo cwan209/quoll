@@ -245,24 +245,24 @@ impl Worktrees {
         base: Option<&str>,
         message: &str,
     ) -> Result<Result<String, Vec<String>>, CaptainError> {
-        // `merge-tree --merge-base` needs git 2.40 and Apple shipped 2.39 for years: a throwaway
-        // commit with `other`'s files right on top of `base` makes git choose that base itself.
-        let theirs = match base {
-            None => other.to_owned(),
-            Some(b) => {
-                let files = format!("{other}^{{tree}}");
+        // `merge-tree --merge-base` needs git 2.40 and Apple shipped 2.39 for years: throwaway
+        // commits with the files of both right on top of `base` make git choose that base itself.
+        let mut sides = [sha.to_owned(), other.to_owned()];
+        if let Some(b) = base {
+            for side in &mut sides {
+                let files = format!("{side}^{{tree}}");
                 let mut args = self.ident(repo).await;
                 args.extend(["commit-tree", &files, "-p", b, "-m", "base"].map(str::to_owned));
-                self.g(repo, &refs(&args)).await?
+                *side = self.g(repo, &refs(&args)).await?;
             }
-        };
+        }
         let merge = [
             "merge-tree",
             "--write-tree",
             "--name-only",
             "--no-messages",
-            sha,
-            &theirs,
+            &sides[0],
+            &sides[1],
         ];
         let r = self.raw(repo, &merge).await;
         let mut lines = r.stdout.lines();

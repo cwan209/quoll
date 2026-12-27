@@ -35,7 +35,9 @@ impl Worktrees {
     /// Where the branch's own commits start: the last commit it shares with the branch it goes to.
     pub async fn own_base(&self, rec: &WorktreeRecord) -> Result<String, CaptainError> {
         if let Some(base) = self.unit_base(rec).await? {
-            return Ok(base);
+            let tip = format!("refs/heads/{}", rec.branch);
+            let repo = Path::new(&rec.repo);
+            return self.past_taken_in(repo, &rec.task_id, &base, &tip).await;
         }
         let repo = Path::new(&rec.repo);
         let into = self.compared_with(repo, &rec.task_id).await?;
@@ -56,11 +58,12 @@ impl Worktrees {
             }
         }
         // Its own commits got there without a landing on record: there is nothing to start from.
-        let tip = self.raw(repo, &["rev-parse", &tip]).await;
-        if rec.merged_sha.is_none() && base == tip.stdout.trim() {
+        let at = self.raw(repo, &["rev-parse", &tip]).await;
+        if rec.merged_sha.is_none() && base == at.stdout.trim() {
             base.clone_from(&rec.base_sha);
         }
-        self.after_brought_in(rec, base).await
+        let base = self.after_brought_in(rec, base).await?;
+        self.past_taken_in(repo, &rec.task_id, &base, &tip).await
     }
 
     /// Where what the branch `tip` shares with `other` ends. An agent told to merge the finished work
@@ -69,16 +72,8 @@ impl Worktrees {
     /// that has both (random test, 12/26).
     pub async fn shared_with(&self, repo: &Path, other: &str, tip: &str) -> String {
         let forks = self.raw(repo, &["merge-base", "--all", other, tip]).await;
-        let mut forks = forks.stdout.lines();
-        let mut all = forks.next().unwrap_or_default().to_owned();
-        for fork in forks {
-            // Two that conflict, or a git too old to say: as before, the one git names.
-            let both = self.merged_commit(repo, &all, fork, None, "base").await;
-            if let Ok(Ok(both)) = both {
-                all = both;
-            }
-        }
-        all
+        let one = self.one_with_all(repo, forks.stdout.lines()).await;
+        one.unwrap_or_default()
     }
 
     /// The same for a subtask with its own PR once something was merged in. Its parent's branch says
@@ -128,11 +123,11 @@ impl Worktrees {
     }
 
     pub async fn own_work(&self, rec: &WorktreeRecord) -> Result<OwnWork, CaptainError> {
-        if let Some(base) = self.unit_base(rec).await? {
+        let base = self.own_base(rec).await?;
+        if self.unit_base(rec).await?.is_some() {
             let landed = Vec::new();
             return Ok(OwnWork { base, landed });
         }
-        let base = self.own_base(rec).await?;
         let mut landed = self.landings(rec).await?;
         if landed.is_empty() && rec.merged_sha.is_some() {
             // Merged by hand: which part of it was this task's is not known.
@@ -141,11 +136,20 @@ impl Worktrees {
                 landed,
             });
         }
-        if self.only_its_own(rec, &landed).await? {
-            return Ok(OwnWork {
-                base: rec.base_sha.clone(),
-                landed: Vec::new(),
-            });
+        if !landed.is_empty() && self.task(&rec.task_id)?.parent_id.is_some() {
+            let repo = Path::new(&rec.repo);
+            let into = self.compared_with(repo, &rec.task_id).await?;
+            let tip = format!("refs/heads/{}", rec.branch);
+            // One diff shows it all.
+            if let Some(base) = self.starts_at(repo, rec, &into, &tip).await? {
+                let landed = Vec::new();
+                return Ok(OwnWork { base, landed });
+            }
+            for (from, to) in &mut landed {
+                // The merge also brought what the branch had of others.
+                let (tip, _) = self.brought_by(repo, to).await;
+                *from = self.past_taken_in(repo, &rec.task_id, from, &tip).await?;
+            }
         }
         // Nothing else landed since its last landing: one diff shows both.
         if let Some((from, _)) = landed.pop_if(|(_, to)| *to == base) {
@@ -214,34 +218,6 @@ impl Worktrees {
                 (words.next()? == subject).then(|| (before.to_owned(), merge.to_owned()))
             })
             .collect()
-    }
-
-    /// A merged subtask whose branch never got anything from its parent's or another task's: one diff
-    /// shows it all.
-    async fn only_its_own(
-        &self,
-        rec: &WorktreeRecord,
-        landed: &[(String, String)],
-    ) -> Result<bool, CaptainError> {
-        let Some((from, _)) = landed.first() else {
-            return Ok(false);
-        };
-        if self.task(&rec.task_id)?.parent_id.is_none() {
-            return Ok(false);
-        }
-        let repo = Path::new(&rec.repo);
-        for (_, to) in landed {
-            if self.within(repo, to, &rec.branch).await {
-                return Ok(false);
-            }
-        }
-        let range = format!("{}..{}", rec.base_sha, rec.branch);
-        let took = ["rev-list", "--first-parent", "--merges", "-n1", &range];
-        if !self.raw(repo, &took).await.stdout.trim().is_empty() {
-            return Ok(false);
-        }
-        let fork = self.raw(repo, &["merge-base", from, &rec.branch]).await;
-        Ok(fork.stdout.trim() == rec.base_sha)
     }
 
     /// `old` is `new` or behind it.

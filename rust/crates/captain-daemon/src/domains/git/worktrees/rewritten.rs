@@ -9,6 +9,9 @@ use captain_protocol::CaptainError;
 
 use super::Worktrees;
 
+/// Ends the message of a commit that stands for a rewritten branch.
+const INSTEAD: &str = ": in place of its earlier commits";
+
 /// The first line of `log` (parents, tab, subject) that is a merge of `branch`: its two parents.
 fn merge_of(log: &str, branch: &str) -> Option<(String, String)> {
     let subject = format!("Merge {branch}");
@@ -31,6 +34,18 @@ impl Worktrees {
             range,
         ];
         merge_of(&self.raw(cwd, &log).await.stdout, branch)
+    }
+
+    /// The commit of a task's branch that `merge` brought to its parent's, and whether the branch had
+    /// been rewritten since an earlier such merge.
+    pub async fn brought_by(&self, repo: &Path, merge: &str) -> (String, bool) {
+        let tip = format!("{merge}^2");
+        let said = self.raw(repo, &["log", "-1", "--format=%s", &tip]).await;
+        if said.stdout.trim().ends_with(INSTEAD) {
+            (format!("{tip}^1"), true)
+        } else {
+            (tip, false)
+        }
     }
 
     /// The commit of `branch` that `above` merged last, whether the branch still has it or rewrote it.
@@ -76,7 +91,7 @@ impl Worktrees {
             return Ok(tip);
         }
         // Such a commit has the older ones as its second parent; what it stands for is its first.
-        let instead = format!("{branch}: in place of its earlier commits");
+        let instead = format!("{branch}{INSTEAD}");
         let said = self.g(cwd, &["log", "-1", "--format=%s", had]).await?;
         let first = format!("{had}^1");
         let theirs = if said.trim() == instead { &first } else { had };
