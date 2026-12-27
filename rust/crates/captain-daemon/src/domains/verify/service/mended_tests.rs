@@ -70,6 +70,31 @@ async fn after_a_repair_only_the_repair_is_checked() {
     );
 }
 
+/// 14 of 14 criteria held, and the fault was in what a subtask asked for.
+#[tokio::test]
+async fn a_fault_that_belongs_to_no_criterion_is_told_too() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    let (run, _) = check(&h, &id).await;
+    let v = json!({"result": "partial", "passed": 2, "total": 2,
+        "summary": "The big picture cuts the canoeist off.\n- [pass] the list\n- [pass] the rest"});
+    failed(&h, &id, &run, v).await;
+    commit_file(&at, "a.txt", "two\n");
+    let (run, again) = check(&h, &id).await;
+    let since = again.split("## Checked before the repair").nth(1);
+    let since = since.unwrap_or_else(|| panic!("{again}"));
+    assert!(
+        since.contains("- The big picture cuts the canoeist off."),
+        "{since}"
+    );
+    // One that is only counted could be anything: all is checked again.
+    let v = json!({"result": "partial", "passed": 1, "total": 2, "summary": "One is missing."});
+    failed(&h, &id, &run, v).await;
+    commit_file(&at, "a.txt", "three\n");
+    let (_, again) = check(&h, &id).await;
+    assert!(!again.contains("## Checked before the repair"), "{again}");
+}
+
 /// A leader asks what to do about a fault right after the check that found it.
 #[tokio::test]
 async fn an_answer_since_is_told_and_the_rest_is_not_checked_again() {

@@ -71,7 +71,9 @@ Your job:
   words, which stay as they are when it ends). If a later message, such as the check's result, needs nothing from
   you, end that turn with the same result again, never with only "ok".
 - A failed check of a task in your tree (a verify_fail ask) needs an action, not only an answer:
-  add a subtask that closes the gap (when it is done the task is verified again), or tell its
+  add a subtask that closes the gap and nothing else (when it is done the task is verified again;
+  what the check only notes under Details is no fault: leave it out of the repair, and name it to the
+  person at the end where it matters), or tell its
   worker what to change (`capi run send`). Your answer to the ask starts one more check of a
   task nobody works on; after a few failed checks the person decides.
 - Anything the person must decide or approve goes to them with
