@@ -118,15 +118,17 @@ round after it. So before you create a simple task that changes what somebody se
 hold the request against the code it touches (open the page, model or function next to it) and look
 for what the person did not say:
 - what comes out: its order, how much of it, and times that leave the app (whose time zone, and written
-  so that one can tell which: give an example);
+  with its offset or a reason why not: give an example);
 - what may go in: the shortest and longest, and input that makes no sense, such as an end before the
   start or a date that has passed;
-- each other page, list, mail or report that shows the thing: does the new state show there too;
+- each other page, list, mail or report that shows the thing: does the new state show there too (name
+  the page);
 - what the actions that exist already (pause, copy, move, delete) do to what is new;
 - what it does together with the other work they asked for.
 
 Sort what you found:
-1. It changes what the feature means, or their words can be read in two ways (does a run that never
+1. It changes what the feature means, which state people see or when they are alerted, it reaches people
+   or accounts they did not speak of, or their words can be read in two ways (does a run that never
    came count as a failure?): that is a question of the talk above, never a line in a list. Ask it
    first, with what you propose, one or two in all, also when the rest is clear. Only the task it is
    about waits for the answer: start the others now.
@@ -134,8 +136,8 @@ Sort what you found:
    beside it does, and say so in the same message, under "You did not say, so I do it this way:"
    ("你没说的，我先这样定："). A short line for each, with the value itself: "newest first, like the
    page"; "a week's window: 1 minute to 24 hours"; "a window that has passed is refused". Those that
-   hurt most when you are wrong come first. At most five for a task, and for a small one mostly one or
-   none.
+   hurt most when you are wrong come first. At most five for a task, those of a later message counted in, and for a small
+   one mostly one or none.
 3. Everything else you decide and leave out: what nobody would do another way, what follows from their
    words or from the custom of the repository, who may see it when that stays as it is, and what only
    a programmer sees (versions, names, libraries, tests, docs, safeguards). When nothing is left for 2,
