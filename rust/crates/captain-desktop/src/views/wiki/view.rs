@@ -4,7 +4,7 @@
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, SharedString, Subscription, Task, WeakEntity, Window};
+use gpui_kit::{App, Entity, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window};
 use serde_json::{Value, json};
 
 use super::edit::{Draft, Saved};
@@ -39,6 +39,8 @@ pub struct WikiView {
     pub(super) items: Vec<Item>,
     /// The list was read, so an empty one means there is nothing.
     pub(super) listed: bool,
+    /// How far the article is scrolled.
+    pub(super) article_scroll: ScrollHandle,
     pub(super) shown: Option<Shown>,
     pub(super) body: Option<Text>,
     /// What the list was last asked for; the search box may hold words not searched yet.
@@ -106,6 +108,7 @@ impl WikiView {
             search,
             items: library::last_found(cx),
             listed: false,
+            article_scroll: ScrollHandle::new(),
             shown: None,
             body: None,
             error: None,

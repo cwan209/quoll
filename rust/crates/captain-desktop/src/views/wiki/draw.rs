@@ -14,7 +14,7 @@ use crate::app::routes::Route;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::library::keys::{Rows, keys};
-use crate::views::library::view::{self as library, Line};
+use crate::views::library::view::{self as library, Line, Scrolls};
 use crate::views::library::{self as shelves, Shelf};
 use crate::{t, tf};
 
@@ -162,7 +162,10 @@ impl Render for WikiView {
         let frame = library::shelf(
             Shelf::Knowledge,
             &self.search,
-            &scroll,
+            Scrolls {
+                list: &scroll,
+                article: &self.article_scroll,
+            },
             list,
             article,
             window,

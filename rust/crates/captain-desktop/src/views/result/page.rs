@@ -10,8 +10,9 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, SharedString, Subscription, Task,
-    TestSupportExt as _, WeakEntity, Window, base::MarkdownExtensions, div, px, rems,
+    AnyElement, App, AsyncApp, Context, Entity, FontWeight, ScrollHandle, SharedString,
+    Subscription, Task, TestSupportExt as _, WeakEntity, Window, base::MarkdownExtensions, div, px,
+    rems,
 };
 use serde_json::Value;
 
@@ -76,6 +77,8 @@ struct Body {
 
 pub struct ResultTab {
     store: Entity<Store>,
+    /// How far the page is scrolled.
+    scroll: ScrollHandle,
     say: Say,
     task: String,
     made: Entity<Made>,
@@ -120,6 +123,7 @@ impl ResultTab {
         Self {
             store,
             say,
+            scroll: ScrollHandle::new(),
             task: String::new(),
             made,
             web: None,
@@ -642,7 +646,7 @@ impl Render for ResultTab {
             .children(more_tables)
             .children(checks)
             .children(section(t!("子任务", "Subtasks"), subs, cx));
-        let words = scroll::page("result-scroll", page.child(words));
+        let words = scroll::page(&self.scroll, page.child(words));
         v_flex()
             .size_full()
             .children(above.map(|head| head.flex_none().px_6().pt_4().pb_3()))

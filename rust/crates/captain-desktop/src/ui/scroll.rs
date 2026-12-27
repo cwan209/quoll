@@ -4,7 +4,7 @@
 
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, ElementId, ScrollHandle, ViewElement, Window, div};
+use gpui_kit::{Div, ScrollHandle, div};
 
 /// `area`, which scrolls with `handle`, with a bar at its right edge. The result fills its parent.
 pub fn with_bar<H: ScrollbarHandle + Clone>(area: impl IntoElement, handle: &H) -> Div {
@@ -16,39 +16,12 @@ pub fn with_bar<H: ScrollbarHandle + Clone>(area: impl IntoElement, handle: &H) 
         .child(Scrollbar::vertical(handle).mode(ScrollbarMode::Always))
 }
 
-/// A whole page that scrolls, with its bar. `id` keeps how far it is scrolled.
+/// A whole page that scrolls, with its bar. The page's view holds `handle`: what an element keeps for
+/// itself is gone as soon as another page is on screen, and coming back began at the top again.
 pub fn page(
-    id: impl Into<ElementId>,
-    area: impl StatefulInteractiveElement + Styled + IntoElement + 'static,
-) -> impl IntoElement {
-    Page {
-        id: id.into(),
-        area,
-    }
-}
-
-struct Page<E> {
-    id: ElementId,
-    area: E,
-}
-
-// By hand: the derive names the crate `gpui`, which is only here as gpui-kit.
-impl<E: StatefulInteractiveElement + Styled + IntoElement + 'static> IntoElement for Page<E> {
-    type Element = ViewElement<Self>;
-
-    #[track_caller]
-    fn into_element(self) -> Self::Element {
-        ViewElement::new(self)
-    }
-}
-
-impl<E: StatefulInteractiveElement + Styled + IntoElement + 'static> RenderOnce for Page<E> {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = window
-            .use_keyed_state(self.id, cx, |_, _| ScrollHandle::new())
-            .read(cx)
-            .clone();
-        let area = self.area.size_full().overflow_y_scroll();
-        with_bar(area.track_scroll(&handle), &handle)
-    }
+    handle: &ScrollHandle,
+    area: impl StatefulInteractiveElement + Styled + IntoElement,
+) -> Div {
+    let area = area.size_full().overflow_y_scroll();
+    with_bar(area.track_scroll(handle), handle)
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use captain_client::CallOptions;
 use gpui_kit::component::input::InputState;
-use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{AppContext as _, Context, Entity, ScrollHandle, Subscription, Window};
 
 use super::req::Req;
 use super::state::{Notice, TrialState};
@@ -24,6 +24,8 @@ pub(crate) fn moves(store: &Entity<Store>, cx: &gpui_kit::App) -> u64 {
 pub struct TrialPage {
     pub(super) state: TrialState,
     store: Entity<Store>,
+    /// How far the page is scrolled.
+    pub(super) scroll: ScrollHandle,
     seen: u64,
     /// `connects` when the tab last read everything it needs.
     connects: u64,
@@ -81,6 +83,7 @@ impl TrialPage {
             seen: moves(&store, cx),
             connects: store.read(cx).data().connects,
             store,
+            scroll: ScrollHandle::new(),
             _watch: watch,
             title: String::new(),
             custom: false,

@@ -211,14 +211,14 @@ impl Render for TrialPage {
         let page = div().id("trial").p_6();
         if !self.state.leaf {
             let d = self.data(cx).clone();
-            return scroll::page("trial-scroll", page.child(self.leaves(&d, cx)));
+            return scroll::page(&self.scroll, page.child(self.leaves(&d, cx)));
         }
         self.tick(cx);
         // A launch that starts by itself has nothing to ask, unless it was refused.
         let launch = self.state.launch.clone().filter(|l| !l.go);
         let busy = self.state.busy;
         scroll::page(
-            "trial-scroll",
+            &self.scroll,
             page.child(
                 v_flex()
                     .w_full()

@@ -317,3 +317,33 @@ fn a_search_shows_its_first_hits(cx: &mut TestAppContext) {
     });
     assert!((first(cx) - top).abs() < 1.);
 }
+
+/// The place in what is read, also when another page was looked at in between; the next one starts
+/// at its top.
+#[gpui_kit::test]
+fn a_long_lesson_keeps_its_place(cx: &mut TestAppContext) {
+    let long = |id: &str| {
+        let mut l = lesson(id, id, "kept");
+        l["body"] = json!("一段\n\n".repeat(200));
+        l
+    };
+    let (app, _) = open(cx, vec![long("l_1"), long("l_2")]);
+    let top = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        app.window(cx, |w, _| {
+            f32::from(w.find("article-title").bounds().origin.y)
+        })
+    };
+    let start = top(cx);
+    app.window(cx, |w, cx| {
+        let down = gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-300.));
+        w.scroll("article-title", gpui_kit::ScrollDelta::Pixels(down), cx);
+    });
+    assert!((top(cx) - (start - 300.)).abs() < 1., "it went down");
+    app.go(cx, Route::Home);
+    cx.run_until_parked();
+    app.go(cx, Route::Lessons);
+    assert!((top(cx) - (start - 300.)).abs() < 1., "back where it was");
+    app.window(cx, |w, cx| w.press("down", cx));
+    assert!((top(cx) - start).abs() < 1., "the next one from its top");
+}
