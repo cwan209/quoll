@@ -1,5 +1,5 @@
-//! "可以合了", "这些都合了吧", "合了吧，辛苦", "#1 到 #4 都合了": of 113 everyday ways to say merge, tried on
-//! the check by itself, 61 were refused, and each refusal is a card (12/27). Read here as the form the
+//! "可以合了", "这些都合了吧", "合了吧，辛苦", "#1 到 #4 都合了": of 115 everyday ways to say merge, tried on
+//! the check by itself, 68 were refused, and each refusal is a card (12/27). Read here as the form the
 //! check knows. A pattern has to fit a whole part of the message: a word it does not know is left for the
 //! check to judge.
 

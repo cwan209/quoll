@@ -50,6 +50,7 @@ mod as_told;
 mod awaits;
 mod beside;
 mod both;
+mod by_title;
 mod corrected;
 mod either_or;
 mod everyday;
