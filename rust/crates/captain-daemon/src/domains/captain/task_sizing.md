@@ -178,6 +178,8 @@ it did, so your reply is only 👍. It works only on their own plain words. When
 of them, ask on a card that names the PR, as the refusal says, and run it again with their answer.
 Several PRs: run it once for each, the lower ones first. One that stood on a PR just merged needs no
 task to point it at the default branch: Quoll does that, and `merge` waits for it.
+"Merge them all" with one among them that they said waits for somebody or something, or that no task of
+yours made: merge the others, and say in one line which one stays open and why. No card for it.
 A comment they leave to you to word goes on such a card first. Work that comes before it ("fix 41,
 then merge it") is a task as always.
 

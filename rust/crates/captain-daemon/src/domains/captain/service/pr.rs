@@ -29,7 +29,7 @@ use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
 use crate::domains::app_language::answer_in;
 use crate::domains::captain::pr_words::{
-    Action, Said, card_refusal, holds_up, is_named, is_of_others, is_pr, is_the_yes,
+    Action, NOT_YOURS, Said, card_refusal, holds_up, is_named, is_of_others, is_pr, is_the_yes,
     promises_to_solve, refusal, says_to_solve, speaks_of_merging, takes_back, undoes,
 };
 use crate::domains::git::cmd::{GhOptions, run_gh};
@@ -303,6 +303,10 @@ fn quote(text: &str) -> String {
     let lines = text.lines().map(|l| format!("> {l}"));
     lines.collect::<Vec<_>>().join("\n")
 }
+
+/// "都合了吧" under a list with a colleague's PR in it: each time a card asked about that one too, 6 of 6 (real
+/// Claude, 12/27). One line does, and costs the person nothing.
+const LEAVE_IT: &str = "leave this one open and ask nothing, on no card: say in one line of your reply that it stays open, whose it is, and that they only have to write its number (\"merge #5\") to have it merged too. When they do, run this again with those words";
 
 /// How Captain asks for `p` on a card whose answer then counts.
 pub(super) fn card_hint(p: &PrOrder) -> String {
@@ -691,8 +695,12 @@ impl Captain {
             found = Ok(id);
         }
         let id = found.map_err(|why| {
-            CaptainError::new(ErrorCode::Forbidden, format!("Not done: {why}."))
-                .with_hint(card_hint(p))
+            let hint = if why == NOT_YOURS {
+                LEAVE_IT.to_owned()
+            } else {
+                card_hint(p)
+            };
+            CaptainError::new(ErrorCode::Forbidden, format!("Not done: {why}.")).with_hint(hint)
         })?;
         let message = page.items.iter().find(|m| m.id == id);
         let card = cards.iter().find(|a| a.id == id);
