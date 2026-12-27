@@ -21,6 +21,11 @@ fn counts(rows: &[(&str, &str)], quote: &str, own: bool) -> bool {
 
 /// The same, where `came` ends a wait.
 fn ends(rows: &[(&str, &str)], quote: &str, came: &str, own: bool) -> bool {
+    goes_by(rows, quote, (quote, came), own)
+}
+
+/// The same, where Quoll goes by `words`.
+fn goes_by(rows: &[(&str, &str)], words: &str, (quote, came): (&str, &str), own: bool) -> bool {
     let v = Verdict {
         pr: "acme/site#41".into(),
         say: Say::Merge,
@@ -29,7 +34,7 @@ fn ends(rows: &[(&str, &str)], quote: &str, came: &str, own: bool) -> bool {
         why: String::new(),
     };
     let known = [PR.to_owned(), PR.replace("41", "42")].into();
-    stands(&chat(rows), &v, (PR, own), &known).is_some()
+    stands(&chat(rows), &v, (PR, own, words), &known).is_some()
 }
 
 #[test]
@@ -88,6 +93,42 @@ fn one_of_somebody_else_must_be_named() {
     }
     let asked = format!("Merge #41?\n{PR}");
     assert!(counts(&[("q", &asked), ("p", "do it")], "do it", false));
+}
+
+#[test]
+fn older_words_must_name_it() {
+    let list = (
+        "q",
+        "Open: https://github.com/acme/site/pull/41, https://github.com/acme/site/pull/42",
+    );
+    let set = ("p", "房间名定了，就用这些");
+    let rows = [list, ("p", "都合了吧"), set];
+    assert!(!goes_by(&rows, set.1, ("都合了吧", ""), true));
+    assert!(counts(&rows, "都合了吧", true));
+    // In a list it is not named for one of somebody else, nor for one that was held up.
+    assert!(!counts(&rows, "都合了吧", false));
+    let held = [("p", "#41 先别合"), list, ("p", "都合了吧")];
+    assert!(!counts(&held, "都合了吧", true));
+    let rows = [("p", "#41 定了就可以进"), set];
+    assert!(goes_by(&rows, set.1, (rows[0].1, ""), true));
+}
+
+#[test]
+fn older_lines_that_name_an_open_pr_are_shown() {
+    let mut rows = vec![
+        ("p", "#41 等 Petra 定下来就可以进"),
+        ("p", "#7 的颜色好看"),
+        ("q", "#41 先放着"),
+    ];
+    rows.extend(vec![("q", "好"); LINES]);
+    let open = Open {
+        url: PR.into(),
+        title: "Names".into(),
+        by: "rosa".into(),
+    };
+    let asked = prompt(&[open], &chat(&rows));
+    assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
+    assert!(!asked.contains("#7") && !asked.contains("先放着"));
 }
 
 #[test]
