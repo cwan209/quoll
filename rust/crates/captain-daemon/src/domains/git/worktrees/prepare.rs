@@ -186,6 +186,9 @@ impl Worktrees {
         if let Some(n) = self.copy_hooks(path, repo).await {
             notes.push(n);
         }
+        if let Some(n) = self.fill_submodules(path, repo).await {
+            notes.push(n);
+        }
         // First: an install may need an ignored `.npmrc`.
         if let Some(n) = self.copy_included(path, repo).await {
             notes.push(n);

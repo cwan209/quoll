@@ -11,6 +11,7 @@ use captain_protocol::CaptainError;
 use super::super::shell::{CommandResult, Jail, shell_command};
 use super::checks::Live;
 use super::{Flight, Verify};
+use crate::domains::git::land::quoted;
 use crate::domains::git::worktrees::{TaskPlace, no_prompts};
 
 /// How often they run when commits keep coming under them.
@@ -73,7 +74,13 @@ impl Verify {
         };
         let mut jail = jail.clone();
         jail.env.extend(no_prompts());
-        for install in self.worktrees.stale_installs(cwd, Path::new(&repo)).await {
+        let subs = self.worktrees.stale_submodules(cwd, Path::new(&repo)).await;
+        let mut todo: Vec<String> = subs
+            .iter()
+            .map(|s| format!("git submodule update --init -- {}", quoted(Path::new(s))))
+            .collect();
+        todo.extend(self.worktrees.stale_installs(cwd, Path::new(&repo)).await);
+        for install in todo {
             let run = shell_command(&install, cwd, self.timeout, &jail);
             let done = self.worktrees.install_alone(run).await;
             let text = if done.ok {
