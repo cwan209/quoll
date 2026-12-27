@@ -726,6 +726,7 @@ pub use restack::{Restacked, Theirs};
 mod rewritten;
 mod saved;
 mod scan;
+mod settings_kept;
 mod setup_left;
 mod shared_deps;
 mod solved_below;

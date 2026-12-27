@@ -108,6 +108,7 @@ fn keep(now: &Path, kept: &Path, worktrees: &[PathBuf]) -> io::Result<()> {
 impl Worktrees {
     /// Before a worktree of `repo` is made, and with `new: false` after one was removed.
     pub(super) async fn mind_hooks(&self, repo: &Path, new: bool) {
+        self.mind_checkout(repo).await;
         let Some(common) = self.common_dir(repo).await else {
             return;
         };
