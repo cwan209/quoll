@@ -47,6 +47,7 @@ impl Worktrees {
         path: &Path,
         args: &[&str],
     ) -> Result<(), CaptainError> {
+        self.mind_hooks(repo, true).await;
         let note = self.making_file(path);
         if let Some(dir) = note.parent() {
             mkdir_private(dir)?;
