@@ -11,6 +11,8 @@ const MINUTE = 60_000;
 const STALE_MS = 5 * MINUTE;
 /** A lost network passes by itself; a commit that cannot be checked costs seconds. */
 const RETRY_MS = 30 * MINUTE;
+/** Every PR with Mac code waits meanwhile, so a mistyped date must not stop them for days. */
+const LONGEST_PAUSE_MS = 12 * 60 * MINUTE;
 
 export interface Candidate {
   number: number;
@@ -91,4 +93,10 @@ export function nextCheck(candidates: Candidate[]): number[] {
     .filter((c) => c.how === 'batch')
     .slice(0, BATCH)
     .map((c) => c.number);
+}
+
+/** Until when the pause file's text (a time, then anything) keeps the watcher still, if it does. */
+export function pausedUntil(text: string, now: number): number | undefined {
+  const until = Date.parse(text.trim().split(/\s/)[0] ?? '');
+  return until > now && until - now <= LONGEST_PAUSE_MS ? until : undefined;
 }

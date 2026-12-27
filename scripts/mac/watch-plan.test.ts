@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { failedTests, NoRoom, Refused, stopped } from './plan.ts';
-import { eligible, linuxGreen, nextCheck, wanted } from './watch-plan.ts';
+import { eligible, linuxGreen, nextCheck, pausedUntil, wanted } from './watch-plan.ts';
 
 const now = Date.parse('2026-12-22T20:00:00Z');
 const pr = (over: object = {}) => ({
@@ -72,6 +72,15 @@ describe('Mac mini watcher', () => {
     expect(nextCheck([c(1, 30, 'batch'), c(2, 5, 'alone'), c(3, 10, 'batch')])).toEqual([2]);
     const many = Array.from({ length: 12 }, (_, i) => c(i, i, 'batch'));
     expect(nextCheck(many)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('stays still until the time in the pause file, and no longer than 12 hours', () => {
+    const until = Date.parse('2026-12-22T23:00:00Z');
+    expect(pausedUntil('2026-12-22T23:00:00Z two timed runs\n', now)).toBe(until);
+    expect(pausedUntil('2026-12-22T19:00:00Z', now)).toBeUndefined();
+    expect(pausedUntil('2027-12-22T23:00:00Z', now)).toBeUndefined();
+    expect(pausedUntil('soon', now)).toBeUndefined();
+    expect(pausedUntil('', now)).toBeUndefined();
   });
 
   it('names the tests that failed', () => {
