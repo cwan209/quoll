@@ -1,6 +1,8 @@
 //! A PR's address on a card becomes a link with its number and title. "Merge these 5 PRs?" over five
 //! addresses did not say what would go in, and the fifth was cut off (real Claude, 12/25).
 
+use std::collections::BTreeSet;
+
 use super::card::Card;
 use crate::views::captain::mention::Target;
 use crate::views::captain::refs::link;
@@ -18,12 +20,40 @@ pub fn name(c: &mut Card, prs: &[Target]) {
     let Some(a) = &mut c.asked else {
         return;
     };
-    for text in [&mut a.question, &mut a.context, &mut a.notes] {
-        *text = named(text, prs);
+    let texts = [&mut a.question, &mut a.context, &mut a.notes];
+    let repos: BTreeSet<String> = texts.iter().flat_map(|t| repos_in(t)).collect();
+    for text in texts {
+        *text = named(text, prs, &repos);
     }
 }
 
-fn named(text: &str, prs: &[Target]) -> String {
+/// The repositories, as `owner/repo`, whose pull requests `text` has the address of.
+fn repos_in(text: &str) -> impl Iterator<Item = String> {
+    text.split("https://github.com/")
+        .skip(1)
+        .filter_map(repo_of)
+}
+
+fn repo_of(path: &str) -> Option<String> {
+    let mut parts = path.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    (parts.next() == Some("pull")).then(|| format!("{owner}/{repo}"))
+}
+
+/// "#1 Kits", with the repository in front where the card is about several: two PRs of two
+/// repositories were both "#1" (real Claude, 12/27).
+fn label(p: &Target, repos: &BTreeSet<String>) -> String {
+    let short = |r: &str| r.rsplit('/').next().unwrap_or_default().to_owned();
+    let path = p.url.strip_prefix("https://github.com/");
+    let Some(repo) = path.and_then(repo_of).filter(|_| repos.len() > 1) else {
+        return p.label.clone();
+    };
+    let alike = repos.iter().filter(|r| short(r) == short(&repo)).count() > 1;
+    let repo = if alike { repo } else { short(&repo) };
+    format!("{repo}{}", p.label)
+}
+
+fn named(text: &str, prs: &[Target], repos: &BTreeSet<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("https://") {
@@ -44,7 +74,7 @@ fn named(text: &str, prs: &[Target]) -> String {
         if bracketed {
             out.pop();
         }
-        out.push_str(&link(&p.label, &p.url));
+        out.push_str(&link(&label(p, repos), &p.url));
         out.push_str(&url[bare.len()..]);
         rest = &after[usize::from(bracketed)..];
     }
@@ -88,7 +118,7 @@ mod tests {
                 "[#11 \\[wip\\] Hours](https://github.com/o/r/pull/11)".to_owned(),
             ),
         ] {
-            assert_eq!(named(&text, &prs), want);
+            assert_eq!(named(&text, &prs, &BTreeSet::new()), want);
         }
         for same in [
             format!("[mine]({url})"),
@@ -97,8 +127,37 @@ mod tests {
             format!("{url}/files"),
             "https://github.com/o/other/pull/1".to_owned(),
         ] {
-            assert_eq!(named(&same, &prs), same);
+            assert_eq!(named(&same, &prs, &BTreeSet::new()), same);
         }
+    }
+
+    #[test]
+    fn prs_of_several_repositories_say_which() {
+        let items = ["acme/bits", "acme/desk", "zoe/desk"].map(|repo| {
+            serde_json::json!({"taskId": "t_1", "ref": format!("https://github.com/{repo}/pull/1"),
+                "title": "Kits", "createdAt": "2026-12-27"})
+        });
+        let listed = serde_json::json!({"items": items});
+        let prs = crate::views::captain::mention::prs(&listed, &Data::default());
+        let labels = |repos: &[&str]| {
+            let repos = repos
+                .iter()
+                .map(|r| format!("https://github.com/{r}/pull/1"));
+            let text = repos.collect::<Vec<_>>().join("\n");
+            let repos = repos_in(&text).collect();
+            let named = named(&text, &prs, &repos);
+            let label = |l: &str| l.split_once("](").unwrap().0[1..].to_owned();
+            named.lines().map(label).collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&["acme/bits"]), ["#1 Kits"]);
+        assert_eq!(
+            labels(&["acme/bits", "acme/desk"]),
+            ["bits#1 Kits", "desk#1 Kits"]
+        );
+        assert_eq!(
+            labels(&["acme/bits", "acme/desk", "zoe/desk"]),
+            ["bits#1 Kits", "acme/desk#1 Kits", "zoe/desk#1 Kits"]
+        );
     }
 
     #[test]
