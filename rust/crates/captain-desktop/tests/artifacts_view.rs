@@ -378,3 +378,34 @@ fn the_arrows_work_after_a_change_of_shelf(cx: &mut TestAppContext) {
         assert_eq!(w.find("article-title").label(), Some("第二个"));
     });
 }
+
+/// The shelf showed what the file was when it was opened, also after a while away (12/27).
+#[gpui_kit::test]
+fn a_file_written_again_is_read_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let there = dir.path().join("week.md");
+    std::fs::write(&there, "first").unwrap();
+    let art = art(1, "t_a", "report", &there.to_string_lossy(), "周报");
+    let app = open(cx, vec![art]);
+    let note = |cx: &mut TestAppContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        app.window(cx, |w, _| {
+            let note = w.try_find("output-note");
+            note.and_then(|n| n.label().map(str::to_owned))
+        })
+    };
+    assert_eq!(note(cx), None);
+    std::fs::write(&there, "").unwrap();
+    assert_eq!(note(cx).as_deref(), Some("文件是空的。"));
+    std::fs::remove_file(&there).unwrap();
+    assert_eq!(note(cx).as_deref(), Some("文件已经不在了。"));
+    std::fs::write(&there, "back").unwrap();
+    assert_eq!(note(cx), None);
+    // Not while another page is shown, but on the way back.
+    app.go(cx, Route::Home);
+    std::fs::write(&there, "").unwrap();
+    app.go(cx, Route::Artifacts);
+    assert_eq!(note(cx).as_deref(), Some("文件是空的。"));
+}

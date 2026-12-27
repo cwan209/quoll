@@ -7,6 +7,7 @@ pub mod model;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod preview;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod table;
 pub mod view;
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use super::preview::{self, MOST, Preview};
 use crate::app::nav;
 use crate::ui::open_path;
 use crate::ui::paths::Made;
+use crate::views::reader::file::{Stamp, stamp};
 use crate::views::task::editor::Dir;
 
 /// `code.read`: no text for a picture, or for a long file.
@@ -21,15 +22,21 @@ struct Read {
     content: Option<String>,
 }
 
-pub fn read(made: &Made, cx: &mut App) -> Task<Preview> {
+/// The file on this Mac that was read, and what it was like just before.
+pub type At = Option<(PathBuf, Option<Stamp>)>;
+
+pub fn read(made: &Made, cx: &mut App) -> Task<(Preview, At)> {
     let made = within(made);
     let file = open_path::find_made(&made, cx);
     let here = cx.background_spawn(async move {
         match file.await {
-            Ok(Some(path)) => preview::read(&path),
-            Ok(None) => Preview::Missing,
+            Ok(Some(path)) => {
+                let was = stamp(&path);
+                (preview::read(&path), Some((path, was)))
+            }
+            Ok(None) => (Preview::Missing, None),
             // The button says why.
-            Err(_) => Preview::Elsewhere,
+            Err(_) => (Preview::Elsewhere, None),
         }
     });
     if made.path.starts_with(['/', '~']) {
@@ -54,14 +61,13 @@ pub fn read(made: &Made, cx: &mut App) -> Task<Preview> {
                 content: Some(text),
             }) => {
                 let path = Path::new(&repo).join(&made.path);
-                Preview::OnBranch(Some((
-                    preview::as_markdown(&path, &text),
-                    path.parent().map(Path::to_owned),
-                )))
+                let dir = path.parent().map(Path::to_owned);
+                let text = preview::as_markdown(&path, &text);
+                (Preview::OnBranch(Some((text, dir))), None)
             }
             // A picture: the checkout has it once the work is merged.
             Some(_) => match here.await {
-                Preview::Missing => Preview::OnBranch(None),
+                (Preview::Missing, _) => (Preview::OnBranch(None), None),
                 there => there,
             },
             None => here.await,
