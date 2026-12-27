@@ -246,6 +246,10 @@ impl Runs {
             if cwd.is_none() {
                 cwd = Some(prev.cwd);
             }
+            // Its git may have been killed with it.
+            if let (Some(dir), Some(w)) = (&cwd, &self.worktrees) {
+                w.clear_dead_locks(Path::new(dir)).await;
+            }
         }
         // The worktree comes first, so a failed `git worktree add` leaves no run row behind.
         if cwd.is_none()

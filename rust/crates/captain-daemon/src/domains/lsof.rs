@@ -3,12 +3,23 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::proc::{self, Spec};
+use super::proc::{self, Output, Spec};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What it printed; nothing where there is no `lsof`.
 pub async fn lsof(args: &[&str]) -> String {
+    ask(args).await.stdout
+}
+
+/// [`lsof`] for a question that always has an answer: `None` when it could not look, or not at all
+/// of it.
+pub async fn lsof_whole(args: &[&str]) -> Option<String> {
+    let out = ask(args).await;
+    (!out.timed_out && !out.stdout.is_empty()).then_some(out.stdout)
+}
+
+async fn ask(args: &[&str]) -> Output {
     // Its folder may be missing on the PATH of a daemon that macOS started.
     let mac = "/usr/sbin/lsof";
     let program = if Path::new(mac).exists() { mac } else { "lsof" };
@@ -22,5 +33,5 @@ pub async fn lsof(args: &[&str]) -> String {
         timeout: TIMEOUT,
         ..Spec::default()
     });
-    out.await.stdout
+    out.await
 }
