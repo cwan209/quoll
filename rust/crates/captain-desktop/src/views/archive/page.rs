@@ -45,6 +45,7 @@ pub struct ArchivePage {
     focus: FocusHandle,
     /// How far the page is scrolled.
     scroll: ScrollHandle,
+    /// Read at least once: "no archived tasks" beside "could not be read" was untrue.
     loaded: bool,
     reading: Reading,
     rows: usize,
@@ -160,11 +161,13 @@ impl ArchivePage {
         cx.spawn(async move |this, cx| {
             let res = task.await;
             let _ = this.update(cx, |p, cx| {
-                p.loaded = true;
                 p.reading.on_its_way = false;
                 p.reading.rest = Some(Self::rest(cx));
                 match res {
-                    Ok(v) => p.state.set(entries(&parse(&v))),
+                    Ok(v) => {
+                        p.loaded = true;
+                        p.state.set(entries(&parse(&v)));
+                    }
                     Err(e) => {
                         p.state.notice = Some(failed(t!("读归档", "Loading archive"), &e));
                     }
@@ -463,6 +466,8 @@ impl Render for ArchivePage {
         });
         let empty = (self.loaded && list.is_empty()).then(|| {
             div()
+                .id("archive-empty")
+                .test_support()
                 .py_8()
                 .text_center()
                 .text_color(Tone::Muted.hsla(cx))

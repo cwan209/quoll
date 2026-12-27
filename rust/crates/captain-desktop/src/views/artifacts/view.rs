@@ -150,7 +150,7 @@ impl ArtifactsView {
             let _ = this.update(cx, |this, cx| {
                 match reply {
                     Ok(items) => this.set(outputs(items), cx),
-                    Err(e) => this.error = Some(crate::views::problem::reason(&e).into()),
+                    Err(e) => this.error = Some(crate::views::problem::sentence(&e).into()),
                 }
                 cx.notify();
             });
@@ -373,7 +373,15 @@ impl ArtifactsView {
     fn article(&self, cx: &Context<Self>) -> AnyElement {
         let error = self.error.clone().map(|e| library::note(e, cx));
         let Some(a) = self.shown() else {
-            return error.unwrap_or_else(|| library::note("", cx));
+            let what = if self.listed && self.items.is_empty() {
+                t!(
+                    "任务做出来的文件会出现在这里：文档、图片、网页。",
+                    "The files tasks make show here: documents, pictures, web pages."
+                )
+            } else {
+                ""
+            };
+            return error.unwrap_or_else(|| library::note(what, cx));
         };
         let open = open_of(a);
         let label = match &open {

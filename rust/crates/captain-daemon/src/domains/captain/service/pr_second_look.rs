@@ -27,8 +27,10 @@ use crate::domains::lessons::asking::{Asked, ask, json};
 use crate::domains::sources::pr_checks::sees_only;
 use crate::domains::text::clip;
 
-/// So many of the newest lines of the chat; a hold may be older than the order.
+/// So many of the newest lines of the chat are shown to it, and so many older ones of the person that name
+/// an open PR: "#64 等 Petra 定下来就可以进" was 11 minutes and more than 40 lines old (real Claude, 12/27).
 const LINES: usize = 40;
+const OLDER: usize = 15;
 const LONGEST: usize = 800;
 /// Quoll waits for the answer, which takes 2 to 6 s.
 const WITHIN: Duration = Duration::from_secs(25);
@@ -138,7 +140,19 @@ fn lines(items: &[CaptainMessage], cards: &[Ask]) -> Vec<Line> {
     }
     // Stable: a question stays before its answer.
     all.sort_by(|a, b| a.at.cmp(&b.at));
-    all.split_off(all.len().saturating_sub(LINES))
+    all
+}
+
+/// What the model gets to see of the `chat`.
+fn shown<'a>(chat: &'a [Line], prs: &[Open]) -> Vec<&'a Line> {
+    let known: BTreeSet<String> = prs.iter().map(|p| p.url.clone()).collect();
+    let about =
+        |l: &&Line| l.source.is_some() && prs.iter().any(|p| names(&l.text, &p.url, &known));
+    let (old, new) = chat.split_at(chat.len().saturating_sub(LINES));
+    let mut seen: Vec<&Line> = old.iter().rev().filter(about).take(OLDER).collect();
+    seen.reverse();
+    seen.extend(new);
+    seen
 }
 
 /// An open PR as the model sees it.
@@ -155,7 +169,7 @@ fn prompt(prs: &[Open], chat: &[Line]) -> String {
         let _ = writeln!(out, "- {} {title} (opened by {})", name_of(&p.url), p.by);
     }
     out.push_str("\n# The chat\n");
-    for l in chat {
+    for l in shown(chat, prs) {
         let who = if l.source.is_some() {
             "PERSON"
         } else {
@@ -186,19 +200,26 @@ fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
 
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
 /// Quoll opened the PR; another one they must have named, in these words or in the wait that they end:
-/// "#61 等 Ines 看过再合", "Ines 过了，送进去" (real Claude, 12/27).
+/// "#61 等 Ines 看过再合", "Ines 过了，送进去" (real Claude, 12/27). So must words from before `words`, those
+/// that Quoll goes by now: "都合了吧" was over once Quoll had merged what it was about. With them, when they
+/// were said, or when the wait ended.
 fn stands<'a>(
     chat: &'a [Line],
     v: &Verdict,
-    (url, own): (&str, bool),
+    (url, own, words): (&str, bool, &str),
     known: &BTreeSet<String>,
-) -> Option<&'a Line> {
+) -> Option<(&'a Line, &'a str)> {
     if v.say == Say::No {
         return None;
     }
     let (at, line) = quoted(chat, &v.quote)?;
     let asked = at.checked_sub(1).and_then(|i| chat.get(i));
     let asked = asked.filter(|q| q.source.is_none() && is_named(&q.text, url));
+    // A card names each of its PRs. A list of what is open names none: "都合了吧" under one is no word
+    // about a colleague's.
+    let click = line.source.as_ref().is_some_and(|s| s.starts_with("a_"));
+    let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
+    let asked = asked.filter(|q| click || alone(q));
     let named = names(&line.text, url, known) || asked.is_some();
     let mine = |l: &&Line| l.source.is_some() && is_plain_hold(&l.text, url);
     let since = chat[at..].iter().any(|l| mine(&l));
@@ -209,13 +230,24 @@ fn stands<'a>(
             .any(|l| mine(&l) && names(&l.text, url, known));
     // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
     let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
-    let set = chat.iter().rposition(wait);
-    let over = set.is_none_or(|w| {
-        let after = chat.get(w + 1..).unwrap_or_default();
-        quoted(after, &v.came).is_some()
-    });
-    let named = named || set.is_some_and(|w| names(&chat[w].text, url, known));
-    (!since && !before && over && (own || named)).then_some(line)
+    // One of long ago that names no PR was about another.
+    let recent = chat.len().saturating_sub(LINES);
+    let set = (0..chat.len())
+        .rev()
+        .find(|i| wait(&chat[*i]) && (*i >= recent || names(&chat[*i].text, url, known)));
+    let came = set.and_then(|w| Some(quoted(chat.get(w + 1..)?, &v.came)?.1));
+    let over = set.is_none() || came.is_some();
+    let in_wait = set.is_some_and(|w| names(&chat[w].text, url, known));
+    let now = |l: &Line| l.source.is_some() && bare(&l.text).contains(&bare(words));
+    let older = chat.iter().rposition(now).is_some_and(|n| at < n);
+    let enough = in_wait
+        || if older {
+            names(&line.text, url, known) || click && asked.is_some()
+        } else {
+            own || named
+        };
+    let when = came.map_or(line.at.as_str(), |c| c.at.as_str().max(&line.at));
+    (!since && !before && over && enough).then_some((line, when))
 }
 
 /// Whether "#5" in `text` may as well be the #5 of another repository.
@@ -280,10 +312,16 @@ impl Captain {
             v
         };
         let known: BTreeSet<String> = open.keys().cloned().collect();
-        let line = stands(&chat, &verdict, (&p.url, own.contains(&p.url)), &known);
+        let line = stands(
+            &chat,
+            &verdict,
+            (&p.url, own.contains(&p.url), &p.words),
+            &known,
+        );
         tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,
             came = verdict.came, stands = line.is_some(), "a model read the words for a merge");
-        let Some((line, id)) = line.and_then(|l| Some((l, l.source.clone()?))) else {
+        let Some((line, when, id)) = line.and_then(|(l, at)| Some((l, at, l.source.clone()?)))
+        else {
             return Ok(None);
         };
         let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
@@ -294,7 +332,9 @@ impl Captain {
         let at = ms_from_iso(&line.at).unwrap_or_default();
         // One that waits for the checks was kept, and is as good as on the first day.
         let waits = self.merge_green.source_of_url(&p.url, now).as_ref() == Some(&id);
-        if now - at > FRESH_MS && !waits {
+        // "#64 等 Petra" of this morning is as good as her yes of now.
+        let newest = ms_from_iso(when).unwrap_or_default();
+        if now - newest > FRESH_MS && !waits {
             return Ok(None);
         }
         let titles = self.with_task_titles(&open)?;

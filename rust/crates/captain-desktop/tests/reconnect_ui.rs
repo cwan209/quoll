@@ -117,6 +117,36 @@ fn a_run_that_ends_stays_on_screen_until_its_replay_is_read(cx: &mut TestAppCont
     assert!(after.contains("snapshots 1 (last 15 B)"), "{after}");
 }
 
+/// Beside "could not be read" stood "no archived tasks" and "no connectors yet" (12/27).
+#[gpui_kit::test]
+fn a_list_that_could_not_be_read_is_not_called_empty(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    answer(&app, cx, down);
+    let pages = [
+        (Route::Archive, "archive-empty"),
+        (Route::Connectors, "no-connectors"),
+    ];
+    for (page, _) in pages.clone() {
+        app.go(cx, page);
+    }
+    for (page, empty) in pages.clone() {
+        app.go(cx, page);
+        app.window(cx, |w, _| assert!(w.try_find(empty).is_none(), "{empty}"));
+    }
+    restart(&app, cx, |method, _| {
+        Ok(match method {
+            "connector.list" => json!({"items": []}),
+            "task.tree" => json!({"nodes": [], "deps": []}),
+            _ => json!({}),
+        })
+    });
+    for (page, empty) in pages {
+        app.go(cx, page);
+        support::wait(cx, 3500);
+        app.window(cx, |w, _| assert!(w.try_find(empty).is_some(), "{empty}"));
+    }
+}
+
 /// Every page opened while the daemon is away makes its reads again once it is back. What a page
 /// asks is taken from its first try, so a read added later is covered too.
 #[gpui_kit::test]

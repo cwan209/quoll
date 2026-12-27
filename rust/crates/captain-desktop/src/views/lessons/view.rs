@@ -129,7 +129,7 @@ impl LessonsView {
                     cx.notify();
                 }
                 Err(e) => {
-                    this.error = Some(crate::views::problem::reason(&e).into());
+                    this.error = Some(crate::views::problem::sentence(&e).into());
                     cx.notify();
                 }
             });
