@@ -85,6 +85,10 @@ impl Green {
         self.0.get(&address_of(key)?).map(|k| k.source)
     }
 
+    pub(super) fn source_of_url(&self, url: &str, now_ms: i64) -> Option<String> {
+        self.kept(url, now_ms).map(|k| k.source)
+    }
+
     /// Whether an order for the PR `key` waits.
     pub(super) fn keeps(&self, key: &str, now_ms: i64) -> bool {
         address_of(key).is_some_and(|url| self.kept(&url, now_ms).is_some())

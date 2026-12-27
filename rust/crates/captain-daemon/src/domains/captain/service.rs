@@ -44,6 +44,7 @@ pub(super) mod pr_list;
 mod pr_mended;
 mod pr_promised;
 mod pr_read;
+mod pr_second_look;
 pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
 mod pr_theirs;
@@ -163,6 +164,7 @@ pub struct Captain {
     merge_promises: pr_promised::Promises,
     merge_green: pr_green::Green,
     remarks_shown: pr_mended::Shown,
+    looked: pr_second_look::Looked,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
     unrecorded: unrecorded::Rows,
@@ -249,6 +251,7 @@ impl Captain {
             merge_promises,
             merge_green,
             remarks_shown: pr_mended::Shown::default(),
+            looked: pr_second_look::Looked::default(),
             untold,
             unrecorded,
             pr_orders,

@@ -1,0 +1,361 @@
+//! What the patterns of `pr_words` do not know, a small model reads (Luke 12/27, on a card: "句式认不出时，
+//! 小模型复核"). In seven days with real Claude about half of all orders in new words cost a card,
+//! however many words were added. It sees the open PRs and the chat, and says which ones the person
+//! ordered. It only ever turns a "no" into a yes, and only where [`stands`] finds the person's own
+//! words for it: an outright "not yet" is no matter for a model.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use captain_core::{Ask, CaptainMessage};
+use captain_protocol::{CaptainError, ErrorCode};
+use serde::Deserialize;
+
+use super::Captain;
+use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
+use super::pr_green::since;
+use super::pr_mended::wish;
+use super::pr_told::told_rows;
+use crate::clock::ms_from_iso;
+use crate::domains::captain::pr_words::{
+    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve,
+};
+use crate::domains::git::ship::pr_buttons::repo_of;
+use crate::domains::lessons::asking::{Asked, ask, json};
+use crate::domains::sources::pr_checks::sees_only;
+use crate::domains::text::clip;
+
+/// So many of the newest lines of the chat; a hold may be older than the order.
+const LINES: usize = 40;
+const LONGEST: usize = 800;
+/// Quoll waits for the answer, which takes 2 to 6 s.
+const WITHIN: Duration = Duration::from_secs(25);
+const MAX_COST_USD: f64 = 0.1;
+/// Shorter words are a yes only as the whole message: "要" is in half of all sentences.
+const SHORT: usize = 4;
+
+const SYSTEM: &str = "You check whether a person ordered a merge. You answer with JSON only.";
+/// On 419 made-up chats (12/27), 65 of them written after the prompt: haiku read 8 as an order that were
+/// none, this one 0, and it missed 3 that were. It takes the same 4 s and costs a cent.
+const MODEL: &str = "sonnet";
+/// Measure a change of it: `judge_eval.py` in the project's files, `merge-words/model`.
+const RULES: &str = include_str!("pr_second_look.md");
+
+/// One line of the chat, or a card with its answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Line {
+    /// The message or the card; `None` where Quoll speaks.
+    source: Option<String>,
+    at: String,
+    text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Say {
+    Merge,
+    AfterChecks,
+    No,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Verdict {
+    pr: String,
+    say: Say,
+    #[serde(default)]
+    quote: String,
+    #[serde(default)]
+    why: String,
+}
+
+#[derive(Deserialize)]
+struct Read {
+    prs: Vec<Verdict>,
+}
+
+/// The last answer, and the person's words it was for: five PRs of one sentence are one question, and
+/// asking again until the answer is yes gets nowhere.
+#[derive(Debug, Default)]
+pub(super) struct Looked(Mutex<Option<(String, Vec<Verdict>)>>);
+
+impl Looked {
+    fn at(&self, words: &str, name: &str) -> Option<Verdict> {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (_, all) = kept.as_ref().filter(|(w, _)| w == words)?;
+        all.iter().find(|v| v.pr == name).cloned()
+    }
+
+    fn keep(&self, words: String, all: Vec<Verdict>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words, all));
+    }
+}
+
+fn bare(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+/// `acme/site#41`.
+fn name_of(url: &str) -> String {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    format!("{}#{number}", repo_of(url).unwrap_or_default())
+}
+
+/// What the person and Quoll said, oldest first. The row of a click has only a piece of its question:
+/// the card is there instead.
+fn lines(items: &[CaptainMessage], cards: &[Ask]) -> Vec<Line> {
+    let rows = told_rows(items, items.len()).into_iter();
+    let rows = rows.filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
+    let mut all: Vec<Line> = rows
+        .map(|m| Line {
+            source: spoken(m, items).then(|| m.id.clone()),
+            at: m.created_at.clone(),
+            text: m.body.clone(),
+        })
+        .collect();
+    let first = all.first().map_or(String::new(), |l| l.at.clone());
+    for a in cards
+        .iter()
+        .filter(|a| a.closed_by.as_deref() == Some("user"))
+    {
+        let (Some(answer), Some(at)) = (&a.answer, &a.answered_at) else {
+            continue;
+        };
+        if *at < first {
+            continue;
+        }
+        for (source, text) in [(None, &a.body), (Some(a.id.clone()), answer)] {
+            all.push(Line {
+                source,
+                at: at.clone(),
+                text: text.clone(),
+            });
+        }
+    }
+    // Stable: a question stays before its answer.
+    all.sort_by(|a, b| a.at.cmp(&b.at));
+    all.split_off(all.len().saturating_sub(LINES))
+}
+
+/// An open PR as the model sees it.
+struct Open {
+    url: String,
+    title: String,
+    by: String,
+}
+
+fn prompt(prs: &[Open], chat: &[Line]) -> String {
+    let mut out = format!("{RULES}\n# Open PRs\n");
+    for p in prs {
+        let title = p.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let _ = writeln!(out, "- {} {title} (opened by {})", name_of(&p.url), p.by);
+    }
+    out.push_str("\n# The chat\n");
+    for l in chat {
+        let who = if l.source.is_some() {
+            "PERSON"
+        } else {
+            "QUOLL"
+        };
+        // A new line that begins with "PERSON:" is none of theirs.
+        let text = clip(l.text.trim(), LONGEST).replace('\n', "\n  ");
+        let _ = writeln!(out, "{who}: {text}");
+    }
+    out
+}
+
+/// The line of the person that has `quote`, the newest one.
+fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
+    let quote = bare(quote);
+    if quote.is_empty() {
+        return None;
+    }
+    let mine = || (chat.iter().enumerate().rev()).filter(|(_, l)| l.source.is_some());
+    let whole = mine().find(|(_, l)| bare(&l.text) == quote);
+    let long = quote.chars().count() >= SHORT;
+    whole.or_else(|| {
+        mine()
+            .filter(|_| long)
+            .find(|(_, l)| bare(&l.text).contains(&quote))
+    })
+}
+
+/// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
+/// Quoll opened the PR; another one they must have named.
+fn stands<'a>(
+    chat: &'a [Line],
+    v: &Verdict,
+    (url, own): (&str, bool),
+    known: &BTreeSet<String>,
+) -> Option<&'a Line> {
+    if v.say == Say::No {
+        return None;
+    }
+    let (at, line) = quoted(chat, &v.quote)?;
+    let asked = at.checked_sub(1).and_then(|i| chat.get(i));
+    let asked = asked.filter(|q| q.source.is_none() && is_named(&q.text, url));
+    let named = names(&line.text, url, known) || asked.is_some();
+    let mine = |l: &&Line| l.source.is_some() && is_plain_hold(&l.text, url);
+    let since = chat[at..].iter().any(|l| mine(&l));
+    // "#41 先别合" goes on until they name #41 again.
+    let before = !named
+        && chat[..at]
+            .iter()
+            .any(|l| mine(&l) && names(&l.text, url, known));
+    (!since && !before && (own || named)).then_some(line)
+}
+
+/// Whether "#5" in `text` may as well be the #5 of another repository.
+fn has_twin(text: &str, url: &str, open: &[&str]) -> bool {
+    let number = |u: &str| u.rsplit('/').next().map(str::to_owned);
+    let repo = repo_of(url).and_then(|r| r.rsplit('/').next());
+    let says_where = repo.is_some_and(|r| text.contains(r));
+    !says_where && open.iter().any(|o| *o != url && number(o) == number(url))
+}
+
+impl Captain {
+    /// The order for `p` in the person's words, as a small model reads them; `no` when it finds none, or
+    /// gives no answer.
+    pub(super) async fn second_look(
+        &self,
+        p: &PrOrder,
+        no: CaptainError,
+    ) -> Result<Given, CaptainError> {
+        let refused = no.body.code == ErrorCode::Forbidden;
+        if p.action != Action::Merge || !refused || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
+            return Err(no);
+        }
+        match self.read_anew(p).await {
+            Ok(Some(given)) => Ok(given),
+            Ok(None) => Err(no),
+            Err(e) => {
+                tracing::warn!(url = p.url, error = %e, "no model read the words for a merge");
+                Err(no)
+            }
+        }
+    }
+
+    async fn read_anew(&self, p: &PrOrder) -> Result<Option<Given>, CaptainError> {
+        let (items, cards) = self.store.query(since)?;
+        let chat = lines(&items, &cards);
+        let words = bare(&p.words);
+        let theirs = |l: &Line| l.source.is_some() && bare(&l.text).contains(&words);
+        if words.is_empty() || !chat.iter().any(theirs) {
+            return Ok(None);
+        }
+        // As in `judged`: elsewhere the name of a repository does not say whose it is.
+        if !self.store.query(|c| sees_only(c, &p.url))? && !self.works_in(&p.url)? {
+            return Ok(None);
+        }
+        let own: BTreeSet<String> = self.own_prs()?.into_iter().collect();
+        let said: Vec<&str> = (chat.iter().filter(|l| l.source.is_some()))
+            .map(|l| l.at.as_str())
+            .collect();
+        let (key, name) = (said.join(" "), name_of(&p.url));
+        let (open, prs) = self.open_now(&p.url, &own).await?;
+        let kept = self.looked.at(&key, &name);
+        let verdict = if let Some(v) = kept {
+            v
+        } else {
+            let all = self.asked(prompt(&prs, &chat)).await?;
+            self.looked.keep(key.clone(), all);
+            let Some(v) = self.looked.at(&key, &name) else {
+                return Ok(None);
+            };
+            v
+        };
+        let known: BTreeSet<String> = open.keys().cloned().collect();
+        let line = stands(&chat, &verdict, (&p.url, own.contains(&p.url)), &known);
+        tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,
+            stands = line.is_some(), "a model read the words for a merge");
+        let Some((line, id)) = line.and_then(|l| Some((l, l.source.clone()?))) else {
+            return Ok(None);
+        };
+        let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
+        if is_used(&items, p, &id) || has_twin(&line.text, &p.url, &others) {
+            return Ok(None);
+        }
+        let now = self.rt.clock.now_ms();
+        let at = ms_from_iso(&line.at).unwrap_or_default();
+        // One that waits for the checks was kept, and is as good as on the first day.
+        let waits = self.merge_green.source_of_url(&p.url, now).as_ref() == Some(&id);
+        if now - at > FRESH_MS && !waits {
+            return Ok(None);
+        }
+        let titles = self.with_task_titles(&open)?;
+        let card = cards.iter().find(|a| a.id == id);
+        Ok(Some(Given {
+            wish: wish(&items, &id, &p.url, (&open, &titles)),
+            solves: says_to_solve(&line.text) || card.is_some_and(|a| promises_to_solve(&a.body)),
+            condition: (verdict.say == Say::AfterChecks).then(|| line.text.clone()),
+            source: id,
+            at,
+        }))
+    }
+
+    /// What is open where the PR at `url` is, with their titles, and those of Quoll elsewhere.
+    async fn open_now(
+        &self,
+        url: &str,
+        own: &BTreeSet<String>,
+    ) -> Result<(BTreeMap<String, String>, Vec<Open>), CaptainError> {
+        #[derive(Deserialize)]
+        struct Row {
+            url: String,
+            #[serde(default)]
+            title: String,
+            author: Option<Author>,
+        }
+        #[derive(Deserialize)]
+        struct Author {
+            login: String,
+        }
+        let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
+        let args = ["pr", "list", "--repo", repo, "--state", "open"];
+        let more = ["--json", "url,title,author", "--limit", "60"];
+        let out = gh(&[&args[..], &more].concat()).await?;
+        let rows: Vec<Row> = serde_json::from_str(&out.stdout).map_err(|_| {
+            CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read")
+        })?;
+        let open: BTreeMap<String, String> =
+            (rows.iter().map(|r| (r.url.clone(), r.title.clone()))).collect();
+        let titles = self.with_task_titles(&open)?;
+        let by = |u: &String| {
+            let row = rows.iter().find(|r| r.url == *u);
+            let login = row.and_then(|r| r.author.as_ref()).map(|a| a.login.clone());
+            match login {
+                _ if own.contains(u) => "Quoll".to_owned(),
+                Some(login) => login,
+                None => "somebody else".to_owned(),
+            }
+        };
+        let prs = titles.iter().map(|(u, title)| Open {
+            url: u.clone(),
+            title: title.replace('\n', " / "),
+            by: by(u),
+        });
+        let prs = prs.collect();
+        Ok((open, prs))
+    }
+
+    async fn asked(&self, prompt: String) -> Result<Vec<Verdict>, CaptainError> {
+        let failed = |why: &str| CaptainError::new(ErrorCode::Internal, why);
+        let asked = Asked {
+            system: SYSTEM,
+            prompt,
+            model: (self.rt.config.var("CAPTAIN_MERGE_READER_MODEL")).unwrap_or(MODEL),
+            max_cost_usd: MAX_COST_USD,
+            within: WITHIN,
+        };
+        let answer = Box::pin(ask(&self.rt, asked)).await;
+        let answer = answer.map_err(|no| failed(&no.why))?;
+        let read: Read = serde_json::from_str(json(&answer.text))
+            .map_err(|_| failed("its answer cannot be read"))?;
+        Ok(read.prs)
+    }
+}
+
+#[cfg(test)]
+#[path = "pr_second_look_tests.rs"]
+mod tests;

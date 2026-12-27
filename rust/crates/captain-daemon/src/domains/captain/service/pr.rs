@@ -138,7 +138,7 @@ pub(super) fn row_of(card: &str) -> String {
 }
 
 /// Whether `p` was carried out before for the message or card `id`.
-fn is_used(items: &[CaptainMessage], p: &PrOrder, id: &str) -> bool {
+pub(super) fn is_used(items: &[CaptainMessage], p: &PrOrder, id: &str) -> bool {
     let row = format!("{DONE}{} {} {id}", p.action.name(), p.url);
     items
         .iter()
@@ -466,13 +466,9 @@ impl Captain {
         }
         let begun = self.pr_orders.lock().await;
         // An order given now goes first: those words are newer.
-        let (given, standing) = match self.ordered(p).await {
-            Ok(given) => (given, None),
-            Err(no) => match (self.kept_green(p)?, self.standing_order(p)?) {
-                (Some(given), _) => (given, None),
-                (None, Some(s)) => (s.given(), Some(s)),
-                (None, None) => return Err(no),
-            },
+        let (given, standing) = match self.known_order(p).await {
+            Ok(found) => found,
+            Err(no) => (self.second_look(p, no).await?, None),
         };
         let source = given.source.as_str();
         let seen = look(&p.url).await?;
@@ -553,6 +549,18 @@ impl Captain {
         Ok(json!({ "url": url, "action": action, "said": said, "source": source }))
     }
 
+    /// The order for `p` that the patterns know, or one that was kept.
+    async fn known_order(&self, p: &PrOrder) -> Result<(Given, Option<Standing>), CaptainError> {
+        match self.ordered(p).await {
+            Ok(given) => Ok((given, None)),
+            Err(no) => match (self.kept_green(p)?, self.standing_order(p)?) {
+                (Some(given), _) => Ok((given, None)),
+                (None, Some(s)) => Ok((s.given(), Some(s))),
+                (None, None) => Err(no),
+            },
+        }
+    }
+
     /// The promise to merge it once it is done (`pr_promised.rs`).
     pub(super) fn standing_order(&self, p: &PrOrder) -> Result<Option<Standing>, CaptainError> {
         if p.action != Action::Merge {
@@ -573,7 +581,7 @@ impl Captain {
     }
 
     /// The PRs the daemon opened for tasks.
-    fn own_prs(&self) -> Result<Vec<String>, CaptainError> {
+    pub(super) fn own_prs(&self) -> Result<Vec<String>, CaptainError> {
         let prs = self.store.query(|c| {
             c.artifact_list(&ArtifactListParams {
                 kind: Some("pr".into()),
@@ -587,7 +595,7 @@ impl Captain {
     /// The titles of the `open` PRs, each with the one of its task, which is what the person sees all
     /// day ("网站合了吧" for "重做网站首页", whose PR has an English title). With those of Quoll's open
     /// PRs in other repositories: a word that is in two of them names neither.
-    fn with_task_titles(
+    pub(super) fn with_task_titles(
         &self,
         open: &BTreeMap<String, String>,
     ) -> Result<BTreeMap<String, String>, CaptainError> {
@@ -628,7 +636,7 @@ impl Captain {
     }
 
     /// Whether the daemon opened a PR in the repository of the one at `url`.
-    fn works_in(&self, url: &str) -> Result<bool, CaptainError> {
+    pub(super) fn works_in(&self, url: &str) -> Result<bool, CaptainError> {
         let own = self.own_prs()?;
         Ok(repo_of(url).is_some_and(|r| own.iter().any(|u| repo_of(u) == Some(r))))
     }

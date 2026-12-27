@@ -250,6 +250,7 @@ function pr(
         number: p.number,
         url: url(p.number),
         title: p.title,
+        author: { login: p.author ?? state.viewer },
         state: p.state,
         headRefName: p.headRef,
         headRefOid: p.headSha,
