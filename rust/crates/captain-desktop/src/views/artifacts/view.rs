@@ -2,12 +2,13 @@
 //! one on the right with its text when it is a file. Its button opens it where it lives: a PR or a
 //! hosted report in the browser, a file in the person's editor.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, Entity, ScrollHandle, SharedString, Subscription,
+    AnyElement, AnyView, App, Entity, ScrollHandle, SharedString, Subscription, Task,
     TestSupportExt as _, Window,
 };
 use serde_json::json;
@@ -26,6 +27,7 @@ use crate::views::library::article::Text;
 use crate::views::library::keys::{Rows, keys};
 use crate::views::library::view::{self as library, Line};
 use crate::views::library::{self as shelves, Shelf};
+use crate::views::reader::file::stamp;
 use crate::views::reader::text::prepare;
 use crate::{t, tf};
 use captain_client::CallOptions;
@@ -49,10 +51,14 @@ pub struct ArtifactsView {
     items: Vec<Artifact>,
     /// Of the tasks the store leaves out: what one made stays here when it is archived.
     archived: Titles,
+    /// The tasks whose titles were asked for: a name that is nowhere is not asked for again.
+    asked: HashSet<String>,
     listed: bool,
     /// The one on the right, by id.
     open: Option<String>,
     body: Body,
+    /// The file `body` was read from.
+    at: find::At,
     /// Its file is only on a branch: nothing on this Mac to open.
     on_branch: bool,
     error: Option<SharedString>,
@@ -61,9 +67,13 @@ pub struct ArtifactsView {
     /// The store's artifact event count when the list was last read.
     seen: u64,
     _subs: Vec<Subscription>,
+    _watch: Task<()>,
 }
 
 type Titles = HashMap<String, String>;
+
+/// Between two looks at the open file: nothing says that an agent wrote it again.
+const EVERY: Duration = Duration::from_secs(2);
 
 fn task_title<'a>(a: &Artifact, data: &'a Data, archived: &'a Titles) -> &'a str {
     let live = data.node(&a.task_id).map(|n| &n.title);
@@ -85,28 +95,45 @@ impl ArtifactsView {
                     this.seen = n;
                     Self::load(cx);
                 }
+                // A task archived meanwhile takes its name along.
+                this.name_archived(cx);
             }),
             library::on_typing(&search, &scroll, cx),
-            cx.subscribe(&nav::navigator(cx), |this, _, _: &nav::Moved, cx| {
+            cx.subscribe(&nav::navigator(cx), |this, _, nav::Moved(to), cx| {
                 if this.not_opened.take().is_some() {
                     cx.notify();
                 }
+                if *to == Route::Artifacts {
+                    this.look(cx).detach();
+                }
             }),
         ];
+        let watch = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(EVERY).await;
+                let Ok(look) = this.update(cx, |this: &mut Self, cx| this.look(cx)) else {
+                    return;
+                };
+                look.await;
+            }
+        });
         Self::load(cx);
         Self {
             search,
             scroll,
             items: Vec::new(),
             archived: Titles::new(),
+            asked: HashSet::new(),
             listed: false,
             open: None,
             body: Body::Reading,
+            at: None,
             on_branch: false,
             error: None,
             not_opened: None,
             seen: store.read(cx).data().artifact_news(),
             _subs: subs,
+            _watch: watch,
         }
     }
 
@@ -136,19 +163,45 @@ impl ArtifactsView {
         // The open one stays, and what is being read with it, unless it changed or went away.
         if self.shown().is_none() {
             self.open = self.items.first().map(|a| a.id.clone());
+            self.at = None;
+            self.body = Body::Reading;
         }
         if self.shown() != was.as_ref() {
             self.read(cx);
         }
-        let store = nav::store(cx);
-        let data = store.read(cx).data();
-        let unnamed = |a: &Artifact| task_title(a, data, &self.archived).is_empty();
-        if self.items.iter().any(unnamed) {
-            Self::name_archived(cx);
-        }
+        self.name_archived(cx);
     }
 
-    fn name_archived(cx: &mut Context<Self>) {
+    /// Reads the open file again when it changed or went away since. Only while it is on screen.
+    fn look(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let here = *nav::navigator(cx).read(cx).current() == Route::Artifacts;
+        let Some((path, was)) = self.at.clone().filter(|_| here) else {
+            return Task::ready(());
+        };
+        cx.spawn(async move |this, cx| {
+            let file = path.clone();
+            let now = cx.background_spawn(async move { stamp(&file) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // Another one was opened meanwhile, or this one read.
+                let same = this.at.as_ref().is_some_and(|at| *at == (path, was));
+                if same && now != was {
+                    this.read(cx);
+                }
+            });
+        })
+    }
+
+    fn name_archived(&mut self, cx: &mut Context<Self>) {
+        let store = nav::store(cx);
+        let data = store.read(cx).data();
+        let unnamed = self.items.iter().filter(|a| {
+            task_title(a, data, &self.archived).is_empty() && !self.asked.contains(&a.task_id)
+        });
+        let unnamed: Vec<String> = unnamed.map(|a| a.task_id.clone()).collect();
+        if unnamed.is_empty() {
+            return;
+        }
+        self.asked.extend(unnamed);
         let params = json!({"depth": 32, "includeArchived": true, "maxText": 0});
         let store = nav::store(cx).read(cx);
         let tree = store.call("task.tree", &params, &CallOptions::default(), cx);
@@ -174,6 +227,9 @@ impl ArtifactsView {
         if self.open.as_ref() != Some(&id) {
             self.open = Some(id);
             self.not_opened = None;
+            self.at = None;
+            self.on_branch = false;
+            self.body = Body::Reading;
         }
         // Again on a second click too: the file may have changed.
         self.read(cx);
@@ -185,7 +241,7 @@ impl ArtifactsView {
             return;
         };
         let (id, open) = (a.id.clone(), open_of(a));
-        self.on_branch = false;
+        let was = self.at.take();
         self.body = match open {
             Open::Url(_) => Body::Note(t!(
                 "它在网上，点右上角打开。",
@@ -196,10 +252,14 @@ impl ArtifactsView {
             Open::File(made) => {
                 let read = find::read(&made, cx);
                 cx.spawn(async move |this, cx| {
-                    let got = read.await;
+                    let (got, at) = read.await;
                     let _ = this.update(cx, |this, cx| {
                         // Another one was opened meanwhile.
                         if this.open.as_ref() == Some(&id) {
+                            // Away for a change of branch, it may come back.
+                            let gone = got == Preview::Missing;
+                            let away = was.filter(|_| gone).map(|(path, _)| (path, None));
+                            this.at = at.or(away);
                             this.on_branch = matches!(got, Preview::OnBranch(_));
                             this.body = match got {
                                 Preview::OnBranch(Some((md, dir))) => {
@@ -217,6 +277,10 @@ impl ArtifactsView {
                                 Preview::Empty => {
                                     Body::Note(t!("文件是空的。", "The file is empty."))
                                 }
+                                Preview::TooLong => Body::Note(t!(
+                                    "文件超过 256 KB，点右上角打开。",
+                                    "The file is over 256 KB; open it at the top right."
+                                )),
                                 Preview::Missing => Body::Note(t!(
                                     "文件已经不在了。",
                                     "The file is no longer there."
@@ -227,9 +291,11 @@ impl ArtifactsView {
                     });
                 })
                 .detach();
-                Body::Reading
+                // What it was stays until it is read, or it would go away for a moment.
+                return;
             }
         };
+        self.on_branch = false;
     }
 
     fn go_to(&mut self, open: &Open, cx: &mut Context<Self>) {

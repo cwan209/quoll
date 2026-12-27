@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use super::table;
 use crate::ui::pictures::is_svg;
 use crate::views::reader::file::picture;
 use crate::views::reader::text::prepare;
@@ -24,6 +25,8 @@ pub enum Preview {
     Elsewhere,
     Missing,
     Empty,
+    /// Over [`MOST`].
+    TooLong,
 }
 
 /// Reads the file at `path`. Call it off the main thread.
@@ -36,8 +39,11 @@ pub fn read(path: &Path) -> Preview {
         return Preview::Text(picture, None);
     }
     // A pipe or a device could be read for ever.
-    if !meta.is_file() || meta.len() > MOST {
+    if !meta.is_file() {
         return Preview::Elsewhere;
+    }
+    if meta.len() > MOST {
+        return Preview::TooLong;
     }
     let mut bytes = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(MOST).read_to_end(&mut bytes));
@@ -80,6 +86,14 @@ pub(super) fn as_markdown(path: &Path, text: &str) -> String {
     if matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown") {
         return prepare(text).text;
     }
+    let separator = match ext.to_ascii_lowercase().as_str() {
+        "csv" => Some(','),
+        "tsv" => Some('\t'),
+        _ => None,
+    };
+    if let Some(table) = separator.and_then(|s| table::markdown(text, s)) {
+        return table;
+    }
     // A fence longer than any in the text, or the block would end there.
     let ticks = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(ticks.max(2) + 1);
@@ -116,7 +130,7 @@ mod tests {
         );
         assert_eq!(file("none.csv", b""), Preview::Empty);
         let long = vec![b'x'; usize::try_from(MOST).unwrap() + 1];
-        assert_eq!(file("long.txt", &long), Preview::Elsewhere);
+        assert_eq!(file("long.txt", &long), Preview::TooLong);
         assert_eq!(read(dir.path()), Preview::Elsewhere);
         assert_eq!(read(&dir.path().join("gone.md")), Preview::Missing);
     }
