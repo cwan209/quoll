@@ -172,3 +172,37 @@ async fn work_comes_back_into_a_worktree_whose_making_was_cut_off() {
     assert_eq!(read(".env"), "KEY=1\n");
     assert!(!f.wt.has_saved(&t.id).await.unwrap());
 }
+
+/// Exploratory test, round 175 (12/27): the person has checked out one folder of a large
+/// repository, the agent wrote in another one, and the task could not be archived.
+#[tokio::test]
+async fn work_outside_the_checked_out_folders_is_kept_too() {
+    let f = fx();
+    let (t, w) = task(&f).await;
+    let p = Path::new(&w.path);
+    for file in ["web/a.txt", "api/a.txt", "api/b.txt"] {
+        std::fs::create_dir_all(p.join(file).parent().unwrap()).unwrap();
+        commit_file(p, file, "old\n");
+    }
+    let only_web = ["sparse-checkout", "set", "--cone", "web"];
+    sh_git(p, &only_web);
+    // A worktree made again takes these over from the checkout it is made from.
+    sh_git(&f.tmp.path().join("ws"), &only_web);
+    assert!(!p.join("api").exists());
+    std::fs::create_dir(p.join("api")).unwrap();
+    std::fs::write(p.join("api/a.txt"), "changed\n").unwrap();
+    std::fs::write(p.join("api/new.txt"), "new\n").unwrap();
+    std::fs::write(p.join("web/new.txt"), "new\n").unwrap();
+
+    archive(&f, &t).await;
+    assert!(!p.exists());
+    assert!(f.wt.ensure(&t.id).await.unwrap().created);
+    let mut dirty = f.wt.dirty_files(p).await.unwrap();
+    dirty.sort();
+    assert_eq!(dirty, ["api/a.txt", "api/new.txt", "web/new.txt"]);
+    assert_eq!(
+        std::fs::read_to_string(p.join("api/a.txt")).unwrap(),
+        "changed\n"
+    );
+    assert!(!p.join("api/b.txt").exists(), "still not checked out");
+}

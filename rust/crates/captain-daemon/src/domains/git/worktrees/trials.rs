@@ -588,7 +588,7 @@ impl Worktrees {
     /// two variants that differed only in untracked files compared as identical). Plumbing, not
     /// `git commit`: the person's hooks must not run on a variant. `true` when it committed.
     pub async fn commit_leftovers(&self, dir: &Path) -> Result<bool, CaptainError> {
-        self.g(dir, &["add", "-A"]).await?;
+        self.g(dir, &["add", "--sparse", "-A"]).await?;
         let junk = self
             .g(dir, &["diff", "--cached", "--name-only"])
             .await?

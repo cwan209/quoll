@@ -224,7 +224,9 @@ impl Worktrees {
             Ok(Box::pin(git_ok(dir, &all, &opts)).await?)
         };
 
-        git(&["add", "-u"]).await?;
+        // `--sparse`: in a checkout of part of a repository, git leaves out what the agent wrote
+        // outside that part, or refuses it, and the task could not be archived.
+        git(&["add", "--sparse", "-u"]).await?;
         let others = git(&["ls-files", "-z", "--others", "--exclude-standard"]).await?;
         let new: Vec<&str> = others
             .split('\0')
@@ -236,7 +238,7 @@ impl Worktrees {
             return Ok(Snapshot::Unsaveable);
         }
         for chunk in new.chunks(200) {
-            let mut args = vec!["add", "--"];
+            let mut args = vec!["add", "--sparse", "--"];
             args.extend(chunk);
             git(&args).await?;
         }
@@ -330,7 +332,8 @@ impl Worktrees {
         let mut raw_bytes = self.no_filters(dir).await;
         raw_bytes.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
         for args in [
-            &["read-tree", "-m", "-u", "HEAD", sha][..],
+            // Files outside the checked-out part come back too: git would skip them and say nothing.
+            &["read-tree", "--no-sparse-checkout", "-m", "-u", "HEAD", sha][..],
             // Uncommitted again, not staged.
             &["reset", "-q"],
         ] {
