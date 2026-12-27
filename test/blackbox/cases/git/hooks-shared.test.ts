@@ -1,5 +1,6 @@
 // Exploratory test, 12/27: `pre-commit install` in a task's worktree writes a hook for the whole
 // repository that starts that worktree's Python.
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Task } from '@captain/protocol';
@@ -36,10 +37,15 @@ describe.skipIf(!realDaemonAvailable())('hooks of the repository', { timeout: 12
     expect(existsSync(worktree)).toBe(true);
     for (const name of ['pre-commit', 'commit-msg'])
       script(join(hooks, name), `exec '${worktree}/.venv/bin/python' -m pre_commit`);
+    // A test that runs inside a git hook has GIT_DIR set, so its `git init --bare` does this.
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: w.repo, encoding: 'utf8' });
+    git('config', 'core.bare', 'true');
+    expect(() => git('status')).toThrow();
 
     await w.cap`task archive ${task.id}`;
     expect(existsSync(worktree)).toBe(false);
     expect(existsSync(join(hooks, 'pre-commit'))).toBe(false);
     expect(readFileSync(join(hooks, 'commit-msg'), 'utf8')).toBe(theirs);
+    expect(git('status', '--short')).toBe('');
   });
 });
