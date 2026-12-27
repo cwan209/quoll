@@ -1,6 +1,7 @@
 // Invariants every black-box and chaos run must end with (docs/TECH_DESIGN.md §17.5). Checked only
 // through the capi CLI and the fake agents' own logs: the test never opens the database.
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import {
   canTransition,
   isLive,
@@ -154,8 +155,18 @@ function isState(v: unknown): v is RunState {
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  return !isThread(pid);
+}
+
+/** Linux gives the number of a process that is gone to a thread of another one, and a signal finds
+ * that too: a run that had ended long before was called an orphan (12/27). */
+function isThread(pid: number): boolean {
+  try {
+    return !readFileSync(`/proc/${pid}/status`, 'utf8').includes(`\nTgid:\t${pid}\n`);
+  } catch {
+    return false; // macOS has no /proc, and its thread ids are not process ids
   }
 }

@@ -10,7 +10,8 @@ export interface Node extends Task {
   ready: boolean;
 }
 
-export async function until(what: string, fn: () => Promise<boolean>, ms = 30_000): Promise<void> {
+/** An agent's start, its check and a merge take 5 s alone and over 20 s beside five other worlds. */
+export async function until(what: string, fn: () => Promise<boolean>, ms = 60_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await fn())) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);

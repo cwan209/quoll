@@ -59,7 +59,7 @@ async function stacked() {
     env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1', CAPTAIN_SCHEDULER: '1' },
   });
   const make = async (title: string, ...more: string[]) => {
-    const args = ['task', 'new', title, '--phase', 'approved', '--brief', 'go'];
+    const args = ['task', 'new', title, '--phase', 'draft', '--brief', 'go'];
     const out = await w.capArgv([...args, '--acceptance', 'ok', '--yes', '--json', ...more]);
     return (JSON.parse(out.stdout) as { data: { task: Task } }).data.task;
   };
@@ -69,7 +69,11 @@ async function stacked() {
   await w.capJson`task block ${low.id} ${up.id}`;
   await w.capJson`task block ${up.id} ${then.id} --until-merged`;
   await w.capJson`source add gh-mine --kind github-pr`;
-  await w.capJson`run start ${low.id}`;
+  // Approved only now: on a busy machine the scheduler began one before its blocker was named.
+  for (const { id } of [then, root]) {
+    const { version } = await node(w, id);
+    await w.capJson`plan approve ${id} --expect-version ${version} --yes`;
+  }
   for (const t of [low, up])
     await until(`the PR of ${t.title}`, async () => {
       const past = await w.capJson<{ items: { text: string }[] }>`task history ${t.id}`;
@@ -80,7 +84,7 @@ async function stacked() {
   return { w, low, up, then, git };
 }
 
-describe.skipIf(!realDaemonAvailable())('work after a merge', { timeout: 120_000 }, () => {
+describe.skipIf(!realDaemonAvailable())('work after a merge', { timeout: 240_000 }, () => {
   test('starts by itself once the PR is merged, not when the first task is done', async () => {
     const { w, then, look } = await waiting();
     await look('MERGED');

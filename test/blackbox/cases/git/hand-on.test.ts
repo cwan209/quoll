@@ -9,12 +9,12 @@ import { node, until } from '../m3/live-tree.ts';
 
 afterEach(closeAllWorlds);
 
-describe.skipIf(!realDaemonAvailable())('work handed on early', { timeout: 120_000 }, () => {
+describe.skipIf(!realDaemonAvailable())('work handed on early', { timeout: 240_000 }, () => {
   test.each(['Engine', 'Engine by hand'])(
     'the next task starts on what "%s" committed while that goes on, and all of it arrives',
     async (first) => {
       const w = await world({
-        agents: { worker: 'hands-on', verifier: 'verify-pass' },
+        agents: { worker: 'hands-on', leader: 'idle', verifier: 'verify-pass' },
         env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1', CAPTAIN_HAND_ON: '1' },
       });
       const make = async (title: string, parent?: string) =>
