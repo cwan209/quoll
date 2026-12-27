@@ -7,6 +7,7 @@
 use captain_core::{Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
+use super::mended::Mended;
 use super::{Flight, Panel, RecordParams, Verify, brief, careful, told};
 use crate::domains::git::worktrees::OwnWork;
 
@@ -16,6 +17,8 @@ pub(super) struct Briefs {
     pub judge: String,
     /// For one more verifier, who judges no criterion.
     pub breaks: Option<String>,
+    /// Only the repair of these is looked at (mended.rs).
+    pub mended: Option<Vec<String>>,
 }
 
 impl From<String> for Briefs {
@@ -23,6 +26,7 @@ impl From<String> for Briefs {
         Self {
             judge,
             breaks: None,
+            mended: None,
         }
     }
 }
@@ -42,13 +46,14 @@ impl Briefs {
         Self {
             judge: f(&self.judge),
             breaks: self.breaks.as_deref().map(f),
+            mended: self.mended,
         }
     }
 }
 
 const TASK: &str = "Another agent did this task in this directory (its git worktree, on the task's own branch). Another verifier goes through its acceptance criteria at the same time; you judge none of them. You look for what goes wrong when things do not go as planned: after you comes only the person. Do not change, create or commit any file in this directory: Quoll compares it before and after, and a verifier that changed it has its verdict thrown away.";
 
-const REPORT: &str = "## Report\n\nDo not stop at the first fault: the repair hears of all of them at once, and another round costs as much as this one. Then run this command exactly once, by itself:\n\n`capi verdict record --result <pass|partial> --passed <1|0> --total 1 --summary '<summary>'`\n\npass with --passed 1 when everything held, partial with --passed 0 when there is a fault. The person reads the summary on a small card, so keep this shape, in the language the acceptance criteria are written in (`[fail]`, `Details:`, `Tried`, `held`, `fault` and `accepted` stay English):\n\n<what goes wrong: one sentence, at most 25 words>\n- [fail] <what goes wrong, in a few words>: <what happens then, one short sentence>\nDetails:\n- Tried <what you made go wrong>: <held | fault>, <what happened>\n\nOne `- [fail]` line for each fault, the worst first, and none when everything held. What you could not try here is a line under Details, no fault. A command that is refused says nothing about the work. Always record a verdict before you stop, even an uncertain one.";
+const REPORT: &str = "## Report\n\nDo not stop at the first fault: the repair hears of all of them at once, and another round costs as much as this one. Then run this command exactly once, by itself:\n\n`capi verdict record --result <pass|partial> --passed <1|0> --total 1 --summary '<summary>'`\n\npass with --passed 1 when everything held, partial with --passed 0 when there is a fault. The person reads the summary on a small card, so keep this shape, in the language the acceptance criteria are written in (`[fail]`, `Details:`, `Tried`, `held`, `fault` and `accepted` stay English):\n\n<what goes wrong: one sentence, at most 25 words>\n- [fail] <what goes wrong, in a few words>: <what happens then, one short sentence>\nDetails:\n- Tried <what you made go wrong>: <held | fault>, <what happened>\n\nA pass needs at least three `Tried` lines. One `- [fail]` line for each fault, the worst first, and none when everything held. What you could not try here is a line under Details, no fault. A command that is refused says nothing about the work. Always record a verdict before you stop, even an uncertain one.";
 
 fn lines(summary: &str) -> (Vec<&str>, Vec<&str>, Vec<&str>) {
     let (mut head, mut marked, mut rest) = (Vec::new(), Vec::new(), Vec::new());
@@ -217,6 +222,7 @@ impl Verify {
         task: &Task,
         own: Option<&OwnWork>,
         alone: bool,
+        mended: Option<&Mended>,
     ) -> Result<Option<String>, CaptainError> {
         let (Some(own), true) = (own, alone) else {
             return Ok(None);
@@ -240,6 +246,7 @@ impl Verify {
                 decided,
                 how,
                 section,
+                mended.map_or_else(String::new, Mended::to_break),
                 REPORT.to_owned(),
             ]
             .into_iter()
