@@ -144,7 +144,7 @@ impl Verify {
     }
 
     /// Whether subtasks do the work of `id`. With all of them cancelled it did the work itself.
-    fn is_split(&self, id: &str) -> Result<bool, CaptainError> {
+    pub(super) fn is_split(&self, id: &str) -> Result<bool, CaptainError> {
         self.store.query(|c| {
             let nodes = c.task_nodes_around(&[id])?;
             Ok(nodes.values().any(|n| {

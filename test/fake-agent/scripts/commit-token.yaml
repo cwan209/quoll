@@ -1,0 +1,26 @@
+# A worker that commits an npm token (put together here, so this file holds none). Told so, it
+# takes it out of its commit.
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases: []
+            default:
+              - sh: |
+                  set -e
+                  J="node $FAKE_AGENT_DIR/jget.ts"
+                  C="-c user.name=fake -c user.email=fake@example.com"
+                  TASK=$(capi whoami --json | $J data.taskId)
+                  if [ -f work.txt ]; then
+                    echo "read from NPM_TOKEN" > work.txt
+                    git add -A
+                    git $C commit -q --amend --no-edit
+                  else
+                    A=a1a1a1a1a1a1
+                    echo "token = npm_$A$A$A" > work.txt
+                    git add -A
+                    git $C commit -q -m "the work"
+                  fi
+                  VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+                  capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+              - stop: 'Committed and handed over.'
