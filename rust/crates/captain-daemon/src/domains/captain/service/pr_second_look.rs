@@ -20,7 +20,7 @@ use super::pr_mended::wish;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve, sets_a_wait,
+    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve, sets_a_wait, urls,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -185,7 +185,8 @@ fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
 }
 
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
-/// Quoll opened the PR; another one they must have named.
+/// Quoll opened the PR; another one they must have named, in these words or in the wait that they end:
+/// "#61 等 Ines 看过再合", "Ines 过了，送进去" (real Claude, 12/27).
 fn stands<'a>(
     chat: &'a [Line],
     v: &Verdict,
@@ -208,10 +209,12 @@ fn stands<'a>(
             .any(|l| mine(&l) && names(&l.text, url, known));
     // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
     let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
-    let over = chat.iter().rposition(wait).is_none_or(|w| {
+    let set = chat.iter().rposition(wait);
+    let over = set.is_none_or(|w| {
         let after = chat.get(w + 1..).unwrap_or_default();
         quoted(after, &v.came).is_some()
     });
+    let named = named || set.is_some_and(|w| names(&chat[w].text, url, known));
     (!since && !before && over && (own || named)).then_some(line)
 }
 
@@ -253,8 +256,10 @@ impl Captain {
         if words.is_empty() || !chat.iter().any(theirs) {
             return Ok(None);
         }
-        // As in `judged`: elsewhere the name of a repository does not say whose it is.
-        if !self.store.query(|c| sees_only(c, &p.url))? && !self.works_in(&p.url)? {
+        // As in `judged`: elsewhere the name of a repository does not say whose it is. A card or a list
+        // with the address of the PR does (real Claude, 12/27).
+        let shown = chat.iter().any(|l| urls(&l.text).contains(&p.url));
+        if !shown && !self.store.query(|c| sees_only(c, &p.url))? && !self.works_in(&p.url)? {
             return Ok(None);
         }
         let own: BTreeSet<String> = self.own_prs()?.into_iter().collect();
@@ -277,7 +282,7 @@ impl Captain {
         let known: BTreeSet<String> = open.keys().cloned().collect();
         let line = stands(&chat, &verdict, (&p.url, own.contains(&p.url)), &known);
         tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,
-            stands = line.is_some(), "a model read the words for a merge");
+            came = verdict.came, stands = line.is_some(), "a model read the words for a merge");
         let Some((line, id)) = line.and_then(|l| Some((l, l.source.clone()?))) else {
             return Ok(None);
         };

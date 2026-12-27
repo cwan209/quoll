@@ -91,6 +91,16 @@ fn one_of_somebody_else_must_be_named() {
 }
 
 #[test]
+fn a_wait_that_names_it_names_it_for_the_yes_too() {
+    let wait = ("p", "#40 等 Rosa 看过再合，#41 等 Ines 看过再合");
+    let yes = ("p", "Ines 过了，送进去");
+    assert!(ends(&[wait, yes], yes.1, "Ines 过了", false));
+    assert!(!ends(&[wait, yes], yes.1, "", false));
+    let other = ("p", "#42 等 Ines 看过再合");
+    assert!(!ends(&[other, yes], yes.1, "Ines 过了", false));
+}
+
+#[test]
 fn a_click_stands_as_the_whole_question_with_its_answer() {
     let row = |id: &str, at: &str, origin, kind, body: &str| CaptainMessage {
         id: id.into(),
