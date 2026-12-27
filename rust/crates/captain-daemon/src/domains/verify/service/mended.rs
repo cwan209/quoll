@@ -35,6 +35,22 @@ fn marked(summary: &str, mark: &str) -> Vec<String> {
     marked.map(str::to_owned).collect()
 }
 
+/// What did not hold. A fault in what only a subtask asks for has no criterion of this task to mark:
+/// 14 of 14 held, the first sentence named the fault, and everything was checked again (real Claude,
+/// 12/27).
+fn faults(v: &Verdict) -> Vec<String> {
+    let named = marked(&v.summary, "- [fail]");
+    // One that is counted and not named could be anything.
+    if !named.is_empty() || v.passed != v.total {
+        return named;
+    }
+    let head = v.summary.lines().map(str::trim);
+    let head = head.take_while(|l| !l.starts_with("- [") && !l.starts_with("Details:"));
+    head.filter(|l| !l.is_empty())
+        .map(|l| format!("- {l}"))
+        .collect()
+}
+
 /// Whether `last` is all that its check said, and no check began after it: one that ended without a
 /// verdict moved the commit that is kept as looked at.
 fn stands_alone(
@@ -68,7 +84,7 @@ fn failed_before(c: &Core, task_id: &str) -> Result<Option<Verdict>, CaptainErro
     let Some(last) = last.filter(|v| {
         v.result == VerdictResult::Partial
             && !v.summary.contains("Goal not reached")
-            && !marked(&v.summary, "- [fail]").is_empty()
+            && !faults(v).is_empty()
             && marked(&v.summary, "- [unchecked]").is_empty()
     }) else {
         return Ok(None);
@@ -107,7 +123,7 @@ impl Mended {
     /// For the one that only makes things go wrong.
     pub(super) fn to_break(&self) -> String {
         format!(
-            "## Tried before the repair\n\nAn earlier check tried the whole program like this at commit {}, and found:\n{}\n\n{} The size of this check follows the size of that change. Make each of these go wrong again, in every place where the same can happen, and then what the diff touches. Do not go through the rest of the program again.",
+            "## Tried before the repair\n\nAn earlier check tried the whole program like this at commit {}, and found:\n{}\n\n{} The size of this check follows the size of that change. Make each of these go wrong again, in every place where the same can happen, and then what the diff touches. That is about one try for each of these and two or three for the diff. Do not go through the rest of the program again, and do not run the repository's whole suite: another verifier sees to that.",
             self.checked,
             self.faults.join("\n"),
             self.since()
@@ -143,12 +159,15 @@ impl Verify {
             .worktrees
             .went_on_from(Path::new(&rec.repo), &task.id, &own.base);
         let mut lines = marked(&last.summary, "- [");
+        if marked(&last.summary, "- [fail]").is_empty() {
+            lines.splice(0..0, faults(&last));
+        }
         // Its first line says how many hold when it listed only those that do not.
         if marked(&last.summary, "- [pass]").is_empty() {
             lines.push("Every other criterion held.".to_owned());
         }
         Ok(since.await.map(|checked| Mended {
-            faults: marked(&last.summary, "- [fail]"),
+            faults: faults(&last),
             lines,
             answers,
             checked,
