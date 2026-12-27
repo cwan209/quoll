@@ -264,7 +264,7 @@ impl Tasks {
 /// The live worker of `task`, else its leader, else, for a task with subtasks, the leader of the
 /// tree it is in; with every run of that agent's task.
 fn agent_of(core: &Core, task: &str) -> Result<Option<(Run, Vec<Run>)>, CaptainError> {
-    let nodes = core.task_nodes()?;
+    let nodes = core.task_nodes_around(&[task])?;
     let split = nodes
         .values()
         .any(|n| n.task.parent_id.as_deref() == Some(task) && n.task.archived_at.is_none());

@@ -19,7 +19,7 @@ pub(super) struct DraftTree {
 
 /// Top-level tasks of the trees that wait for the person's answer to a question.
 pub(super) fn asked_trees(c: &Core) -> Result<HashSet<String>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_live()?;
     Ok(c.ask_all(&AskListParams {
         state: Some(AskState::Open),
         ..AskListParams::default()
@@ -45,7 +45,7 @@ pub(super) fn reviews_of(c: &Core, task_id: &str) -> Result<Vec<Ask>, CaptainErr
 /// draft root, or Captain's draft split of an approved task), unless a live leader runs the tree:
 /// drafts under it are the leader's to approve.
 pub(super) fn draft_roots(c: &Core) -> Result<HashMap<String, DraftTree>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_live()?;
     let led: HashSet<String> = c
         .runs_active()?
         .into_iter()

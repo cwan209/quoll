@@ -25,7 +25,7 @@ impl Captain {
                         ..AskListParams::default()
                     })?
                     .len();
-                let nodes = c.task_nodes()?;
+                let nodes = c.task_nodes_live()?;
                 Ok(task_digest(&nodes, asks, now))
             })
             .ok()?;

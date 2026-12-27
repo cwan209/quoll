@@ -79,7 +79,7 @@ impl Leaders {
     /// reached 224k tokens and it cost 95% of the run.
     fn snapshot(&self, root: &TaskNode, leader_id: &str) -> Result<String, CaptainError> {
         self.store.query(|c| {
-            let nodes = c.task_nodes()?;
+            let nodes = c.task_nodes_around(&[&root.task.id])?;
             let mut lines = Vec::new();
             let mut stack: Vec<(String, usize)> = vec![(root.task.id.clone(), 0)];
             let mut seen = HashSet::new();

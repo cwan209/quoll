@@ -338,7 +338,7 @@ impl CommentRouting {
 
     fn target_for(&self, task_id: &str) -> Result<Target, CaptainError> {
         let worker = self.store.query(|c| {
-            let nodes = c.task_nodes()?;
+            let nodes = c.task_nodes_around(&[task_id])?;
             let Some(node) = nodes.get(task_id) else {
                 return Ok(Some(Target::Captain));
             };
@@ -508,7 +508,7 @@ fn message(core: &Core, items: &[Item]) -> Option<String> {
 }
 
 fn describe(core: &Core, t: &CommentThread) -> String {
-    let nodes = core.task_nodes().unwrap_or_default();
+    let nodes = core.task_nodes_around(&[&t.task_id]).unwrap_or_default();
     let node = nodes.get(&t.task_id).cloned();
     // The Plan page's comment on the plan as a whole (Luke 12/24), not on the top task's own text.
     let whole = node.as_ref().is_some_and(|n| {

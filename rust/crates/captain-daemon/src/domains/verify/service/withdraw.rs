@@ -204,7 +204,7 @@ impl Verify {
 
 /// Whether a subtask, drafts included, is neither done nor cancelled.
 fn open_kids(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
-    Ok(c.task_nodes()?.values().any(|n| {
+    Ok(c.task_nodes_around(&[task_id])?.values().any(|n| {
         n.task.parent_id.as_deref() == Some(task_id)
             && n.task.archived_at.is_none()
             && !matches!(n.task.intent, TaskIntent::Done | TaskIntent::Cancelled)

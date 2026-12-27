@@ -33,7 +33,7 @@ fn divisible(n: &TaskNode, parent: &TaskNode) -> bool {
 }
 
 fn far_over(c: &Core, now: i64) -> Result<Vec<(String, TaskNode, Took)>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_live()?;
     let mut out = Vec::new();
     for n in nodes.values() {
         let (Some(parent), Some(run)) = (

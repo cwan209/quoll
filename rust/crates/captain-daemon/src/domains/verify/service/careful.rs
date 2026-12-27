@@ -30,7 +30,7 @@ const TRIED: &str = "tried ";
 /// What is marked at or below `task`: the reason for a careful check. Empty for any other.
 pub(super) fn marked(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
     let own = |t: &Task| t.verify == Some(TaskVerify::Own);
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[&task.id])?;
     let mut out: Vec<Task> = own(task).then(|| task.clone()).into_iter().collect();
     let mut above = vec![task.id.clone()];
     while let Some(id) = above.pop() {

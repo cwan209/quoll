@@ -278,6 +278,18 @@ impl Core {
         worktrees_of(&self.conn, &subtree_ids(&self.conn, &id)?)
     }
 
+    /// The worktrees of the subtasks directly under `parent`.
+    pub fn worktrees_below(&self, parent: &str) -> Result<Vec<WorktreeRecord>> {
+        query(
+            &self.conn,
+            &format!(
+                "{SELECT} WHERE task_id IN (SELECT id FROM tasks WHERE parent_id = ?1) ORDER BY task_id"
+            ),
+            &[&parent],
+            from_row,
+        )
+    }
+
     pub fn worktrees_all(&self) -> Result<Vec<WorktreeRecord>> {
         query(
             &self.conn,

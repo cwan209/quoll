@@ -187,7 +187,7 @@ fn finished(n: &TaskNode) -> bool {
 
 impl<'a> Look<'a> {
     pub(super) fn new(c: &'a Core, out: &'a Outside<'a>) -> Result<Self, CaptainError> {
-        let nodes = c.task_nodes()?;
+        let nodes = c.task_nodes_live()?;
         let mut kids: HashMap<String, Vec<String>> = HashMap::new();
         for n in nodes.values() {
             if let (Some(p), None) = (&n.task.parent_id, &n.task.archived_at) {

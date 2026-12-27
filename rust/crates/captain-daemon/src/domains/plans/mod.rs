@@ -52,7 +52,7 @@ pub(crate) fn top_of(nodes: &HashMap<String, TaskNode>, n: &TaskNode) -> Option<
 /// A plan check still running on the tree holding `task_id`: its run id. Approving before it
 /// reports left its findings to land on a plan already running (benchmark 12/21).
 pub(crate) fn running_check(c: &Core, task_id: &str) -> Result<Option<String>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let Some(top) = nodes.get(task_id).and_then(|n| top_of(&nodes, n)) else {
         return Ok(None);
     };
@@ -76,7 +76,7 @@ pub(crate) fn running_check(c: &Core, task_id: &str) -> Result<Option<String>, C
 /// draft tree's plan is written by its leader, not Captain). Reviews sent back, plan check
 /// findings and the person's comments on that tree go to it; `None` leaves them with Captain.
 pub(crate) fn planner(c: &Core, task_id: &str) -> Result<Option<String>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let Some(root) = nodes
         .get(task_id)
         .and_then(|n| top_of(&nodes, n))
@@ -102,7 +102,7 @@ pub(crate) fn planner(c: &Core, task_id: &str) -> Result<Option<String>, Captain
 /// The leader that was writing the draft tree holding `task_id` when its run ended: a message
 /// resumes it. `None` for a paused tree, which nothing starts, and where only Captain planned.
 pub(crate) fn ended_planner(c: &Core, task_id: &str) -> Result<Option<String>, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let root = nodes
         .get(task_id)
         .and_then(|n| top_of(&nodes, n))

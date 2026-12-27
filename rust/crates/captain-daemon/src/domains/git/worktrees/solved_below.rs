@@ -27,10 +27,9 @@ impl Worktrees {
         base: &str,
     ) -> Result<Option<String>, CaptainError> {
         let mut open = Vec::new();
-        for w in self.store().query(captain_core::Core::worktrees_all)? {
+        for w in self.store().query(|c| c.worktrees_below(task_id))? {
             let t = self.task(&w.task_id)?;
-            if t.parent_id.as_deref() == Some(task_id)
-                && t.archived_at.is_none()
+            if t.archived_at.is_none()
                 && !matches!(t.intent, TaskIntent::Done | TaskIntent::Cancelled)
                 // Its work goes into a PR of its own, not into this one.
                 && !self.is_pr_unit(&t)?

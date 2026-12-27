@@ -29,7 +29,7 @@ impl SendBack<'_> {
         let leads = task.parent_id.is_none()
             && self
                 .store
-                .query(captain_core::Core::task_nodes)?
+                .query(|c| c.task_nodes_around(&[&task.id]))?
                 .values()
                 .any(|n| {
                     n.task.archived_at.is_none() && n.task.parent_id.as_deref() == Some(&task.id)

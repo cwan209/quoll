@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use captain_core::domains::runs::RunListParams;
-use captain_core::domains::tasks::SetLeaderParams;
+use captain_core::domains::tasks::{SetLeaderParams, TaskNodes};
 use captain_core::{Core, Run, RunRole, RunState, TaskIntent, TaskNode, TaskPhase};
 use captain_protocol::CaptainError;
 use serde_json::Value;
@@ -88,6 +88,19 @@ pub struct Leaders {
     state: Mutex<State>,
 }
 
+/// The top of the task's tree.
+fn root_of<'a>(nodes: &'a HashMap<String, TaskNode>, id: &str) -> Option<&'a TaskNode> {
+    let mut n = nodes.get(id)?;
+    let mut seen = HashSet::new();
+    while let Some(up) = n.task.parent_id.as_ref().and_then(|p| nodes.get(p)) {
+        if !seen.insert(n.task.id.as_str()) {
+            break;
+        }
+        n = up;
+    }
+    Some(n)
+}
+
 impl Leaders {
     #[must_use]
     pub fn new(rt: Arc<Runtime>, store: Arc<Store>, verify: Option<Arc<Verify>>) -> Self {
@@ -155,23 +168,38 @@ impl Leaders {
         }
     }
 
+    /// The trees `events` are about; `None` when a leader has nothing to hear from them.
+    fn concerned(&self, events: &[Arc<Value>]) -> Result<Option<TaskNodes>, CaptainError> {
+        let mut ids: Vec<String> = Vec::new();
+        for e in events {
+            let id = e["entityId"].as_str().unwrap_or_default();
+            match e["type"].as_str() {
+                Some("task.updated") => ids.push(id.to_owned()),
+                Some("task.moved") => {
+                    let to = e["payload"]["after"]["parentId"].as_str();
+                    ids.extend(to.map(str::to_owned));
+                }
+                Some("run.ended") => {
+                    // One that is gone is an error only where it is used.
+                    let run = self.store.query(|c| c.run_get(id));
+                    ids.extend(run.ok().and_then(|r| r.run.task_id));
+                }
+                _ => {}
+            }
+        }
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.store.query(|c| c.task_nodes_around(&ids)).map(Some)
+    }
+
     /// Collect what a leader should hear about; sent on the next pass, one message per leader.
     pub fn observe(&self, events: &[Arc<Value>]) -> Result<(), CaptainError> {
-        let nodes = self.store.query(Core::task_nodes)?;
-        let root_of = |id: &str| -> Option<&TaskNode> {
-            let mut n = nodes.get(id)?;
-            let mut seen = HashSet::new();
-            while let Some(p) = &n.task.parent_id {
-                if !seen.insert(n.task.id.clone()) {
-                    break;
-                }
-                match nodes.get(p) {
-                    Some(up) => n = up,
-                    None => break,
-                }
-            }
-            Some(n)
+        let Some(nodes) = self.concerned(events)? else {
+            return Ok(());
         };
+        let root_of = |id: &str| root_of(&nodes, id);
         let intent_of = |e: &Value, side: &str| {
             e.get("payload")
                 .and_then(|p| p.get(side))
@@ -268,7 +296,7 @@ impl Leaders {
 
     #[allow(clippy::too_many_lines)]
     pub async fn pass(&self) -> Result<(), CaptainError> {
-        let nodes = self.store.query(Core::task_nodes)?;
+        let nodes = self.store.query(Core::task_nodes_live)?;
         let mut kids: HashMap<String, Vec<TaskNode>> = HashMap::new();
         for n in nodes.values() {
             if let (Some(p), None) = (&n.task.parent_id, &n.task.archived_at) {

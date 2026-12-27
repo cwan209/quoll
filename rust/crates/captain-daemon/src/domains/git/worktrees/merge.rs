@@ -132,11 +132,10 @@ impl Worktrees {
     }
 
     async fn do_integrate(&self, parent_id: &str) -> Result<Vec<MergeProblem>, CaptainError> {
-        let all = self.store().query(captain_core::Core::worktrees_all)?;
+        let below = self.store().query(|c| c.worktrees_below(parent_id))?;
         let mut children = Vec::new();
-        for w in all {
-            let t = self.task(&w.task_id)?;
-            if t.parent_id.as_deref() == Some(parent_id) && t.intent == TaskIntent::Done {
+        for w in below {
+            if self.task(&w.task_id)?.intent == TaskIntent::Done {
                 children.push(w);
             }
         }

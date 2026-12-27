@@ -354,6 +354,8 @@ fn rust_only_migrations_add_only_their_tables() {
             "lessons_given",
             "lessons_repo",
             "lessons_task",
+            // v38
+            "runs_session",
         ]
         .map(String::from),
     );
