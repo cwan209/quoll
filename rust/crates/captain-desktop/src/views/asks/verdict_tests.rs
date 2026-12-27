@@ -141,8 +141,27 @@ fn work_on_another_branch_says_so_first() {
     );
     assert!(r.details.starts_with(NOT_LOOKED_AT) && r.checks.is_empty());
     super::super::daemon_text::testkit::daemon_writes(&[(
-        "verify/service/off_branch.rs",
+        "verify/service.rs",
         &[NOT_LOOKED_AT, "{why}. Only "],
+    )]);
+}
+
+#[test]
+fn a_file_github_does_not_take_is_named_first() {
+    let r = read(
+        "Verification of \"X\" fail:\nNothing was checked: GitHub refuses a branch with a file over 100 MB in any of its commits, and quoll/x-1 has db/dump.sql (101 MB). Take it out of the commits that added it: one more commit that deletes it is not enough.",
+    );
+    assert!(
+        r.lead.starts_with(
+            "没有验收：提交里有超过 100 MB 的文件，GitHub 不收：db/dump.sql (101 MB)\n"
+        ),
+        "{}",
+        r.lead
+    );
+    assert!(r.unread && r.details.starts_with(NOT_LOOKED_AT));
+    super::super::daemon_text::testkit::daemon_writes(&[(
+        "verify/service/undeliverable.rs",
+        &[NOT_LOOKED_AT, TOO_LARGE, " has ", TAKE_IT_OUT],
     )]);
 }
 

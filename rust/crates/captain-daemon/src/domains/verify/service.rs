@@ -51,6 +51,7 @@ mod settle;
 mod shown;
 pub(crate) mod told;
 mod turn_over;
+mod undeliverable;
 mod unsaid;
 mod whole;
 mod withdraw;
@@ -385,7 +386,7 @@ impl Verify {
         self.supersede_fail_asks(&task.id)?;
         let worker = self.worker_of(&task.id)?;
         let place = self.worktrees.place(&task.id).await?;
-        if let Some(verdict) = self.off_branch(task, worker.as_ref()).await? {
+        if let Some(verdict) = self.undeliverable(task, worker.as_ref()).await? {
             return Ok(VerifyOut {
                 verdict: Some(verdict),
                 verifier_run_id: None,
