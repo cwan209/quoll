@@ -41,10 +41,11 @@ pub(super) fn counted(word: &str) -> Option<usize> {
     }
 }
 
-/// "31 到 34 那几个文档的 PR 也合了": numbers of PRs, and not "3 到 5 行" (real Claude, 12/27).
+/// "31 到 34 那几个文档的 PR 也合了": numbers of PRs, and not "3 到 5 行" (real Claude, 12/27). After "31-34 先别合"
+/// all but the first and the last were merged with the rest.
 static BARE_RANGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)(^|[^\w#第周.:/-])(\d{1,7})\s*([到至])\s*(\d{1,7})(\s*(?:号|[这那都也合先别不的]|prs?\b|[，,、。]|$))",
+        r"(?i)(^|[^\w#第周.:/-])(\d{1,7})\s*([到至]|[-–—~～]|\b(?:to|through|thru)\b)\s*(\d{1,7})(\s*(?:号|[这那都也合先别不的等]|prs?\b|(?:yet|are|should|can|until|now|please|first)\b|[，,、。]|$))",
     )
 });
 
@@ -67,7 +68,7 @@ pub(super) fn in_full(text: &str, known: &BTreeSet<String>) -> String {
         re.replace_all(text, |c: &regex::Captures<'_>| {
             let is_pr = |n: &str| n.parse().is_ok_and(|n: u32| numbers.contains(&n));
             if is_pr(&c[2]) && is_pr(&c[4]) {
-                format!("{}#{}{}#{}{}", &c[1], &c[2], &c[3], &c[4], &c[5])
+                format!("{}#{} {} #{}{}", &c[1], &c[2], &c[3], &c[4], &c[5])
             } else {
                 c[0].to_owned()
             }
@@ -146,6 +147,7 @@ mod tests {
             // Refused with a needless card (real Claude, 12/27).
             "3 到 12 那几个文档的 PR 也合了",
             "3 到 12 都合了吧",
+            "3-12 都合了吧",
         ] {
             assert_eq!(merged(words), ten, "{words}");
         }

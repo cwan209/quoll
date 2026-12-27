@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::ranges::in_full;
 use super::several::count_beside;
 use super::{all, matches, own_lines, prs_by_number, regex, replaced};
 
@@ -203,22 +204,34 @@ pub(super) fn tells_of_a_yes_for(words: &str, url: &str) -> bool {
 }
 
 /// `own` without what it ends with about other PRs than `number`: "Wim 说可以，不过 #32 里打扫那句要先改" held up
-/// #31 as well (real Claude, 12/27). What could be about all of them stays.
+/// #31 as well (real Claude, 12/27). Only that the other one needs work, or has no yes, is left out: "不过 #32
+/// 要先进" is about both.
 fn without_but(own: &str, number: &str) -> String {
     static BUT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
             r"(?i)^(?P<yes>[^，,。；;！!？?\n]+)[，,。；;]\s*(?:不过|但是?|只是|就是|\bbut\b)?\s*(?P<but>#\d+[^，,。；;！!？?\n#]*)[\s。.!！]*$",
         )
     });
+    static NOT_READY: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)(?:要|得|需要|必须|应该)\s*(?:他|你|我)?(?:先|再|重新)*\s*(?:改|修|补|调整|重写|重做|返工)(?:一?下|一改|好|完|掉)?$|",
+            r"(?:没(?:有)?(?:同意|批准?|点头|看)(?:过|完)?|不行|不同意|有(?:点|个|些)?问题)$|",
+            r"\b(?:needs?|requires?|wants?|could use)\s+(?:(?:an?|some|more|another|small|few)\s+)*(?:changes?|fix(?:es)?|rework|work|edits?|updates?)$",
+        ))
+    });
     static OF_ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
             r"(?i)都|全|一起|一块|[它再才等合]|其[他它余]|\b(?:both|all|together|then|they|them|merge|wait|first)\b",
         )
     });
+    // "#30 到 32" is of #31 as well.
+    let own = in_full(own, &BTreeSet::from([format!("/{number}")]));
     let hit = all(&BUT).and_then(|re| re.captures(own.trim()));
-    let yes =
-        hit.filter(|c| !matches(&OF_ALL, &c["but"]) && !prs_by_number(&c["but"]).contains(number));
-    yes.map_or_else(|| own.to_owned(), |c| c["yes"].to_owned())
+    let yes = hit.filter(|c| {
+        let but = c["but"].trim_end_matches(['.', ' ']);
+        matches(&NOT_READY, but) && !matches(&OF_ALL, but) && !prs_by_number(but).contains(number)
+    });
+    yes.map_or_else(|| own.clone(), |c| c["yes"].to_owned())
 }
 
 /// Whether the yes in `words` counts as many PRs as `mine`, all that the person wrote, name beside that
@@ -446,6 +459,12 @@ mod tests {
         let but = "Wim 说可以，不过 #75 里打扫那句要先改";
         assert!(!waits("Wim 同意后合并 #74", but, PR));
         assert!(waits("Wim 同意后合并 #75", but, other));
+        for but in [
+            "Wim 同意了，#75 他还没看",
+            "Wim said yes, but #75 needs a change",
+        ] {
+            assert!(!waits("Wim 同意后合并 #74", but, PR), "{but}");
+        }
         assert!(tells_of_a_yes_for(but, PR) && !tells_of_a_yes_for(but, other));
         for no in [
             "Wim 说可以，不过 #75 改完再一起合",
@@ -453,6 +472,12 @@ mod tests {
             "Wim 说可以，不过 #75 要改，都先放着",
             "Wim 说可以，不过先别合",
             "Wim 还没看，不过 #75 可以合",
+            // #75 is to go first, so #74 may not go now.
+            "Wim 说可以，不过 #75 要先进",
+            "Wim 说可以，不过 #75 得先上",
+            "Wim 说可以，不过 #75 是前提",
+            "Wim said yes, but #75 has to go in before",
+            "Wim 说可以，不过 #73 到 75 要先改",
         ] {
             assert!(waits("Wim 同意后合并 #74", no, PR), "{no}");
         }

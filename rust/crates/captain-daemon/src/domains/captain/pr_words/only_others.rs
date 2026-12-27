@@ -1,11 +1,13 @@
 //! A message about other PRs, sent right after an order for this one.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::both::numbers;
 use super::corrected::is_same_too;
+use super::ranges::in_full;
 use super::waits_for::{tells_of_a_yes, tells_of_a_yes_for, waits_for_somebody};
 use super::{
     Action, NOT, PRAISE, all, is_plain, matches, once_passed, own_lines, regex, takes_back, without,
@@ -104,6 +106,8 @@ pub(super) fn without_card_wish(words: &str) -> String {
 /// holds it up.
 #[must_use]
 pub fn undoes(later: &str, action: Action, url: &str) -> bool {
+    // "#1 到 #3 等 Wim 看过再合" is of #2 as well.
+    let later = &in_full(later, &BTreeSet::from([url.to_owned()]));
     is_other_number(later, url)
         || takes_back(later, action)
             && !only_asks(later)
@@ -300,6 +304,8 @@ mod tests {
         }
         for words in [
             "Carla 点头了才能进 #41、#44，卡片先拿来",
+            "#40 到 #44 等 Wim 看过再合",
+            "Wim 说可以，不过 #42 要先进",
             "#43 等 Carla 点头才能合，先都放着",
             "Carla 点头了才能进 #43，其他的也一样",
             "等 Carla 点头再合",
