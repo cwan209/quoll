@@ -52,6 +52,7 @@ mod beside;
 mod both;
 mod corrected;
 mod either_or;
+mod everyday;
 mod except;
 mod given;
 mod held;
@@ -422,7 +423,7 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     let mut known: BTreeSet<String> = said.before.iter().flat_map(|t| urls(t)).collect();
     known.extend(said.open.iter().cloned());
     let mut words = in_full(
-        &as_order(&own_lines(&as_told::meant(said, action)), action),
+        &as_order(&own_lines(&as_told::meant(said, action, url)), action),
         &known,
     );
     if text.is_none() {
