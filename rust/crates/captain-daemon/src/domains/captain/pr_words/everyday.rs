@@ -13,7 +13,7 @@ use super::{matches, regex, without};
 /// A nod or thanks before the order.
 static NOD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)^\s*(?:(?:可以|行|好的?|嗯|挺好的?|很好|不错|完美|漂亮|就这样|辛苦|没问题|没毛病|多?谢谢?|都?批准|",
+        r"(?i)^\s*(?:(?:可以|行|好的?|嗯|挺好的?|很好|不错|完美|漂亮|就这样|辛苦|没问题|没毛病|对的?|是的|多?谢谢?|都?批准|",
         r"ok(?:ay)?|got it|great(?: work| job)?|nice(?: work)?|perfect|awesome|thanks|sure|yes)(?:了|啦|吧)?\s*(?:[，,。.!！]\s*)|👍\s*)+",
     ))
 });
@@ -22,7 +22,8 @@ static AFTER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\s*[，,。.!！]\s*(?:辛苦了?|多?谢谢?|thanks|thank you|",
         r"(?:然后|接着|再)?(?:继续)?(?:做|开始)?(?:下一个|下个)(?:任务)?|",
-        r"合完(?:之?后|以后)?(?:告诉我|通知我|跟我说|和我说)(?:一声|一下)?)[吧。.!！\s]*$",
+        r"合完(?:之?后|以后)?(?:告诉我|通知我|跟我说|和我说)(?:一声|一下)?|",
+        r"(?:别|不用|不必)(?:再|来)*问我?了?|(?:就)?[按照]照?你(?:说|列|排)的(?:先后|顺序|次序)?来)[吧。.!！\s]*$",
     ))
 });
 /// All of them, counted or not.
@@ -44,7 +45,7 @@ static ONE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 /// "把 #1 和 #2 合了", "都合了": an order without its 吧. Had they merged it themselves, it would not be open.
 static DONE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| regex(r"(?:把|都|全)[^，,。.!！?？\n]*合了\s*$"));
+    LazyLock::new(|| regex(r"(?:把|都|全|也)[^，,。.!！?？\n]*合了\s*$"));
 /// But not where somebody tells of a merge.
 static TOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"已|早|昨|刚|我|你|他|她|它|谁|之前|以为|说|看|等|别|不|没|如果|要是|就都|就把|后")
@@ -138,6 +139,9 @@ mod tests {
             "依次合并",
             "👍 都合了",
             "都批准了，都合吧",
+            "行，四个都合了吧，按你说的先后来",
+            "四个都合了吧，不用再问我",
+            "对，都合了",
         ] {
             assert_eq!(merged(&[1, 2, 3, 4], words), [1, 2, 3, 4], "{words}");
         }
@@ -165,6 +169,10 @@ mod tests {
             "Rosa 说都合了",
             "合完告诉我一声",
             "辛苦了，先放着",
+            "四个都合了吧，按 Rosa 说的来",
+            "四个都合了吧，按你说的先等等",
+            "都合了吧，先别问我",
+            "Rosa 也合了",
         ] {
             assert!(merged(&[1, 2, 3, 4], words).is_empty(), "{words}");
         }
@@ -181,6 +189,7 @@ mod tests {
             "这个可以合",
             "就这样，合了吧",
             "完美，合了吧",
+            "对，合了吧，别再问我",
         ] {
             assert_eq!(merged(&[1], words), [1], "{words}");
             assert!(merged(&[1, 2], words).is_empty(), "{words}: which of two");

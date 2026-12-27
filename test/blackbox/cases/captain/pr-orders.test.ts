@@ -168,6 +168,37 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await order(w, `merge ${STACKED} --words '${yes}'`)).toContain('已合并');
   });
 
+  // Real Claude, 12/27: a needless card each.
+  test('a yes may count the PRs that wait, or say what another one still needs', async () => {
+    const w = await start();
+    const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+    w.github?.set(
+      [41, 42, 43, 44].map((number) => ({ repo: 'acme/app', number, title: `Part ${number}` })),
+    );
+    const click = async (n: number, who: string) => {
+      const yes = `${who} 同意后合并 #${n}`;
+      const card = `ask create '${yes} 吗？${url(n)}' --route-to user --options '${yes}' --options 先不合并`;
+      const id = /a_[0-9a-f]+/.exec(await asCaptain(w, `capi ${card} --json`))?.[0] ?? '';
+      await w.capJson`ask answer ${id} --text ${yes}`;
+    };
+    const merge = (n: number, who: string) =>
+      order(w, `merge ${url(n)} --words '${who} 同意后合并 #${n}'`);
+    await say(w, '#41 和 #42 等 Wim 看过再合，先给我卡片，我现在点掉');
+    await click(41, 'Wim');
+    await click(42, 'Wim');
+    await say(w, 'Carla 点头了才能进 #43、#44，卡片先拿来');
+    await click(43, 'Carla');
+    await click(44, 'Carla');
+    await say(w, 'Wim 说可以，不过 #42 里打扫那句要先改');
+    expect(await merge(42, 'Wim')).toContain('Not done');
+    expect(await merge(41, 'Wim')).toContain('已合并');
+    expect(await merge(43, 'Carla')).toContain('wait for carla');
+    await say(w, 'Carla 回了，没问题，两个都行');
+    expect(await merge(43, 'Carla')).toContain('已合并');
+    expect(await merge(44, 'Carla')).toContain('已合并');
+    expect(await merge(42, 'Wim')).toContain('Not done');
+  });
+
   test('a merge needs the word: on a card when the message leaves it open', async () => {
     const w = await start();
     await say(w, `${PR} can go`);
@@ -608,6 +639,41 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     await say(w, '那都合了吧');
     expect(await order(w, `merge ${other} --words 那都合了吧`)).toContain('no task of yours');
     expect(await order(w, `merge ${url} --words 那都合了吧`)).toContain('已合并');
+  });
+
+  // Real Claude, 12/27: Quoll had asked just this, and the yes to it cost a card; so did the range.
+  test("a yes to Quoll's own question is one, and a range of its PRs needs no #", async () => {
+    const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const tasks: Task[] = [];
+    for (const title of ['Greeting', 'Farewell', 'Thanks']) {
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${title} --phase approved --brief hi --acceptance ok`;
+      await w.capJson`run start ${task.id}`;
+      const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+      await until(`${title} to pass`, async () => (await now()).intent === 'done');
+      tasks.push(task);
+    }
+    const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+    const mine = tasks.map((task, i) => {
+      const pr = { repo: 'acme/app', number: i + 1, headRef: branchOf(task), title: task.title };
+      return { ...pr, checks: 'SUCCESS' as const };
+    });
+    w.github?.set([...mine, { repo: 'acme/app', number: 4, title: 'Colours' }]);
+    await w.capJson`source poll gh-mine`;
+    await asCaptain(w, `capi captain say '还开着：${url(2)} 、${url(3)} 和 Mara 的 ${url(4)}'`);
+    await asCaptain(w, `capi captain say '要我等 ${url(1)} 的检查一通过就直接合并吗？'`);
+
+    const yes = '对，绿了你就直接合，别再问我';
+    await say(w, yes);
+    expect(await order(w, `merge ${url(1)} --words '${yes}'`)).toContain('已合并');
+    expect(await order(w, `merge ${url(2)} --words '${yes}'`)).toContain('Not done');
+    const range = '2 到 3 那几个问候的 PR 也合了';
+    await say(w, range);
+    expect(await order(w, `merge ${url(4)} --words '${range}'`)).toContain('Not done');
+    for (const n of [2, 3])
+      expect(await order(w, `merge ${url(n)} --words '${range}'`)).toContain('已合并');
   });
 
   test('a stacked PR is merged once it goes against main', async () => {

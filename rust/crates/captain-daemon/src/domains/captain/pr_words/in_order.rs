@@ -14,7 +14,7 @@ use super::{Said, matches, own_lines, regex, urls};
 /// The person means an order that was told.
 static AS_TOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)按照?\s*(?:这个|上面的|你(?:说|列|给|排)的|你的)\s*顺序|\bin (?:that|this) order\b|\bin the order you\b",
+        r"(?i)按照?\s*(?:这个|上面的|你(?:说|列|给|排)的|你的)\s*(?:顺序|先后)|\bin (?:that|this) order\b|\bin the order you\b",
     )
 });
 /// They ask in which order.

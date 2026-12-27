@@ -130,6 +130,8 @@ mod tests {
             let said = Said {
                 words: &words,
                 before: vec![PR],
+                open: [PR.to_owned()].into(),
+                own: [PR.to_owned()].into(),
                 ..Said::default()
             };
             refusal(&said, Action::Merge, PR, None).is_none()
@@ -158,6 +160,8 @@ mod tests {
             "#42 绿了就合，#41 一样",
             "改了。#41 这次没过是网络问题，重跑一下，绿了就合",
             "#41 过了检查直接合就行",
+            // The answer to Quoll's own question whether to (real Claude, 12/27).
+            "对，绿了你就直接合，别再问我",
             "#42 检查过了就合，#41 也一样。",
             "I've fixed it. Merge #41 when all checks pass, please",
         ] {
