@@ -328,6 +328,9 @@ impl Integration {
             return Ok(());
         }
         self.close(open, "the conflict changed")?;
+        if self.settled_already(&p.task_id, &body)? {
+            return Ok(());
+        }
         let cp = CreateAskParams {
             goes_on_with: None,
             options: Vec::new(),
