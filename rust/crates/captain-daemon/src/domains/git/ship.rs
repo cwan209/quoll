@@ -70,6 +70,7 @@ mod pr_text;
 mod pr_text_tests;
 pub mod push_to_pr;
 pub mod recheck;
+mod refused;
 mod restored;
 mod retry;
 mod reverted;
