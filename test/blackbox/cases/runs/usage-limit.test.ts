@@ -61,7 +61,7 @@ await import(${JSON.stringify(FAKE_AGENT)});
 
 const KIDS = ['A', 'B', 'C', 'D', 'E'];
 
-describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 120_000 }, () => {
+describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 240_000 }, () => {
   test('one card, no new agent, and the same agents go on once it is over', async () => {
     const { w, over } = await limited(12_000);
     const { root } = await approvedTree(w, KIDS);
@@ -76,7 +76,7 @@ describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 120_000 },
     expect(hit.length).toBeLessThan(KIDS.length);
 
     over();
-    await until('done', async () => (await node(w, root.id)).intent === 'done', 80_000);
+    await until('done', async () => (await node(w, root.id)).intent === 'done', 150_000);
     const all = await runs(w);
     expect(all).toHaveLength(KIDS.length); // nobody started over
     expect(await openAsks(w)).toEqual([]);
@@ -88,12 +88,16 @@ describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 120_000 },
     const { root } = await approvedTree(w, KIDS);
     await approve(w, root);
     await until('a card', async () => (await openAsks(w)).length > 0);
-    // A start that was already under way runs into it as well.
-    await until('all of them stopped', async () =>
-      (await runs(w)).every((r) => r.state === 'errored'),
-    );
-    await sleep(2000);
-    const hit = (await runs(w)).length;
+    // A start that was already under way runs into it as well: on a busy machine its run came more
+    // than 2 s later, and the restart then found one that had never begun.
+    let hit = 0;
+    let since = Date.now();
+    await until('all of them stopped', async () => {
+      const now = await runs(w);
+      if (now.length !== hit || now.some((r) => r.state !== 'errored')) since = Date.now();
+      hit = now.length;
+      return Date.now() - since > 8000;
+    });
     await w.daemon.stop();
     await w.daemon.start();
     await until(
@@ -108,7 +112,7 @@ describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 120_000 },
 
     over();
     await w.capJson`ask dismiss ${card?.id ?? ''}`;
-    await until('done', async () => (await node(w, root.id)).intent === 'done', 80_000);
+    await until('done', async () => (await node(w, root.id)).intent === 'done', 150_000);
     expect(await openAsks(w)).toEqual([]);
   });
 
@@ -126,7 +130,7 @@ describe.skipIf(!realDaemonAvailable())('the usage limit', { timeout: 120_000 },
     over();
     await sleep(4000);
     await w.daemon.start();
-    await until('done', async () => (await node(w, root.id)).intent === 'done', 80_000);
+    await until('done', async () => (await node(w, root.id)).intent === 'done', 150_000);
     expect(await openAsks(w)).toEqual([]);
     expect((await checkInvariants(w)).violations).toEqual([]);
   });
