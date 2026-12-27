@@ -116,8 +116,8 @@ static FILLER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static PRAISE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\b(?:(?:it )?(?:looks|is|are|all) (?:good|great|fine|ok|okay|ready)(?: to me)?|",
-        r"no (?:problems?|issues?|bugs?|comments?)|not bad|good|great|nice|perfect)\b|",
-        r"没有?问题|没毛病|不错|看起来|看着|很好|好的|我?(?:都|已经)?看过了|我?(?:都|已经)?(?:想|考虑)(?:好|清楚)了|[好行]",
+        r"no (?:problems?|issues?|bugs?|comments?)|not bad|i see|understood|makes sense|good|great|nice|perfect)\b|",
+        r"没有?问题|没毛病|不错|看起来|看着|很好|好的|我?(?:明白|懂|知道|了解|清楚)了|原来如此|我?(?:都|已经)?看过了|我?(?:都|已经)?(?:想|考虑)(?:好|清楚)了|[好行]",
     ))
 });
 /// The words around a comment or a label.

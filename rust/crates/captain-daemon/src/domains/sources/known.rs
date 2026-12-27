@@ -21,6 +21,8 @@ pub struct Before {
     pub comments: HashSet<(String, String)>,
     /// When the source last polled, in ms.
     pub polled_at: Option<i64>,
+    /// Its checks ran in that snapshot.
+    pub running: bool,
     /// The facts already reported, oldest first.
     pub reported: Vec<String>,
 }
@@ -39,13 +41,18 @@ impl Before {
             open: snapshot.is_some_and(|s| str_or(s, "state", "") == "OPEN"),
             comments,
             polled_at,
+            running: snapshot.is_some_and(|s| {
+                matches!(str_or(s, "checks", "").as_str(), "PENDING" | "EXPECTED")
+            }),
             reported: Vec::new(),
         }
     }
 
     /// The key of a CI result. The same result as the last one reported has its key, so a failing
     /// re-run is no news; one that was reported before that (failed, passed, failed again; or a
-    /// force-push back) gets a key of its own.
+    /// force-push back) gets a key of its own. So does a pass after a run: "merge it once the checks
+    /// have passed", said while they ran again on the same commit, heard nothing for 4 minutes (real
+    /// Claude, 12/27).
     pub(super) fn ci_key(&self, result: &str, sha: &str) -> String {
         let key = format!("{result}@{sha}");
         let fact = |k: &str| k.split('#').next().unwrap_or(k).to_owned();
@@ -53,7 +60,8 @@ impl Before {
             .reported
             .iter()
             .rfind(|k| k.starts_with("ci_failed@") || k.starts_with("ci_passed@"));
-        if let Some(last) = last.filter(|k| fact(k) == key) {
+        let ran_again = self.running && result == "ci_passed";
+        if let Some(last) = last.filter(|k| fact(k) == key && !ran_again) {
             return last.clone();
         }
         match self.reported.iter().filter(|k| fact(k) == key).count() {
@@ -112,6 +120,28 @@ mod tests {
         // A force-push back.
         assert!(poll("ci_failed", "a"));
         assert!(!poll("ci_failed", "a"));
+    }
+
+    #[test]
+    fn a_pass_after_another_run_on_the_same_commit_is_new() {
+        let after = |checks: &str, result: &str, reported: &[&str]| {
+            let snapshot = serde_json::json!({ "checks": checks });
+            let b = Before {
+                reported: reported.iter().map(|k| (*k).to_owned()).collect(),
+                ..Before::new(Some(&snapshot), None)
+            };
+            b.ci_key(result, "a")
+        };
+        let once = ["ci_passed@a"];
+        assert_eq!(after("PENDING", "ci_passed", &once), "ci_passed@a#2");
+        assert_eq!(after("SUCCESS", "ci_passed", &once), "ci_passed@a");
+        let twice = ["ci_passed@a", "ci_passed@a#2"];
+        assert_eq!(after("SUCCESS", "ci_passed", &twice), "ci_passed@a#2");
+        assert_eq!(after("EXPECTED", "ci_passed", &twice), "ci_passed@a#3");
+        assert_eq!(
+            after("PENDING", "ci_failed", &["ci_failed@a"]),
+            "ci_failed@a"
+        );
     }
 
     #[test]

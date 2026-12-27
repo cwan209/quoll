@@ -415,11 +415,26 @@ fn one_that_is_fine_and_all_of_them() {
         let given = |n: &u32| refusal(&said, Action::Merge, &site(*n), None).is_none();
         [41, 42, 43].into_iter().filter(given).collect()
     };
-    for words in ["#41 没问题，都合了吧", "#42 看过了，都合了吧"] {
+    for words in [
+        "#41 没问题，都合了吧",
+        "#42 看过了，都合了吧",
+        // After Quoll explained one of them (real Claude, 12/27).
+        "明白了，都合了吧",
+        "懂了，都合了吧",
+        "我知道了，那都合了吧",
+        "I see, merge them all",
+    ] {
         assert_eq!(merged(words), [41, 42, 43], "{words}");
     }
     assert_eq!(merged("#41 没问题，合了吧"), [41]);
     assert_eq!(merged("#41 和 #42 看过了，都合了吧"), [41, 42]);
+    for words in [
+        "不明白，都合了吧？",
+        "我还没懂，都合了吧",
+        "明白了再都合了吧",
+    ] {
+        assert!(merged(words).is_empty(), "{words}");
+    }
     for words in [
         "#41 留着，都合了吧",
         "#41 有问题，都合了吧",
