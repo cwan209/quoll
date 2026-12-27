@@ -280,7 +280,8 @@ fn builders(core: &Core, t: &Turn) -> Result<Vec<String>, CaptainError> {
 }
 
 /// The agents at work on `task` that read what it is to do before `t` and did not do that. The
-/// newest of them read it at `briefed`, before its run was recorded.
+/// newest of them read it at `briefed`, before its run was recorded. One whose run waits for its
+/// process counts: it gets the message once it is up, and was told nothing (red on main, 12/26).
 fn at_work(
     core: &Core,
     task: &str,
@@ -319,7 +320,7 @@ fn at_work(
         .filter(|r| {
             matches!(r.role, RunRole::Worker | RunRole::Leader)
                 && r.trial_id.is_none()
-                && r.state.is_live()
+                && !r.state.is_terminal()
                 && read_before(r)
         })
         .cloned()

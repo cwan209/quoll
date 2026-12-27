@@ -28,11 +28,12 @@ impl Tasks {
             return Ok(());
         };
         let before = i64::try_from(*first).unwrap_or(i64::MAX).saturating_sub(1);
+        let rc = self.rt.run_control();
         let (runs, gone, new) = self.store.query(|core| {
             let (gone, new) = core.plan_redecided(&c.task, before)?;
             let approved = core.task_get(&c.task)?.task.task.phase == TaskPhase::Approved;
             let runs = if approved && !(gone.is_empty() && new.is_empty()) {
-                at_work_since_before(core, &c.task, &c.at)?
+                at_work_since_before(core, &c.task, &c.at, |id| rc.briefed_again_at(id))?
             } else {
                 Vec::new()
             };
@@ -48,8 +49,7 @@ impl Tasks {
             let text = format!(
                 "[capi] The person changed what the approved plan says while you were working.{said}\n\n{then}"
             );
-            let sent = self.rt.run_control();
-            if let Err(e) = sent.send_to_run(&run.id, &text, Origin::System).await {
+            if let Err(e) = rc.send_to_run(&run.id, &text, Origin::System).await {
                 tracing::warn!(run_id = run.id, error = %e, "could not tell an agent of a decision");
             }
         }
@@ -58,8 +58,14 @@ impl Tasks {
 }
 
 /// The workers and leaders of the tree under `task` that are up since before `at`, on tasks that are
-/// not finished: whoever starts later reads the new decisions.
-fn at_work_since_before(core: &Core, task: &str, at: &str) -> Result<Vec<Run>, CaptainError> {
+/// not finished: whoever starts later reads the new decisions. `briefed` says when the newest agent of
+/// a task read its brief, before its run was recorded; that run may still wait for its process.
+fn at_work_since_before(
+    core: &Core,
+    task: &str,
+    at: &str,
+    briefed: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<Run>, CaptainError> {
     let tree = core.task_tree(&TaskTreeParams {
         root_id: Some(task.to_owned()),
         depth: None,
@@ -76,8 +82,14 @@ fn at_work_since_before(core: &Core, task: &str, at: &str) -> Result<Vec<Run>, C
             limit: Some(50),
             ..RunListParams::default()
         })?;
+        let newest = briefed(&n.task.id);
         // One that a restart carried on was briefed when the first of them began.
         let began = |r: &Run| {
+            if let Some(read) = newest.as_ref().filter(|b| r.created_at >= **b)
+                && r.resumed_from.is_none()
+            {
+                return read.as_str() < at;
+            }
             let mut first = r;
             while let Some(before) = first.resumed_from.as_deref()
                 && let Some(r) = runs.items.iter().find(|o| o.id == before)
@@ -92,7 +104,7 @@ fn at_work_since_before(core: &Core, task: &str, at: &str) -> Result<Vec<Run>, C
                 .filter(|r| {
                     matches!(r.role, RunRole::Worker | RunRole::Leader)
                         && r.trial_id.is_none()
-                        && r.state.is_live()
+                        && !r.state.is_terminal()
                         && began(r)
                 })
                 .cloned(),

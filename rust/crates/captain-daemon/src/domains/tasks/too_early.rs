@@ -10,6 +10,7 @@ use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde_json::Value;
 
 use super::Tasks;
+use super::reworded::START_POLL;
 use crate::caller::Caller;
 use crate::events::Committed;
 
@@ -42,7 +43,7 @@ fn at_work(c: &Core, task: &str) -> Result<Vec<Run>, CaptainError> {
         ..RunListParams::default()
     };
     let mut runs = c.run_list(&p)?.items;
-    runs.retain(|r| r.role == RunRole::Worker && r.trial_id.is_none() && r.state.is_live());
+    runs.retain(|r| r.role == RunRole::Worker && r.trial_id.is_none() && !r.state.is_terminal());
     Ok(runs)
 }
 
@@ -61,22 +62,35 @@ impl Tasks {
         }
     }
 
-    pub(super) async fn look_at_rests(&self, gone: bool) -> Result<(), CaptainError> {
+    pub(super) async fn look_at_rests(self: &Arc<Self>, gone: bool) -> Result<(), CaptainError> {
         let mut waiting = self.waiting.lock().await;
         let now = self.store.query(Core::tasks_with_rest)?;
         let before = std::mem::replace(&mut *waiting, now.into_iter().collect());
         if !gone {
             return Ok(());
         }
-        let over: Vec<&String> = before.difference(&waiting).collect();
-        for id in over {
-            // Deleted itself, maybe.
-            let runs = self.store.query(|c| at_work(c, id)).unwrap_or_default();
-            for run in runs {
-                let text = "[capi] Nothing more comes of the tasks yours builds on: what was still open there was archived or deleted, or yours no longer waits for it. Go on with what is on your branch, and say what is missing when you hand over.";
-                let rc = self.rt.run_control();
-                rc.send_to_run(&run.id, text, Origin::System).await?;
-            }
+        for id in before.into_iter().filter(|id| !waiting.contains(id)) {
+            let me = Arc::clone(self);
+            tokio::spawn(async move {
+                if let Err(e) = me.tell_nothing_more_comes(&id).await {
+                    tracing::warn!(task = id, error = %e, "could not tell that nothing more comes");
+                }
+            });
+        }
+        Ok(())
+    }
+
+    async fn tell_nothing_more_comes(&self, id: &str) -> Result<(), CaptainError> {
+        let rc = self.rt.run_control();
+        // Its agent may have read that more comes, and cannot hear anything yet.
+        while rc.is_preparing(id) && !self.rt.shutdown.is_cancelled() {
+            tokio::time::sleep(START_POLL).await;
+        }
+        // Deleted itself, maybe.
+        let runs = self.store.query(|c| at_work(c, id)).unwrap_or_default();
+        for run in runs {
+            let text = "[capi] Nothing more comes of the tasks yours builds on: what was still open there was archived or deleted, or yours no longer waits for it. Go on with what is on your branch, and say what is missing when you hand over.";
+            rc.send_to_run(&run.id, text, Origin::System).await?;
         }
         Ok(())
     }
@@ -173,7 +187,7 @@ mod tests {
 
     use super::*;
     use crate::domain::CallOptions;
-    use crate::testkit::{Harness, RunCall, commit_file, set_intent, sh_git};
+    use crate::testkit::{Harness, RunCall, commit_file, live_run, queued_run, set_intent, sh_git};
 
     struct Site {
         h: Harness,
@@ -182,8 +196,9 @@ mod tests {
         worker: String,
     }
 
-    /// "Close" builds on what the unfinished "Engine" handed on, and has a worker.
-    async fn site() -> Site {
+    /// "Close" builds on what the unfinished "Engine" handed on, and has a worker,
+    /// whose process is not started yet when `queued`.
+    async fn site(queued: bool) -> Site {
         let h = Harness::new(true).await;
         let task = async |title: &str, parent: Option<&str>| {
             let mut p = json!({"title": title, "brief": "b", "acceptance": "- a"});
@@ -205,7 +220,8 @@ mod tests {
         h.store
             .command_as("system", |c, ctx| c.task_handed_on(ctx, &p))
             .unwrap();
-        let worker = h.agent(RunRole::Worker, Some(&close)).run.unwrap().id;
+        let run = if queued { queued_run } else { live_run };
+        let worker = run(&h.store, Some(&close), RunRole::Worker).id;
         h.domains.tasks.look_at_rests(false).await.unwrap();
         Site {
             h,
@@ -234,7 +250,7 @@ mod tests {
 
     #[tokio::test]
     async fn its_worker_hands_over_once_the_rest_is_there() {
-        let s = site().await;
+        let s = site(false).await;
         for to in ["verify", "done"] {
             let (who, p) = s.hand_over(RunRole::Worker, to);
             let no =
@@ -251,7 +267,7 @@ mod tests {
     /// Exploratory 12/27: it handed over before it heard that the last one was done.
     #[tokio::test]
     async fn its_worker_hands_over_once_the_rest_is_on_its_branch() {
-        let s = site().await;
+        let s = site(false).await;
         let at = async |id: &str| s.h.domains.worktrees.ensure(id).await.unwrap().path;
         let (engine, close) = (at(&s.engine).await, at(&s.close).await);
         commit_file(Path::new(&engine), "engine.txt", "1");
@@ -278,8 +294,12 @@ mod tests {
 
     #[tokio::test]
     async fn it_is_told_when_the_last_one_goes_away() {
-        for how in ["task.archive", "task.removeDep"] {
-            let s = site().await;
+        for (how, queued) in [
+            ("task.archive", false),
+            ("task.removeDep", false),
+            ("task.archive", true),
+        ] {
+            let s = site(queued).await;
             let p = if how == "task.archive" {
                 json!({"id": s.engine})
             } else {
@@ -292,7 +312,7 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            assert_eq!(s.told(), 1, "{how}");
+            assert_eq!(s.told(), 1, "{how} {queued}");
             let (who, p) = s.hand_over(RunRole::Worker, "verify");
             s.h.call_as(&who, "task.update", p, CallOptions::default())
                 .await
