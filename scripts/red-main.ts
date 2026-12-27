@@ -6,18 +6,40 @@
 // On 12/26 main was red for six hours because of several PRs. The issue only named the jobs and all
 // commits since the last green run, so new faults looked like the first one.
 import { execFileSync } from 'node:child_process';
-import { before, commits, failedJobs, failures, report, suspects } from './red-main-plan.ts';
+import {
+  before,
+  commits,
+  failedJobs,
+  failures,
+  type Job,
+  report,
+  suspects,
+} from './red-main-plan.ts';
 
 const { GREEN = '', SHA = '', RUN_ID = '', ISSUE = '', GITHUB_REPOSITORY = '' } = process.env;
-const run = (program: string, args: string[]): string =>
-  execFileSync(program, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+const OUTPUT = { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } as const;
+const run = (program: string, args: string[]): string => execFileSync(program, args, OUTPUT);
 const gh = (path: string): string => run('gh', ['api', `repos/${GITHUB_REPOSITORY}/${path}`]);
 const get = (path: string): unknown => JSON.parse(gh(path));
+
+/** Tests colour their lines. A newer gh prints such a log only with the flag, an older one lacks it. */
+function logOf(job: Job): string {
+  const path = `repos/${GITHUB_REPOSITORY}/actions/jobs/${job.id}/logs`;
+  let refused: unknown;
+  for (const flags of [['--allow-escape-sequences'], []])
+    try {
+      return execFileSync('gh', ['api', ...flags, path], { ...OUTPUT, stdio: 'pipe' });
+    } catch (e) {
+      refused = e;
+    }
+  process.stderr.write(`no log of ${job.name}: ${String(refused)}\n`);
+  return '';
+}
 
 const failed = [
   ...new Set(
     failedJobs(get(`actions/runs/${RUN_ID}/jobs?per_page=100`)).flatMap((job) =>
-      failures(job.name, gh(`actions/jobs/${job.id}/logs`)),
+      failures(job.name, logOf(job)),
     ),
   ),
 ];
