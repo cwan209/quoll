@@ -61,6 +61,7 @@ mod said_yes;
 mod several;
 mod since_green;
 mod solve;
+mod theirs;
 mod these;
 mod to_mend;
 mod told_of_one;
@@ -656,11 +657,10 @@ fn which(
             (None, _) => said.before.iter().rev().map(|t| urls(t)).collect(),
         };
         chat.iter_mut().for_each(in_repo);
-        let these =
-            is_among(how, chat.into_iter(), &open, url) || is_told_of(how, said, action, url);
-        return (!these).then(|| {
-            "it is not clear which PRs the person means: those named last in the chat are not as many, or not this one".to_owned()
-        });
+        let apart = theirs::apart_from(said, action, url);
+        let these = is_among(how, chat.into_iter(), &open, &apart, url)
+            || is_told_of(how, said, action, url);
+        return (!these).then(|| theirs::unclear(&apart).to_owned());
     }
     let in_chat: BTreeSet<String> = said.before.iter().flat_map(|t| in_question(t)).collect();
     let numbers = numbers(&own, &in_chat);

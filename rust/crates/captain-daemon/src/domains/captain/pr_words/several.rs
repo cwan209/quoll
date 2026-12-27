@@ -304,11 +304,13 @@ pub(super) fn is_list(question: &str, action: Action) -> bool {
 }
 
 /// Whether `url` is one of the PRs meant. `chat`: the PRs each message named, the newest first;
-/// `open`: all those open in the repository they named.
+/// `open`: all those open in the repository they named; `apart`: "all" of a list with one of these
+/// leaves the one at `url` out (`theirs.rs`).
 pub(super) fn is_among(
     how: HowMany,
     chat: impl Iterator<Item = BTreeSet<String>>,
     open: &BTreeSet<String>,
+    apart: &BTreeSet<String>,
     url: &str,
 ) -> bool {
     let mut met = BTreeSet::new();
@@ -330,7 +332,7 @@ pub(super) fn is_among(
         prs.contains(url)
             && match how {
                 HowMany::Count(n) => prs.len() == n,
-                HowMany::All => true,
+                HowMany::All => prs.is_disjoint(apart),
                 HowMany::Rest(_) => false,
             }
     };
