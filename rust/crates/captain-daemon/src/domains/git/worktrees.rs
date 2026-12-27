@@ -702,6 +702,7 @@ mod hand_on;
 pub use hand_on::{Handed, SoFar};
 mod hooks_kept;
 mod ignored;
+mod include;
 mod language;
 mod lazy;
 mod left_out;
