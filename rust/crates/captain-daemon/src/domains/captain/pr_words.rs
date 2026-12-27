@@ -46,6 +46,7 @@ pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_me
 mod after_checks;
 mod agreed;
 mod all_told;
+mod as_told;
 mod awaits;
 mod beside;
 mod both;
@@ -420,7 +421,10 @@ fn without_repo(words: &str, url: &str) -> (String, bool) {
 pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -> Option<String> {
     let mut known: BTreeSet<String> = said.before.iter().flat_map(|t| urls(t)).collect();
     known.extend(said.open.iter().cloned());
-    let mut words = in_full(&as_order(&own_lines(said.words), action), &known);
+    let mut words = in_full(
+        &as_order(&own_lines(&as_told::meant(said, action)), action),
+        &known,
+    );
     if text.is_none() {
         words = only_about(&words, action);
     }
