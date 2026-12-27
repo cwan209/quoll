@@ -45,6 +45,7 @@ impl Browser {
         front: bool,
     ) -> Result<(Arc<Session>, TabInfo), CaptainError> {
         self.may_open(call, root, url)?;
+        self.is_own_page(call, url).await?;
         let mut s = self.session(root).await?;
         if is_agent(call) && s.control() == Control::User {
             return Err(taken_over());
@@ -294,6 +295,7 @@ impl Browser {
         p.url = guards::address(&p.url);
         let s = self.tab_session(call, &p.tab).await?;
         self.check_url(call, &s, &p.url)?;
+        self.is_own_page(call, &p.url).await?;
         self.agent_may_act_control(call, &s)?;
         let at = s.navigate(&p.tab, &p.url).await?;
         Ok(self.acted(call, &s, &p.tab, "goto", at))
