@@ -11,11 +11,13 @@ use super::{Worktrees, exists};
 
 impl Worktrees {
     /// Makes the person's checkout one again, when its files are there and the config denies it.
-    pub(super) async fn mind_checkout(&self, repo: &Path) {
+    /// `new`: a worktree is about to be made.
+    pub(super) async fn mind_checkout(&self, repo: &Path, new: bool) {
         let Some(common) = self.common_dir(repo).await else {
             return;
         };
         let common = Path::new(&common);
+        self.mind_settings(repo, common, new).await;
         // Any other name is a bare repository or one with its checkout elsewhere, on purpose.
         let Some(checkout) = common.parent().filter(|_| common.ends_with(".git")) else {
             return;
@@ -47,13 +49,13 @@ impl Worktrees {
         names.any(|n| checkout.join(n).symlink_metadata().is_ok())
     }
 
-    async fn correct(&self, repo: &Path, config: &str, change: &[&str]) {
+    pub(super) async fn correct(&self, repo: &Path, config: &str, change: &[&str]) {
         let mut args = vec!["config".to_owned(), "--file".to_owned(), config.to_owned()];
         args.extend(change.iter().map(|s| (*s).to_owned()));
         let r = self.raw(repo, &refs(&args)).await;
         tracing::warn!(
             repo = %repo.display(), change = change.join(" "), code = r.code,
-            "the repository's config made the person's checkout unusable"
+            "the repository's config was put right"
         );
     }
 }
@@ -108,7 +110,7 @@ mod tests {
             }
         }
         sh_git(&repo, &["config", "core.bare", "true"]);
-        f.wt.mind_checkout(&repo).await;
+        f.wt.mind_checkout(&repo, false).await;
         assert_eq!(sh_git(&repo, &["config", "core.bare"]).trim(), "true");
     }
 }
