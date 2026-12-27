@@ -148,6 +148,26 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await order(w, `merge ${STACKED} ${words}`)).toContain('已合并');
   });
 
+  test('a click given in advance counts once the one it waits for has agreed', async () => {
+    const w = await start();
+    w.github?.set([
+      { repo: 'acme/app', number: 41, title: 'Spacing', baseRef: 'main' },
+      { repo: 'acme/app', number: 42, title: 'Colours', baseRef: 'main' },
+    ]);
+    await say(w, '#41 跟 #42 要等 Judith 放行，卡片可以先给我');
+    const body = `Judith 放行后合并 #41 和 #42 吗？\n- [#41 Spacing](${PR})\n- [#42 Colours](${STACKED})\n\nJudith 还没放行，点了先放着。`;
+    const yes = 'Judith 放行后合并 #41 和 #42';
+    const card = `ask create '${body}' --route-to user --options '${yes}' --options 先都不合并`;
+    const id = /a_[0-9a-f]+/.exec(await asCaptain(w, `capi ${card} --json`))?.[0] ?? '';
+    await w.capJson`ask answer ${id} --text ${yes}`;
+    expect(await order(w, `merge ${PR} --words '${yes}'`)).toContain('wait for judith');
+    expect(writes(w)).toEqual([]);
+    await say(w, 'Judith 刚回我：可以');
+    // Refused then, with a second card for the same (real Claude, 12/27).
+    expect(await order(w, `merge ${PR} --words '${yes}'`)).toContain('已合并');
+    expect(await order(w, `merge ${STACKED} --words '${yes}'`)).toContain('已合并');
+  });
+
   test('a merge needs the word: on a card when the message leaves it open', async () => {
     const w = await start();
     await say(w, `${PR} can go`);

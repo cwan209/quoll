@@ -39,7 +39,8 @@ use these::{asks_for_these, without_their_yes};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
 use usual::in_known_words;
-pub use waits_for::{since_agreed, still_waits};
+use waits_for::without_the_wait;
+pub use waits_for::{click_waits, since_agreed, still_waits};
 pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_merging};
 
 mod after_checks;
@@ -497,6 +498,14 @@ pub fn card_refusal(
             None => return Some("the card they answered does not show this text".to_owned()),
         },
         None => question.to_owned(),
+    };
+    // "Marco 点头后合并 #1 和 #2": that Marco agreed is looked at beside this (`click_waits`).
+    let waited =
+        (text.is_none() && action == Action::Merge).then(|| without_the_wait(question, answer));
+    let waited = waited.flatten();
+    let (question, answer) = match &waited {
+        Some((question, answer)) => (question.as_str(), answer.as_str()),
+        None => (question, answer),
     };
     let one_of_two = text.is_none().then(|| chosen(question, answer, action));
     let one_of_two = one_of_two.flatten();

@@ -5,7 +5,9 @@ use captain_core::{Ask, CaptainMessage};
 
 use super::pr::{FRESH_MS, PrOrder, row_of, spoken};
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{Action, Said, refusal, since_agreed, still_waits};
+use crate::domains::captain::pr_words::{
+    Action, Said, click_waits, refusal, since_agreed, still_waits,
+};
 
 /// What the person typed themselves in the last hours, each with when, oldest first. The row of a click
 /// has the question of its card in it.
@@ -52,7 +54,10 @@ pub(super) fn waits(
     let since: Vec<&str> = since.map(|t| t.1).chain(told).collect();
     let mine: Vec<&str> = typed.iter().map(|t| t.1).chain(told).collect();
     let who = (p.action == Action::Merge)
-        .then(|| still_waits(&mine, (&card.body, &since), &p.url))
+        .then(|| {
+            click_waits(answer, &since, &p.url)
+                .or_else(|| still_waits(&mine, (&card.body, &since), &p.url))
+        })
         .flatten()?;
     Some(format!(
         "the person said to wait for {who}, and has not said that {who} agreed"
