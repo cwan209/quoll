@@ -240,6 +240,7 @@ impl Worktrees {
             }
         }
         forget_gone(repo_p, path)?;
+        self.mind_hooks(repo_p, false).await;
         self.removed(path).await;
         tracing::info!(path = %path.display(), "worktree removed");
         Ok(())
@@ -324,6 +325,7 @@ impl Worktrees {
         remove_all(path)?;
         if let Some(r) = &repo {
             forget_gone(Path::new(r), path)?;
+            self.mind_hooks(Path::new(r), false).await;
         }
         self.removed(path).await;
         Ok(true)

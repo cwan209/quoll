@@ -313,6 +313,7 @@ impl Worktrees {
         if self.is_worktree(from_path).await {
             let from = from_path.to_string_lossy();
             self.g(repo_p, &["worktree", "move", &from, &path]).await?;
+            self.mind_hooks(repo_p, false).await;
             self.removed(from_path).await;
         } else {
             self.add_worktree(repo_p, Path::new(&path), &[&path, from_branch])
@@ -435,6 +436,7 @@ impl Worktrees {
         }
         if live {
             self.g(repo_p, &["worktree", "remove", &rec.path]).await?;
+            self.mind_hooks(repo_p, false).await;
             self.removed(Path::new(&rec.path)).await;
         }
         self.store()

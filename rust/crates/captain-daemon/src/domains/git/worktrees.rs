@@ -193,6 +193,8 @@ pub struct Worktrees {
     /// How a new worktree is prepared (config.json `setup`), set at startup.
     setup: OnceLock<SetupOf>,
     installing: Beside,
+    /// Held while the hooks all worktrees share are read and written.
+    hooks: Mutex<()>,
     /// Commits that only brought the default branch into a PR's branch.
     brought_in: brought_in::BroughtIn,
     tidied: tokio::sync::Mutex<build_output::Tidied>,
@@ -256,6 +258,7 @@ impl Worktrees {
             reported: Mutex::default(),
             setup: OnceLock::new(),
             installing: Beside::default(),
+            hooks: Mutex::default(),
             tidied: tokio::sync::Mutex::default(),
         })
     }
@@ -697,6 +700,7 @@ mod gone;
 mod half_merged;
 mod hand_on;
 pub use hand_on::{Handed, SoFar};
+mod hooks_kept;
 mod ignored;
 mod language;
 mod lazy;
