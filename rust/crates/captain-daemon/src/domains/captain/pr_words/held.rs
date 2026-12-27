@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::by_title::is_called;
 use super::own::numbered;
 use super::ranges::in_full;
 use super::several::{HowMany, found, prs_by_number};
@@ -127,6 +128,9 @@ pub(super) fn is_held(how: HowMany, said: &Said<'_>, url: &str) -> bool {
         let numbers = found(&BARE, &rest);
         let merges = rest.contains('合') || rest.to_lowercase().contains("merge");
         if prs.is_empty() && numbers.is_empty() {
+            if named_before(said) && is_called(said, whole, url) {
+                return true;
+            }
             return merges && ago < LATELY && matches!(how, HowMany::Rest(_));
         }
         prs.contains(url)
