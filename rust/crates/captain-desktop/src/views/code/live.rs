@@ -7,7 +7,7 @@ use gpui_kit::App;
 use gpui_kit::prelude::*;
 
 use super::changed::{Line, lines};
-use super::model::Row;
+use super::model::{ChangedFile, Row};
 use super::notes::Notes;
 use super::view::CodeView;
 use crate::app::nav;
@@ -77,12 +77,19 @@ impl CodeView {
         cx.notify();
     }
 
-    /// Opens the first changed file when the code is beside the terminal and none is open yet.
+    /// Opens the first changed file when the code is beside the terminal and none is open yet: one
+    /// with changed lines, if there is any.
     pub(super) fn open_first(&mut self, cx: &mut Context<Self>) {
         if !self.stacked || self.open_path().is_some() || self.is_plain() {
             return;
         }
-        if let Some(path) = self.top_file(cx) {
+        let lines = |f: &ChangedFile| f.additions.unwrap_or(0) + f.deletions.unwrap_or(0);
+        let without: Vec<&str> = self.state.diff(self.task()).map_or_else(Vec::new, |d| {
+            let files = d.files.iter().filter(|f| f.binary || lines(f) == 0);
+            files.map(|f| f.path.as_str()).collect()
+        });
+        let text = self.first_file(cx, |path| !without.contains(&path));
+        if let Some(path) = text.or_else(|| self.top_file(cx)) {
             self.open_file(path, cx);
         }
     }
@@ -94,10 +101,14 @@ impl CodeView {
 
     /// The file at the top of the list on screen, which is not the first the daemon names.
     pub(super) fn top_file(&self, cx: &App) -> Option<String> {
+        self.first_file(cx, |_| true)
+    }
+
+    fn first_file(&self, cx: &App, fits: impl Fn(&str) -> bool) -> Option<String> {
         let lines = lines(self.listed_rows(cx), &|_| true);
         lines.into_iter().find_map(|l| match l {
-            Line::File { path, .. } => Some(path),
-            Line::Dir { .. } | Line::Pending { .. } => None,
+            Line::File { path, .. } if fits(&path) => Some(path),
+            _ => None,
         })
     }
 

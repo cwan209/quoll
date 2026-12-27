@@ -359,7 +359,7 @@ impl ReportTab {
                 let item = l.items.get(i)?;
                 Some(tip(r, l, item, item.bars.get(b)?))
             })
-            .unwrap_or_else(|| how_to_read(l, mode.view));
+            .unwrap_or_else(|| how_to_read(l, mode.view, now_ms()));
         let tab = cx.entity();
         let pick = tab.clone();
         let views = parts::segmented(

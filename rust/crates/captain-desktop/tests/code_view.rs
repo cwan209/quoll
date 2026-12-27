@@ -490,3 +490,85 @@ fn a_diff_that_grows_above_keeps_the_text_in_view(cx: &mut TestAppContext) {
         assert_eq!(editor_target(cx).unwrap().1, Some(before + line));
     }
 }
+
+/// A task that changed a picture and a text file, in a folder that has the picture.
+fn open_with_picture(cx: &mut TestAppContext, kind: &'static str) -> WindowHandle<Root> {
+    let app = support::open(cx, support::sample());
+    let dir = tempfile::tempdir().unwrap().keep();
+    std::fs::create_dir(dir.join("img")).unwrap();
+    std::fs::write(dir.join("img/a.png"), b"\x89PNG").unwrap();
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, params| {
+                Ok(match method {
+                    "code.diff" => {
+                        let mut picture = file("img/a.png");
+                        picture["binary"] = json!(true);
+                        let mut d = diff("tree", params["path"].as_str());
+                        d["files"] = json!([picture, file("src/a.rs")]);
+                        if params["path"] == "img/a.png" {
+                            d["files"] = json!([picture]);
+                            d["patch"] = json!(null);
+                        }
+                        d
+                    }
+                    "code.dir" => json!({"path": dir, "kind": kind, "note": null}),
+                    _ => json!({}),
+                })
+            });
+        });
+    });
+    let handle = cx.open_window(
+        size(px(1000.), px(700.)),
+        |window, cx: &mut Context<Root>| {
+            let view = cx.new(|cx| CodeView::new("t_a", cx));
+            cx.set_global(Shown(view.clone()));
+            Root::new(view, window, cx)
+        },
+    );
+    cx.run_until_parked();
+    handle
+}
+
+fn click_file(cx: &mut TestAppContext, h: WindowHandle<Root>, name: &str) {
+    let name = name.to_owned();
+    with(cx, h, |w, cx| {
+        let at = (0..6usize).find(|i| {
+            let row = w.try_find(("code-row", *i));
+            row.is_some_and(|r| r.label().is_some_and(|l| l.contains(&name)))
+        });
+        w.click(("code-row", at.expect("no such row")), cx);
+    });
+    cx.executor().allow_parking();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_changed_picture_is_shown(cx: &mut TestAppContext) {
+    let h = open_with_picture(cx, "worktree");
+    click_file(cx, h, "a.png");
+    with(cx, h, |w, _| assert!(w.try_find("reader-text").is_some()));
+    click_file(cx, h, "a.rs");
+    with(cx, h, |w, _| {
+        assert!(w.try_find("reader-text").is_none());
+        assert!(w.try_find("code-diff").is_some());
+    });
+}
+
+/// The person's own checkout may hold another version of it.
+#[gpui_kit::test]
+fn a_picture_is_never_read_from_the_checkout(cx: &mut TestAppContext) {
+    let h = open_with_picture(cx, "repo");
+    click_file(cx, h, "a.png");
+    with(cx, h, |w, _| assert!(w.try_find("reader-text").is_none()));
+}
+
+/// It opened on the picture above, which said only that its content is not shown.
+#[gpui_kit::test]
+fn beside_the_terminal_a_file_with_text_opens_first(cx: &mut TestAppContext) {
+    let _h = open_with_picture(cx, "worktree");
+    let view = cx.update(|cx| cx.global::<Shown>().0.clone());
+    view.update(cx, |v, cx| v.set_stacked(true, cx));
+    cx.run_until_parked();
+    assert_eq!(editor_target(cx).map(|t| t.0).as_deref(), Some("src/a.rs"));
+}

@@ -26,6 +26,8 @@ pub mod notes;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod notes_view;
 pub mod patches;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod picture;
 pub mod place;
 pub mod repo;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
