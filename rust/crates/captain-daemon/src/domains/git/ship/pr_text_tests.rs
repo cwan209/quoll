@@ -187,6 +187,41 @@ async fn a_part_that_holds_another_without_waiting_for_it_has_its_own_title() {
     }
 }
 
+/// Real Claude, 12/27: a task made second was put first, and the PR on top had its title.
+#[tokio::test]
+async fn a_pr_on_top_of_a_younger_task_has_its_own_title() {
+    let s = Setup::new();
+    let (upper, lower) = (
+        create(&s.st, json!({"title": "upper"})),
+        create(&s.st, json!({"title": "lower"})),
+    );
+    let dep = AddDepParams {
+        blocker_id: lower.id.clone(),
+        blocked_id: upper.id.clone(),
+    };
+    s.st.command_as("user", |c, ctx| c.task_add_dep(ctx, &dep))
+        .unwrap();
+    let wl = s.wt.ensure(&lower.id).await.unwrap();
+    commit_file(Path::new(&wl.path), "lower.txt", "x\n");
+    let wu = s.wt.ensure(&upper.id).await.unwrap();
+    let dir = Path::new(&wu.path);
+    sh_git(dir, &["merge", "-q", &s.wt.branch_of(&lower.id)]);
+    commit_file(dir, "upper.txt", "x\n");
+    let base = Base {
+        branch: "main".into(),
+        ..Base::default()
+    };
+    for (t, own, other) in [
+        (&upper, "upper.txt", "lower.txt"),
+        (&lower, "lower.txt", "upper.txt"),
+    ] {
+        let branch = s.wt.branch_of(&t.id);
+        let text = s.ship.pr_text(t, &s.ws, &branch, &base).await.unwrap();
+        assert!(text.title.contains(own), "{}", text.title);
+        assert!(!text.body.contains(other), "{}", text.body);
+    }
+}
+
 /// Real Claude, 12/25: #10 on top of #9 had main merged in, and for a while the title of #4.
 #[tokio::test]
 async fn a_stacked_pr_leaves_out_what_others_brought_to_main() {

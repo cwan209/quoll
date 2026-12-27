@@ -3,9 +3,10 @@
 //! of what changed, and a squash merge put the task's title on a main full of `fix: …` commits
 //! (real use, 12/23).
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use captain_core::{Task, TaskIntent, TaskTreeParams};
+use captain_core::{Core, Task, TaskIntent, TaskNode, TaskTreeParams};
 use captain_protocol::CaptainError;
 
 use super::ShipTrees;
@@ -224,6 +225,28 @@ fn joined(parts: &[String]) -> String {
     said.collect::<Vec<_>>().join("\n\n")
 }
 
+/// The trees that the one of `task` waits for, and those that they wait for in turn.
+fn waited_for(
+    c: &Core,
+    nodes: &HashMap<String, TaskNode>,
+    task: &Task,
+) -> captain_core::Result<HashSet<String>> {
+    let mut found = HashSet::new();
+    let mut next = vec![task.id.clone()];
+    while let Some(id) = next.pop() {
+        let got = c.task_get(&id)?;
+        next.extend(got.task.task.parent_id);
+        for b in got.blockers {
+            if let Some(top) = nodes.get(&b).and_then(|n| top_of(nodes, n))
+                && found.insert(top)
+            {
+                next.push(b);
+            }
+        }
+    }
+    Ok(found)
+}
+
 impl ShipTrees {
     /// The commits the PR would show, oldest first; none when git cannot say. Not those of an
     /// earlier PR of the branch that was merged: a squash leaves them out of the base, and the
@@ -285,7 +308,8 @@ impl ShipTrees {
     /// branch, and of older parts of its own tree when each has a PR of its own: one that started
     /// from their work, though nobody said that it waits for them, had the title of the first
     /// (real Claude, 12/24). A younger one may have started from this one's work, which stays this
-    /// one's.
+    /// one's, unless this one waited for it: made second and put first, it gave its title to the PR
+    /// on top (real Claude, 12/27).
     async fn earlier_trees(&self, task: &Task, repo_p: &Path) -> Result<Vec<String>, CaptainError> {
         let default = self.worktrees.default_ref(repo_p).await;
         let opts = self.worktrees.git_options(repo_p);
@@ -311,6 +335,7 @@ impl ShipTrees {
             let Some(mine) = top(&task.id) else {
                 return Ok(Vec::new());
             };
+            let first = waited_for(c, &nodes, task)?;
             let older = |full: &&str| {
                 let of = full
                     .strip_prefix("refs/heads/")
@@ -319,7 +344,8 @@ impl ShipTrees {
                     return false;
                 };
                 if t.id != mine.id {
-                    return (&t.created_at, &t.id) < (&mine.created_at, &mine.id);
+                    return first.contains(&t.id)
+                        || (&t.created_at, &t.id) < (&mine.created_at, &mine.id);
                 }
                 part && nodes.get(&id).is_some_and(|n| {
                     n.task.parent_id == task.parent_id
