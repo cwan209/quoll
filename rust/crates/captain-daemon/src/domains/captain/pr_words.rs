@@ -42,7 +42,7 @@ pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
 use usual::in_known_words;
 use waits_for::without_the_wait;
-pub use waits_for::{click_waits, counts_right, since_agreed, still_waits};
+pub use waits_for::{click_waits, counts_right, sets_a_wait, since_agreed, still_waits};
 pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_merging};
 
 mod after_checks;

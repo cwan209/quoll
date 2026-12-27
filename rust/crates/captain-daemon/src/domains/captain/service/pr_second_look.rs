@@ -20,7 +20,7 @@ use super::pr_mended::wish;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve,
+    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve, sets_a_wait,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -66,6 +66,9 @@ struct Verdict {
     say: Say,
     #[serde(default)]
     quote: String,
+    /// What ends a wait.
+    #[serde(default)]
+    came: String,
     #[serde(default)]
     why: String,
 }
@@ -203,7 +206,13 @@ fn stands<'a>(
         && chat[..at]
             .iter()
             .any(|l| mine(&l) && names(&l.text, url, known));
-    (!since && !before && (own || named)).then_some(line)
+    // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
+    let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
+    let over = chat.iter().rposition(wait).is_none_or(|w| {
+        let after = chat.get(w + 1..).unwrap_or_default();
+        quoted(after, &v.came).is_some()
+    });
+    (!since && !before && over && (own || named)).then_some(line)
 }
 
 /// Whether "#5" in `text` may as well be the #5 of another repository.

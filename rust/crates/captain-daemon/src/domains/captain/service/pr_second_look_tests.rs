@@ -16,10 +16,16 @@ fn chat(rows: &[(&str, &str)]) -> Vec<Line> {
 
 /// Whether the order that the model found in `quote` counts for #41.
 fn counts(rows: &[(&str, &str)], quote: &str, own: bool) -> bool {
+    ends(rows, quote, "", own)
+}
+
+/// The same, where `came` ends a wait.
+fn ends(rows: &[(&str, &str)], quote: &str, came: &str, own: bool) -> bool {
     let v = Verdict {
         pr: "acme/site#41".into(),
         say: Say::Merge,
         quote: quote.into(),
+        came: came.into(),
         why: String::new(),
     };
     let known = [PR.to_owned(), PR.replace("41", "42")].into();
@@ -49,6 +55,29 @@ fn a_plain_hold_is_no_matter_for_the_model() {
     assert!(counts(&[("p", "#41 先别合"), ("p", named)], named, true));
     let both = "都送走吧，#41 先别合";
     assert!(!counts(&[("p", both)], both, true));
+}
+
+#[test]
+fn a_wait_ends_with_the_persons_words_only() {
+    let click = ("p", "Carla 点头后合并 #41 和 #42");
+    let yes = ("p", "Carla 那边过了");
+    assert!(ends(&[click, yes], click.1, yes.1, true));
+    assert!(ends(&[click, yes], yes.1, yes.1, true));
+    // Nothing said, said by Quoll, and said before.
+    assert!(!ends(&[click, yes], click.1, "", true));
+    assert!(!ends(&[click, ("q", yes.1)], click.1, yes.1, true));
+    assert!(!ends(&[yes, click], click.1, yes.1, true));
+    // "Rosa has not agreed yet. Merge #41 all the same?"
+    let all_the_same = ("p", "合并 #41");
+    let rows = [
+        ("p", "#41 等 Rosa 点头再合"),
+        ("q", "照样合并 #41 吗？"),
+        all_the_same,
+    ];
+    assert!(ends(&rows, all_the_same.1, all_the_same.1, true));
+    // It waits for #42 only.
+    let other = ("p", "Rosa 点头后合并 #42");
+    assert!(counts(&[other, ("p", "#41 送走吧")], "#41 送走吧", true));
 }
 
 #[test]
@@ -116,6 +145,7 @@ fn one_answer_serves_every_pr_of_the_same_words() {
         pr: format!("acme/site#{n}"),
         say,
         quote: String::new(),
+        came: String::new(),
         why: String::new(),
     };
     looked.keep("1 2".into(), vec![of(41, Say::Merge), of(42, Say::No)]);

@@ -249,6 +249,18 @@ fn came(since: &[&str], w: &Whose, number: &str) -> bool {
     })
 }
 
+/// Whether the person makes the merge of the PR at `url` wait for somebody in `text`, a message or a click.
+#[must_use]
+pub fn sets_a_wait(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let own = own_lines(text);
+    let named = prs_by_number(&own);
+    let waits = !waits_for(&own).is_empty()
+        || !who_in(&CONDITION, &own).is_empty()
+        || on_button(text).is_some();
+    waits && (named.is_empty() || named.contains(number))
+}
+
 /// Whose yes the click on the button `answer` still waits for, by what they wrote `since` the card was asked.
 #[must_use]
 pub fn click_waits(answer: &str, since: &[&str], url: &str) -> Option<String> {
