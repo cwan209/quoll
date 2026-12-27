@@ -267,6 +267,7 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
             tail: 0,
             grace: Some(GRACE),
             linger: None,
+            alone: false,
             pid_file: opts.pid_file.as_deref(),
             pid: None,
             said: None,

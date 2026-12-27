@@ -50,6 +50,9 @@ pub struct Spec<'a> {
     /// How long after the program ended what it left running may keep its output open, before that
     /// is stopped. `None`: until the timeout, for programs that hand their work to a child.
     pub linger: Option<Duration>,
+    /// With `linger`: what it left running is stopped too when it no longer holds the output
+    /// (`npm start >log 2>&1 &`).
+    pub alone: bool,
     /// Gets the child's pid once it runs, for a later daemon to find what this one left running.
     pub pid_file: Option<&'a Path>,
     /// Told the child's pid once it runs.
@@ -178,9 +181,11 @@ pub async fn run(spec: Spec<'_>) -> Output {
     if let Ok((status, left_running)) = waited {
         end.0 = None;
         drop(ended);
-        if let Some(group) = group.filter(|_| left_running) {
-            let _ = killpg(group, Signal::SIGKILL);
-        }
+        let left_running = match group {
+            Some(group) if spec.alone => end_group(group).await,
+            Some(group) if left_running => killpg(group, Signal::SIGKILL).is_ok(),
+            _ => false,
+        };
         return Output {
             code: status.ok().map_or(1, exit_code),
             stdout: said(out, tail),
@@ -210,6 +215,25 @@ pub async fn run(spec: Spec<'_>) -> Output {
         timed_out: true,
         left_running: false,
     }
+}
+
+/// How long what a command left running may take to end once asked.
+const END_WAIT: Duration = Duration::from_secs(2);
+
+/// Ends what is left of a group whose leader ended. Whether there was something.
+async fn end_group(group: Pid) -> bool {
+    if killpg(group, Signal::SIGTERM).is_err() {
+        return false;
+    }
+    let deadline = tokio::time::Instant::now() + END_WAIT;
+    while tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        if killpg(group, None).is_err() {
+            return true;
+        }
+    }
+    let _ = killpg(group, Signal::SIGKILL);
+    true
 }
 
 /// The child's status, and whether what it left running still held its output at the end.
@@ -389,6 +413,29 @@ mod tests {
             }
         }
         panic!("the child was not asked to end");
+    }
+
+    // The next check on the same port tested the code of the one before (exploratory test, 12/27).
+    #[tokio::test]
+    async fn a_server_that_holds_no_output_is_stopped_too() {
+        let script = "sleep 60 >/dev/null 2>&1 & echo $!";
+        let spec = |alone| Spec {
+            linger: Some(Duration::from_secs(1)),
+            alone,
+            ..sh(script, 5000)
+        };
+        for alone in [true, false] {
+            let out = run(spec(alone)).await;
+            assert_eq!((out.code, out.left_running), (0, alone));
+            let pid = Pid::from_raw(out.stdout.trim().parse().unwrap());
+            assert_eq!(nix::sys::signal::kill(pid, Signal::SIGKILL).is_err(), alone);
+        }
+        let quiet = Spec {
+            linger: Some(Duration::from_secs(1)),
+            alone: true,
+            ..sh("echo ok", 5000)
+        };
+        assert!(!run(quiet).await.left_running);
     }
 
     #[test]

@@ -166,6 +166,7 @@ impl Worktrees {
     /// The directory of an unfinished worktree and its registration, once no git works there.
     async fn take_away(&self, repo: &Path, path: &Path) -> Result<(), CaptainError> {
         self.require_owned(path)?;
+        self.end_setup(path).await;
         leftover::end(&self.making_file(path), &path.to_string_lossy())
             .await
             .map_err(|why| internal(format!("{}: {why}; try again shortly", path.display())))?;

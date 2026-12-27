@@ -22,11 +22,9 @@ use crate::domain::{Call, Registry};
 use crate::domains::proc::{Said, said};
 use crate::files::write_private_json;
 use crate::own_lock::lock;
-use crate::supervisor::proc_tree::{ProcRef, ProcRow, collect_tree, kill_recorded, list_processes};
+use crate::supervisor::proc_tree::{ProcRef, end_left, listed};
 
 const FILE: &str = "checks.json";
-/// How long a command left running may take to end once asked.
-const END_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -73,11 +71,6 @@ struct Shown {
     now: Mutex<Arc<Said>>,
 }
 
-async fn processes() -> Vec<ProcRow> {
-    let rows = tokio::task::spawn_blocking(list_processes).await;
-    rows.ok().and_then(Result::ok).unwrap_or_default()
-}
-
 impl Shown {
     fn read(&self) -> Vec<Check> {
         let mut checks = lock(&self.checks).clone();
@@ -115,22 +108,12 @@ impl Checks {
         let Some(left) = self.running.get(task_id) else {
             return;
         };
-        let rows = processes().await;
-        let mut tree = Vec::new();
-        if rows.iter().any(|r| left.is_still(&r.as_ref())) {
-            tree.extend(
-                collect_tree(&rows, left.pid, left.pid)
-                    .iter()
-                    .map(ProcRow::as_ref),
-            );
-        }
-        if !tree.is_empty() {
+        if end_left(&left).await {
             tracing::info!(
                 task_id,
                 pid = left.pid,
-                "ending a verify command left running"
+                "ended a verify command left running"
             );
-            kill_recorded(&tree, END_WAIT, list_processes).await;
         }
         self.over(task_id, &left);
     }
@@ -139,9 +122,9 @@ impl Checks {
     async fn note(&self, task_id: &str, mut pid: watch::Receiver<i32>) -> Option<ProcRef> {
         pid.changed().await.ok()?;
         let pid = *pid.borrow();
-        let row = processes().await.into_iter().find(|r| r.pid == pid)?;
-        self.running.set(task_id, row.as_ref());
-        Some(row.as_ref())
+        let now = listed(pid).await?;
+        self.running.set(task_id, now.clone());
+        Some(now)
     }
 
     /// A newer check of the task may have noted its own command since.

@@ -528,6 +528,8 @@ impl Worktrees {
             && gone::still_there(Path::new(&r.repo), Path::new(&r.path))?
             && self.stands(Path::new(&r.path)).await?
         {
+            self.finish_setup(task_id, &r.path, &r.repo, &r.base_sha)
+                .await;
             return Ok(EnsuredWorktree {
                 path: r.path.clone(),
                 branch: r.branch.clone(),
@@ -580,6 +582,7 @@ impl Worktrees {
         };
         self.store()
             .command_as("system", |c, ctx| c.worktree_record(ctx, &p))?;
+        self.note_setup(path_p, None);
         self.bring_back(task_id, path_p, repo_p).await?;
         self.prepare(task_id, Path::new(&path), repo_p, &base_sha)
             .await;
@@ -716,6 +719,7 @@ pub use restack::{Restacked, Theirs};
 mod rewritten;
 mod saved;
 mod scan;
+mod setup_left;
 mod shared_deps;
 mod solved_below;
 mod squashed;
