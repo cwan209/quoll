@@ -12,6 +12,18 @@ pub fn reason(e: &CaptainError) -> String {
     known(e).unwrap_or_else(|| e.body.message.clone())
 }
 
+/// [`reason`] where it stands alone: English then starts with a capital, unless with a file's name.
+#[must_use]
+pub fn sentence(e: &CaptainError) -> String {
+    let why = reason(e);
+    let word = why.split_whitespace().next().unwrap_or_default();
+    if !word.chars().all(|c| c.is_ascii_lowercase()) {
+        return why;
+    }
+    let (first, rest) = why.split_at(why.len().min(1));
+    first.to_ascii_uppercase() + rest
+}
+
 /// A notice that only says the daemon was away: it stops being true once connected. In either
 /// language, because the language may change while one is shown.
 #[must_use]

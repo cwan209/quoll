@@ -325,6 +325,34 @@ fn the_search_box_finds_the_pages_too(cx: &mut TestAppContext) {
     }
 }
 
+/// "No tasks yet" and "nothing found" were said of tasks nobody had read (12/27).
+#[gpui_kit::test]
+fn without_tasks_the_pages_are_offered_and_unread_tasks_are_not_none(cx: &mut TestAppContext) {
+    use captain_desktop::store::model::Data;
+    let app = support::open(cx, Data::default());
+    let label = |app: &support::TestApp, cx: &mut TestAppContext, id: &'static str| {
+        app.window(cx, |w, _| {
+            w.try_find(id).and_then(|e| e.label().map(str::to_owned))
+        })
+    };
+    let not_read = Some("还没读到任务".to_owned());
+    assert_eq!(label(&app, cx, "no-tasks"), not_read);
+    app.window(cx, |w, cx| {
+        w.press(captain_desktop::app::shell::KEYS[1], cx);
+    });
+    assert_eq!(label(&app, cx, "palette-nothing"), None);
+    assert!(label(&app, cx, "palette-hit-0").is_some());
+    app.window(cx, |w, cx| w.input("登录", cx));
+    assert_eq!(label(&app, cx, "palette-nothing"), not_read);
+    let read = Data {
+        connected: true,
+        loaded: true,
+        ..Data::default()
+    };
+    app.set_data(cx, read);
+    assert_eq!(label(&app, cx, "no-tasks").as_deref(), Some("还没有任务"));
+}
+
 fn many(n: usize) -> captain_desktop::store::model::Data {
     let mut data = support::sample();
     data.nodes.extend(

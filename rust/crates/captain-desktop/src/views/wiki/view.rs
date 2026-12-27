@@ -194,7 +194,7 @@ impl WikiView {
                         this.open_first(cx);
                     }
                 }
-                Err(e) => this.error = Some(crate::views::problem::reason(&e).into()),
+                Err(e) => this.error = Some(crate::views::problem::sentence(&e).into()),
             },
         );
     }
@@ -222,7 +222,7 @@ impl WikiView {
             cx,
             move |this, reply, cx| match reply.and_then(shown) {
                 Ok(s) => this.show(&slug, s, cx),
-                Err(e) => this.error = Some(crate::views::problem::reason(&e).into()),
+                Err(e) => this.error = Some(crate::views::problem::sentence(&e).into()),
             },
         );
     }

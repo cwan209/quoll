@@ -13,6 +13,7 @@ use super::nav;
 use super::routes::Route;
 use super::search::{Found, Hit, search};
 use crate::store::Changed;
+use crate::store::model::Data;
 use crate::ui::tone::Tone;
 use crate::views::archive;
 use crate::views::library::{self, Shelf};
@@ -30,15 +31,23 @@ fn pages() -> [(&'static str, &'static str, Route); 4] {
     ]
 }
 
+/// Why no task is listed. Without the daemon nobody knows whether there are any.
+#[must_use]
+pub fn none_yet(data: &Data) -> &'static str {
+    if data.loaded {
+        t!("还没有任务", "No tasks yet")
+    } else {
+        t!("还没读到任务", "Tasks not read yet")
+    }
+}
+
 /// The pages whose name starts with `query`, as hits whose id is the English name. That one counts
 /// in any language: it takes no switch of the input method.
 fn page_hits(query: &str) -> impl Iterator<Item = Hit> {
     let q = query.trim().to_lowercase();
     pages()
         .into_iter()
-        .filter(move |(id, title, _)| {
-            !q.is_empty() && (id.starts_with(&q) || title.starts_with(&q))
-        })
+        .filter(move |(id, title, _)| id.starts_with(&q) || title.starts_with(&q))
         .map(|(id, title, _)| Hit {
             id: id.to_owned(),
             title: title.to_owned(),
@@ -104,7 +113,10 @@ impl Palette {
     fn search(&mut self, cx: &App) {
         let query = self.input.read(cx).value().to_string();
         self.found = search(nav::store(cx).read(cx).data(), &query, LIMIT);
-        self.found.hits.extend(page_hits(&query));
+        // Nothing typed yet: the tasks fill the box, and only without any do the pages.
+        if !query.trim().is_empty() || self.found.hits.is_empty() {
+            self.found.hits.extend(page_hits(&query));
+        }
         self.found.hits.extend(in_archive(&query));
     }
 
@@ -209,12 +221,21 @@ impl Render for Palette {
             );
         }
         if self.found.hits.iter().all(|h| h.id == IN_ARCHIVE) {
+            let data = nav::store(cx).read(cx).data();
+            let why = if data.loaded {
+                t!("没有找到", "Nothing found")
+            } else {
+                none_yet(data)
+            };
             nothing = Some(
                 div()
+                    .id("palette-nothing")
+                    .test_support()
+                    .aria_label(why)
                     .px_2()
                     .text_sm()
                     .text_color(Tone::Muted.hsla(cx))
-                    .child(t!("没有找到", "Nothing found")),
+                    .child(why),
             );
         }
         let more = (self.found.more > 0).then(|| {

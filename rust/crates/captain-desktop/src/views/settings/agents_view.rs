@@ -55,7 +55,7 @@ impl AgentsBox {
                         this.agents = Some(agents);
                         this.error = None;
                     }
-                    Err(e) => this.error = Some(crate::views::problem::reason(&e)),
+                    Err(e) => this.error = Some(crate::views::problem::sentence(&e)),
                 }
                 cx.notify();
             });

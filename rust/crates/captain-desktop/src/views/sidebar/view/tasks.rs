@@ -17,6 +17,7 @@ use super::super::rollup::Rollup;
 use super::super::rows::{Line, Row};
 use super::{Sidebar, TASKS, sized, text_scale};
 use crate::app::nav;
+use crate::app::palette::none_yet;
 use crate::app::routes::Route;
 use crate::store::model::{Data, Node, usd};
 use crate::t;
@@ -223,7 +224,10 @@ impl Sidebar {
                 .px(sized(SIDE))
                 .text_sm()
                 .text_color(Tone::Muted.hsla(cx))
-                .child(t!("还没有任务", "No tasks yet"));
+                .id("no-tasks")
+                .test_support()
+                .aria_label(none_yet(nav::store(cx).read(cx).data()))
+                .child(none_yet(nav::store(cx).read(cx).data()));
             vec![none.into_any_element()]
         } else {
             let row = |r: &Shown| self.task_row(r, &below, width, window, cx);
