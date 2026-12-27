@@ -135,9 +135,11 @@ Sort what you found:
 2. They would notice it, and another answer is as sensible: decide it the way the code or the page
    beside it does, and say so in the same message, under "You did not say, so I do it this way:"
    ("你没说的，我先这样定："). A short line for each, with the value itself: "newest first, like the
-   page"; "a week's window: 1 minute to 24 hours"; "a window that has passed is refused". Those that
-   hurt most when you are wrong come first. At most five for a task, those of a later message counted in, and for a small
-   one mostly one or none.
+   page"; "a week's window: 1 minute to 24 hours"; "a window that has passed is refused". One about an
+   action says what a case next to it does when that differs: "resuming sets the count to 0, pausing
+   alone does not". Those that hurt most when you are wrong come first. At most five for a task, those
+   of a later message counted in, and for a small one mostly one or none. All of them stand in this
+   list: one told in the text around it is not seen as a choice.
 3. Everything else you decide and leave out: what nobody would do another way, what follows from their
    words or from the custom of the repository, who may see it when that stays as it is, and what only
    a programmer sees (versions, names, libraries, tests, docs, safeguards). When nothing is left for 2,
