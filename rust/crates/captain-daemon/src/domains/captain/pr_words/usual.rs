@@ -20,7 +20,7 @@ static USUAL: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
         ("(^|[^合])(?:收|并)了(吧|[，,。；;！!\\s]|$)".to_owned(), "${1}合了$2"),
         // The condition: said of tests that run, "过" and "绿" are the words known.
         (
-            r"(测试|检查|(?i:ci))\s*(?:都|全部?)?一(过|绿)\s*就".to_owned(),
+            r"(测试|检查|(?i:ci))\s*(?:都|全部?)?一(通过|过|变?绿)\s*就".to_owned(),
             "${1}${2}了就",
         ),
         (
