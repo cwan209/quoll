@@ -241,6 +241,7 @@ function pr(
       (p) =>
         p.repo === repo &&
         (head === undefined || p.headRef === head) &&
+        (flag(args, '--author') !== '@me' || (p.author ?? state.viewer) === state.viewer) &&
         (wanted === 'ALL' || p.state === wanted),
     );
     const fields = (flag(args, '--json') ?? '').split(',');
