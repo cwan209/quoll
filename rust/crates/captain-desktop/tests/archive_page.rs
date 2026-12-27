@@ -307,3 +307,37 @@ fn a_long_archive_shows_a_hundred_at_a_time(cx: &mut TestAppContext) {
         assert!(w.try_find("archive-more").is_none());
     });
 }
+
+/// ⌘K said "nothing found" for an archived task, and a year of them could only be scrolled through
+/// (exploratory HS233).
+#[gpui_kit::test]
+fn the_search_box_goes_on_in_the_archive(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    cx.update(|cx| {
+        app.store
+            .update(cx, |s, _| s.answer_with(|m, p| Ok(daemon(m, p))));
+    });
+    // The second time the page is there already.
+    for (typed, here) in [("旧子", true), ("不存在", false)] {
+        app.window(cx, |w, cx| {
+            w.press(captain_desktop::app::shell::KEYS[1], cx);
+        });
+        app.window(cx, |w, cx| w.input(typed, cx));
+        app.window(cx, |w, _| {
+            let label = format!("在归档里找「{typed}」");
+            assert_eq!(w.find("palette-hit-0").label(), Some(label.as_str()));
+        });
+        app.window(cx, |w, cx| w.press("enter", cx));
+        assert_eq!(app.route(cx), Route::Archive);
+        support::wait(cx, 500);
+        app.window(cx, |w, _| {
+            assert_eq!(w.try_find("archived-t_old").is_some(), here);
+            assert!(w.try_find("archive-search").is_some());
+            if here {
+                let meta = w.find("archived-meta-t_old").label().unwrap().to_owned();
+                assert!(meta.ends_with("里面有「旧子任务」"), "{meta}");
+            }
+        });
+        app.go(cx, Route::Home);
+    }
+}

@@ -8,11 +8,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use captain_client::CallOptions;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, ClickEvent, Context, FocusHandle, FontWeight, KeyDownEvent, ScrollHandle,
-    SharedString, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, px,
+    AnyView, App, ClickEvent, Context, Entity, FocusHandle, FontWeight, Global, KeyDownEvent,
+    ScrollHandle, SharedString, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div,
+    px,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +28,7 @@ use crate::store::model::Node;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, scroll};
 use crate::views::call::failed;
+use crate::views::library::view::on_typing;
 use crate::views::problem::was_offline;
 use crate::views::task::forms_view::Send;
 use crate::views::task::leftovers::{self, Left};
@@ -45,11 +48,26 @@ pub struct ArchivePage {
     loaded: bool,
     reading: Reading,
     rows: usize,
-    _follow: Subscription,
+    search: Entity<InputState>,
+    _follow: [Subscription; 3],
+}
+
+/// What ⌘K was asked for and sent on to this page, until the page has it in its search box.
+#[derive(Default)]
+struct Wanted(String);
+
+impl Global for Wanted {}
+
+/// Opens the page with the archived tasks that have `words` in a name.
+pub fn find(words: &str, cx: &mut App) {
+    cx.set_global(Wanted(words.trim().to_owned()));
+    nav::go(Route::Archive, cx);
 }
 
 /// Rows drawn at first, and with each press on "more". Every row is laid out for each frame.
 const ROWS: usize = 100;
+/// Up to this many entries are seen at a glance and get no search box.
+const FEW: usize = 8;
 /// Between two reads that nobody asked for. With a year of archived tasks one takes the daemon
 /// up to half a second, and working agents change something all the time.
 const REST: Duration = Duration::from_secs(3);
@@ -74,12 +92,16 @@ impl std::fmt::Debug for ArchivePage {
 }
 
 /// The page for `Route::Archive` (registered in `app/pages.rs`).
-pub fn page(_: &Route, _: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(ArchivePage::new).into()
+pub fn page(_: &Route, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|cx| ArchivePage::new(window, cx)).into()
 }
 
 impl ArchivePage {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("搜索归档的任务", "Search the archive"))
+        });
+        let scroll = ScrollHandle::new();
         let store = nav::store(cx);
         // Archived elsewhere (sidebar, Captain, the tree menu): keep the list current.
         let follow = cx.subscribe(&store, |p, store, _: &Changed, cx| {
@@ -91,16 +113,20 @@ impl ArchivePage {
                 p.load(cx);
             }
         });
+        let typing = on_typing(&search, &scroll, cx);
+        let wanted = cx.observe_global_in::<Wanted>(window, Self::take_wanted);
         let mut page = Self {
             state: Archive::default(),
             asked: None,
             focus: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
+            scroll,
             loaded: false,
             reading: Reading::default(),
             rows: ROWS,
-            _follow: follow,
+            search,
+            _follow: [follow, typing, wanted],
         };
+        page.take_wanted(window, cx);
         page.load(cx);
         page
     }
@@ -108,6 +134,16 @@ impl ArchivePage {
     #[must_use]
     pub fn state(&self) -> &Archive {
         &self.state
+    }
+
+    fn take_wanted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Only looked at first: taking it tells the observers, this page among them, once more.
+        if cx.try_global::<Wanted>().is_none_or(|w| w.0.is_empty()) {
+            return;
+        }
+        let words = std::mem::take(&mut cx.global_mut::<Wanted>().0);
+        self.search
+            .update(cx, |s, cx| s.set_value(words, window, cx));
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -253,7 +289,7 @@ impl ArchivePage {
     fn entry(
         &self,
         i: usize,
-        now: i64,
+        (now, words): (i64, &str),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -266,6 +302,10 @@ impl ArchivePage {
             let fold = SharedString::from(format!("archive-fold-{id}"));
             motion::fold(fold, open, window, cx, move |_, _| q)
         });
+        let mut meta = e.meta(now);
+        if let Some(title) = e.found_in(words) {
+            meta.push_str(&tf!(" · 里面有「{title}」", " · with “{title}” in it"));
+        }
         let (rid, did) = (id.clone(), id.clone());
         v_flex()
             .id(SharedString::from(format!("archived-{id}")))
@@ -290,10 +330,10 @@ impl ArchivePage {
                                 div()
                                     .id(SharedString::from(format!("archived-meta-{id}")))
                                     .test_support()
-                                    .aria_label(SharedString::from(e.meta(now)))
+                                    .aria_label(SharedString::from(meta.clone()))
                                     .text_sm()
                                     .text_color(Tone::Muted.hsla(cx))
-                                    .child(e.meta(now)),
+                                    .child(meta),
                             ),
                     )
                     .child(
@@ -406,17 +446,36 @@ pub(in crate::views) fn parse(v: &Value) -> Vec<Node> {
 impl Render for ArchivePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = jiff::Timestamp::now().as_second();
-        let list: Vec<_> = (0..self.state.entries.len().min(self.rows))
-            .map(|i| self.entry(i, now, window, cx).into_any_element())
+        let words = self.search.read(cx).value();
+        let words = words.trim();
+        let all = self.state.entries.iter().enumerate();
+        let found = all.filter(|(_, e)| e.matches(words));
+        let found: Vec<usize> = found.map(|(i, _)| i).collect();
+        let list: Vec<_> = found
+            .iter()
+            .take(self.rows)
+            .map(|i| self.entry(*i, (now, words), window, cx).into_any_element())
             .collect();
+        let search = (self.state.entries.len() > FEW || !words.is_empty()).then(|| {
+            div()
+                .w(px(260.))
+                .child(Input::new(&self.search).id("archive-search"))
+        });
         let empty = (self.loaded && list.is_empty()).then(|| {
             div()
                 .py_8()
                 .text_center()
                 .text_color(Tone::Muted.hsla(cx))
-                .child(t!("没有归档的任务", "No archived tasks"))
+                .child(if words.is_empty() {
+                    t!("没有归档的任务", "No archived tasks").to_owned()
+                } else {
+                    tf!(
+                        "归档里没有名字带「{words}」的任务",
+                        "No archived task has “{words}” in its name"
+                    )
+                })
         });
-        let left = self.state.entries.len() - list.len();
+        let left = found.len() - list.len();
         let more = (left > 0).then(|| {
             let text = tf!("再显示一些（还有 {left} 个）", "Show more ({left} left)");
             let more =
@@ -463,11 +522,16 @@ impl Render for ArchivePage {
                         .max_w(px(820.))
                         .mx_auto()
                         .child(
-                            div()
+                            h_flex()
                                 .pb_3()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(t!("归档", "Archive")),
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_xl()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(t!("归档", "Archive")),
+                                )
+                                .children(search),
                         )
                         .children(notice.map(|n| div().pb_3().child(n)))
                         .children(empty)
