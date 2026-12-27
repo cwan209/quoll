@@ -555,15 +555,47 @@ fn a_finished_task_has_no_words(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_word_never_takes_a_subtasks_name(cx: &mut TestAppContext) {
     let mut data = support::sample();
-    let long = support::node("t_long", Some("t_root"), "把优惠券规则搬过去", "todo");
-    data.nodes.push(long);
+    let title = "把优惠券规则和积分规则一起搬过去";
+    for (id, state) in [("t_long", "running"), ("t_later", "todo")] {
+        data.nodes
+            .push(support::node(id, Some("t_root"), title, state));
+    }
     let app = support::open(cx, data);
     app.window(cx, |w, _| {
         assert!(w.try_find("task-state-t_long").is_some());
+        // The dot says that much, and forty names cut to the same letters said nothing (12/27).
+        assert!(w.try_find("title-t_later").is_some());
+        assert!(w.try_find("task-state-t_later").is_none());
     });
     cx.update(|cx| captain_desktop::ui::text_size::set(140, cx));
     settle(&app, cx);
     let word = app.window(cx, |w, _| w.try_find("task-state-t_long").is_some());
     let name = app.window(cx, |w, _| w.find("title-t_long").bounds().size.width);
     assert!(!word, "{name:?}");
+}
+
+/// Opened by the search, the 33rd of 40 subtasks stood out of sight under its unfolded tree (12/27).
+#[gpui_kit::test]
+fn a_subtask_opened_from_elsewhere_comes_into_view(cx: &mut TestAppContext) {
+    let mut data = support::sample();
+    data.nodes
+        .push(support::node("t_big", None, "四十页", "todo"));
+    for i in 0..40 {
+        let id = format!("t_p{i}");
+        data.nodes
+            .push(support::node(&id, Some("t_big"), "一页", "todo"));
+    }
+    let app = support::open(cx, data);
+    // Its own tree is shut, and no other one closes while it opens.
+    app.go(cx, Route::task("t_big"));
+    settle(&app, cx);
+    app.window(cx, |w, cx| w.click("fold-t_big", cx));
+    settle(&app, cx);
+    app.go(cx, Route::task("t_p32"));
+    settle(&app, cx);
+    app.window(cx, |w, _| {
+        let list = w.find("sidebar").bounds();
+        let row = w.find("task-t_p32").bounds();
+        assert!(row.top() > list.top() && row.bottom() < list.bottom());
+    });
 }
