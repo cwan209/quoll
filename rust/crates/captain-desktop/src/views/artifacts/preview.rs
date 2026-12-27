@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use crate::ui::pictures::is_svg;
 use crate::views::reader::file::picture;
 use crate::views::reader::text::prepare;
 use crate::views::task::files::is_picture;
@@ -22,6 +23,7 @@ pub enum Preview {
     /// There, but not to be shown here: a folder, a picture, something long.
     Elsewhere,
     Missing,
+    Empty,
 }
 
 /// Reads the file at `path`. Call it off the main thread.
@@ -42,6 +44,9 @@ pub fn read(path: &Path) -> Preview {
     if read.is_err() {
         return Preview::Elsewhere;
     }
+    if bytes.is_empty() {
+        return Preview::Empty;
+    }
     match String::from_utf8(bytes) {
         Ok(text) if !text.contains('\0') => {
             Preview::Text(as_markdown(path, &text), path.parent().map(Path::to_owned))
@@ -52,7 +57,7 @@ pub fn read(path: &Path) -> Preview {
 
 /// Markdown that shows the picture at `path`, when it is one the app can draw.
 fn readable_picture(path: &Path) -> Option<String> {
-    let name = path.to_str().filter(|p| is_picture(p))?;
+    let name = path.to_str().filter(|p| is_svg(path) || is_picture(p))?;
     let url = file_url(name);
     picture(&url, None).is_some().then(|| format!("![]({url})"))
 }
@@ -106,6 +111,10 @@ mod tests {
             None,
         );
         assert_eq!(file("图 (1).png", &[0x89, b'P', 0, 0xff]), shown);
+        assert!(
+            matches!(file("a.svg", b"<svg/>"), Preview::Text(md, None) if md.starts_with("![]"))
+        );
+        assert_eq!(file("none.csv", b""), Preview::Empty);
         let long = vec![b'x'; usize::try_from(MOST).unwrap() + 1];
         assert_eq!(file("long.txt", &long), Preview::Elsewhere);
         assert_eq!(read(dir.path()), Preview::Elsewhere);

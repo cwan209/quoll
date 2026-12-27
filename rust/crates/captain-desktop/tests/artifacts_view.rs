@@ -361,3 +361,20 @@ fn the_arrows_open_the_next_output_found(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.press("down", cx));
     assert_eq!(title(cx), "第二个");
 }
+
+/// A click on the switch left the keys with the switch (12/27).
+#[gpui_kit::test]
+fn the_arrows_work_after_a_change_of_shelf(cx: &mut TestAppContext) {
+    let items = [(2, "第一个"), (1, "第二个")];
+    let items = items.map(|(n, title)| art(n, "t_a", "evidence", "全过", title));
+    let app = open(cx, items.to_vec());
+    for shelf in ["知识", "成品"] {
+        app.window(cx, |w, cx| support::click_label(w, shelf, cx));
+        cx.run_until_parked();
+    }
+    app.window(cx, |w, cx| w.press("down", cx));
+    cx.run_until_parked();
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("article-title").label(), Some("第二个"));
+    });
+}

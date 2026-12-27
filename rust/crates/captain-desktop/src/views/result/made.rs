@@ -15,8 +15,8 @@ use gpui_kit::{
 use super::model::Reply;
 use super::sites::{self, Site};
 use crate::store::Store;
-use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::ui::{parts, pictures};
 use crate::views::sidebar::menu::Say;
 use crate::views::task::files_view::FilesPanel;
 use crate::views::task::prs_view::PrStrip;
@@ -52,6 +52,7 @@ impl Made {
         cx: &mut Context<Self>,
     ) -> Self {
         let files = cx.new(|_| FilesPanel::boxed(store, say));
+        pictures::hold(&files, cx);
         let subs = [
             cx.observe(&prs, |_, _, cx| cx.notify()),
             cx.observe(&files, |_, _, cx| cx.notify()),

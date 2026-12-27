@@ -132,6 +132,8 @@ pub fn row(id: (&'static str, usize), l: &Line, cx: &App) -> Stateful<Div> {
             div()
                 .w_full()
                 .font_weight(FontWeight::MEDIUM)
+                // An output without a title goes by its text, however long.
+                .line_clamp(3)
                 .child(l.title.clone()),
         )
         .children(l.sub.clone().map(|s| {
@@ -185,6 +187,7 @@ pub fn head(title: &str, meta: String, button: Option<AnyElement>, cx: &App) -> 
                         .min_w_0()
                         .text_2xl()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .line_clamp(4)
                         .child(title),
                 )
                 .children(button),

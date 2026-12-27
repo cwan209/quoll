@@ -24,12 +24,13 @@ fn list_focus(cx: &mut App) -> FocusHandle {
     focus
 }
 
-/// The keys work on arrival, before anything there is clicked: the page left behind still had them.
+/// The keys work on arrival, before anything there is clicked: the page left behind still had them,
+/// and from one shelf to the next the switch has.
 pub fn install(cx: &mut App) {
-    let mut was = false;
+    let mut was = None;
     cx.subscribe(&nav::navigator(cx), move |_, Moved(route), cx| {
-        let here = Shelf::of(route).is_some();
-        if here && !std::mem::replace(&mut was, here) {
+        let here = Shelf::of(route);
+        if std::mem::replace(&mut was, here) != here && here.is_some() {
             let front = cx.active_window().or_else(|| cx.windows().first().copied());
             // Deferred: the click that led here is still being handled inside that window.
             cx.defer(move |cx| {
@@ -37,7 +38,6 @@ pub fn install(cx: &mut App) {
                 let _ = front.map(|w| w.update(cx, |_, window, cx| window.focus(&focus, cx)));
             });
         }
-        was = here;
     })
     .detach();
 }
