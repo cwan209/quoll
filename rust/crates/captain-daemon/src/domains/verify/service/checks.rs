@@ -17,9 +17,9 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
-use super::beside::Beside;
 use crate::clock::Clock;
 use crate::domain::{Call, Registry};
+use crate::domains::beside::Beside;
 use crate::domains::proc::{Said, said};
 use crate::files::write_private_json;
 use crate::own_lock::lock;
@@ -200,23 +200,8 @@ impl Live<'_> {
         };
         let mut results = Vec::with_capacity(count);
         for n in 0..count {
-            let (mut r, met) = self
-                .all
-                .beside
-                .with_others(self.run_one(n, cwd, timeout, jail))
-                .await;
-            if !r.ok && met {
-                tracing::info!(
-                    task = self.task_id,
-                    n,
-                    "failed beside another check: once more, alone"
-                );
-                r = self
-                    .all
-                    .beside
-                    .alone(self.run_one(n, cwd, timeout, jail))
-                    .await;
-            }
+            let run = || self.run_one(n, cwd, timeout, jail);
+            let r = self.all.beside.or_alone(run, |r| r.ok).await;
             let ok = r.ok;
             results.push(r);
             if !ok {

@@ -5,6 +5,7 @@ pub mod agents;
 pub mod app_language;
 pub mod asks;
 pub mod backup;
+pub mod beside;
 pub mod browser;
 pub mod captain;
 pub mod cleanup;

@@ -19,6 +19,7 @@ use serde::Serialize;
 use super::checkout_state::is_half_way;
 use super::cmd::{GitOptions, GitPin, git, git_ok};
 use crate::domain::BoxFuture;
+use crate::domains::beside::Beside;
 use crate::domains::proc::Output;
 use crate::store::Store;
 use pin::{check_registered, pin_repo, pin_worktree, pin_worktree_as};
@@ -191,6 +192,7 @@ pub struct Worktrees {
     reported: Mutex<HashSet<String>>,
     /// How a new worktree is prepared (config.json `setup`), set at startup.
     setup: OnceLock<SetupOf>,
+    installing: Beside,
     /// Commits that only brought the default branch into a PR's branch.
     brought_in: brought_in::BroughtIn,
     tidied: tokio::sync::Mutex<build_output::Tidied>,
@@ -253,6 +255,7 @@ impl Worktrees {
             on_merge_problem: OnceLock::new(),
             reported: Mutex::default(),
             setup: OnceLock::new(),
+            installing: Beside::default(),
             tidied: tokio::sync::Mutex::default(),
         })
     }
