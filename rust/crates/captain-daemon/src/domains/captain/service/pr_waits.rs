@@ -28,7 +28,7 @@ pub(super) fn typed<'a>(
 pub(super) fn is_free(said: &Said<'_>, at: &str, typed: &[(&str, &str)], p: &PrOrder) -> bool {
     let since: Vec<&str> = typed.iter().filter(|t| t.0 > at).map(|t| t.1).collect();
     let left = (p.action == Action::Merge)
-        .then(|| since_agreed(said.words, &since))
+        .then(|| since_agreed(said.words, &since, &p.url))
         .flatten();
     left.is_some_and(|words| {
         let said = Said {
@@ -40,10 +40,12 @@ pub(super) fn is_free(said: &Said<'_>, at: &str, typed: &[(&str, &str)], p: &PrO
 }
 
 /// Why the click on `card` has to wait for somebody still.
-pub(super) fn waits(card: &str, typed: &[(&str, &str)], p: &PrOrder) -> Option<String> {
+pub(super) fn waits(card: &Ask, typed: &[(&str, &str)], p: &PrOrder) -> Option<String> {
+    let since = typed.iter().filter(|t| t.0 > card.created_at.as_str());
+    let since: Vec<&str> = since.map(|t| t.1).collect();
     let mine: Vec<&str> = typed.iter().map(|t| t.1).collect();
     let who = (p.action == Action::Merge)
-        .then(|| still_waits(&mine, card, &p.url))
+        .then(|| still_waits(&mine, (&card.body, &since), &p.url))
         .flatten()?;
     Some(format!(
         "the person said to wait for {who}, and has not said that {who} agreed"

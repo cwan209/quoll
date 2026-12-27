@@ -256,7 +256,7 @@ fn order(
         let clicked = p.action == Action::Comment
             && text.is_some_and(|t| is_the_yes(&a.body, &a.options, answer, &p.url, t));
         let no = card_refusal(&a.body, answer, p.action, &p.url, text).filter(|_| !clicked);
-        let no = no.or_else(|| waits(&a.body, &typed, p));
+        let no = no.or_else(|| waits(a, &typed, p));
         match allowed(&a.id, at, no) {
             None => return Ok(a.id.clone()),
             Some(no) if at.as_str() > why.0 => why = (at, no),
