@@ -157,15 +157,25 @@ impl Worktrees {
         if name == ORIGIN {
             return None;
         }
-        let url = self
-            .raw(repo, &["remote", "get-url", "--push", &name])
-            .await;
-        gh_name(url.stdout.trim())
+        gh_name(&self.url_of(repo, &name).await)
+    }
+
+    /// Where Captain pushes to; `None` without a remote.
+    pub(super) async fn push_url(&self, repo: &Path) -> Option<String> {
+        let Ok(Remote::Is { name, .. }) = self.remote(repo).await else {
+            return None;
+        };
+        Some(self.url_of(repo, &name).await)
+    }
+
+    async fn url_of(&self, repo: &Path, name: &str) -> String {
+        let url = ["remote", "get-url", "--push", name];
+        self.raw(repo, &url).await.stdout.trim().to_owned()
     }
 }
 
 /// `[host/]owner/name` of a remote's address.
-fn gh_name(url: &str) -> Option<String> {
+pub(super) fn gh_name(url: &str) -> Option<String> {
     let at = match url.split_once("://") {
         Some((_, rest)) => rest.to_owned(),
         // `git@github.com:owner/name.git`

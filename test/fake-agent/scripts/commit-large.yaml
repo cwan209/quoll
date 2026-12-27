@@ -1,0 +1,25 @@
+# A worker that commits a file larger than GitHub takes. Told so, it takes it out of its commits.
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases: []
+            default:
+              - sh: |
+                  set -e
+                  J="node $FAKE_AGENT_DIR/jget.ts"
+                  C="-c user.name=fake -c user.email=fake@example.com"
+                  TASK=$(capi whoami --json | $J data.taskId)
+                  if [ -f dump.bin ]; then
+                    git reset -q --soft HEAD~1
+                    git rm -q --cached dump.bin
+                    rm dump.bin
+                  else
+                    truncate -s 101M dump.bin
+                    echo "$TASK" > work.txt
+                  fi
+                  git add -A
+                  git $C commit -q -m "the work"
+                  VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+                  capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+              - stop: 'Committed and handed over.'

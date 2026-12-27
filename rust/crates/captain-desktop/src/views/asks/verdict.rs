@@ -17,6 +17,8 @@ const STOPPED: &str =
     "Its worker was told and stopped without handing it over again. Its last words:";
 const NOT_LOOKED_AT: &str = "Nothing was checked: ";
 const ONLY: &str = ". Only ";
+const TOO_LARGE: &str = "GitHub refuses a branch with a file over 100 MB in any of its commits";
+const TAKE_IT_OUT: &str = ". Take it out";
 const FAILED_CHECK: &str = "(failed check ";
 const NOT_CONVERGING: &str = "; fixes are not converging";
 const COMMAND_FAILED: &str = "` failed:\n";
@@ -102,7 +104,7 @@ pub fn read(body: &str) -> Report {
         None => (text, None),
     };
     let text = text.trim();
-    if let Some(mut r) = other_branch(text) {
+    if let Some(mut r) = other_branch(text).or_else(|| too_large(text)) {
         add_stopped(&mut r, stopped);
         return r;
     }
@@ -214,6 +216,21 @@ fn other_branch(text: &str) -> Option<Report> {
         lead: tf!(
             "没有验收：{why}\n只有任务自己分支上的代码会交付。把这个任务的改动放到那条分支上，再重新验收。",
             "Not checked. {why}\nOnly the code on the task's own branch is delivered. Put this task's changes there, then verify again."
+        ),
+        details: text.to_owned(),
+        unread: true,
+        ..Report::default()
+    })
+}
+
+/// The same for a file that GitHub does not take (`verify/service/undeliverable.rs`).
+fn too_large(text: &str) -> Option<Report> {
+    let said = text.strip_prefix(NOT_LOOKED_AT)?.strip_prefix(TOO_LARGE)?;
+    let files = said.split_once(" has ")?.1.split_once(TAKE_IT_OUT)?.0;
+    Some(Report {
+        lead: tf!(
+            "没有验收：提交里有超过 100 MB 的文件，GitHub 不收：{files}\n要把它从加入它的那个提交里拿掉，再重新验收。再加一个提交删掉它不够。",
+            "Not checked. GitHub does not take files over 100 MB, and the commits have {files}\nTake it out of the commit that added it, then verify again. One more commit that deletes it is not enough."
         ),
         details: text.to_owned(),
         unread: true,
