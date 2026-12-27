@@ -3,7 +3,7 @@ use std::time::Duration;
 use captain_core::RunRole;
 use serde_json::{Value, json};
 
-use crate::testkit::{Harness, RunCall};
+use crate::testkit::{Harness, RunCall, queued_run};
 
 fn told(h: &Harness, run: &str) -> Vec<String> {
     let sent = h.runs.calls().into_iter().filter_map(|c| match c {
@@ -42,6 +42,7 @@ async fn agents_at_work_hear_of_a_decision_that_changed() {
     let root = task(&h, "Booking", None).await;
     let list = task(&h, "List", Some(&root)).await;
     let form = task(&h, "Form", Some(&root)).await;
+    let mail = task(&h, "Mail", Some(&root)).await;
     decide(&h, &root, &["Until 23:00", "Blue"]).await;
     let version = h.ok("task.get", json!({"id": root})).await["task"]["version"].clone();
     let p = json!({"id": root, "expectVersion": version});
@@ -49,6 +50,8 @@ async fn agents_at_work_hear_of_a_decision_that_changed() {
     h.rt.clock.advance(1000);
     let leader = h.agent(RunRole::Leader, Some(&root)).run.unwrap().id;
     let worker = h.agent(RunRole::Worker, Some(&list)).run.unwrap().id;
+    // Its process is not started yet, but it has read its brief.
+    let queued = queued_run(&h.store, Some(&mail), RunRole::Worker).id;
     // Right after the approval: what the plan was approved with is no news.
     h.rt.clock.advance(1000);
     let seq = h.store.query(captain_core::Core::last_seq).unwrap();
@@ -56,7 +59,7 @@ async fn agents_at_work_hear_of_a_decision_that_changed() {
     h.rt.clock.advance(1000);
     let later = h.agent(RunRole::Worker, Some(&form)).run.unwrap().id;
     wait().await;
-    for run in [&leader, &worker] {
+    for run in [&leader, &worker, &queued] {
         let heard = told(&h, run);
         assert_eq!(heard.len(), 1, "{heard:?}");
         assert!(heard[0].contains("No longer:\n- Until 23:00\n\nNow:\n- Until 18:00\n"));

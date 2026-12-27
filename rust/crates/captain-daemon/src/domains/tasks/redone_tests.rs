@@ -3,7 +3,7 @@ use std::time::Duration;
 use captain_core::RunRole;
 use serde_json::{Value, json};
 
-use crate::testkit::{Harness, RunCall, init_repo};
+use crate::testkit::{Harness, RunCall, init_repo, queued_run};
 
 async fn task(h: &Harness, title: &str) -> String {
     h.ok(
@@ -192,6 +192,21 @@ async fn an_agent_hears_that_what_it_builds_on_was_cancelled() {
     let heard = hears(&h, &run, 1).await;
     assert!(
         heard[0].contains("\"Export\", which your task builds on, was cancelled"),
+        "{heard:?}"
+    );
+}
+
+/// Its worktree was made and it waited for its turn to start: nobody told it, 4 times out of 20 on a
+/// busy machine (12/27).
+#[tokio::test]
+async fn an_agent_whose_process_is_about_to_start_hears_it_too() {
+    let h = Harness::new(true).await;
+    let (a, b) = pair(&h).await;
+    let run = queued_run(&h.store, Some(&b), RunRole::Worker).id;
+    set(&h, &a, "done").await;
+    let heard = hears(&h, &run, 1).await;
+    assert!(
+        heard[0].contains("was finished after you started"),
         "{heard:?}"
     );
 }

@@ -142,18 +142,8 @@ fn live_run_after(
     role: captain_core::RunRole,
     from: Option<&str>,
 ) -> captain_core::Run {
-    use captain_core::domains::runs::{CreateRunParams, StartedParams};
-    let p: CreateRunParams = serde_json::from_value(serde_json::json!({
-        "taskId": task_id, "role": role, "adapter": "fake", "model": "haiku",
-        "cwd": "/tmp", "runToken": format!("tok-{:032}", rand_suffix()), "logPath": "/tmp/x.log",
-        "resumedFrom": from,
-    }))
-    .unwrap();
-    let run = store
-        .command_as("system", |c, ctx| c.run_create(ctx, &p))
-        .unwrap()
-        .run
-        .run;
+    use captain_core::domains::runs::StartedParams;
+    let run = queued_run_after(store, task_id, role, from);
     let s = StartedParams {
         id: run.id.clone(),
         pid: 1,
@@ -165,6 +155,34 @@ fn live_run_after(
     };
     store
         .command_as("system", |c, ctx| c.run_started(ctx, &s))
+        .unwrap()
+        .run
+        .run
+}
+
+/// A run row whose process is not started yet.
+pub fn queued_run(
+    store: &Store,
+    task_id: Option<&str>,
+    role: captain_core::RunRole,
+) -> captain_core::Run {
+    queued_run_after(store, task_id, role, None)
+}
+
+fn queued_run_after(
+    store: &Store,
+    task_id: Option<&str>,
+    role: captain_core::RunRole,
+    from: Option<&str>,
+) -> captain_core::Run {
+    let p: captain_core::domains::runs::CreateRunParams = serde_json::from_value(serde_json::json!({
+        "taskId": task_id, "role": role, "adapter": "fake", "model": "haiku",
+        "cwd": "/tmp", "runToken": format!("tok-{:032}", rand_suffix()), "logPath": "/tmp/x.log",
+        "resumedFrom": from,
+    }))
+    .unwrap();
+    store
+        .command_as("system", |c, ctx| c.run_create(ctx, &p))
         .unwrap()
         .run
         .run
