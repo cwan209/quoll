@@ -26,6 +26,7 @@ export type Step =
         response?: unknown;
       };
     }
+  | { background_ends: { code: number; output: string } }
   | { sh: string }
   | { stop: string }
   | { wait_input: { contains?: string | undefined; timeout?: Duration | undefined } }
@@ -54,6 +55,9 @@ const StepSchema: z.ZodType<Step> = z.lazy(() =>
         run: z.string().optional(),
         response: z.unknown().optional(),
       }),
+    }),
+    z.strictObject({
+      background_ends: z.strictObject({ code: z.int().min(0), output: z.string() }),
     }),
     z.strictObject({ sh: z.string() }),
     z.strictObject({ stop: z.string() }),

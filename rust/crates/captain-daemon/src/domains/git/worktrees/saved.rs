@@ -3,8 +3,9 @@
 //! `refs/captain/saved/<task>`: no branch, so it is never pushed or merged. When the worktree is
 //! made again (unarchive, a new run) it comes back as uncommitted changes and the ref goes.
 
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use captain_core::domains::worktrees::CommitsChangedParams;
 use captain_protocol::CaptainError;
@@ -168,6 +169,32 @@ impl Worktrees {
             commit: commit.trim().to_owned(),
             clean: changed.ok()?.trim().is_empty(),
         })
+    }
+
+    /// Whether no file in `dir` was written since `time`, not even with what it held before.
+    pub async fn untouched_since(&self, dir: &Path, time: SystemTime) -> bool {
+        let args = ["ls-files", "-z", "-c", "-o", "--exclude-standard"];
+        let Ok(files) = self.g(dir, &args).await else {
+            return false;
+        };
+        let dir = dir.to_path_buf();
+        let look = move || {
+            let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+            let touched = |path: &str| {
+                // One that is gone shows in the list of files itself.
+                let Ok(meta) = std::fs::symlink_metadata(dir.join(path)) else {
+                    return false;
+                };
+                // Unlike the time of the last change to its text, a program cannot set this one back.
+                let at = (meta.ctime(), meta.ctime_nsec());
+                let since = (since.as_secs(), i64::from(since.subsec_nanos()));
+                u64::try_from(at.0).is_ok_and(|s| (s, at.1) >= since)
+            };
+            !files
+                .split('\0')
+                .any(|p| !p.is_empty() && !is_build_junk(p) && touched(p))
+        };
+        tokio::task::spawn_blocking(look).await.unwrap_or(false)
     }
 
     /// Commits the worktree's uncommitted files without touching its index, HEAD or files.

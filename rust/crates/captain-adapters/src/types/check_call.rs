@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::no_tests::ran_no_tests;
+
 /// A command that checks the code (tests, a linter, a build) as an agent starts or ends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckCall {
@@ -19,15 +21,46 @@ pub struct CheckCall {
     pub tests: bool,
     /// The same line changed files before the check, which so ran on the files it leaves.
     pub edits: bool,
-    /// `None`: it starts.
-    pub end: Option<CheckEnd>,
+    /// Whether the exit code of the line is about the checks: a pipe or a `;` hides theirs.
+    pub sure: bool,
+    pub stage: CheckStage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckStage {
+    Starts,
+    /// The call is over and the command runs on: how it ends comes later, in the session log
+    /// (`Adapter::background_end`).
+    GoesOn,
+    Ended(CheckEnd),
+}
+
+impl CheckCall {
+    /// The same call, now that the command has ended.
+    #[must_use]
+    pub fn ended(mut self, ok: bool, output: String) -> Self {
+        let run = self.again.as_deref().unwrap_or(&self.command);
+        self.tests = self.tests && !(ok && ran_no_tests(run, &output));
+        self.stage = CheckStage::Ended(CheckEnd { ok, output });
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckEnd {
     pub ok: bool,
-    /// Whether `ok` is about the check itself: a pipe or a `;` hides its exit code.
-    pub sure: bool,
     /// What it printed.
     pub output: String,
+}
+
+/// How a command that went on in the background ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackgroundEnd {
+    Exited {
+        ok: bool,
+        /// The file that holds what it printed.
+        output: Option<PathBuf>,
+    },
+    /// It was stopped, or the log does not say how it ended.
+    Unknown,
 }

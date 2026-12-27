@@ -25,7 +25,7 @@ mod session;
 mod step;
 mod tool_talk;
 
-pub use check_call::{CheckCall, CheckEnd};
+pub use check_call::{BackgroundEnd, CheckCall, CheckEnd, CheckStage};
 pub use event::{AgentEvent, BlockedKind, ErrorKind, Ref, RefKind, SessionSource, UsageSource};
 pub use posting::{Post, Posting};
 pub use question::{Answer, NoAnswer, Question, QuestionPlan};
@@ -508,6 +508,11 @@ pub trait Adapter: Send + Sync {
     }
     /// A command that checks the code, as it starts or ends; `None` for anything else.
     fn check_call(&self, _raw: &RawSignal) -> Option<CheckCall> {
+        None
+    }
+    /// How the command of the check `key` that went on (`CheckStage::GoesOn`) ended, as lines of the
+    /// session log tell it; `None`: not yet.
+    fn background_end(&self, _log: &str, _key: &str) -> Option<BackgroundEnd> {
         None
     }
     /// pty delivery only happens at an empty input prompt (§6.2).

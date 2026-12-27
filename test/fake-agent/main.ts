@@ -73,6 +73,7 @@ class FakeAgent {
   private readonly headless: boolean;
   /** Headless: a turn is running (between its first input and its result). */
   private inTurn = false;
+  private lastToolUseId = '';
   /** The input that opened the current turn, until a `branch` has matched on it. */
   private openInput: Input | null = null;
   private interruptRequested = false;
@@ -850,6 +851,24 @@ class FakeAgent {
     }
   }
 
+  /** The command of the last tool call ended in the background: a notice in the log, no hook (2.1.358). */
+  private backgroundEnds(code: number, output: string): void {
+    const file = join(tmpdir(), `fake-${this.sessionId}`, 'tasks', 'b1.output');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, output);
+    const how = code === 0 ? 'completed (exit code 0)' : `failed with exit code ${String(code)}`;
+    const content = [
+      '<task-notification>',
+      '<task-id>b1</task-id>',
+      `<tool-use-id>${this.lastToolUseId}</tool-use-id>`,
+      `<output-file>${file}</output-file>`,
+      `<status>${code === 0 ? 'completed' : 'failed'}</status>`,
+      `<summary>Background command "Run it" ${how}</summary>`,
+      '</task-notification>',
+    ].join('\n');
+    this.claudeLog({ type: 'queue-operation', operation: 'enqueue', content });
+  }
+
   private async tool(
     name: string,
     input: Record<string, unknown>,
@@ -859,6 +878,7 @@ class FakeAgent {
     this.unanswered = null;
     // One id for both hooks, as Claude sends it.
     const toolUseId = `toolu_${randomUUID()}`;
+    this.lastToolUseId = toolUseId;
     this.claudeLog({
       type: 'assistant',
       message: {
@@ -957,7 +977,9 @@ class FakeAgent {
       await this.statusLine();
     } else if ('tool' in step)
       await this.tool(step.tool.name, step.tool.input ?? {}, step.tool.run, step.tool.response);
-    else if ('sh' in step) await this.tool('Bash', { command: step.sh }, step.sh);
+    else if ('background_ends' in step) {
+      this.backgroundEnds(step.background_ends.code, step.background_ends.output);
+    } else if ('sh' in step) await this.tool('Bash', { command: step.sh }, step.sh);
     else if ('stop' in step) await this.stop(step.stop);
     else if ('wait_input' in step) {
       const { contains, timeout } = step.wait_input;
