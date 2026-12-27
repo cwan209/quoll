@@ -16,7 +16,7 @@ static THEN_MERGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)(?:也是\s*[，,]\s*|都?是)?(?:如果|要是|只要|等)?\s*(?:它|这个)?的?\s*(?:(?:所有|全部)?的?\s*(?:ci|checks?|检查|测试)\s*",
         r"(?:全部?|都)?(?:通过|过|变?绿)了?|(?:全部?|都)?(?:通过|过)了?\s*(?:ci|检查|测试)|(?:全部?|都)?变?绿了)",
         r"\s*(?:之后|以后|后|的话)?\s*[，,]?\s*",
-        r"你?(?:就|再)?(?:可以|能)?(?:直接|自动)?(把\s*\S+\s*|[这那]?\s*(?:[两俩二三四五六七八九十]+|\d+)\s*个\s*(?:都|全部?)\s*)?合(?:并|掉|进去)?(?:就行|就好|即可)?[吧了]*"
+        r"你?(?:就|再)?(?:可以|能)?(?:直接|自动)?(只|仅)?(把\s*\S+\s*|[这那]?\s*(?:[两俩二三四五六七八九十]+|\d+)\s*个\s*(?:都|全部?)\s*)?合(?:并|掉|进去)?(?:就行|就好|即可)?[吧了]*"
     ))
 });
 static ONCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -94,9 +94,9 @@ pub fn once_passed(words: &str) -> Option<String> {
         found = true;
         // "#2 和 #3 合并" could be to make one of the two.
         let merge = if several && zh {
-            " $1都合并"
+            " $1$2都合并"
         } else {
-            " $1合并"
+            " $1$2合并"
         };
         // "#1、#2 检查通过后两个都合" has its own 都.
         let order = replaced(&THEN_MERGE, said, merge).replace("都都合并", "都合并");

@@ -48,6 +48,7 @@ pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
 mod pr_theirs;
 mod pr_told;
+mod pr_waits;
 mod pr_when_done;
 mod pr_when_ready;
 mod raw;

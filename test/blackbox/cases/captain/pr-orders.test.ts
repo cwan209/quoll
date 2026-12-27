@@ -128,6 +128,26 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect((await w.cap`captain read-pr ${PR}`).code).not.toBe(0);
   });
 
+  test('a merge that waits for somebody waits on a later card too, and their yes releases it', async () => {
+    const w = await start();
+    await say(w, `Rosa 点头就合并 ${PR}，给我张卡片`);
+    const card = `ask create '合并 ${PR} 吗？' --route-to user --options 合并 --options 先不合`;
+    const id = /a_[0-9a-f]+/.exec(await asCaptain(w, `capi ${card} --json`))?.[0] ?? '';
+    await w.capJson`ask answer ${id} --text 合并`;
+    // The card said nothing of Rosa, and the click merged all the same (real Claude, 12/27).
+    expect(await order(w, `merge ${PR} --words 合并`)).toContain('wait for rosa');
+    expect(writes(w)).toEqual([]);
+    await say(w, 'Rosa 同意了');
+    expect(await order(w, `merge ${PR} --words 合并`)).toContain('已合并');
+
+    await say(w, `Rosa 点头就合并 ${STACKED}`);
+    const words = `--words 'Rosa 点头就合并 ${STACKED}'`;
+    expect(await order(w, `merge ${STACKED} ${words}`)).toContain('Not done');
+    await say(w, 'Rosa 点头了');
+    w.github?.set([{ repo: 'acme/app', number: 42, title: 'Colours', baseRef: 'main' }]);
+    expect(await order(w, `merge ${STACKED} ${words}`)).toContain('已合并');
+  });
+
   test('a merge needs the word: on a card when the message leaves it open', async () => {
     const w = await start();
     await say(w, `${PR} can go`);

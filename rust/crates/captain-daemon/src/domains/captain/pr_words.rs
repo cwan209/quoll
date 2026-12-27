@@ -29,6 +29,7 @@ pub use corrected::{corrected, is_same_too};
 pub use only_others::undoes;
 use ranges::{TWO_OR_MORE, in_full};
 use said_yes::{their_yes, waited_for};
+use several::prs_by_number;
 pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
@@ -36,6 +37,7 @@ pub use solve::{keeps_off, merges_and_solves, promises_to_solve, says_to_solve, 
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
 use usual::in_known_words;
+pub use waits_for::{since_agreed, still_waits};
 pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_merging};
 
 mod after_checks;
@@ -59,6 +61,7 @@ mod solve;
 mod to_mend;
 mod told_of_one;
 mod usual;
+mod waits_for;
 mod when_done;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -72,7 +75,7 @@ pub enum Action {
 }
 
 /// What the person said, and what the chat said before it, newest last.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Said<'a> {
     pub words: &'a str,
     pub before: Vec<&'a str>,

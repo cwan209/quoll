@@ -265,6 +265,8 @@ pub(super) fn is_list(question: &str, action: Action) -> bool {
     let asked = plain_question(asked.unwrap_or(question));
     // What it waits for is kept beside the click (`service/pr_after.rs`).
     let asked = once_passed(&asked).unwrap_or(asked);
+    // "只合并 #83 吗？": the click on it did nothing (real Claude, 12/27).
+    let asked = asked.replace("只合", "合").replace("仅合", "合");
     let asked = without(&MAY_I, &without(&URL, &asked));
     let asked =
         asked.trim_end_matches(|c: char| c.is_whitespace() || "-*、,，.。;；:：?？吗".contains(c));
