@@ -5,7 +5,7 @@ use captain_protocol::AskReason;
 use serde_json::json;
 
 use super::{BLOCKED, DENIED, TYPED_MARK, carried_over};
-use crate::testkit::{Harness, RunCall};
+use crate::testkit::{Harness, RunCall, queued_run};
 
 async fn task(h: &Harness, title: &str, parent: Option<&str>) -> String {
     let mut p = json!({"title": title, "brief": "b", "acceptance": "a"});
@@ -274,27 +274,33 @@ async fn a_task_the_person_paused_raises_nothing() {
 
 #[tokio::test]
 async fn a_blocked_subtask_tells_its_leader_once() {
-    let h = Harness::new(true).await;
-    let root = task(&h, "root", None).await;
-    let t = task(&h, "leaf", Some(&root)).await;
-    let l = h.agent(RunRole::Leader, Some(&root)).run.unwrap().id;
-    let w = h.agent(RunRole::Worker, Some(&t)).run.unwrap().id;
-    block(&h, &t, &format!("run:{w}"));
-    for _ in 0..2 {
-        h.domains
-            .worker_handover
-            .on_turn_ended(&w, "No Docker here.")
-            .await
-            .unwrap();
+    for waits_to_start in [false, true] {
+        let h = Harness::new(true).await;
+        let root = task(&h, "root", None).await;
+        let t = task(&h, "leaf", Some(&root)).await;
+        let l = if waits_to_start {
+            queued_run(&h.store, Some(&root), RunRole::Leader).id
+        } else {
+            h.agent(RunRole::Leader, Some(&root)).run.unwrap().id
+        };
+        let w = h.agent(RunRole::Worker, Some(&t)).run.unwrap().id;
+        block(&h, &t, &format!("run:{w}"));
+        for _ in 0..2 {
+            h.domains
+                .worker_handover
+                .on_turn_ended(&w, "No Docker here.")
+                .await
+                .unwrap();
+        }
+        let told = h
+            .runs
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, RunCall::Send(to, text) if *to == l && text.contains("No Docker here.")))
+            .count();
+        assert_eq!(told, 1);
+        assert!(stuck(&h, &t).is_empty());
     }
-    let told = h
-        .runs
-        .calls()
-        .into_iter()
-        .filter(|c| matches!(c, RunCall::Send(to, text) if *to == l && text.contains("No Docker here.")))
-        .count();
-    assert_eq!(told, 1);
-    assert!(stuck(&h, &t).is_empty());
 }
 
 /// Exploratory 12/26: a closing task that started from others' first commits is told to wait for

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::CommentRouting;
 use crate::domain::CallOptions;
-use crate::testkit::{Harness, RunCall, live_run, settle};
+use crate::testkit::{Harness, RunCall, live_run, queued_run, settle};
 
 fn sent(h: &Harness) -> Vec<String> {
     h.runs
@@ -264,18 +264,22 @@ async fn approving_tells_the_leader_what_still_waits() {
 /// got the comment.
 #[tokio::test]
 async fn a_comment_goes_to_the_run_that_took_over() {
-    let h = Harness::new(true).await;
-    let task = json!({"title": "t", "brief": "b", "acceptance": "a", "phase": "approved"});
-    let made = h.ok("task.create", task).await;
-    let id = made["task"]["id"].as_str().unwrap();
-    let old = live_run(&h.store, Some(id), RunRole::Worker).id;
-    let params = json!({"taskId": id, "field": "brief", "quote": "b", "body": "use ZEBRA"});
-    h.ok("comment.add", params).await;
-    settle().await;
-    end(&h, &old);
-    let new = live_run(&h.store, Some(id), RunRole::Worker).id;
-    h.domains.comments.flush().await;
-    assert_eq!(to(&h, "use ZEBRA"), [new.as_str()]);
+    for waits in [false, true] {
+        let h = Harness::new(true).await;
+        let task = json!({"title": "t", "brief": "b", "acceptance": "a", "phase": "approved"});
+        let made = h.ok("task.create", task).await;
+        let id = made["task"]["id"].as_str().unwrap();
+        let old = live_run(&h.store, Some(id), RunRole::Worker).id;
+        let params = json!({"taskId": id, "field": "brief", "quote": "b", "body": "use ZEBRA"});
+        h.ok("comment.add", params).await;
+        settle().await;
+        end(&h, &old);
+        // Just after a restart it still waits to start.
+        let start = if waits { queued_run } else { live_run };
+        let new = start(&h.store, Some(id), RunRole::Worker).id;
+        h.domains.comments.flush().await;
+        assert_eq!(to(&h, "use ZEBRA"), [new.as_str()]);
+    }
 }
 
 /// Luke 12/24: a comment on the plan as a whole. Named by the top task alone, it read as one on

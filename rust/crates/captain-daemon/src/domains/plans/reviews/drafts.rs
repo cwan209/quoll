@@ -42,14 +42,14 @@ pub(super) fn reviews_of(c: &Core, task_id: &str) -> Result<Vec<Ask>, CaptainErr
 }
 
 /// Trees waiting for the user's plan approval: live top-level trees holding a live draft node (a
-/// draft root, or Captain's draft split of an approved task), unless a live leader runs the tree:
+/// draft root, or Captain's draft split of an approved task), unless a leader runs the tree or is about to:
 /// drafts under it are the leader's to approve.
 pub(super) fn draft_roots(c: &Core) -> Result<HashMap<String, DraftTree>, CaptainError> {
     let nodes = c.task_nodes_live()?;
     let led: HashSet<String> = c
         .runs_active()?
         .into_iter()
-        .filter(|r| r.run.role == RunRole::Leader && r.run.state.is_live())
+        .filter(|r| r.run.role == RunRole::Leader && !r.run.state.is_terminal())
         .filter_map(|r| r.run.task_id)
         .collect();
     let mut out: HashMap<String, DraftTree> = HashMap::new();

@@ -249,7 +249,7 @@ fn how_it_ended(c: &Core, task_id: &str) -> Result<Ended, CaptainError> {
         .runs_active()?
         .into_iter()
         .map(|r| r.run)
-        .filter(|r| r.role == RunRole::Leader && r.state.is_live())
+        .filter(|r| r.role == RunRole::Leader && !r.state.is_terminal())
         .collect();
     // The nearest one above, as for questions (`Asks::leader_for`).
     let mut at = node;

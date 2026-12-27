@@ -77,13 +77,15 @@ impl Asks {
         })
     }
 
-    /// The leader nearest above a task: a live leader run on the task itself or an ancestor.
+    /// The leader nearest above a task: a leader run on the task itself or an ancestor. One that
+    /// waits to start counts, it reads its messages once it is up: just after a restart, what was
+    /// its to answer became a card for the person.
     pub fn leader_for(&self, task_id: &str) -> Result<Option<Run>, CaptainError> {
         self.store.query(|c| {
             let leaders: Vec<_> = c
                 .runs_active()?
                 .into_iter()
-                .filter(|r| r.run.role == RunRole::Leader && r.run.state.is_live())
+                .filter(|r| r.run.role == RunRole::Leader && !r.run.state.is_terminal())
                 .collect();
             if leaders.is_empty() {
                 return Ok(None);
@@ -106,7 +108,7 @@ impl Asks {
         })
     }
 
-    /// Who answers for a task: its live leader, else the person.
+    /// Who answers for a task: its leader, else the person.
     pub fn route_for(&self, task_id: &str) -> Result<String, CaptainError> {
         Ok(self
             .leader_for(task_id)?
@@ -540,7 +542,24 @@ mod tests {
 
     use super::*;
     use crate::caller::CallerRun;
-    use crate::testkit::{FakeRuns, RunCall, call, create, live_run, runtime, settle, store};
+    use crate::testkit::{
+        FakeRuns, RunCall, call, create, live_run, queued_run, runtime, settle, store,
+    };
+
+    #[test]
+    fn a_leader_that_waits_to_start_answers_for_its_tree() {
+        let rt = runtime();
+        let st = store(&rt);
+        let asks = Asks::new(rt, Arc::clone(&st));
+        let root = create(&st, json!({"title": "root"}));
+        let leaf = create(&st, json!({"title": "leaf", "parentId": root.id}));
+        assert_eq!(asks.route_for(&leaf.id).unwrap(), "user");
+        let leader = queued_run(&st, Some(&root.id), RunRole::Leader);
+        let to = format!("leader:{}", leader.id);
+        assert_eq!(asks.route_for(&leaf.id).unwrap(), to);
+        let kept = asks.reachable(&Caller::user(), Some(&leaf.id), to.clone());
+        assert_eq!(kept.unwrap(), to);
+    }
 
     #[tokio::test]
     async fn worker_question_goes_to_the_nearest_live_leader_and_is_delivered() {
