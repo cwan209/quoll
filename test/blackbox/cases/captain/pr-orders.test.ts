@@ -864,7 +864,9 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
 
     w.github?.set([]);
     const merges = writes(w).length;
-    // An agent solved a conflict: that needs their word, unless they said to do so.
+    // An agent solved a conflict: they need not have said so (`pr-conflict-later`), but then it is
+    // merged only once Quoll has checked that very commit.
+    const unseen = /its task is not done and checked|at another commit/;
     const landed = {
       repo: 'acme/app',
       number: 2,
@@ -877,7 +879,7 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     };
     solved(landed.mergeSha);
     await say(w, `please merge ${url}`);
-    expect(await order(w, `merge ${url} --words 'please merge'`)).toContain('after the person');
+    expect(await order(w, `merge ${url} --words 'please merge'`)).toMatch(unseen);
     await say(w, `merge ${url}, and resolve any conflicts first`);
     // Something else than main was merged in.
     solved('b'.repeat(40));
@@ -894,7 +896,7 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       return order(w, `merge ${url} --words Merge`);
     };
     solved(landed.mergeSha);
-    expect(await click('')).toContain('after the person');
+    expect(await click('')).toMatch(unseen);
     const promise = ' If there are conflicts, I resolve them first, without asking you again.';
     expect(await click(promise)).toContain('Merged');
     // Solved in a task that began at main and merged the PR in.
