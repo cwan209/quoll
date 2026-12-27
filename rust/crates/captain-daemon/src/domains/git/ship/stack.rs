@@ -9,12 +9,12 @@ use captain_core::domains::worktrees::WorktreeRecord;
 use captain_core::{AskKind, AskListParams, AskState, CreateAskParams, Task, TaskIntent};
 use captain_protocol::CaptainError;
 
-use super::ShipTrees;
 use super::landing::STOP_WAIT;
 use super::outgrown::{AT_BASE, BACK_NOTE, MAX_FIXES, MAX_ROUNDS};
 use super::pr_refresh::api_path;
 use super::units::Base;
 use super::went_into::WentInto;
+use super::{ShipTrees, is_offline};
 use crate::domains::asks::Asks;
 use crate::domains::git::cmd::{git_ok, run_gh};
 use crate::domains::git::integration::asks_for_order;
@@ -124,6 +124,19 @@ impl ShipTrees {
         went: &WentInto,
     ) -> Result<bool, CaptainError> {
         let into = &went.into;
+        // Merged into a branch whose own PR was merged before, and deleted: its work got no further,
+        // so it gets another PR, and until then this one was not delivered (random plan, 12/27).
+        if went.through.contains(into)
+            && let Err(e) = self.worktrees.fetch_branch(repo_p, into).await
+            && !is_offline(&e.body.message)
+            && let Err(why) = self.push_branch(repo_p, into).await
+        {
+            tracing::warn!(
+                branch = into,
+                why,
+                "a branch to stack on is gone from origin"
+            );
+        }
         let left = self.left_at(repo_p, upper, went).await;
         let mut done = self.worktrees.restack(repo_p, upper, left, into).await?;
         if matches!(done, Restacked::Conflicts(_)) {

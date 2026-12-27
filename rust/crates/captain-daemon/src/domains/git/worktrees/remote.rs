@@ -13,6 +13,9 @@ use crate::domains::proc::Output;
 
 const ORIGIN: &str = "origin";
 
+/// What a push says when another one changed the branch while it ran.
+const AT_ONCE: [&str; 2] = ["cannot lock ref", "reference already exists"];
+
 /// Where a repository's work can go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Remote {
@@ -110,7 +113,12 @@ impl Worktrees {
         let (tip, before) = (at(&full).await, at(&theirs).await);
         let remote = self.remote_name(repo).await;
         let spec = format!("{full}:{full}");
-        let out = Box::pin(git(repo, &["push", &remote, &spec], &opts)).await;
+        let mut out = Box::pin(git(repo, &["push", &remote, &spec], &opts)).await;
+        // Quoll itself sent the same branch at that moment, for the PR stacked on it (random plan,
+        // 12/27). Now git says that it is there, or why it cannot be.
+        if out.code != 0 && AT_ONCE.iter().any(|said| out.stderr.contains(said)) {
+            out = Box::pin(git(repo, &["push", &remote, &spec], &opts)).await;
+        }
         if out.code == 0 && before != tip && at(&theirs).await == before {
             let args = [
                 "update-ref",

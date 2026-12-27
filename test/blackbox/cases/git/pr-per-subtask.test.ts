@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Task } from '@captain/protocol';
+import type { Ask, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 
@@ -554,6 +554,34 @@ describe.skipIf(!realDaemonAvailable())('one PR per subtask', { timeout: 180_000
     await follows('main');
     expect(bases().at(-1)).toBe('base=main');
     expect(adds('origin/main')).toBe(`A\t${c.id}.txt`);
+  });
+
+  // C could not be delivered, and all that waited for it stood still (random plan, 12/27).
+  test('the PR below went into a merged branch and its own was deleted: the next one goes out', async () => {
+    const { w, tasks, git, squash } = await stackOf('A', 'B');
+    const [a, b] = tasks;
+    if (a === undefined || b === undefined) throw new Error('no second task');
+    const merged = { repo: 'acme/app', state: 'MERGED' as const };
+    const one = { ...merged, number: 1, ...squash(a, 'main') };
+    const two = { ...merged, number: 2, ...squash(b, branchOf(a)) };
+    git('push', '-q', 'origin', `:${branchOf(b)}`);
+    w.github?.set([one, two]);
+
+    // Nobody told Quoll yet; it finds out as C goes out.
+    const { task: c } = await w.capJson<{
+      task: Task;
+    }>`task new C --parent ${a.parentId ?? ''} --phase approved --brief go --acceptance ok`;
+    await w.capJson`task block ${b.id} ${c.id}`;
+    await w.cap`run start ${c.id}`;
+    const creates = () => (w.github?.calls() ?? []).filter((x) => x[1] === 'create');
+    const its = () => creates().find((x) => flag(x, '--head') === branchOf(c));
+    await until('the PR of C', () => Promise.resolve(its() !== undefined));
+    expect(flag(its() ?? [], '--base')).toBe(branchOf(b));
+    git('fetch', '-q');
+    expect(git('diff', '--name-only', `origin/${branchOf(b)}`, `origin/${branchOf(c)}`)).toBe(
+      `${c.id}.txt`,
+    );
+    expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items).toEqual([]);
   });
 
   // GitHub says "merged" for it too, and the work reaches nobody (random test, 12/24).

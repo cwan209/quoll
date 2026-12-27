@@ -296,6 +296,7 @@ struct State {
     last_output: HashMap<String, (i64, i64)>,
     awake: Awake,
     tmp_swept_at: Option<i64>,
+    test_runs_swept_at: Option<i64>,
     /// Runs started by recovery, until their resume has held for the grace period (§7.5).
     resuming: HashMap<String, (i64, resume_again::Again)>,
     /// Sessions that only answer about a finished task (`follow_up.rs`). Never resumed by recovery,

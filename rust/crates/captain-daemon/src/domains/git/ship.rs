@@ -98,6 +98,9 @@ fn pr_url(text: &str) -> Option<String> {
         .map(|m| m.as_str().to_owned())
 }
 
+/// GitHub's word for a PR against a branch that it does not have.
+const BASE_GONE: &str = "Base ref must be a branch";
+
 struct NewPr<'a> {
     branch: &'a str,
     base: &'a str,
@@ -447,6 +450,15 @@ impl ShipTrees {
                         self.land_tree(task, repo_p, branch, &base.branch).await?;
                     }
                     return Ok(None);
+                }
+                // The PR below was merged since, and its branch deleted with it, as GitHub does where
+                // that is set: what waited for this one stood still behind a card (random plan, 12/27).
+                if why.contains(BASE_GONE)
+                    && base.below.is_some()
+                    && let Some(went) = self.went_into(repo_p, &base.branch).await?
+                    && went.into != base.branch
+                {
+                    return Box::pin(self.push_unit(task, repo_p, mode)).await;
                 }
                 self.not_sent(
                     task,

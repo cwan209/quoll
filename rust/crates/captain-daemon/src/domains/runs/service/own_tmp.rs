@@ -7,6 +7,8 @@ use crate::clock::ms_from_iso;
 use crate::domains::run_tmp::{self, Need};
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
+/// Between two looks at what test runs left: a suite may leave gigabytes every few minutes.
+const TEST_RUNS_MS: i64 = 5 * 60 * 1000;
 /// A finished task is often spoken to again in the days after, and then its files are of use.
 const KEEP_MS: i64 = 7 * 24 * HOUR_MS;
 
@@ -34,18 +36,28 @@ impl Runs {
 
     /// Once an hour, removes the directories of runs that ended a week ago, and the huge files
     /// of those that ended an hour ago; what they installed or built there too, once the task is
-    /// finished.
+    /// finished. More often, what older test runs left.
     pub fn sweep_tmp(&self) {
         let now = self.rt.clock.now_ms();
-        {
+        let all = {
             let mut st = lock(&self.st);
-            if st.tmp_swept_at.is_some_and(|t| now - t < HOUR_MS) {
+            let due = |at: Option<i64>, every: i64| at.is_none_or(|t| now - t >= every);
+            if !due(st.test_runs_swept_at, TEST_RUNS_MS) {
                 return;
             }
-            st.tmp_swept_at = Some(now);
-        }
+            st.test_runs_swept_at = Some(now);
+            let all = due(st.tmp_swept_at, HOUR_MS);
+            if all {
+                st.tmp_swept_at = Some(now);
+            }
+            all
+        };
         let (store, runs_dir) = (self.store.clone(), self.opts.runs_dir.clone());
         tokio::task::spawn_blocking(move || {
+            run_tmp::sweep_test_runs(&runs_dir);
+            if !all {
+                return;
+            }
             run_tmp::sweep(&runs_dir, |id| {
                 let of = |c: &Core| {
                     let run = c.run_get(id)?.run;
