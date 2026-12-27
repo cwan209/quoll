@@ -80,6 +80,59 @@ impl Tasks {
         }
         Ok(())
     }
+
+    /// The word that one of them is done reaches an agent only when its step is over. One that handed
+    /// over with that step had the whole checked without the last work of the others, and read
+    /// "merge it" and "change no file" side by side (exploratory test, 12/27).
+    pub(super) async fn refuse_without_the_rest(
+        &self,
+        caller: &Caller,
+        task_ref: &str,
+        to: Option<TaskIntent>,
+    ) -> Result<(), CaptainError> {
+        if !hands_over(caller, to) {
+            return Ok(());
+        }
+        let task = self.store.query(|c| c.task_get(task_ref))?.task.task;
+        if task.intent != TaskIntent::Todo {
+            return Ok(());
+        }
+        let missing = match self.worktrees.rest_not_here(&task.id).await {
+            Ok(missing) => missing,
+            // Not a reason to keep its work.
+            Err(e) => {
+                tracing::warn!(task = task.id, error = %e, "could not see what a branch lacks");
+                return Ok(());
+            }
+        };
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let (titles, branches): (Vec<String>, Vec<String>) = missing
+            .into_iter()
+            .map(|(title, branch)| (format!("\"{title}\""), branch))
+            .unzip();
+        let merges: Vec<String> = (branches.iter())
+            .map(|b| format!("`git merge --no-edit {b}`"))
+            .collect();
+        Err(CaptainError::new(
+            ErrorCode::Conflict,
+            format!(
+                "not handed over yet: this task builds on work that was finished after you started, and your branch does not have the last of it: {}",
+                titles.join(", ")
+            ),
+        )
+        .with_hint(format!(
+            "run {}, change what no longer fits, look at the whole once more, then hand over again",
+            merges.join(", ")
+        )))
+    }
+}
+
+/// Whether the task's worker hands it over with this.
+fn hands_over(caller: &Caller, to: Option<TaskIntent>) -> bool {
+    let worker = (caller.run.as_ref()).is_some_and(|r| r.role == Role::Worker);
+    worker && matches!(to, Some(TaskIntent::Verify | TaskIntent::Done))
 }
 
 /// Refuses it to the task's worker. The person and the leader may still take it as it is.
@@ -89,8 +142,7 @@ pub(super) fn refuse(
     task_ref: &str,
     to: Option<TaskIntent>,
 ) -> Result<(), CaptainError> {
-    let worker = (caller.run.as_ref()).is_some_and(|r| r.role == Role::Worker);
-    if !worker || !matches!(to, Some(TaskIntent::Verify | TaskIntent::Done)) {
+    if !hands_over(caller, to) {
         return Ok(());
     }
     let task = c.task_get(task_ref)?.task.task;
@@ -113,6 +165,7 @@ pub(super) fn refuse(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::time::Duration;
 
     use captain_core::domains::tasks::HandedOnParams;
@@ -120,7 +173,7 @@ mod tests {
 
     use super::*;
     use crate::domain::CallOptions;
-    use crate::testkit::{Harness, RunCall};
+    use crate::testkit::{Harness, RunCall, commit_file, set_intent, sh_git};
 
     struct Site {
         h: Harness,
@@ -193,6 +246,34 @@ mod tests {
         }
         let (_, p) = s.hand_over(RunRole::Worker, "verify");
         s.h.ok("task.update", p).await; // The person may.
+    }
+
+    /// Exploratory 12/27: it handed over before it heard that the last one was done.
+    #[tokio::test]
+    async fn its_worker_hands_over_once_the_rest_is_on_its_branch() {
+        let s = site().await;
+        let at = async |id: &str| s.h.domains.worktrees.ensure(id).await.unwrap().path;
+        let (engine, close) = (at(&s.engine).await, at(&s.close).await);
+        commit_file(Path::new(&engine), "engine.txt", "1");
+        set_intent(&s.h.store, &s.engine, TaskIntent::Done);
+        let (who, p) = s.hand_over(RunRole::Worker, "verify");
+        let hand_over = async || {
+            let opts = CallOptions::default();
+            s.h.call_as(&who, "task.update", p.clone(), opts).await
+        };
+        let no = hand_over().await.unwrap_err();
+        assert_eq!(no.code, ErrorCode::Conflict);
+        assert!(no.message.contains("\"Engine\""), "{no:?}");
+        let merge = format!(
+            "git merge --no-edit {}",
+            s.h.domains.worktrees.branch_of(&s.engine)
+        );
+        assert!(no.hint.unwrap().contains(&format!("`{merge}`")));
+        sh_git(
+            Path::new(&close),
+            &merge.split(' ').skip(1).collect::<Vec<_>>(),
+        );
+        hand_over().await.unwrap();
     }
 
     #[tokio::test]

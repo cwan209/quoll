@@ -318,6 +318,8 @@ impl Tasks {
         if p.patch.intent.is_some() {
             decided::refuse_while_stopping(&self.rt, &call.caller)?;
         }
+        self.refuse_without_the_rest(&call.caller, &p.id, p.patch.intent)
+            .await?;
         let ships = if p.patch.intent == Some(TaskIntent::Cancelled) {
             self.worktrees.still_ships(&p.id).await?
         } else {

@@ -367,6 +367,31 @@ mod tests {
         assert_eq!(own_files(&f, &engine).await, "engine.txt\ntests.txt");
     }
 
+    /// Exploratory 12/27: what a closing task handed over was checked without the others' last work.
+    #[tokio::test]
+    async fn the_rest_is_missed_once_it_is_done_and_until_it_is_merged() {
+        let f = fx();
+        let root = create(&f.store, json!({"title": "site"})).id;
+        let (engine, part) = (sub(&f, "engine", &root), sub(&f, "part", &root));
+        let page = sub(&f, "page", &part);
+        waits(&f, &part, &engine);
+        let at = dir(&f, &engine).await;
+        commit_file(&at, "engine.txt", "1");
+        f.wt.hand_on(&engine, None).await.unwrap();
+        let its = dir(&f, &page).await;
+        commit_file(&its, "page.txt", "1");
+        commit_file(&at, "tests.txt", "1");
+        assert_eq!(f.wt.rest_not_here(&page).await.unwrap(), []);
+        set_intent(&f.store, &engine, TaskIntent::Done);
+        let branch = f.wt.branch_of(&engine);
+        assert_eq!(
+            f.wt.rest_not_here(&page).await.unwrap(),
+            [("engine".to_owned(), branch.clone())]
+        );
+        sh_git(&its, &["merge", "-q", "--no-edit", &branch]);
+        assert_eq!(f.wt.rest_not_here(&page).await.unwrap(), []);
+    }
+
     #[tokio::test]
     async fn one_in_another_part_gets_what_was_handed_on_and_no_more() {
         let f = fx();

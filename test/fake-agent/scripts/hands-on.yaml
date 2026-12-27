@@ -1,6 +1,7 @@
 # A worker others wait for: commits (and hands that on itself, in a task called "… by hand"), goes on until the next one has begun, then
 # finishes. One nobody waits for notes what it starts with, commits, hands over and notes what it was told;
-# refused, it ends its turn and hands over once it is told that the first is done.
+# refused, it ends its turn. Told that the first is done, it hands over as it is, notes that this is refused
+# too, merges the first and hands over.
 - sh: |
     J="node $FAKE_AGENT_DIR/jget.ts"
     TASK=$(capi whoami --json | $J data.taskId)
@@ -38,6 +39,12 @@
 - sh: |
     J="node $FAKE_AGENT_DIR/jget.ts"
     TASK=$(capi whoami --json | $J data.taskId)
-    VERSION=$(capi task get "$TASK" --json | $J data.task.version)
-    capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+    hand_over() {
+      VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+      capi task set "$TASK" --intent verify --expect-version "$VERSION" --json 2>&1
+    }
+    capi task log "$TASK" --kind note --text "without the last of it: $(hand_over)" --json
+    MERGE=$(printf '%s' "$FAKE_AGENT_INPUT" | grep -o 'git merge --no-edit [^`]*' | head -1)
+    git -c user.name=fake -c user.email=fake@example.com ${MERGE#git }
+    hand_over
 - stop: 'Handed over.'
