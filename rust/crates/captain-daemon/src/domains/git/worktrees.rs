@@ -726,6 +726,8 @@ mod repos;
 mod restack;
 pub use remote::Remote;
 pub use restack::{Restacked, Theirs};
+mod python;
+pub use python::SHARED_PYTHON;
 mod rewritten;
 mod saved;
 mod scan;
