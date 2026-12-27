@@ -29,7 +29,7 @@ fn limit(msg: String, hint: &str, which: &str) -> CaptainError {
 
 /// Whether the top-level task above `task_id` (itself for one) is still a draft.
 fn draft_tree(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let top = nodes.get(task_id).and_then(|n| top_of(&nodes, n));
     Ok(top.is_some_and(|t| nodes[&t].task.phase == TaskPhase::Draft))
 }

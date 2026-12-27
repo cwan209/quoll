@@ -224,7 +224,7 @@ impl Captain {
     pub(super) fn quiet_tree(&self, task_id: &str) -> bool {
         self.store
             .query(|c| {
-                let nodes = c.task_nodes()?;
+                let nodes = c.task_nodes_around(&[task_id])?;
                 Ok(quiet_tree(&nodes, task_id, self.opts.scheduler_on, |id| {
                     c.approved_from_draft(id).unwrap_or(false)
                 }))

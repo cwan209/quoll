@@ -72,7 +72,7 @@ pub(in crate::domains) fn unchecked(c: &Core, task_id: &str) -> Result<bool, Cap
 
 /// Whether the finished task, or a part of it with a PR of its own, waits for such a check.
 pub(in crate::domains) fn pending(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let parts = nodes
         .values()
         .map(|n| &n.task)

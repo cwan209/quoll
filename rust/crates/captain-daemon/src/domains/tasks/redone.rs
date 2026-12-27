@@ -251,7 +251,7 @@ fn builders(core: &Core, t: &Turn) -> Result<Vec<String>, CaptainError> {
     if todo.is_empty() {
         return Ok(todo);
     }
-    let nodes = core.task_nodes()?;
+    let nodes = core.task_nodes_around(&[&t.task])?;
     let mut below: HashMap<&str, Vec<&String>> = HashMap::new();
     for n in nodes.values() {
         if let Some(p) = &n.task.parent_id {

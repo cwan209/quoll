@@ -88,10 +88,9 @@ impl Worktrees {
         if self.contains(repo, &p.into, &p.branch).await {
             return Ok(true);
         }
-        for w in self.store().query(captain_core::Core::worktrees_all)? {
+        for w in self.store().query(|c| c.worktrees_below(&p.parent_id))? {
             let t = self.task(&w.task_id)?;
             if t.id != p.task_id
-                && t.parent_id.as_ref() == Some(&p.parent_id)
                 && t.archived_at.is_none()
                 && t.intent != TaskIntent::Cancelled
                 && self.contains(repo, &w.branch, &p.branch).await

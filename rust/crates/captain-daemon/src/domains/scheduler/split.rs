@@ -64,7 +64,7 @@ impl Scheduler {
     /// Decide, once, for each task split while its worker runs.
     pub(super) async fn settle_splits(&self) {
         let found = self.store.query(|c| {
-            let nodes = c.task_nodes()?;
+            let nodes = c.task_nodes_live()?;
             Ok(split_while_working(&nodes, &c.runs_active()?))
         });
         let found = match found {

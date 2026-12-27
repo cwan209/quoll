@@ -5,6 +5,7 @@
 use rusqlite::{Connection, ToSql};
 
 use crate::Result;
+use crate::error::OrInternal;
 use crate::sql::pluck_strings;
 
 /// The ids to read, as a JSON array for `json_each`; `None` is every task.
@@ -16,6 +17,12 @@ impl Scope {
     /// Everything that `id`'s derived fields can depend on.
     pub(super) fn of(conn: &Connection, id: &str) -> Result<Self> {
         Self::around(conn, "id = ?1", &[&id])
+    }
+
+    /// The same for several tasks.
+    pub(super) fn of_all(conn: &Connection, ids: &[&str]) -> Result<Self> {
+        let ids = serde_json::to_string(ids).or_internal()?;
+        Self::around(conn, "id IN (SELECT value FROM json_each(?1))", &[&ids])
     }
 
     /// The same for every task that is not archived. Archived ones hang in it only where a live

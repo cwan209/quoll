@@ -26,7 +26,7 @@ impl Verify {
         }
         let missed = self.store.query(|c| {
             let mut out = Vec::new();
-            for n in c.task_nodes()?.values() {
+            for n in c.task_nodes_live()?.values() {
                 let t = &n.task;
                 if t.intent == TaskIntent::Verify
                     && t.archived_at.is_none()

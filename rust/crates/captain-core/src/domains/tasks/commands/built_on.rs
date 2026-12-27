@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::domains::tasks::rows::all_deps;
+use crate::domains::tasks::rows::deps_in;
+use crate::domains::tasks::scope::Scope;
+use crate::domains::worktrees::worktrees_of;
 use crate::error::OrInternal as _;
 use crate::sql::query;
 use crate::{Core, Result};
@@ -23,11 +25,12 @@ impl Core {
     /// The branches of the tasks that `id`, a part it is in or a task under it waits for, directly or
     /// through others. None of its own tree line: neither those above it nor those under it.
     pub fn branches_built_on(&self, id: &str) -> Result<Vec<String>> {
-        let rows: Vec<(String, Option<String>)> =
-            query(&self.conn, "SELECT id, parent_id FROM tasks", &[], |r| {
-                Ok((r.get(0).or_internal()?, r.get(1).or_internal()?))
-            })?;
-        let deps = all_deps(&self.conn)?;
+        let scope = Scope::of(&self.conn, id)?;
+        let sql = format!("SELECT id, parent_id FROM tasks WHERE 1{}", scope.and("id"));
+        let rows: Vec<(String, Option<String>)> = query(&self.conn, &sql, &scope.params(), |r| {
+            Ok((r.get(0).or_internal()?, r.get(1).or_internal()?))
+        })?;
+        let deps = deps_in(&self.conn, &scope)?;
         let mut above: HashMap<&str, &str> = HashMap::new();
         let mut under: HashMap<&str, Vec<&str>> = HashMap::new();
         for (id, parent) in &rows {
@@ -62,8 +65,8 @@ impl Core {
                 }
             }
         }
-        let trees = self.worktrees_all()?;
-        let theirs = trees.into_iter().filter(|w| found.contains(&*w.task_id));
-        Ok(theirs.map(|w| w.branch).collect())
+        let found: Vec<String> = found.into_iter().map(str::to_owned).collect();
+        let theirs = worktrees_of(&self.conn, &found)?;
+        Ok(theirs.into_iter().map(|w| w.branch).collect())
     }
 }

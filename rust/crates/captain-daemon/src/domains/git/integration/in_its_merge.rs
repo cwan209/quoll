@@ -27,7 +27,7 @@ impl Integration {
         if !is_half_way(&failed.body.message) {
             return false;
         }
-        let nodes = self.store.query(captain_core::Core::task_nodes);
+        let nodes = self.store.query(|c| c.task_nodes_around(&[parent]));
         let nodes = nodes.unwrap_or_default();
         let nodes = nodes.values().map(|n| &n.task);
         let done = nodes

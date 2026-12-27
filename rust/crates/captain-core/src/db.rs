@@ -69,6 +69,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!(35, "lesson_scripts", "0035_lesson_scripts.sql"),
     migration!(36, "task_reshaped", "0036_task_reshaped.sql"),
     migration!(37, "handed_on", "0037_handed_on.sql"),
+    migration!(38, "runs_by_session", "0038_runs_by_session.sql"),
 ];
 
 /// How [`Core::open`] treats an existing file.
@@ -246,6 +247,15 @@ fn private_file(path: &Path) -> Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).or_internal()
 }
 
+/// Tells `SQLite` how many rows a value of each index has. Without it, it guesses, and read every
+/// event of a type there ever was for those of one task: 28 ms instead of 0.1 with a year of work,
+/// many times for each step of an agent (exploratory test, 12/27). Looks at a few hundred rows of
+/// each index, and only at tables that grew tenfold since the last time. What it cannot write (a
+/// full disk) only makes reads slower, so it does not keep the daemon from starting.
+fn count_rows(conn: &Connection) {
+    let _ = conn.execute_batch("PRAGMA optimize = 0x10002");
+}
+
 impl Core {
     /// Open (or create) the database and bring its schema up to date. The daemon is the only
     /// process that opens the file (§3), so WAL plus a short busy timeout is enough; the timeout
@@ -331,6 +341,7 @@ impl Core {
             // the -wal is written back. A busy reader is no reason not to start.
             let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         }
+        count_rows(&conn);
         Ok((Self::with_conn(conn), backup))
     }
 

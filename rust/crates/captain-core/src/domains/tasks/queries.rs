@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -7,7 +6,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::derive::{DeriveInput, RunBrief, derive_nodes};
+use super::derive::{DeriveInput, RunBrief};
 use super::passed_on;
 use super::rows::{children_of, deps_in, load_task, tasks_in};
 use super::scope::Scope;
@@ -25,7 +24,7 @@ use crate::sql::{query, resolve_id, sql_to_json};
 use crate::tx::Event;
 use crate::{Core, Result};
 
-fn derive_input(conn: &Connection, scope: &Scope) -> Result<DeriveInput> {
+pub(super) fn derive_input(conn: &Connection, scope: &Scope) -> Result<DeriveInput> {
     let part = scope.params();
     let mut current_run = HashMap::new();
     // An agent from before the picked version did not do the task's work: the app wrote to it.
@@ -135,20 +134,6 @@ fn newest_verdicts(conn: &Connection, scope: &Scope) -> Result<HashMap<String, V
 /// Every task with its derived fields, by id.
 pub type TaskNodes = Arc<HashMap<String, TaskNode>>;
 
-/// The forest as last derived, and the state of the database it was derived from. Archived tasks
-/// stay in it, so it only grows: with 1,500 tasks deriving it took 13 ms, and the daemon asks for it
-/// many times for each event (exploratory test, 12/23).
-#[derive(Default)]
-pub(crate) struct NodesCache(RefCell<Option<((u64, i64), TaskNodes)>>);
-
-/// Changes with every write: rows this connection changed, and commits of any other one. A write
-/// that is rolled back counts too, which only costs a derivation.
-fn written(conn: &Connection) -> Result<(u64, i64)> {
-    let mut others = conn.prepare_cached("PRAGMA data_version").or_internal()?;
-    let others = others.query_row([], |r| r.get(0)).or_internal()?;
-    Ok((conn.total_changes(), others))
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskGet {
     pub task: TaskNode,
@@ -215,39 +200,6 @@ fn by_ord(a: &TaskNode, b: &TaskNode) -> std::cmp::Ordering {
 const PARENT_BRIEF_MAX: usize = 1500;
 
 impl Core {
-    /// Every task with its derived fields, by id.
-    pub fn task_nodes(&self) -> Result<TaskNodes> {
-        if let Some(nodes) = self.derived()? {
-            return Ok(nodes);
-        }
-        let now = written(&self.conn)?;
-        let nodes = Arc::new(derive_nodes(&derive_input(&self.conn, &Scope::ALL)?));
-        *self.nodes.0.borrow_mut() = Some((now, Arc::clone(&nodes)));
-        Ok(nodes)
-    }
-
-    /// The forest, if nothing was written since it was derived.
-    fn derived(&self) -> Result<Option<TaskNodes>> {
-        let now = written(&self.conn)?;
-        let kept = self.nodes.0.borrow();
-        Ok(kept
-            .as_ref()
-            .filter(|(at, _)| *at == now)
-            .map(|(_, nodes)| Arc::clone(nodes)))
-    }
-
-    /// At least the tasks in `scope`: just those when the forest would have to be derived anew,
-    /// which is after every write.
-    fn nodes_in(&self, scope: &Scope) -> Result<TaskNodes> {
-        if scope.is_all() {
-            return self.task_nodes();
-        }
-        match self.derived()? {
-            Some(nodes) => Ok(nodes),
-            None => Ok(Arc::new(derive_nodes(&derive_input(&self.conn, scope)?))),
-        }
-    }
-
     /// Whether an approved subtask of `task_id` is still to be done: the task can't be finished, or
     /// judged, before it. Drafts don't count: nothing works on them.
     pub fn open_work_under(&self, task_id: &str) -> Result<bool> {

@@ -44,7 +44,7 @@ impl Scheduler {
             .filter_map(|r| r.run.task_id.as_deref())
             .collect();
         let mut out = Vec::new();
-        for n in c.task_nodes()?.values() {
+        for n in c.task_nodes_live()?.values() {
             let eligible = n.ready
                 && !taken.contains(n.task.id.as_str())
                 && (n.task.parent_id.is_some()

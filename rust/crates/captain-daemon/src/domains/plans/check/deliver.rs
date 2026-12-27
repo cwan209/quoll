@@ -240,7 +240,7 @@ fn may_be_led(root: &TaskNode) -> bool {
 }
 
 fn how_it_ended(c: &Core, task_id: &str) -> Result<Ended, CaptainError> {
-    let nodes = c.task_nodes()?;
+    let nodes = c.task_nodes_around(&[task_id])?;
     let node = nodes.get(task_id);
     let root = node
         .and_then(|n| top_of(&nodes, n))

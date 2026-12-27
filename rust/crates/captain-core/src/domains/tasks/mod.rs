@@ -3,6 +3,7 @@
 mod commands;
 pub mod derive;
 mod own_check;
+mod parts;
 mod passed_on;
 mod pr_units;
 mod queries;
@@ -16,7 +17,7 @@ pub use commands::{
     TaskCreateParams, TaskPatch, TaskResult, UnarchiveResult, UpdateParams, UpdateResult,
     WaitedFor,
 };
-pub(crate) use queries::NodesCache;
+pub(crate) use parts::NodesCache;
 pub use queries::{
     BriefResult, HistoryItem, HistoryPage, HistoryParams, TaskGet, TaskNodes, TaskTree,
     TaskTreeParams,

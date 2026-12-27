@@ -123,7 +123,7 @@ impl PlanReviews {
     pub fn submit(&self, call: &Call, p: &SubmitParams) -> Result<Ask, CaptainError> {
         let (tree, open, by_person, gaps) = self.store.query(|c| {
             let task = c.task_get(&p.id)?.task;
-            let nodes = c.task_nodes()?;
+            let nodes = c.task_nodes_around(&[&task.task.id])?;
             let top = nodes.get(&task.task.id).and_then(|n| top_of(&nodes, n));
             let tree = top.and_then(|t| draft_roots(c).ok()?.remove(&t));
             let Some(tree) = tree else {
@@ -200,7 +200,7 @@ impl PlanReviews {
     /// findings on it are Captain's to act on, not the person's own split (#172 follow-up).
     pub fn captain_draft(&self, task_id: &str) -> Result<bool, CaptainError> {
         self.store.query(|c| {
-            let nodes = c.task_nodes()?;
+            let nodes = c.task_nodes_around(&[task_id])?;
             let Some(top) = nodes.get(task_id).and_then(|n| top_of(&nodes, n)) else {
                 return Ok(false);
             };

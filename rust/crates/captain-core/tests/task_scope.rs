@@ -2,8 +2,10 @@
 //! `task_get` and `task_tree` read only the trees linked to the task they are asked for. What they
 //! say must be what working out every task at once says.
 
+use std::sync::Arc;
+
 use captain_core::domains::tasks::{
-    AddDepParams, IdParams, TaskCreateParams, TaskPatch, TaskTreeParams, UpdateParams,
+    AddDepParams, IdParams, TaskCreateParams, TaskNodes, TaskPatch, TaskTreeParams, UpdateParams,
 };
 use captain_core::{Core, Ctx, TaskIntent, TaskPhase};
 
@@ -118,4 +120,47 @@ fn a_part_of_the_forest_says_what_all_of_it_says() {
             }
         }
     }
+}
+
+/// Every task's row and derived fields, as `all` has them.
+fn same(part: &TaskNodes, all: &TaskNodes, seed: u64) {
+    for (id, n) in part.iter() {
+        assert_eq!(*n, all[id], "seed {seed}");
+    }
+}
+
+#[test]
+fn the_tasks_in_use_and_the_trees_asked_for_say_the_same() {
+    let mut left_out = 0;
+    for seed in 1..=6 {
+        let (mut core, ids) = forest(seed);
+        let all = core.task_nodes().unwrap();
+        let write = |core: &mut Core| {
+            let note = serde_json::json!({"id": ids[0], "kind": "note", "text": "x"});
+            core.task_log(&ctx(), &serde_json::from_value(note).unwrap())
+                .unwrap();
+        };
+        write(&mut core);
+        for pair in ids.windows(2) {
+            let near = core.task_nodes_around(&[&pair[0], &pair[1]]).unwrap();
+            assert!(near.contains_key(&pair[0]) && near.contains_key(&pair[1]));
+            same(&near, &all, seed);
+        }
+        assert!(core.task_nodes_around(&["tsk_none"]).unwrap().is_empty());
+
+        let live = core.task_nodes_live().unwrap();
+        same(&live, &all, seed);
+        for (id, n) in all.iter() {
+            assert!(live.contains_key(id) || n.task.archived_at.is_some());
+        }
+        left_out += all.len() - live.len();
+        // Kept until the next write, also for whoever asks about a task in it.
+        assert!(Arc::ptr_eq(&live, &core.task_nodes_live().unwrap()));
+        let open = all.values().find(|n| n.task.archived_at.is_none());
+        let near = core.task_nodes_around(&[&open.unwrap().task.id]).unwrap();
+        assert!(Arc::ptr_eq(&live, &near));
+        write(&mut core);
+        assert!(!Arc::ptr_eq(&live, &core.task_nodes_live().unwrap()));
+    }
+    assert!(left_out > 0, "no archived task was left out");
 }
