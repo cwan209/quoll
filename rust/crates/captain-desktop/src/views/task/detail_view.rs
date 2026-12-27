@@ -458,13 +458,18 @@ impl DetailPanel {
             ),
         ]
         .into_iter()
-        .filter_map(|(id, head, body, open)| Self::section(self.chars, id, head, body, open, cx))
+        .enumerate()
+        .filter_map(|(i, (id, head, body, open))| {
+            // Under the verdicts.
+            let at = u64::MAX - 10 + order(i);
+            Self::section((self.chars, at), id, head, body, open, cx)
+        })
         .collect()
     }
 
     /// A heading and its text, folded to a few lines when long.
     fn section(
-        chars: usize,
+        (chars, at): (usize, u64),
         id: &'static str,
         head: &str,
         body: &str,
@@ -483,9 +488,9 @@ impl DetailPanel {
             .text_color(Tone::Text.hsla(cx))
             .whitespace_normal()
             .child(if long && !open {
-                marks::styled(&folded(body, FOLDED_LINES, chars), cx)
+                marks::selectable(at, "text", &folded(body, FOLDED_LINES, chars), cx)
             } else {
-                marks::styled(body, cx)
+                marks::selectable(at, "text", body, cx)
             });
         let toggle = long.then(|| {
             let label = if open {
@@ -627,7 +632,7 @@ impl DetailPanel {
                                 .text_xs()
                                 .text_color(Tone::Text.hsla(cx))
                                 .whitespace_normal()
-                                .child(marks::styled(&r.summary, cx)),
+                                .child(marks::selectable(order(i), "text", &r.summary, cx)),
                         )
                 });
                 col = col.child(v_flex().id("detail-verdicts").gap_1().children(items));
@@ -635,6 +640,10 @@ impl DetailPanel {
         }
         col.into_any_element()
     }
+}
+
+fn order(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or_default()
 }
 
 impl Render for DetailPanel {

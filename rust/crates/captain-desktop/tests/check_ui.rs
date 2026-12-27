@@ -14,8 +14,8 @@ use captain_desktop::app::routes::Route;
 use captain_desktop::store::model::{Data, Run};
 use captain_desktop::views::check::watch::Watch;
 use captain_desktop::views::status::Status;
-use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::{AppContext as _, MouseButton, TestAppContext, point, px};
 use serde_json::{Value, json};
 
 fn run(id: &str, role: &str, ended: bool) -> Run {
@@ -478,6 +478,16 @@ fn failed_round(cx: &mut TestAppContext, kept: &str) -> Vec<String> {
     let folded = height(cx);
     app.window(cx, |w, cx| w.click(("check-command", last), cx));
     assert!(height(cx) > folded * 2.);
+    // Selecting some of it is no click.
+    let open = height(cx);
+    app.window(cx, |w, cx| {
+        let from = w.find(("check-command", last)).bounds().center();
+        let to = from + point(px(40.), px(0.));
+        w.pointer_down(from, MouseButton::Left, cx);
+        w.pointer_move(to, Some(MouseButton::Left), cx);
+        w.pointer_up(to, MouseButton::Left, cx);
+    });
+    assert_eq!(height(cx), open);
     app.window(cx, |w, cx| w.click(("check-command", last), cx));
     assert_eq!(height(cx), folded);
     rows

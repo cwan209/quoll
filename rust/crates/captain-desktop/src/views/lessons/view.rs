@@ -18,8 +18,8 @@ use super::model::{Lesson, parse_list};
 use super::{given, waiting};
 use crate::app::nav;
 use crate::app::routes::Route;
-use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::ui::{marks, parts};
 use crate::views::captain::mode;
 use crate::views::library::keys::{Rows, keys};
 use crate::views::library::view::{self as library, Line, Scrolls};
@@ -350,7 +350,9 @@ impl LessonsView {
         } else {
             let quote = (!l.evidence.is_empty()).then(|| evidence(l, cx));
             let body = div().id("lesson-body").test_support();
-            let body = body.aria_label(l.body.clone()).child(l.body.clone());
+            let body =
+                body.aria_label(l.body.clone())
+                    .child(marks::plain(0, "text", l.body.clone()));
             let why = l.removed_why.as_ref().filter(|_| l.removed()).map(|why| {
                 let why = tf!(
                     "每周整理时删掉的：{why}",
@@ -535,7 +537,7 @@ fn evidence(l: &Lesson, cx: &App) -> AnyElement {
         } else {
             t!("依据（任务记录里的原话）", "Taken from the task's record")
         })
-        .child(l.evidence.clone())
+        .child(marks::plain(1, "lesson-evidence", l.evidence.clone()))
         .into_any_element()
 }
 

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::base::MarkdownExtensions;
-use gpui_kit::base::text::{CaretAffinity, TextView};
+use gpui_kit::base::text::{CaretAffinity, SelectionFormat, TextView};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, ScrollHandle, StyleRefinement, px, rems};
@@ -66,6 +66,8 @@ impl Text {
         let source = on_this_mac(&self.looked, self.base.clone());
         TextView::new(&self.state)
             .style(style)
+            // A list without its numbers, a link without its address: not what was copied.
+            .selection_format(SelectionFormat::SourceAcrossStyles)
             .markdown_extensions(with_diagrams(MarkdownExtensions::default().frontmatter()))
             .image_source(pictures::own(self.state.entity_id(), source, cx))
             .on_link_click(move |url, ev, _, cx| {
