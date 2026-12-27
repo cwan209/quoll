@@ -2,6 +2,8 @@
 //! on the right (superseded banner, markdown body, links both ways). Clicking a page or a link
 //! navigates, so back/forward and the breadcrumb work as everywhere else.
 
+use std::path::PathBuf;
+
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window};
@@ -15,10 +17,12 @@ use crate::app::routes::Route;
 use crate::app::strip;
 use crate::ui::typing::sends;
 use crate::views::Call;
+use crate::views::code::model::parse;
 use crate::views::library::article::Text;
 use crate::views::library::view as library;
 use crate::views::problem::{self, was_offline};
 use crate::views::reader::text::prepare;
+use crate::views::task::editor::Dir;
 use crate::{t, tf};
 use captain_client::CallOptions;
 use captain_protocol::ErrorCode;
@@ -43,6 +47,8 @@ pub struct WikiView {
     pub(super) article_scroll: ScrollHandle,
     pub(super) shown: Option<Shown>,
     pub(super) body: Option<Text>,
+    /// Where the page's links and pictures start: the folder of the task that wrote it.
+    folder: Option<PathBuf>,
     /// What the list was last asked for; the search box may hold words not searched yet.
     pub(super) query: String,
     /// Why the list or the page could not be read; shown in place, muted.
@@ -111,6 +117,7 @@ impl WikiView {
             article_scroll: ScrollHandle::new(),
             shown: None,
             body: None,
+            folder: None,
             error: None,
             editing: None,
             notice: None,
@@ -222,9 +229,34 @@ impl WikiView {
 
     pub(super) fn show(&mut self, slug: &str, s: Shown, cx: &mut Context<Self>) {
         let body = super::model::body_under_title(&s.page);
-        self.body = Some(Text::new(&prepare(&body).text, None, cx));
+        self.body = Some(Text::new(
+            &prepare(&body).text,
+            self.folder.clone(),
+            &self.article_scroll,
+            cx,
+        ));
         remember_title(slug, &s.page.summary.title, cx);
+        Self::find_folder(&s, cx);
         self.shown = Some(s);
+    }
+
+    fn find_folder(s: &Shown, cx: &mut Context<Self>) {
+        let Some(task) = s.written_by() else {
+            return;
+        };
+        Self::call(
+            "code.dir",
+            &json!({"taskId": task}),
+            cx,
+            |this, reply, _| {
+                let dir = reply.and_then(|v| parse::<Dir>("code.dir", v));
+                this.folder = dir.ok().map(|d| PathBuf::from(d.path));
+                this.folder.take_if(|d| !d.is_absolute());
+                for text in [&mut this.body, &mut this.theirs].into_iter().flatten() {
+                    text.set_base(this.folder.clone());
+                }
+            },
+        );
     }
 
     /// Reads the page again and then opens the editor on that version, so an edit made elsewhere
@@ -245,7 +277,12 @@ impl WikiView {
             this.update_in(cx, |this, window, cx| {
                 if let Ok(s) = reply.and_then(shown) {
                     let body = super::model::body_under_title(&s.page);
-                    this.body = Some(Text::new(&prepare(&body).text, None, cx));
+                    this.body = Some(Text::new(
+                        &prepare(&body).text,
+                        this.folder.clone(),
+                        &this.article_scroll,
+                        cx,
+                    ));
                     this.shown = Some(s);
                 }
                 this.open_editor(window, cx);
@@ -424,7 +461,12 @@ impl WikiView {
             if let (Ok(s), Some((draft, _))) = (reply.and_then(shown), &mut this.editing) {
                 draft.rebase(&s.page);
                 let body = super::model::readable_body(&s.page.body);
-                this.theirs = Some(Text::new(&prepare(&body).text, None, cx));
+                this.theirs = Some(Text::new(
+                    &prepare(&body).text,
+                    this.folder.clone(),
+                    &this.article_scroll,
+                    cx,
+                ));
                 this.keep(cx);
             }
         });

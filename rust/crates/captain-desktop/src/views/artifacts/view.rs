@@ -253,7 +253,12 @@ impl ArtifactsView {
                 "It is on the web; open it at the top right."
             )),
             Open::Wiki(_) => Body::Note(""),
-            Open::Text(text) => Body::Text(Text::new(&prepare(&text).text, None, cx)),
+            Open::Text(text) => Body::Text(Text::new(
+                &prepare(&text).text,
+                None,
+                &self.article_scroll,
+                cx,
+            )),
             Open::File(made) => {
                 let read = find::read(&made, cx);
                 cx.spawn(async move |this, cx| {
@@ -267,14 +272,13 @@ impl ArtifactsView {
                             this.at = at.or(away);
                             this.on_branch = matches!(got, Preview::OnBranch(_));
                             this.body = match got {
-                                Preview::OnBranch(Some((md, dir))) => {
-                                    Body::Text(Text::new(&md, dir, cx))
-                                }
                                 Preview::OnBranch(None) => Body::Note(t!(
                                     "它的工作目录已经清理了，文件在它的分支上。",
                                     "Its working folder was cleaned up; the file is on its branch."
                                 )),
-                                Preview::Text(md, dir) => Body::Text(Text::new(&md, dir, cx)),
+                                Preview::OnBranch(Some((md, dir))) | Preview::Text(md, dir) => {
+                                    Body::Text(Text::new(&md, dir, &this.article_scroll, cx))
+                                }
                                 Preview::Elsewhere => Body::Note(t!(
                                     "这里显示不了它，点右上角打开。",
                                     "It cannot be shown here; open it at the top right."
