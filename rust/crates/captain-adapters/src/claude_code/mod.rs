@@ -2,6 +2,7 @@
 
 pub(crate) mod activity;
 pub mod approval;
+mod background_end;
 mod check_call;
 mod check_places;
 pub mod closing_log;
@@ -252,6 +253,9 @@ impl Adapter for ClaudeCode {
 
     fn check_call(&self, raw: &RawSignal) -> Option<crate::types::CheckCall> {
         check_call::check_call(raw)
+    }
+    fn background_end(&self, log: &str, key: &str) -> Option<crate::types::BackgroundEnd> {
+        background_end::background_end(log, key)
     }
 
     fn is_at_input_prompt(&self, screen: &ScreenProbe) -> bool {

@@ -114,6 +114,9 @@ impl Adapter for FakeAgent {
     fn check_call(&self, raw: &RawSignal) -> Option<captain_adapters::CheckCall> {
         self.inner.check_call(raw)
     }
+    fn background_end(&self, log: &str, key: &str) -> Option<captain_adapters::BackgroundEnd> {
+        self.inner.background_end(log, key)
+    }
     fn is_at_input_prompt(&self, screen: &ScreenProbe) -> bool {
         self.inner.is_at_input_prompt(screen)
     }

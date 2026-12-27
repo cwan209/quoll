@@ -29,6 +29,7 @@ use super::{agent_setup, spool};
 
 mod activity;
 mod approvals;
+mod background_check;
 mod drafts;
 pub mod early_exit;
 mod early_signal;

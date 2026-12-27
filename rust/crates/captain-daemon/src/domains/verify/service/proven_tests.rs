@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use captain_adapters::{CheckCall, CheckEnd};
+use captain_adapters::{CheckCall, CheckEnd, CheckStage};
 use captain_core::{Run, RunRole};
 use serde_json::json;
 
@@ -32,7 +32,7 @@ pub(in super::super) async fn seen(h: Harness, id: String) -> Seen {
 }
 
 impl Seen {
-    fn emit(&self, command: &str, end: Option<CheckEnd>) {
+    fn emit(&self, command: &str, sure: bool, stage: CheckStage) {
         // What the adapter makes of `cd <dir> && …`; its own tests have the rest.
         let place = command
             .strip_prefix("cd ")
@@ -40,33 +40,42 @@ impl Seen {
         self.h.rt.bus.emit(&CheckSeen {
             run: self.worker.clone(),
             call: CheckCall {
-                key: "u1".into(),
+                key: command.into(),
                 command: command.into(),
                 places: vec![Path::new(&self.worker.cwd).join(place.unwrap_or("."))],
                 again: Some(command.split(" | ").next().unwrap().to_owned()),
                 dir: self.worker.cwd.clone().into(),
                 tests: command.contains("test"),
                 edits: command.starts_with("sed "),
-                end,
+                sure,
+                stage,
             },
         });
     }
 
     /// `during`: what happens to the files while the command runs.
     pub async fn runs(&self, command: &str, ok: bool, sure: bool, during: impl FnOnce(&str)) {
-        self.emit(command, None);
+        self.starts(command, sure).await;
+        during(&self.worker.cwd);
+        self.ends(command, ok, sure).await;
+    }
+
+    async fn starts(&self, command: &str, sure: bool) {
+        self.emit(command, sure, CheckStage::Starts);
         // Its look at the files is git's, on another thread.
         let looked = || {
             let started = self.h.domains.verify.proven.started.lock().unwrap();
             started.values().all(|r| r.files.is_finished())
         };
         until(looked).await;
-        during(&self.worker.cwd);
+    }
+
+    async fn ends(&self, command: &str, ok: bool, sure: bool) {
         let output = "41 tests\nall fine\n".to_owned();
         // What takes in the end of a check holds on to it, for as long as git takes.
         let holders = || Arc::strong_count(&self.h.domains.verify.proven);
         let before = holders();
-        self.emit(command, Some(CheckEnd { ok, sure, output }));
+        self.emit(command, sure, CheckStage::Ended(CheckEnd { ok, output }));
         until(|| holders() <= before).await;
     }
 
@@ -174,6 +183,32 @@ async fn the_last_run_of_a_check_counts() {
     let brief = s.brief().await;
     assert!(brief.contains("- `make test`: failed, 0 s"), "{brief}");
     assert!(!brief.contains("passed (exit code 0)"));
+}
+
+#[tokio::test]
+async fn tests_left_in_the_background_count_once_they_ended() {
+    let s = work().await;
+    write(&s.worker.cwd, "new\n");
+    s.starts("make test", true).await;
+    s.emit("make test", true, CheckStage::GoesOn);
+    s.runs("make lint", true, true, |_| ()).await;
+    s.ends("make test", true, true).await;
+    let brief = s.brief().await;
+    assert!(brief.contains("- `make lint`: passed"), "{brief}");
+    assert!(brief.contains("- `make test`: passed"), "{brief}");
+}
+
+#[tokio::test]
+async fn a_file_broken_and_put_back_meanwhile_leaves_nothing_proven() {
+    let s = work().await;
+    write(&s.worker.cwd, "new\n");
+    s.starts("make test", true).await;
+    s.emit("make test", true, CheckStage::GoesOn);
+    write(&s.worker.cwd, "broken\n");
+    write(&s.worker.cwd, "new\n");
+    s.ends("make test", true, true).await;
+    let brief = s.brief().await;
+    assert!(brief.contains(NONE), "{brief}");
 }
 
 #[test]

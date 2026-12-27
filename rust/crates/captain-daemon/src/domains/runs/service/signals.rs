@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use captain_adapters::{AgentEvent, Approvals, BlockedKind, RawSignal, RunContext};
+use captain_adapters::{AgentEvent, Approvals, BlockedKind, CheckStage, RawSignal, RunContext};
 use captain_core::{
     AskKind, Confidence, Run, RunRole, RunState, TaskIntent, UpdateRunParams, UsageParams,
 };
@@ -178,6 +178,9 @@ impl Runs {
             && run.trial_id.is_none()
             && let Some(call) = adapter.check_call(raw)
         {
+            if call.stage == CheckStage::GoesOn {
+                self.await_check(run.clone(), call.clone());
+            }
             let run = run.clone();
             self.rt.bus.emit(&CheckSeen { run, call });
         }

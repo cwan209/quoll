@@ -6,8 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
-use captain_adapters::CheckEnd;
+use captain_adapters::{CheckEnd, CheckStage};
 use captain_core::RunRole;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
@@ -74,6 +75,9 @@ pub(super) struct Again {
 struct Running {
     files: JoinHandle<Option<FilesNow>>,
     since: i64,
+    began: SystemTime,
+    /// The agent did other things meanwhile.
+    in_background: bool,
 }
 
 #[derive(Debug)]
@@ -141,31 +145,56 @@ impl Proven {
         let now = self.rt.clock.now_ms();
         let key = (run.id.clone(), call.key.clone());
         let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        if call.stage == CheckStage::GoesOn {
+            if let Some(running) = started.get_mut(&key) {
+                running.in_background = true;
+            }
+            return;
+        }
         let files = || {
             let (me, dir) = (Arc::clone(self), run.cwd.clone());
             tokio::spawn(async move { me.worktrees.files_now(Path::new(&dir)).await })
         };
-        let Some(end) = call.end.clone() else {
+        let CheckStage::Ended(end) = call.stage.clone() else {
             let files = files();
-            started.insert(key, Running { files, since: now });
+            let running = Running {
+                files,
+                since: now,
+                began: SystemTime::now(),
+                in_background: false,
+            };
+            started.insert(key, running);
             return;
         };
         let Some(before) = started.remove(&key) else {
             return;
         };
-        // One command at a time: what is left of this run was never heard to end.
-        started.retain(|(r, _), _| *r != run.id);
+        // One command at a time: what else is left of this run was never heard to end.
+        if !before.in_background {
+            started.retain(|(r, _), other| *r != run.id || other.in_background);
+        }
         drop(started);
         let after = files();
         let (me, call) = (Arc::clone(self), call.clone());
         let by_verifier = run.role == RunRole::Verifier;
         let edits = call.edits;
+        let cwd = run.cwd.clone();
         // It may be the edit that failed, and no test ever ran.
         if edits && !end.ok {
             return self.forget(&task, &call.command);
         }
         tokio::spawn(async move {
             let was = before.files.await.ok().flatten();
+            // A file broken on purpose and put back leaves the same files, but the check may have
+            // seen the broken one.
+            if before.in_background
+                && !me
+                    .worktrees
+                    .untouched_since(Path::new(&cwd), before.began)
+                    .await
+            {
+                return;
+            }
             // It changed files, or someone did meanwhile: what it looked at is not known, unless
             // the line itself changed them first.
             if let Ok(Some(is)) = after.await
@@ -182,7 +211,7 @@ impl Proven {
                         files: is.id,
                         commit: is.commit,
                         clean: is.clean,
-                        ended: Ended::of(&end),
+                        ended: Ended::of(&end, call.sure),
                         seconds: (now - before.since) / 1000,
                         output: end_of(&end.output, LINES),
                         at: now,
@@ -329,8 +358,8 @@ pub(super) fn section(seen: &[Check]) -> String {
 }
 
 impl Ended {
-    const fn of(end: &CheckEnd) -> Self {
-        match (end.ok, end.sure) {
+    const fn of(end: &CheckEnd, sure: bool) -> Self {
+        match (end.ok, sure) {
             (false, _) => Self::Failed,
             (true, true) => Self::Passed,
             (true, false) => Self::Hidden,

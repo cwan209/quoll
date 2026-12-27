@@ -20,24 +20,25 @@ same argv as `claude` (`--session-id`, `--settings`, `--model`, `--messaging-soc
 
 Steps (see `script.ts` for the schema):
 
-| step                                            | does                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------- |
-| `print: text`                                   | write to the terminal                                                      |
-| `sleep: 2s`                                     | pause (also models "long silence")                                         |
-| `emit: {hook, payload}`                         | fire any hook with extra payload fields                                    |
-| `tool: {name, input, run}`                      | PreToolUse, run `run` in sh, PostToolUse                                   |
-| `sh: cmd`                                       | `tool` with name Bash                                                      |
-| `stop: message`                                 | print, then Stop with `last_assistant_message`                             |
-| `wait_input: {contains, timeout}`               | wait for a message containing text                                         |
-| `branch: {cases: [{contains, steps}], default}` | next message decides what to do                                            |
-| `repeat: {times, steps}`                        | loop (no `times`: forever)                                                 |
-| `permission: {tool}`                            | permission dialog + Notification; Enter/1 approves, 2 declines             |
-| `trust_dialog: {}`                              | workspace trust dialog; the default (Enter) exits, as in Claude (spike §8) |
-| `spawn_detached: cmd`                           | background process outside the process group (cleanup tests)               |
-| `git: {commit, push}`                           | `git add -A && git commit [&& git push]`                                   |
-| `spend: usd`                                    | add to the session's running cost; interactive: run the statusLine command |
-| `exit: code`                                    | SessionEnd, then exit                                                      |
-| `crash: {signal \| code}`                       | die without SessionEnd                                                     |
+| step                                            | does                                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `print: text`                                   | write to the terminal                                                               |
+| `sleep: 2s`                                     | pause (also models "long silence")                                                  |
+| `emit: {hook, payload}`                         | fire any hook with extra payload fields                                             |
+| `tool: {name, input, run}`                      | PreToolUse, run `run` in sh, PostToolUse                                            |
+| `background_ends: {code, output}`               | the last tool call's command ended in the background: the notice in the session log |
+| `sh: cmd`                                       | `tool` with name Bash                                                               |
+| `stop: message`                                 | print, then Stop with `last_assistant_message`                                      |
+| `wait_input: {contains, timeout}`               | wait for a message containing text                                                  |
+| `branch: {cases: [{contains, steps}], default}` | next message decides what to do                                                     |
+| `repeat: {times, steps}`                        | loop (no `times`: forever)                                                          |
+| `permission: {tool}`                            | permission dialog + Notification; Enter/1 approves, 2 declines                      |
+| `trust_dialog: {}`                              | workspace trust dialog; the default (Enter) exits, as in Claude (spike §8)          |
+| `spawn_detached: cmd`                           | background process outside the process group (cleanup tests)                        |
+| `git: {commit, push}`                           | `git add -A && git commit [&& git push]`                                            |
+| `spend: usd`                                    | add to the session's running cost; interactive: run the statusLine command          |
+| `exit: code`                                    | SessionEnd, then exit                                                               |
+| `crash: {signal \| code}`                       | die without SessionEnd                                                              |
 
 With a prompt argument the steps are the first turn's answer (UserPromptSubmit fires before them);
 without one they start right away.
