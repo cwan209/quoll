@@ -52,7 +52,7 @@ fn conflict(msg: impl Into<String>) -> CaptainError {
 }
 
 /// What every variant's worker is told on top of the frozen brief.
-const TRIAL_NOTE: &str = "## This is a trial run\n\nSeveral agents do this same task independently, each in its own directory and branch, so their results can be compared. Do the whole task here. When it is done, commit your work in this directory (`git add` + `git commit`), then end your turn.\n\nDo not push, do not open a pull request, and do not change the task (`capi task set`, `capi task done`, `capi task log` and similar are refused for trial runs). If you are blocked, ask with `capi ask create`.";
+const TRIAL_NOTE: &str = "## This is a trial run\n\nSeveral agents do this same task independently, each in its own directory and branch, so their results can be compared. Do the whole task here. When it is done, commit your work in this directory (`git add` + `git commit`), then end your turn. Your run ends with that turn, and so does every command you left in the background: wait for a long test run, and commit, before you end it.\n\nDo not push, do not open a pull request, and do not change the task (`capi task set`, `capi task done`, `capi task log` and similar are refused for trial runs). If you are blocked, ask with `capi ask create`.";
 
 #[must_use]
 pub fn variant_brief(snapshot: &str) -> String {

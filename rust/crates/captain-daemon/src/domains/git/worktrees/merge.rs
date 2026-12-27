@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::PoisonError;
 
-use captain_core::TaskIntent;
 use captain_core::domains::worktrees::MergedParams;
+use captain_core::{TaskIntent, WorktreeRecord};
 use captain_protocol::CaptainError;
 
 use super::{MergeProblem, OnBranch, Worktrees, lock_for};
@@ -166,6 +166,7 @@ impl Worktrees {
                 )
                 .await;
             if stray.is_none() && contained.code == 0 {
+                self.note_unsaid_merge(&child, parent_path).await?;
                 continue;
             }
             let failed = match stray {
@@ -219,6 +220,51 @@ impl Worktrees {
         Ok(left)
     }
 
+    /// A daemon that was killed between the merge of `child` and its record: the task's page showed
+    /// only what had been merged before (random test, 12/27).
+    async fn note_unsaid_merge(
+        &self,
+        child: &WorktreeRecord,
+        parent_path: &Path,
+    ) -> Result<(), CaptainError> {
+        let tip = format!("refs/heads/{}", child.branch);
+        if let Some(known) = &child.merged_sha
+            && self.is_ancestor(parent_path, &tip, known).await
+        {
+            return Ok(());
+        }
+        let range = format!("{}..HEAD", child.base_sha);
+        let log = [
+            "log",
+            "--first-parent",
+            "--merges",
+            "--format=%H %s",
+            &range,
+        ];
+        let log = self.raw(parent_path, &log).await.stdout;
+        let subject = format!("Merge {}", child.branch);
+        let merge = log
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .find(|(_, s)| *s == subject);
+        match merge {
+            Some((sha, _)) if child.merged_sha.as_deref() != Some(sha) => {
+                self.record_merge(&child.task_id, sha)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) fn record_merge(&self, task_id: &str, sha: &str) -> Result<(), CaptainError> {
+        let p = MergedParams {
+            task_id: task_id.to_owned(),
+            merged_sha: sha.to_owned(),
+        };
+        self.store()
+            .command_as("system", |c, ctx| c.worktree_merged(ctx, &p))?;
+        Ok(())
+    }
+
     pub(super) async fn note_merged(
         &self,
         task_id: &str,
@@ -226,12 +272,7 @@ impl Worktrees {
         into: &str,
     ) -> Result<(), CaptainError> {
         let sha = self.g(parent_path, &["rev-parse", "HEAD"]).await?;
-        let p = MergedParams {
-            task_id: task_id.to_owned(),
-            merged_sha: sha.clone(),
-        };
-        self.store()
-            .command_as("system", |c, ctx| c.worktree_merged(ctx, &p))?;
+        self.record_merge(task_id, &sha)?;
         tracing::info!(
             task = task_id,
             into,
