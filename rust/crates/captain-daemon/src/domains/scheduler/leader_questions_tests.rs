@@ -287,7 +287,7 @@ fn after_restart(h: &Harness, old: &crate::caller::Caller) -> crate::caller::Cal
     };
     let next: CreateRunParams = serde_json::from_value(json!({
         "taskId": was.task_id, "role": "leader", "adapter": "fake", "model": "haiku", "cwd": "/tmp",
-        "runToken": format!("tok-{:032}", 7), "logPath": "/tmp/x.log", "resumedFrom": was.id,
+        "runToken": format!("tok-next-{:032}", 7), "logPath": "/tmp/x.log", "resumedFrom": was.id,
     }))
     .unwrap();
     h.store

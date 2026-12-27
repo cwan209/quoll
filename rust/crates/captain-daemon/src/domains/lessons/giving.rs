@@ -8,6 +8,7 @@ use captain_core::domains::tasks::BriefResult;
 use captain_core::{Core, RunRole, Task};
 use captain_protocol::CaptainError;
 
+use super::super::verify::service::forewarned;
 use super::super::workspace_config;
 use super::picking;
 use crate::runtime::Runtime;
@@ -65,10 +66,13 @@ pub fn prepared(
     role: RunRole,
 ) -> Result<String, CaptainError> {
     let mut brief = brief(rt, store, id)?.brief;
-    if role == RunRole::Worker
-        && let Some(next) = store.query(|c| c.task_passes_on(id))?
-    {
-        brief = format!("{brief}\n\n{next}");
+    if role == RunRole::Worker {
+        let (task, next) =
+            store.query(|c| Ok((c.task_get(id)?.task.task, c.task_passes_on(id)?)))?;
+        let tried = forewarned::section(&task).map(str::to_owned);
+        for more in [tried, next].into_iter().flatten() {
+            brief = format!("{brief}\n\n{more}");
+        }
     }
     Ok(brief)
 }
