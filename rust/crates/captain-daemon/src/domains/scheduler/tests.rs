@@ -310,6 +310,8 @@ async fn the_leader_hears_what_was_built_on_a_subtask_opened_again() {
         news.contains("It was done and is worked on again; \"b\" (todo) built on it."),
         "{news}"
     );
+    // What nobody has begun may still be split or merged.
+    assert!(news.contains("\"a\": running\n") && news.contains("\"b\": todo\n"));
 }
 
 #[tokio::test]
