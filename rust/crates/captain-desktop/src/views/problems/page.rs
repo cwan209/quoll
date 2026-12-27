@@ -10,8 +10,8 @@ use std::time::SystemTime;
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, Context, Entity, ObjectFit, RenderImage, SharedString, Subscription,
-    TestSupportExt as _, Window, div, img, px,
+    AnyView, App, Context, Entity, ObjectFit, RenderImage, ScrollHandle, SharedString,
+    Subscription, TestSupportExt as _, Window, div, img, px,
 };
 
 use super::shelf::{self, Shelf};
@@ -38,6 +38,8 @@ type Version = (String, SystemTime);
 #[allow(missing_debug_implementations)] // view state
 pub struct ProblemsPage {
     shelf: Entity<Shelf>,
+    /// How far the page is scrolled.
+    scroll: ScrollHandle,
     /// The report whose 删掉 was pressed once.
     armed: Option<String>,
     packing: bool,
@@ -58,6 +60,7 @@ impl ProblemsPage {
         })
         .detach();
         let mut page = Self {
+            scroll: ScrollHandle::new(),
             _follow: cx.observe(&shelf, |this, _, cx| {
                 this.load_thumbs(cx);
                 cx.notify();
@@ -346,7 +349,7 @@ impl Render for ProblemsPage {
             })
             .collect();
         scroll::page(
-            "problems-scroll",
+            &self.scroll,
             v_flex()
                 .id("problems")
                 .p_4()

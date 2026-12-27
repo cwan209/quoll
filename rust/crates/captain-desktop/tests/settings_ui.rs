@@ -11,7 +11,9 @@ use captain_desktop::views::settings::agents_view::AgentsBox;
 use captain_desktop::views::settings::view::SettingsPage;
 use captain_desktop::views::settings::{Settings, agents};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AppContext as _, Context, TestAppContext, base::Root, px, size};
+use gpui_kit::{
+    AppContext as _, Context, ScrollDelta, TestAppContext, base::Root, point, px, size,
+};
 
 #[gpui_kit::test]
 fn shows_values_and_defaults_never_secrets(cx: &mut TestAppContext) {
@@ -233,4 +235,26 @@ fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
         assert!(programs.right() <= px(440.));
     })
     .unwrap();
+}
+
+/// Looking something up on another page and coming back began at the top again (12/27).
+#[gpui_kit::test]
+fn the_page_is_where_it_was_after_another_one(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    let row = "look-dark";
+    let top = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        app.window(cx, |w, _| f32::from(w.find(row).bounds().origin.y))
+    };
+    app.go(cx, Route::Settings);
+    let start = top(cx);
+    app.window(cx, |w, cx| {
+        w.scroll(row, ScrollDelta::Pixels(point(px(0.), px(-100.))), cx);
+    });
+    let down = top(cx);
+    assert!(down < start - 50., "it went down");
+    app.go(cx, Route::Home);
+    cx.run_until_parked();
+    app.go(cx, Route::Settings);
+    assert!((top(cx) - down).abs() < 1., "{start} {down}");
 }

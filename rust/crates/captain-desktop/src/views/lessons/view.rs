@@ -22,7 +22,7 @@ use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::captain::mode;
 use crate::views::library::keys::{Rows, keys};
-use crate::views::library::view::{self as library, Line};
+use crate::views::library::view::{self as library, Line, Scrolls};
 use crate::views::library::{self as shelves, Shelf};
 use crate::views::settings::{Settings, config_path};
 use crate::views::{Call, failed};
@@ -42,6 +42,8 @@ struct Editing {
 pub struct LessonsView {
     search: Entity<InputState>,
     scroll: ScrollHandle,
+    /// How far the article is scrolled.
+    article_scroll: ScrollHandle,
     items: Vec<Lesson>,
     listed: bool,
     /// The one on the right, by id.
@@ -87,6 +89,7 @@ impl LessonsView {
         Self {
             search,
             scroll,
+            article_scroll: ScrollHandle::new(),
             items: Vec::new(),
             listed: false,
             open: given::wanted(cx),
@@ -152,6 +155,7 @@ impl LessonsView {
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.open != id {
             self.open = id;
+            library::to_top(&self.article_scroll);
             self.dropping = false;
             self.error = None;
         }
@@ -539,7 +543,11 @@ impl Render for LessonsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (list, article) = (self.list(cx), self.article(cx));
         let (search, scroll) = (&self.search, &self.scroll);
-        let frame = library::shelf(Shelf::Lessons, search, scroll, list, article, window, cx);
+        let scrolls = Scrolls {
+            list: scroll,
+            article: &self.article_scroll,
+        };
+        let frame = library::shelf(Shelf::Lessons, search, scrolls, list, article, window, cx);
         let words = search.read(cx).value();
         let found = self.items.iter().filter(|l| l.matches(&words));
         let ids: Vec<_> = found.map(|l| l.id.clone()).collect();

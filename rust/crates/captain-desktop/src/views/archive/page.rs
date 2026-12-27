@@ -11,8 +11,8 @@ use captain_client::CallOptions;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, ClickEvent, Context, FocusHandle, FontWeight, KeyDownEvent, SharedString,
-    Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, px,
+    AnyView, App, ClickEvent, Context, FocusHandle, FontWeight, KeyDownEvent, ScrollHandle,
+    SharedString, Subscription, Task, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,6 +40,8 @@ pub struct ArchivePage {
     asked: Option<(String, String)>,
     /// Has the keyboard while a delete is asked about, so that Esc takes the question back.
     focus: FocusHandle,
+    /// How far the page is scrolled.
+    scroll: ScrollHandle,
     loaded: bool,
     reading: Reading,
     rows: usize,
@@ -93,6 +95,7 @@ impl ArchivePage {
             state: Archive::default(),
             asked: None,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
             loaded: false,
             reading: Reading::default(),
             rows: ROWS,
@@ -442,7 +445,7 @@ impl Render for ArchivePage {
             )
         });
         scroll::page(
-            "archive-scroll",
+            &self.scroll,
             div()
                 .id("archive")
                 .track_focus(&self.focus)

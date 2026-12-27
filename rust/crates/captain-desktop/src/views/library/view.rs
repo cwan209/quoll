@@ -42,10 +42,17 @@ pub struct Line {
 }
 
 /// The frame of a shelf: `list` scrolls by `scroll`, the article by itself.
+/// How far the two halves of a shelf are scrolled.
+#[derive(Debug, Clone, Copy)]
+pub struct Scrolls<'a> {
+    pub list: &'a ScrollHandle,
+    pub article: &'a ScrollHandle,
+}
+
 pub fn shelf(
     on: Shelf,
     search: &Entity<InputState>,
-    scroll: &ScrollHandle,
+    scroll: Scrolls<'_>,
     list: Vec<AnyElement>,
     article: AnyElement,
     window: &Window,
@@ -90,7 +97,7 @@ pub fn shelf(
                         .pb_3()
                         .gap_0p5()
                         .overflow_y_scroll()
-                        .track_scroll(scroll)
+                        .track_scroll(scroll.list)
                         .children(list),
                 ),
         )
@@ -101,7 +108,7 @@ pub fn shelf(
                 .min_w_0()
                 .h_full()
                 .child(scroll::page(
-                    "library-article-scroll",
+                    scroll.article,
                     div().id("library-article").px_8().py_6().child(article),
                 )),
         )
@@ -260,7 +267,7 @@ pub fn keep_words(words: &str, cx: &mut App) {
 }
 
 /// Other words find other rows: in a list scrolled down the best of them stood out of sight.
-fn to_top(scroll: &ScrollHandle) {
+pub fn to_top(scroll: &ScrollHandle) {
     scroll.set_offset(point(px(0.), px(0.)));
 }
 

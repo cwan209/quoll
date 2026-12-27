@@ -54,6 +54,8 @@ pub struct SettingsPage {
     pub settings: Settings,
     notice: Option<String>,
     /// The file's own lines scroll, so a clicked row's line can be brought into sight.
+    /// How far the page is scrolled.
+    scroll: ScrollHandle,
     file_scroll: ScrollHandle,
     /// Only the rows that are set.
     set_only: bool,
@@ -69,6 +71,7 @@ impl SettingsPage {
         Self {
             settings,
             notice: None,
+            scroll: ScrollHandle::new(),
             file_scroll: ScrollHandle::new(),
             set_only: false,
             over: None,
@@ -550,7 +553,7 @@ impl Render for SettingsPage {
             .flex()
             .when(narrow, gpui_kit::Styled::flex_col)
             .child(div().flex_1().min_w_0().min_h_0().child(scroll::page(
-                "settings-scroll",
+                &self.scroll,
                 div().id("settings-main").p_6().child(main),
             )))
             .child(

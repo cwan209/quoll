@@ -25,7 +25,7 @@ use crate::ui::tone::Tone;
 use crate::views::archive::page::parse;
 use crate::views::library::article::Text;
 use crate::views::library::keys::{Rows, keys};
-use crate::views::library::view::{self as library, Line};
+use crate::views::library::view::{self as library, Line, Scrolls};
 use crate::views::library::{self as shelves, Shelf};
 use crate::views::reader::file::stamp;
 use crate::views::reader::text::prepare;
@@ -48,6 +48,8 @@ enum Body {
 pub struct ArtifactsView {
     search: Entity<InputState>,
     scroll: ScrollHandle,
+    /// How far the article is scrolled.
+    article_scroll: ScrollHandle,
     items: Vec<Artifact>,
     /// Of the tasks the store leaves out: what one made stays here when it is archived.
     archived: Titles,
@@ -121,6 +123,7 @@ impl ArtifactsView {
         Self {
             search,
             scroll,
+            article_scroll: ScrollHandle::new(),
             items: Vec::new(),
             archived: Titles::new(),
             asked: HashSet::new(),
@@ -163,6 +166,7 @@ impl ArtifactsView {
         // The open one stays, and what is being read with it, unless it changed or went away.
         if self.shown().is_none() {
             self.open = self.items.first().map(|a| a.id.clone());
+            library::to_top(&self.article_scroll);
             self.at = None;
             self.body = Body::Reading;
         }
@@ -226,6 +230,7 @@ impl ArtifactsView {
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
         if self.open.as_ref() != Some(&id) {
             self.open = Some(id);
+            library::to_top(&self.article_scroll);
             self.not_opened = None;
             self.at = None;
             self.on_branch = false;
@@ -449,7 +454,10 @@ impl Render for ArtifactsView {
         let frame = library::shelf(
             Shelf::Outputs,
             &self.search,
-            &self.scroll,
+            Scrolls {
+                list: &self.scroll,
+                article: &self.article_scroll,
+            },
             list,
             article,
             window,

@@ -10,7 +10,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, Context, Entity, SharedString, Subscription, Task,
+    AnyElement, AnyView, App, Context, Entity, ScrollHandle, SharedString, Subscription, Task,
     TestSupportExt as _, Window, div, px,
 };
 use serde_json::json;
@@ -45,6 +45,8 @@ fn tools_kept(name: &str) -> String {
 #[allow(missing_debug_implementations)] // holds GPUI entities
 pub struct ConnectorsPage {
     pub page: Page,
+    /// How far the page is scrolled.
+    scroll: ScrollHandle,
     tools: Entity<InputState>,
     /// The connector whose allow-list the tools box holds, so a list read that picks the first
     /// connector fills it too, not only a click.
@@ -118,6 +120,7 @@ impl ConnectorsPage {
             kept::keep(ADD_URL.to_owned(), &add_url, window, cx),
         ];
         let page = Self {
+            scroll: ScrollHandle::new(),
             page: Page::default(),
             tools,
             paste: input(
@@ -548,7 +551,7 @@ impl Render for ConnectorsPage {
             )
         });
         scroll::page(
-            "connectors-scroll",
+            &self.scroll,
             v_flex()
                 .id("connectors")
                 .test_support()
