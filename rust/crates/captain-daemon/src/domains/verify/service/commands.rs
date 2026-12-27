@@ -110,6 +110,14 @@ impl Verify {
         if let (Some(_), Some(w)) = (failed, worker) {
             live.keep(&self.rt.config.runs_dir, std::slice::from_ref(&w.id));
         }
+        let mut hint = String::new();
+        if let Some(f) = failed
+            && let Ok(TaskPlace::Git { path, repo, .. }) = self.worktrees.place(&task.id).await
+        {
+            let (path, repo) = (Path::new(&path), Path::new(&repo));
+            let why = self.worktrees.missing_setting(path, repo, &f.output);
+            hint = why.await.map(|w| format!("\n\n{w}")).unwrap_or_default();
+        }
         let verdict = self.record(&RecordVerdictParams {
             task_id: task.id.clone(),
             run_id: worker.map(|w| w.id.clone()),
@@ -124,7 +132,7 @@ impl Verify {
             total: None,
             summary: failed.map_or_else(
                 || format!("verify commands passed: {}", commands.join(", ")),
-                |f| format!("`{}` failed:\n{}", f.command, f.output),
+                |f| format!("`{}` failed:\n{}{hint}", f.command, f.output),
             ),
         })?;
         if failed.is_none() {
