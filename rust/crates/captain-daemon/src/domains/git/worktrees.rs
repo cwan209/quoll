@@ -741,6 +741,7 @@ pub use stray::OnBranch;
 pub use submodules::UnpushedLink;
 pub use undo::{Kept, Undo};
 
+mod taken_in;
 #[cfg(test)]
 #[allow(clippy::many_single_char_names)]
 pub(super) mod tests;

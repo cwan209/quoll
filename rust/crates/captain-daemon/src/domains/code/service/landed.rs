@@ -119,14 +119,18 @@ impl Code {
         merged: &str,
     ) -> Result<(String, String, Option<String>), CaptainError> {
         let base = format!("{merged}^1");
-        let last = (base.clone(), merged.to_owned(), None);
-        let tip = format!("{merged}^2");
-        if self.fork_point(repo, &base, &tip, &rec.base_sha).await == rec.base_sha {
+        let (tip, rewritten) = self.worktrees.brought_by(Path::new(repo), merged).await;
+        // The merge also brought what the branch had of the tasks this one waits for.
+        let start = self.past_taken_in(repo, rec, &base, &tip).await?;
+        let last = (start, merged.to_owned(), None);
+        // Of work handed on early and rewritten since, the last merge shows only what differs.
+        let fork = self.fork_point(repo, &base, &tip, &rec.base_sha).await;
+        if fork == rec.base_sha && !rewritten {
             return Ok(last);
         }
-        if self.only_own(repo, rec, &base, &tip).await? {
+        if let Some(start) = self.starts_at(repo, rec, &base, &tip).await? {
             let tip = self.g(repo, &["rev-parse", &tip]).await?;
-            return Ok((rec.base_sha.clone(), tip, None));
+            return Ok((start, tip, None));
         }
         let own = self.shas(repo, &rec.base_sha, &tip, true).await?;
         let range = format!("{}..{base}", rec.base_sha);
@@ -137,6 +141,18 @@ impl Code {
             .filter_map(|l| l.split(' ').nth(1))
             .any(|p| own.contains(p));
         Ok((last.0, last.1, again.then(|| SINCE_MERGE.to_owned())))
+    }
+
+    async fn past_taken_in(
+        &self,
+        repo: &str,
+        rec: &WorktreeRecord,
+        from: &str,
+        tip: &str,
+    ) -> Result<String, CaptainError> {
+        self.worktrees
+            .past_taken_in(Path::new(repo), &rec.task_id, from, tip)
+            .await
     }
 
     async fn shas(
@@ -159,21 +175,15 @@ impl Code {
             .collect())
     }
 
-    /// Since the task began, its branch took in nothing of its parent's (by a merge or a rebase):
-    /// all that differs from its first base is its own work.
-    async fn only_own(
+    async fn starts_at(
         &self,
-        cwd: &str,
+        repo: &str,
         rec: &WorktreeRecord,
-        parent: &str,
+        into: &str,
         tip: &str,
-    ) -> Result<bool, CaptainError> {
-        if !self.contains(cwd, &rec.base_sha, tip).await {
-            return Ok(false);
-        }
-        let line = self.shas(cwd, &rec.base_sha, parent, true).await?;
-        let own = self.shas(cwd, &rec.base_sha, tip, false).await?;
-        Ok(line.is_disjoint(&own))
+    ) -> Result<Option<String>, CaptainError> {
+        let trees = &self.worktrees;
+        trees.starts_at(Path::new(repo), rec, into, tip).await
     }
 
     async fn contains(&self, cwd: &str, older: &str, newer: &str) -> bool {
@@ -237,6 +247,7 @@ impl Code {
         whole: bool,
     ) -> Result<(String, Option<String>), CaptainError> {
         let fork = self.fork_point(cwd, against, tip, &rec.base_sha).await;
+        let fork = self.past_taken_in(cwd, rec, &fork, tip).await?;
         let Some(merged) = rec.merged_sha.as_deref().filter(|_| whole) else {
             return Ok((fork, None));
         };
@@ -248,8 +259,8 @@ impl Code {
                 let earlier = !own.landed.is_empty();
                 return Ok((own.base, earlier.then(|| SINCE_MERGE.to_owned())));
             }
-        } else if self.only_own(cwd, rec, against, tip).await? {
-            return Ok((rec.base_sha.clone(), None));
+        } else if let Some(start) = self.starts_at(cwd, rec, against, tip).await? {
+            return Ok((start, None));
         }
         // Others' work came in since, so the task's own earlier part can't be told apart.
         Ok((fork, Some(SINCE_MERGE.to_owned())))
