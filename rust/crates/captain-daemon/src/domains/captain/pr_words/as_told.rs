@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::everyday::everyday;
 use super::in_order::WHICH_FIRST;
 use super::{Action, Said, matches, own_lines, quoted, regex, urls};
 
@@ -26,16 +27,20 @@ static BUT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ONE_BY_ONE: LazyLock<Option<Regex>> = LazyLock::new(|| regex("分别合"));
 
 /// The person's words as the check reads them.
-pub(super) fn meant<'a>(said: &Said<'a>, action: Action) -> Cow<'a, str> {
+pub(super) fn meant<'a>(said: &Said<'a>, action: Action, url: &str) -> Cow<'a, str> {
     if action != Action::Merge {
         return Cow::Borrowed(said.words);
     }
     if is_as_told(said) {
         return Cow::Borrowed("都合了吧"); // lang: as-is
     }
+    // "四个都合了" could also tell of it, but not while GitHub says that they are open.
+    let ours = said.own.contains(url) && said.open.contains(url);
+    let words = ours.then(|| everyday(said.words)).flatten();
+    let words = words.map_or(Cow::Borrowed(said.words), Cow::Owned);
     match super::all(&ONE_BY_ONE) {
-        Some(re) => re.replace_all(said.words, "都合"), // lang: as-is
-        None => Cow::Borrowed(said.words),
+        Some(re) => Cow::Owned(re.replace_all(&words, "都合").into_owned()), // lang: as-is
+        None => words,
     }
 }
 
