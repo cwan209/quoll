@@ -73,6 +73,10 @@ static WAITS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static EACH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)都|顺序|依次|挨个|逐个|\b(?:all|both|each|in order|one by one)\b")
 });
+/// Said of a PR that goes in, not of two that become one.
+static IS_IN: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"合(?:了|掉)[吧啦]?\s*$"));
+static ONE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)[成变]|[一同1]\s*(?:个|条|起|份)|\bone\b|\bsingle\b"));
 /// Between the parts of a sentence.
 const PARTS: [char; 2] = [',', '，'];
 const ENDS: [char; 7] = ['.', '。', ';', '；', '!', '！', '\n'];
@@ -325,8 +329,10 @@ pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
             if says_more(plain.get(from.unwrap_or(0)..).unwrap_or_default()) {
                 return false;
             }
-            // "把 42 和 41 合并" can ask to make one of the two.
-            if about.len() != 1 && (part.contains('成') || !matches(&EACH, part)) {
+            // "把 42 和 41 合并" can ask to make one of the two, "#3 和 #4 合了吧" is said of both (refused
+            // 3 times of 3, real Claude, 12/27).
+            let each = matches(&EACH, part) || (matches(&IS_IN, part) && !matches(&ONE, &words));
+            if about.len() != 1 && (part.contains('成') || !each) {
                 return false;
             }
             // Named with the others and once more by itself: "#3 到 #12 都合了吧，#7 留着". No list
@@ -475,6 +481,10 @@ mod tests {
             ("嗯 #41 合了吧", vec![41]),
             ("把 #41 合进去", vec![41]),
             ("#41 和 #42 都合了吧", vec![41, 42]),
+            ("#41 和 #42 合了吧", vec![41, 42]),
+            ("#41、#42 合掉", vec![41, 42]),
+            ("#41 和 #42 分别合了吧", vec![41, 42]),
+            ("#41 和 #42 合了吧，#43 先放着", vec![41, 42]),
         ] {
             assert_eq!(merged(words, None), prs, "{words}");
         }
@@ -540,6 +550,13 @@ mod tests {
             "#42 先看看，要是好了，#41 合了吧",
             "#41 想好了，关了吧",
             "#41 和 #42 合并成一个",
+            "#41 和 #42 合并",
+            "#41 和 #42 合并一下",
+            "#41 和 #42 合了吧，变成一个 PR",
+            "#41 和 #42 合了吧，放一个 PR 里",
+            "#41 和 #42 合了吗",
+            "#41 和 #42 先别合了",
+            "#41 和 #42 分别合了哪些",
         ] {
             assert_eq!(merged(words, None), Vec::<u32>::new(), "{words}");
         }

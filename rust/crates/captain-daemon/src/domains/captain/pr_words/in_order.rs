@@ -18,7 +18,7 @@ static AS_TOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 /// They ask in which order.
-static WHICH_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static WHICH_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
         r"(?i)(?:什么|怎样的|哪种|怎么个)(?:顺序|先后)|(?:顺序|先后)\s*(?:是什么|是啥|呢|怎么|如何)|哪个先|先合哪|\b(?:what|which) order\b|\bwhich (?:one )?(?:goes |comes |is |to merge )?first\b",
     )

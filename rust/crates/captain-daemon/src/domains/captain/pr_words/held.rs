@@ -21,10 +21,11 @@ static POINT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?m)^[ \t]*\d+(?:[.)][ \t]|[、）．])|[：:；;。][ \t]*\d+(?:[.)][ \t]|[）．])")
 });
 
-/// "合不合？" asks whether; the 不 in it is no "not".
+/// "合不合？" asks whether; the 不 in it is no "not". Nor is the 别 of "#1 和 #2 分别改了什么？", which held
+/// both of them up (5 times of 5, real Claude, 12/27).
 static WHETHER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        "合不合并?|要不要|能不能|可不可以|好不好|行不行|是不是|有没有|该不该|对不对|会不会|用不用",
+        "合不合并?|要不要|能不能|可不可以|好不好|行不行|是不是|有没有|该不该|对不对|会不会|用不用|[分区差特级类个识]别",
     )
 });
 
@@ -194,7 +195,15 @@ mod tests {
         ] {
             assert!(held(words), "{words}");
         }
-        for words in ["#7 留言改短一点", "#7 还要改", "#8 留着", "#7 看过了"] {
+        assert!(held("#7 分别改了什么？先别合"));
+        for words in [
+            "#7 留言改短一点",
+            "#7 还要改",
+            "#8 留着",
+            "#7 看过了",
+            "#7 和 #8 分别改了什么？",
+            "#7 和 #8 有什么区别？",
+        ] {
             assert!(!held(words), "{words}");
         }
     }
