@@ -235,7 +235,11 @@ pub(super) fn without_a_fine_one(words: &str) -> Option<String> {
         named += all(pr)?.find_iter(&plain).count();
         plain = replaced(pr, &plain, " # ");
     }
-    let fine = named == 1 && !Action::Merge.asked_for(first) && !says_more(&plain);
+    // "就 #41 没问题": the others are not.
+    let alone = ["就", "只", "光", "only", "just"]
+        .iter()
+        .any(|w| first.to_lowercase().contains(w));
+    let fine = named == 1 && !alone && !Action::Merge.asked_for(first) && !says_more(&plain);
     let order = rest.split(PARTS).next().unwrap_or_default();
     let of_all = matches(&EACH, order) && Action::Merge.asked_for(order);
     let more = [&URL, &NUMBER].iter().any(|re| matches(re, rest));

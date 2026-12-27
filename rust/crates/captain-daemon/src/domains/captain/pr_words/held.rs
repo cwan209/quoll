@@ -32,8 +32,8 @@ static WHETHER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// nothing (made-up sentences, 12/26). No "#41 还要改" or "#41 有问题": that is over once it is mended.
 static KEPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)留(?:[^言意神]|$)|除了|除外|例外|再说|明天|后天|下周|周[一二三四五六日末]|关(?:掉|了|吧)|作废|(?:我|他|她)自己|在看|发版|上线[之以]?后|",
-        r"n['’]t\b|\b(?:close|drop|myself|want to (?:review|look|check|see|read|try|test)|skip|except|waits?|waiting|tomorrow|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b",
+        r"(?i)留(?:[^言意神]|$)|除了|除外|例外|再说|明天|后天|下周|周[一二三四五六日末]|关(?:掉|了|吧)|作废|(?:改|修|弄|好|完)[^，,。；]{0,6}(?:[给让]我(?:再)?(?:看|过)|问我)|(?:我|他|她)自己|在看|发版|上线[之以]?后|",
+        r"n['’]t\b|\b(?:no merg\w+|show me first|ask me first|close|drop|myself|want to (?:review|look|check|see|read|try|test)|skip|except|waits?|waiting|tomorrow|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b",
     ))
 });
 
@@ -42,6 +42,28 @@ static KEPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static IN_A_CHANGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)不(?:[^合要准急行能许可同]|$)|没|先(?:把|改|修)|\b(?:no|without|instead)\b")
 });
+
+/// But not where somebody has yet to look, to agree or to merge: "#7 还要改，我还没看完" went along with
+/// "都合了吧" as soon as anything was pushed to it (exploratory TQ137, 12/27).
+static OF_THE_MERGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)我(?:还|也|真|都|再)?(?:不|没)|没(?:有)?我|同意|点头|批|没看|看(?:完|过)|要了|收|进|合|\b(?:main|master)\b|主干|",
+        r"\b(?:i|me|my|merg\w*|until|ready|sure|agree\w*|approv\w*|review\w*)\b",
+    ))
+});
+
+/// `own` without the negations that belong to a wish for a change.
+fn without_the_change(own: &str) -> String {
+    own.split_inclusive(['，', ',', '。', '；', ';', '\n'])
+        .map(|part| {
+            if matches(&OF_THE_MERGE, part) {
+                part.to_owned()
+            } else {
+                without(&IN_A_CHANGE, part)
+            }
+        })
+        .collect()
+}
 
 /// How many messages back a "not yet" that names no PR may still be about one of the rest.
 const LATELY: usize = 5;
@@ -92,7 +114,7 @@ pub(super) fn is_held(how: HowMany, said: &Said<'_>, url: &str) -> bool {
         let own = without(&PRAISE, &spaced(&without(&WHETHER, &own_lines(m))));
         let own = match word(said, whole, url) {
             // `to_mend.rs` holds it until something is pushed.
-            Some(Word::Change) => without(&IN_A_CHANGE, &own),
+            Some(Word::Change) => without_the_change(&own),
             _ => own,
         };
         if !matches(&NOT, &own) && !matches(&KEPT, &own) {
@@ -161,6 +183,14 @@ mod tests {
             "#7 还要改，先别合",
             "#7 不能合，还要改",
             "#7 要改，不急着合",
+            "#7 还要改，我还没看完",
+            "#7 还要改，没我点头不行",
+            "#7 有问题，Rosa 没同意",
+            "#7 有问题，我不放心",
+            "#7 有问题，不进 main",
+            "#7 还要改，改完给我看一眼",
+            "#7 needs work, no merging until I say so",
+            "#7 needs changes, show me first",
         ] {
             assert!(held(words), "{words}");
         }
