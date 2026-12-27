@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::several::asked_sentence;
+use super::these::waits_for_checks;
 use super::{NUMBER, URL, all, matches, own_lines, regex, replaced, without};
 
 static SENTENCE: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"[^。；;！!\n]+"));
@@ -112,10 +113,8 @@ pub fn once_passed(words: &str) -> Option<String> {
 pub fn asks_for_later(question: &str) -> bool {
     let first = question.lines().find(|l| !l.trim().is_empty());
     let waits = |t: &str| once_passed(&t.replace(['?', '？'], " ")).is_some();
-    [asked_sentence(question), first]
-        .into_iter()
-        .flatten()
-        .any(waits)
+    let mut said = [asked_sentence(question), first].into_iter().flatten();
+    said.any(waits) || waits_for_checks(question)
 }
 
 #[cfg(test)]
