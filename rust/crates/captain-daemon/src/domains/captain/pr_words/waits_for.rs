@@ -63,9 +63,14 @@ fn waits_for(words: &str) -> Vec<String> {
     who
 }
 
+/// Who agreed, when that is all that `words` say.
+pub(super) fn who_agreed(words: &str) -> Option<String> {
+    who_in(&CAME, own_lines(words).trim()).pop()
+}
+
 /// Whether all that `words` say is that somebody agreed: that takes no order back.
 pub(super) fn tells_of_a_yes(words: &str) -> bool {
-    !who_in(&CAME, own_lines(words).trim()).is_empty()
+    who_agreed(words).is_some()
 }
 
 /// Whose yes the merge of the PR at `url` still waits for, by `mine`, what the person wrote so far, and the
