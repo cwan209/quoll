@@ -15,6 +15,7 @@ use super::state::{is_build_junk, plain_files};
 use super::{
     DirtyDir, PurgeResult, SubtreeWorktrees, Worktrees, exists, filter_overrides, internal,
 };
+use crate::domains::proc;
 
 impl Worktrees {
     /// `-c` overrides that switch off every filter driver configured, for calls that only read a
@@ -222,6 +223,7 @@ impl Worktrees {
         let repo_p = Path::new(&repo);
         // While it still counts as an agent's.
         self.mind_checkout(repo_p, false).await;
+        self.mend_python(path, &proc::host_env()).await;
         if force && !exists(&path.join(".git")) {
             // git was deleting it when it was cut off, and refuses what is left.
             remove_all(path)?;
