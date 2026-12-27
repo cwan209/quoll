@@ -183,7 +183,7 @@ fn merge_question(d: &PlanData, keep: &PlanNode, gone: &PlanNode) -> String {
     if gone.phase != "draft" {
         tf!(
             "把「{gone_title}」并进「{keep}」？「{gone_title}」会被归档，正在进行的运行会被停掉，以后能从归档页恢复。",
-            "Merge “{gone_title}” into “{keep}”? “{gone_title}” will be archived and its running runs stopped; you can restore it from the Archive page."
+            "Merge “{gone_title}” into “{keep}”? “{gone_title}” will be archived and its active runs stopped; you can restore it from the Archive page."
         )
     } else if d.has_eval(&gone.id) {
         tf!(

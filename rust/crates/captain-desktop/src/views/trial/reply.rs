@@ -117,7 +117,7 @@ fn wrote(s: &mut TrialState, req: &Req, result: Result<Value, CaptainError>) -> 
                 Ok(_) => Notice::Info(
                     t!(
                         "开工了，在「工作区」看它做",
-                        "Started: watch it in the Work tab"
+                        "Started: watch it in the Workspace tab"
                     )
                     .into(),
                 ),

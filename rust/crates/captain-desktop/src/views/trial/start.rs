@@ -16,6 +16,7 @@ use super::launch::Spec;
 use super::model::{Preset, TrialView};
 use super::page::TrialPage;
 use super::state::{Launch, TrialState};
+use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -193,12 +194,15 @@ impl TrialPage {
                     "Estimate at least ~{} (no history yet, priced at each model's floor)",
                     usd(t)
                 ),
-                Some(t) => tf!(
-                    "预估 ~{}（参考 {} 次历史）",
-                    "Estimate ~{} (based on {} past runs)",
-                    usd(t),
-                    e.samples
-                ),
+                Some(t) => {
+                    let runs = plural(e.samples == 1, "run", "runs");
+                    tf!(
+                        "预估 ~{}（参考 {} 次历史）",
+                        "Estimate ~{} (based on {} past {runs})",
+                        usd(t),
+                        e.samples
+                    )
+                }
                 None => t!(
                     "没有历史可参考，估不出花费",
                     "No history to go by, cannot estimate the cost"

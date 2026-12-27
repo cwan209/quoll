@@ -158,7 +158,7 @@ fn the_ui_menu_has_separators_ids_and_confirms() {
     let eval = m.items().find(|i| i.id == "eval");
     assert!(
         eval.and_then(|i| i.why_disabled.as_deref())
-            .is_some_and(|w| w.starts_with("评测只对叶子任务"))
+            .is_some_and(|w| w.starts_with("有子任务的任务不能评测"))
     );
 }
 
@@ -193,4 +193,23 @@ fn a_top_level_task_waiting_on_it_is_not_promised_to_start() {
     assert!(c.text.contains("「Y」 在等它"), "{}", c.text);
     assert!(!c.text.contains("直接开始"), "{}", c.text);
     assert!(c.text.contains("启动运行"), "{}", c.text);
+}
+
+/// "1 running runs will be stopped" (exploratory test 12/26): one is the usual count.
+#[test]
+fn one_of_a_thing_is_not_said_in_the_plural() {
+    let mut d = tree();
+    with_run(&mut d, "t_4", "r_9", "haiku");
+    crate::ui::language::set_for_this_thread(Some(true));
+    let said = [Item::Cancel, Item::Delete].map(|i| confirm(&d, get(&d, "t_2"), i).map(|c| c.text));
+    crate::ui::language::set_for_this_thread(None);
+    let [Some(cancel), Some(delete)] = said else {
+        unreachable!()
+    };
+    assert!(cancel.contains("its 1 subtask?"), "{cancel}");
+    assert!(cancel.contains("1 active run will be stopped"), "{cancel}");
+    assert!(
+        delete.contains("its 1 subtask for good, stopping 1 run first?"),
+        "{delete}"
+    );
 }

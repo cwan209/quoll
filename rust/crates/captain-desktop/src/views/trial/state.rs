@@ -85,8 +85,8 @@ pub struct TrialState {
 
 fn not_leaf() -> &'static str {
     t!(
-        "只能对叶子任务跑评测：有子任务的任务组合太多（§21.4）",
-        "Evals only run on leaf tasks: tasks with subtasks have too many combinations (§21.4)"
+        "有子任务的任务不能评测",
+        "Only a task without subtasks can be evaluated"
     )
 }
 fn no_presets() -> &'static str {

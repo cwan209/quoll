@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::model::{Report, Run, role_name};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 /// What a stretch of money went on, in the order the bars draw it.
@@ -123,6 +124,7 @@ pub fn breakdown(r: &Report) -> Vec<Slice> {
         .filter_map(|x| x.rewarm.as_ref())
         .map(|w| w.calls)
         .sum();
+    let s = plural(sessions == 1, "session", "sessions");
     let mut out = vec![Slice {
         part: Part::Startup,
         label: Part::Startup.name().into(),
@@ -130,10 +132,11 @@ pub fn breakdown(r: &Report) -> Vec<Slice> {
         frac: frac(startup, whole),
         note: tf!(
             "{sessions} 个会话的第一次请求；其中 {cached} 的内容已在缓存里",
-            "First request of {sessions} sessions; {cached} of it was already cached"
+            "First request of {sessions} {s}; {cached} of it was already cached"
         ),
     }];
     if rewarm > 0.0 {
+        let requests = plural(calls == 1, "request", "requests");
         out.push(Slice {
             part: Part::Rewarm,
             label: Part::Rewarm.name().into(),
@@ -141,7 +144,7 @@ pub fn breakdown(r: &Report) -> Vec<Slice> {
             frac: frac(rewarm, whole),
             note: tf!(
                 "{calls} 次请求前缓存已过期，上下文重写了一遍",
-                "{calls} requests found the cache expired and wrote the context again"
+                "{calls} {requests} found the cache expired and wrote the context again"
             ),
         });
     }
@@ -244,7 +247,8 @@ fn by_server(rows: Vec<Unused>) -> Vec<Unused> {
     }
     for mut g in servers.into_values() {
         let n = g.tools.len();
-        g.what = tf!("{n} 个工具没调用过", "{n} tools never called");
+        let tools = plural(n == 1, "tool", "tools");
+        g.what = tf!("{n} 个工具没调用过", "{n} {tools} never called");
         g.tools.sort_by(|a, b| b.usd.total_cmp(&a.usd));
         out.push(g);
     }

@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::ui::language::plural;
 use crate::views::report::fmt::money;
 use crate::{t, tf};
 
@@ -79,9 +80,14 @@ impl Found {
     #[must_use]
     pub fn counted(&self) -> String {
         let (n, times) = (self.tasks.len(), self.called_back.times);
-        let mut out = tf!("看了这个仓库的 {n} 个任务", "{n} tasks of this repository");
+        let tasks = plural(n == 1, "task", "tasks");
+        let mut out = tf!(
+            "看了这个仓库的 {n} 个任务",
+            "{n} {tasks} of this repository"
+        );
         if times > 0 {
-            out += &tf!("，共 {times} 次", ", {times} times in all");
+            let s = plural(times == 1, "time", "times");
+            out += &tf!("，共 {times} 次", ", {times} {s} in all");
         }
         let gone = self.called_back.closed_by_themselves;
         if gone > 0 {
@@ -128,7 +134,8 @@ impl Point {
         let part = |n: u64| (n as f64 * self.share.clamp(0.0, 1.0)).round() as u64;
         let back = part(self.now.called_back);
         if self.saves == "attention" && back > 0 {
-            return tf!("约少叫你 {back} 次", "about {back} fewer calls");
+            let calls = plural(back == 1, "call", "calls");
+            return tf!("约少叫你 {back} 次", "about {back} fewer {calls}");
         }
         let usd = self.now.usd * self.share;
         let cash = money(usd, false);
@@ -137,12 +144,13 @@ impl Point {
         }
         // Seconds would claim more than an estimate knows.
         let min = ((part(self.now.ms) + 30_000) / 60_000).max(1);
+        let minutes = plural(min == 1, "minute", "minutes");
         if usd < 0.01 {
-            tf!("约省 {min} 分钟", "about {min} minutes less")
+            tf!("约省 {min} 分钟", "about {min} {minutes} less")
         } else {
             tf!(
                 "约省 {min} 分钟，{cash}",
-                "about {min} minutes and {cash} less"
+                "about {min} {minutes} and {cash} less"
             )
         }
     }

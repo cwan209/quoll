@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use super::fmt::{count, dur, epoch_ms, money};
 use super::model::{Kind, Report, Run, Segment, Totals, local_label};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 /// Milliseconds the agents spent working (everything but idle).
@@ -195,9 +196,10 @@ pub fn steps_caption(x: &Run, shown: usize) -> String {
         .filter(|s| !matches!(s.kind.as_str(), "idle" | "wait_person"))
         .map(|s| s.merged.unwrap_or(1))
         .sum::<u64>();
+    let steps = plural(shown == 1, "step", "steps");
     tf!(
         "最久的 {shown} 步 · 共 {} 步",
-        "Longest {shown} steps · {} in all",
+        "Longest {shown} {steps} · {} in all",
         count(all)
     )
 }

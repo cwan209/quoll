@@ -16,6 +16,7 @@ use super::ledger::Open;
 use super::list_view::heading;
 use super::model::Report;
 use super::page::ReportTab;
+use crate::ui::language::plural;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
 
@@ -101,6 +102,7 @@ fn role_table(rows: &[RoleRow], cx: &App) -> AnyElement {
 }
 
 fn unused_row(u: &Unused, label: String, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let sessions = plural(u.of == 1, "session", "sessions");
     h_flex()
         .id(SharedString::from(format!("unused:{}", u.name)))
         .gap_3()
@@ -108,7 +110,7 @@ fn unused_row(u: &Unused, label: String, cx: &App) -> gpui_kit::Stateful<gpui_ki
         .child(cell(NAME_W, u.what.clone()).text_color(Tone::Muted.hsla(cx)))
         .child(cell(
             NUM_W,
-            tf!("{}/{} 个会话", "{}/{} sessions", u.sessions, u.of),
+            tf!("{}/{} 个会话", "{}/{} {sessions}", u.sessions, u.of),
         ))
         .child(cell(NUM_W, count(u.tokens)))
         .child(cell(NUM_W, small_money(u.usd)))

@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::actions::{Action, action};
 use super::data::{PlanData, PlanNode};
+use crate::ui::language::plural;
 use crate::{t, tf};
 
 /// Which plan-time field a tree node menu changes.
@@ -71,9 +72,10 @@ pub fn delete_question(d: &PlanData, n: &PlanNode) -> String {
     let what = if kids == 0 {
         tf!("「{}」", "“{}”", n.title)
     } else {
+        let tasks = plural(kids == 1, "task", "tasks");
         tf!(
             "「{}」和它下面的 {kids} 个子任务",
-            "“{}” and the {kids} tasks under it",
+            "“{}” and the {kids} {tasks} under it",
             n.title
         )
     };

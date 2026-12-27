@@ -112,6 +112,12 @@ pub fn files(n: u64) -> String {
     }
 }
 
+/// The English word for a count: `plural(n == 1, "run", "runs")`. Chinese has one form.
+#[must_use]
+pub const fn plural(one: bool, single: &'static str, many: &'static str) -> &'static str {
+    if one { single } else { many }
+}
+
 /// The app's own words in both languages: `t!("新任务", "New task")` is a `&'static str`.
 #[macro_export]
 macro_rules! t {

@@ -14,6 +14,7 @@ use super::comments::in_one;
 use super::facts::facts;
 use super::page::PlanPage;
 use super::read_plans::ReadPlans;
+use crate::ui::language::plural;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
 
@@ -188,8 +189,9 @@ impl PlanPage {
             return None;
         }
         let more = answered.len().saturating_sub(ANSWERS);
+        let comments = plural(more == 1, "comment", "comments");
         let more =
-            (more > 0).then(|| tf!("还回答了 {more} 条评论", "{more} more comments answered"));
+            (more > 0).then(|| tf!("还回答了 {more} 条评论", "{more} more {comments} answered"));
         let words = self.unread.facts.iter().cloned();
         let told = answered
             .iter()

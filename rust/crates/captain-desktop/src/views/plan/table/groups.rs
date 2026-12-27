@@ -10,6 +10,7 @@ use super::super::sections::{Section, holds};
 use super::rows::TaskRow;
 use super::view::{Target, TaskTable};
 use crate::tf;
+use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 
@@ -131,10 +132,11 @@ impl TaskTable {
         }
         let n = self.inside(&r.id).iter().filter(|x| x.leaf).count();
         let tid = r.id.clone();
+        let tasks = plural(n == 1, "task", "tasks");
         let label = if self.folded(&r.id) {
-            tf!("展开 {n} 个任务", "Show {n} tasks")
+            tf!("展开 {n} 个任务", "Show {n} {tasks}")
         } else {
-            tf!("收起 {n} 个任务", "Hide {n} tasks")
+            tf!("收起 {n} 个任务", "Hide {n} {tasks}")
         };
         let id = SharedString::from(format!("table-group-{}", r.id));
         Some(
@@ -171,9 +173,10 @@ impl TaskTable {
             news.push(tf!("里面改过 {changed} 处", "{changed} changed inside"));
         }
         if talks > 0 {
+            let comments = plural(talks == 1, "comment", "comments");
             news.push(tf!(
                 "里面 {talks} 条评论没解决",
-                "{talks} open comments inside"
+                "{talks} open {comments} inside"
             ));
         }
         Some(

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::{Item, led, live_run, subtree, subtree_live_runs};
 use crate::store::model::{Data, Node};
+use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
 use crate::{t, tf};
 
@@ -96,16 +97,15 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
     // Name what goes (#604): the task, and how many subtasks go with it.
     let kids = subtree(d, &n.id).len().saturating_sub(1);
     let what = if kids > 0 {
-        tf!(
-            "「{t}」和它的 {kids} 个子任务",
-            "“{t}” and its {kids} subtasks"
-        )
+        let s = plural(kids == 1, "subtask", "subtasks");
+        tf!("「{t}」和它的 {kids} 个子任务", "“{t}” and its {kids} {s}")
     } else {
         tf!("「{t}」", "“{t}”")
     };
     let lives = subtree_live_runs(d, n).len();
     let stops = if lives > 0 {
-        tf!("，先停掉 {lives} 个运行", ", stopping {lives} runs first")
+        let runs = plural(lives == 1, "run", "runs");
+        tf!("，先停掉 {lives} 个运行", ", stopping {lives} {runs} first")
     } else {
         String::new()
     };
@@ -140,9 +140,10 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
                 "取消{what}？{}{}{}",
                 "Cancel {what}? {}{}{}",
                 if lives > 0 {
+                    let runs = plural(lives == 1, "run", "runs");
                     tf!(
                         "正在进行的 {lives} 个运行会被停掉。",
-                        "{lives} running runs will be stopped. "
+                        "{lives} active {runs} will be stopped. "
                     )
                 } else {
                     String::new()
@@ -167,7 +168,7 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         Item::Delete => Some(Confirm {
             text: tf!(
                 "彻底删除{what}{stops}？{archived}删掉的任务和记录不能恢复。{}",
-                "Delete {what}{stops} for good? {archived}The task and its history can't be restored. {}",
+                "Delete {what} for good{stops}? {archived}The task and its history can't be restored. {}",
                 merged(n)
             )
             .trim_end()
@@ -187,15 +188,16 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
 fn done(d: &Data, n: &Node, live: bool) -> Option<Confirm> {
     let t = &n.title;
     let open = open_below(d, n);
+    let subtasks = plural(open == 1, "subtask", "subtasks");
     let text = if open > 0 {
         tf!(
             "「{t}」还有 {open} 个子任务没做完，仍然标为完成？正在跑的 agent 会停下，剩下的不再开始；没做完的改动留在各自的分支上，不会交付。",
-            "“{t}” has {open} unfinished subtasks. Mark it done anyway? Running agents stop and the rest never start; unfinished changes stay on their own branches and are not delivered."
+            "“{t}” has {open} unfinished {subtasks}. Mark it done anyway? Running agents stop and the rest never start; unfinished changes stay on their own branches and are not delivered."
         )
     } else if live {
         tf!(
             "把「{t}」标为完成？正在进行的运行会被停掉。",
-            "Mark “{t}” done? Its running run will be stopped."
+            "Mark “{t}” done? Its active run will be stopped."
         )
     } else {
         return None;
@@ -210,10 +212,11 @@ fn done(d: &Data, n: &Node, live: bool) -> Option<Confirm> {
 /// A pass does not finish a task whose subtasks are open, and nothing said why it stayed to do.
 fn early_check(d: &Data, n: &Node) -> Option<Confirm> {
     let (t, open) = (&n.title, open_below(d, n));
+    let subtasks = plural(open == 1, "subtask", "subtasks");
     (open > 0).then(|| Confirm {
         text: tf!(
             "「{t}」还有 {open} 个子任务没做完，现在就验收？只检查已经合进来的改动；通过了任务也不会变成完成，子任务都做完后会再验收一次。",
-            "“{t}” has {open} unfinished subtasks. Verify now? Only changes merged so far are checked; even a pass does not finish the task, which is verified again once all subtasks are done."
+            "“{t}” has {open} unfinished {subtasks}. Verify now? Only changes merged so far are checked; even a pass does not finish the task, which is verified again once all subtasks are done."
         ),
         button: t!("开始验收", "Verify"),
         preview: None,
@@ -277,18 +280,21 @@ fn waiting(d: &Data, n: &Node) -> String {
             .collect::<Vec<_>>()
             .join(t!("、", ", "))
     };
+    let wait = |v: &[&Node]| plural(v.len() == 1, "waits for it", "wait for it");
     let mut out = String::new();
     if !subtasks.is_empty() {
+        let wait = wait(&subtasks);
         out += &tf!(
             "{} 在等它：取消后不再等它，直接开始。",
-            "{} wait for it: once it is cancelled they stop waiting and start.",
+            "{} {wait}: once it is cancelled this wait ends and the work starts.",
             names(&subtasks)
         );
     }
     if !roots.is_empty() {
+        let wait = wait(&roots);
         out += &tf!(
             "{} 在等它：取消后不再等它，但顶层任务不一定自己开始，没开始就右键「启动运行」。",
-            "{} wait for it: once it is cancelled they stop waiting, but a top-level task may not start by itself; if it doesn't, use Start run in its menu.",
+            "{} {wait}: once it is cancelled this wait ends, but a top-level task may not start by itself; if it doesn't, use Start run in its menu.",
             names(&roots)
         );
     }
@@ -311,7 +317,7 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         let stops = if live_run(d, n).is_some() && matches!(to, "done" | "cancelled") {
             t!(
                 "，正在进行的运行会被停掉",
-                "; its running run will be stopped"
+                "; its active run will be stopped"
             )
         } else {
             ""
