@@ -8,14 +8,26 @@
 //
 // It takes only PRs from branches of this repository opened by AUTHORS, never a fork's: their code
 // runs as Luke. Whoever else waits for the Mac check, a release's --full above all, goes first.
+//
+// A timed run that needs the Mac quiet: write until when into ~/repos/captain-mac-watch-pause, as in
+// "2026-12-27T17:00:00Z two timed runs". A check that runs already goes on to its end.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { waitingFor } from '../../test/runs/runs.ts';
 import { OUR_NAMES, RELEASE_REPO } from '../release/ci-run.ts';
 import { buildBytes, CHECK_DIR, checkRuns, freeBytes, makeRoom } from './kept-build.ts';
 import { BUILD_BYTES, diskProblem, KEPT_FREE } from './plan.ts';
-import { eligible, linuxGreen, nextCheck, wanted, type Candidate } from './watch-plan.ts';
+import {
+  eligible,
+  linuxGreen,
+  nextCheck,
+  pausedUntil,
+  wanted,
+  type Candidate,
+} from './watch-plan.ts';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false } } });
 const api = (path: string): unknown =>
@@ -29,6 +41,15 @@ const say = (line: string) => process.stdout.write(`${new Date().toISOString()} 
 
 function busy(): boolean {
   return checkRuns() || waitingFor('mac-check') > 0;
+}
+
+function pause(): number | undefined {
+  try {
+    const said = readFileSync(join(homedir(), 'repos', 'captain-mac-watch-pause'), 'utf8');
+    return pausedUntil(said, Date.now());
+  } catch {
+    return undefined;
+  }
 }
 
 function candidates(): Candidate[] {
@@ -62,6 +83,11 @@ function outdated(): boolean {
 // for up to half as long as a check takes.
 let last = '';
 for (;;) {
+  const until = pause();
+  if (until !== undefined) {
+    if (values['dry-run']) say(`paused until ${new Date(until).toISOString()}`);
+    break;
+  }
   if (busy()) {
     if (values['dry-run']) say('a Mac check runs or waits already');
     break;
