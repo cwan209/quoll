@@ -6,7 +6,7 @@ use super::build::{
     RunInput, Seg, TaskInput, build_run, build_tasks, merge_down, segments_per_run, split_time,
 };
 use super::hints::{Lang, RunView, hints};
-use super::model::{SegmentKind, Source};
+use super::model::{Hint, SegmentKind, Source};
 use crate::clock::ms_from_iso;
 
 const T0: &str = "2026-12-19T08:00:00.000Z";
@@ -360,22 +360,16 @@ async fn the_method_reports_a_tree_depth_first_with_every_descendant() {
     assert_eq!(r["tasks"][0]["subtree"]["runs"], json!(0));
 }
 
-#[test]
-fn a_task_with_a_second_worker_run_is_flagged_as_rework() {
-    let first = run("r_1", "t_a", 0, 1, Some(60), 0.10);
-    let second = run("r_2", "t_a", 70, 71, Some(100), 0.04);
-    let built: Vec<_> = [first, second]
+fn rework_of(runs: Vec<Run>) -> Option<Hint> {
+    let built: Vec<_> = runs
         .into_iter()
-        .map(|r| {
-            build_run(
-                &RunInput {
-                    run: r,
-                    steps: Some(vec![]),
-                    asks: vec![],
-                },
-                0,
-                400,
-            )
+        .map(|run| {
+            let input = RunInput {
+                run,
+                steps: Some(vec![]),
+                asks: vec![],
+            };
+            build_run(&input, 0, 400)
         })
         .collect();
     let t = task("t_a", None);
@@ -389,12 +383,31 @@ fn a_task_with_a_second_worker_run_is_flagged_as_rework() {
             lang: Lang::Zh,
         })
         .collect();
-    let hs = hints(&views, None, Lang::Zh);
-    let h = hs.iter().find(|h| h.rule == "rework");
-    assert_eq!(h.and_then(|h| h.run_id.as_deref()), Some("r_2"));
+    let found = hints(&views, None, Lang::Zh);
+    found.into_iter().find(|h| h.rule == "rework")
+}
+
+#[test]
+fn a_task_with_a_second_worker_run_is_flagged_as_rework() {
+    let first = run("r_1", "t_a", 0, 1, Some(60), 0.10);
+    let second = run("r_2", "t_a", 70, 71, Some(100), 0.04);
+    let h = rework_of(vec![first, second]).unwrap();
+    assert_eq!(h.run_id.as_deref(), Some("r_2"));
     // The reason is unknown (the person may have stopped the first), so nothing is promised.
-    assert_eq!(h.and_then(|h| h.saving_ms), None);
-    assert!(h.is_some_and(|h| h.message.contains("先后跑了 2 个 agent")));
+    assert_eq!(h.saving_ms, None);
+    assert!(h.message.contains("先后跑了 2 个 agent"));
+}
+
+/// After an update every task at work read as done twice, and the person as having stopped it.
+#[test]
+fn an_agent_that_a_restart_carried_on_is_no_second_one() {
+    let mut first = run("r_1", "t_a", 0, 1, Some(60), 0.10);
+    first.state = captain_core::RunState::Interrupted;
+    let back = run("r_2", "t_a", 70, 71, Some(100), 0.04);
+    assert!(rework_of(vec![first.clone(), back.clone()]).is_none());
+    let third = run("r_3", "t_a", 110, 111, Some(120), 0.04);
+    let h = rework_of(vec![first, back, third]).unwrap();
+    assert!(h.message.contains("先后跑了 2 个 agent"), "{}", h.message);
 }
 
 #[test]
