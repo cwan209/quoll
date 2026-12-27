@@ -7,7 +7,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use captain_core::domains::tasks::{TaskTree, TaskTreeParams};
-use captain_core::{Core, Size, TaskDep, TaskNode, TaskPhase, size_minutes};
+use captain_core::{
+    Core, Size, Task, TaskDep, TaskNode, TaskPhase, schedule_positions, size_minutes,
+};
 use captain_protocol::CaptainError;
 
 use super::is_live_node;
@@ -189,6 +191,19 @@ pub(super) fn longest_row(c: &Core, root_id: &str) -> Result<Vec<String>, Captai
         .filter(|n| n.task.size == Some(Size::L) && several(&n.task.acceptance))
         .collect();
     let (long, all) = (minutes(&row), minutes(&work));
+    // One of three equally long tasks side by side: the row is as long without it. A real leader
+    // was asked to split such a one and rightly said no.
+    let shorter_by = |big: &TaskNode| {
+        let mut tasks: Vec<Task> = tree.nodes.iter().map(|n| n.task.clone()).collect();
+        for t in tasks.iter_mut().filter(|t| t.id == big.task.id) {
+            t.size = Some(Size::M);
+        }
+        let critical = schedule_positions(&tasks, &tree.deps).critical;
+        let row = (tasks.iter())
+            .filter(|t| critical.contains(&t.id) && work.iter().any(|n| n.task.id == t.id));
+        row.map(|t| size_minutes(t.size)).sum::<i64>() < long
+    };
+    let big: Vec<&TaskNode> = big.into_iter().filter(|n| shorter_by(n)).collect();
     // With more work than that beside it, the places run out before the row ends.
     if big.is_empty() || row.len() < 2 || row.len() == work.len() || long * AT_ONCE <= all {
         return Ok(Vec::new());
@@ -263,13 +278,13 @@ fn said(above: &TaskNode, row: &[&TaskNode]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use captain_core::Task;
     use captain_core::domains::tasks::AddDepParams;
+    use captain_core::{Task, TaskIntent};
     use serde_json::json;
 
     use super::{longest_row, one_at_a_time, one_by_one, too_wide};
     use crate::store::Store;
-    use crate::testkit::{create, runtime_at, store};
+    use crate::testkit::{create, runtime_at, set_intent, store};
 
     fn drafts(store: &Store, parent: &Task, n: usize, more: &serde_json::Value) -> Vec<Task> {
         let one = |i: usize| {
@@ -331,6 +346,14 @@ mod tests {
         assert_eq!(one.len(), 1, "{one:?}");
         assert!(one[0].contains("\"ground\", \"engine\", \"whole\", by their sizes 80 of 120"));
         assert!(one[0].contains("most of it is \"engine\"."));
+
+        // Another one as long beside it: splitting one of the two makes nothing shorter.
+        let twin = sub("twin", "L");
+        wait(&ground, &twin);
+        wait(&twin, &whole);
+        assert!(said().is_empty());
+        set_intent(&store, &twin.id, TaskIntent::Cancelled);
+        assert_eq!(said().len(), 1);
 
         // So much beside it that three workers are busy to the end: the row decides nothing.
         for i in 0..6 {
