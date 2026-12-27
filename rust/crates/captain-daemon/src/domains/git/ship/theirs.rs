@@ -77,7 +77,9 @@ impl ShipTrees {
                 Theirs::Unknown => break,
             }
         }
-        self.not_sent(task, &why)?;
+        if !self.refused(task, repo, branch, &why).await? {
+            self.not_sent(task, &why)?;
+        }
         Ok(false)
     }
 

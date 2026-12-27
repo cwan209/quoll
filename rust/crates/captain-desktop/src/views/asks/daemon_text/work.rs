@@ -365,6 +365,13 @@ fn branch_gone(rest: &str) -> Option<String> {
     ))
 }
 
+/// What only the person can settle, before it is tried again.
+fn to_decide(rest: &str) -> Option<String> {
+    branch_gone(rest)
+        .or_else(|| theirs::rewritten(rest))
+        .or_else(|| super::refused::refused(rest))
+}
+
 /// The tree is done, by a pass or by the person accepting it, but its work did not leave Captain.
 fn delivery(rest: &str) -> Option<Said> {
     if let Some(said) = undelivered(rest) {
@@ -381,7 +388,7 @@ fn delivery(rest: &str) -> Option<Said> {
             "任务做完了，但代码没能交付：{why}。\n代码还在任务的分支上。",
             "The work is done, but it could not be delivered: {why}.\nIt is still on the task's branch."
         )
-    } else if let Some(text) = branch_gone(rest).or_else(|| theirs::rewritten(rest)) {
+    } else if let Some(text) = to_decide(rest) {
         text
     } else if let Some(text) = theirs::conflicting(rest).or_else(|| theirs::not_on_their_pr(rest)) {
         next = Next::OpenTask;

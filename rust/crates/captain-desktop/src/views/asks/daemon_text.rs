@@ -12,6 +12,7 @@ mod checkout;
 mod machine;
 mod other_agents;
 mod prs;
+mod refused;
 mod runs;
 mod standing;
 mod start;
