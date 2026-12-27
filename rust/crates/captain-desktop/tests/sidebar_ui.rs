@@ -599,3 +599,26 @@ fn a_subtask_opened_from_elsewhere_comes_into_view(cx: &mut TestAppContext) {
         assert!(row.top() > list.top() && row.bottom() < list.bottom());
     });
 }
+
+/// Two repositories, a task of the same name in each: the rows were the same (exploratory HS234).
+#[gpui_kit::test]
+fn tasks_of_the_same_name_say_their_repository(cx: &mut TestAppContext) {
+    let mut data = support::sample();
+    for (id, repo, state) in [("t_n", "north/web", "done"), ("t_s", "south/web", "todo")] {
+        let mut n = support::node(id, None, "修登录页", state);
+        n.repo = Some(repo.into());
+        data.nodes.push(n);
+    }
+    let app = support::open(cx, data);
+    app.window(cx, |w, _| {
+        let under = |id: &'static str| w.find(id).label().map(str::to_owned);
+        assert_eq!(under("task-standing-t_n").as_deref(), Some("north/web"));
+        let south = under("task-standing-t_s").unwrap();
+        assert!(south.starts_with("south/web · "), "{south}");
+        // Others say it when pointed at.
+        let root = under("task-standing-t_root").unwrap();
+        assert!(!root.contains("工作区"), "{root}");
+        let read = under("task-t_n").unwrap();
+        assert!(read.starts_with("修登录页 · north/web · "), "{read}");
+    });
+}
