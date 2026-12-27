@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use captain_core::{
-    AskKind, Core, Event, ReadEventsParams, Task, Verdict, VerdictResult, VerdictStage,
+    Ask, AskKind, Core, Event, ReadEventsParams, Task, Verdict, VerdictResult, VerdictStage,
 };
 use captain_protocol::CaptainError;
 
@@ -34,11 +34,27 @@ pub(super) fn still_holds(c: &Core, task_id: &str) -> Result<Option<Verdict>, Ca
             e.kind == "task.updated" && to.is_some_and(|i| i == "done")
         })
     };
-    Ok(unchanged_since(c, task_id, &last, done)?.then_some(last))
+    let holds =
+        unchanged_since(c, task_id, &last, done)? && answered_since(c, task_id, &last)?.is_empty();
+    Ok(holds.then_some(last))
+}
+
+/// The questions the person answered after `last`, but for a "may I".
+pub(super) fn answered_since(
+    c: &Core,
+    task_id: &str,
+    last: &Verdict,
+) -> Result<Vec<Ask>, CaptainError> {
+    let mut all = answered(c, task_id)?;
+    all.retain(|a| {
+        a.kind != AskKind::Permission
+            && a.answered_at.as_ref().is_some_and(|t| *t > last.created_at)
+    });
+    Ok(all)
 }
 
 /// Whether the criteria, the brief, the decisions and the person's requests are those `last` was
-/// judged by.
+/// judged by. Their answers are not looked at (`answered_since`).
 pub(super) fn same_words_since(
     c: &Core,
     task_id: &str,
@@ -78,11 +94,7 @@ fn unchanged_since(
                 (n.starts_with(TYPED_MARK) || n.starts_with(RELAY_MARK)) && asks_something(&n)
             })
     });
-    let answered = answered(c, task_id)?.iter().any(|a| {
-        a.kind != AskKind::Permission
-            && a.answered_at.as_ref().is_some_and(|t| *t > last.created_at)
-    });
-    Ok(!told && !answered)
+    Ok(!told)
 }
 
 fn section(since: &Since, v: &Verdict) -> String {
