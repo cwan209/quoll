@@ -8,39 +8,81 @@ use regex::Regex;
 
 use super::{all, matches, own_lines, prs_by_number, regex, replaced};
 
-/// Who it is. In Chinese characters nothing tells a name from "下午", so there it is a closed list.
+/// Who it is. In Chinese characters nothing tells a name from "下午", so there it is a closed list. "测试没问题就合"
+/// is about the tests: what a department says takes a verb of persons.
 const WHO: &str = r"([a-z][a-z0-9_.'’-]{1,20}|老板|领导|经理|主管|设计|产品|财务|法务|测试|运营|安全|客户|对方|同事|[小老]\p{Han}|\p{Han}[总哥姐])";
+/// "Judith 和 Rosa 都同意": both.
+const AND: &str = r"(?:\s*(?:和|跟|与|、|&|\band\b)\s*)";
 const BESIDE: &str = r"(?:那边|这边|刚刚|刚才|刚|已经|已|今天|也|都|一|先|\s)*";
-const AGREES: &str = r"(?:点(?:了|过)?头|同意|批准|签字|拍板|确认|看过|(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)|没意见|没问题)";
-const AGREES_EN: &str = r"(?:(?:has|have|is|are|just|also|already)\s+)*(?:agree[sd]?|approve[sd]?|sign(?:s|ed)? (?:it )?off|(?:say|said)s?\s+(?:yes|ok|okay|it['’]?s (?:fine|ok|good))|ok(?:ay)? with (?:it|this|that|them)|fine with (?:it|this|that|them))";
+const AGREES: &str = r"(?:点(?:了|过|个)?头|同意|批准?|签字|拍板|答应|确认|(?:说|觉得)\s*(?:可以|行|好|没问题|没意见|ok)|没意见|(?:那边|这边)\s*没问题|ok\b)";
+/// Not a yes: "等 Judith 同意再合" goes on waiting after "Judith 看过了".
+const LOOKS: &str = r"(?:看|审|review\s*)(?:完|过|好|一下)|回复?";
+const AGREES_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both|gives?|gave|given)\s+)*(?:agree[sd]?|approve[sd]?|sign(?:s|ed)? (?:it )?off|(?:say|said)s?\s+(?:yes|ok|okay|it['’]?s (?:fine|ok|good))|(?:ok(?:ay)?|fine|happy)(?: with (?:it|this|that|them))?|(?:the|her|his|their) (?:ok(?:ay)?|yes|approval|go))\b";
+const LOOKS_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both)\s+)*(?:review(?:s|ed)?|look(?:s|ed)? at|read|seen)\b";
+/// Between the yes and the merge.
+const THEN: &str = r"\s*(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就|再|才|后)";
 
 /// The condition, up to the merge.
 static WAITS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(&format!(
-        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*{WHO}{BESIDE}{AGREES}(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就|再|才|后)[^。；;！!？?\n]{{0,8}}?合"
+        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:没有?\s*)?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?合"
+    ))
+});
+/// "先问 Judith，她同意就合".
+static ASKED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(&format!(
+        r"(?i)(?:等|问|找)(?:一下|问|下|一)?\s*{WHO}[^。；;！!？?\n]{{0,8}}[，,][^。；;！!？?\n]{{0,6}}?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?合"
     ))
 });
 static WAITS_EN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let when = r"\b(?:once|when|after|as soon as|if|until|unless)";
+    let yes = format!(r"\s+(?:{WHO}{AND})?{WHO}\s+(?:{AGREES_EN}|{LOOKS_EN})");
     regex(&format!(
-        r"(?i)\bmerge\b[^.;!?\n]*?\b(?:once|when|after|as soon as|if)\s+{WHO}\s+{AGREES_EN}|\b(?:once|when|after|as soon as|if)\s+{WHO}\s+{AGREES_EN}[^.;!?\n]*?\bmerge\b"
+        r"(?i)\bmerge\b[^.;!?\n]*?{when}\s+(?:it|this|that)(?:\s+is|['’]?s)\s+(?:ok(?:ay)?|fine) with {WHO}|\bmerge\b[^.;!?\n]*?{when}{yes}|{when}{yes}[^.;!?\n]*?\bmerge\b|\bwait for {WHO}[^.;!?\n]*?\bmerge\b"
     ))
 });
 /// Only the condition, where the order right behind it is a plain one.
 static CONDITION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(&format!(
-        r"(?i)(?:等到?|只要|一旦)?\s*{WHO}{BESIDE}{AGREES}(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就|再)(?:可以|能|直接)*(把[^，,。\n]{{1,40}})?(合)"
+        r"(?i)(?:等到?|只要|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:{AGREES}|{LOOKS})\s*(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就|再)(?:可以|能|直接)*(?P<what>把[^，,。\n]{{1,40}})?(?P<merge>合)"
     ))
 });
 /// All that a message says when it only tells of a yes.
-static CAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static CAME: LazyLock<Option<Regex>> = LazyLock::new(|| regex(&only(AGREES, AGREES_EN)));
+/// Or that somebody looked at it.
+static LOOKED: LazyLock<Option<Regex>> = LazyLock::new(|| regex(&only(LOOKS, LOOKS_EN)));
+
+fn only(zh: &str, en: &str) -> String {
+    format!(
+        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?(?:{WHO}{AND})?{WHO}(?:{BESIDE}(?:{zh})\s*(?:了|啦)|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{en})(?:\s*(?:it|this|that|them|now))?[\s。.!！]*$"
+    )
+}
+/// What a card says of the yes of somebody it names.
+static OF_THE_YES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(&format!("(?i){AGREES}|{AGREES_EN}|没回|没看")));
+static LOOK: LazyLock<Option<Regex>> = LazyLock::new(|| regex(&format!("(?i){LOOKS}|{LOOKS_EN}")));
+/// A card that asks to go on without them.
+static ALL_THE_SAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)照样|不(?:再)?等|\b(?:all the same|anyway|regardless|without (?:waiting|them|her|him))\b",
+    )
+});
+/// "我会等 Judith 点头": a card may say so beside its question.
+static CARD_WAITS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(&format!(
-        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?{WHO}(?:{BESIDE}{AGREES}(?:了|啦)|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{AGREES_EN})(?:\s*(?:it|this|that|them|now))?[\s。.!！]*$"
+        r"(?i)(?:会|就|先|再)等到?\s*{WHO}{BESIDE}(?:{AGREES}|{LOOKS})|\bwait (?:for|until) {WHO}"
     ))
+});
+/// What may follow a yes: the order itself.
+static THEN_MERGE_IT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)\s*[，,。.;；]\s*(?:那|你|就|可以|直接)*(?:合(?:并|了|掉)?吧?|(?:please )?merge (?:it|them)(?: now)?|go ahead)[\s。.!！]*$",
+    )
 });
 /// No name, or a yes still to come.
 static NO_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)^(?:ci|checks?|tests?|prs?|main|master|it|this|that|they|you|we|merge|nobody|noone|none|everyone|not|if|once|when|after|until|ok|okay|yes|no)$|",
+        r"(?i)^(?:(?:.*[-_])?(?:ci|checks?|tests?|build|lint|mini|staging|preview)|prs?|main|master|(?:it|this|that)(?:['’]?s)?|they|everything|all|things|others?|both|code|diff|branch|changes?|pipeline|you|we|merge|nobody|noone|none|everyone|not|who|prod(?:uction)?|deploy|release|e2e|api|ui|db|docs?|readme|demo|safari|chrome|firefox|ios|android|windows|linux|mac(?:os)?|if|once|when|after|until|ok|okay|yes|no)$|",
         r"^[小老](?:样|是|了|的|时)",
     ))
 });
@@ -48,24 +90,46 @@ static NO_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// How many messages back words that name no PR may still be about this one.
 const LATELY: usize = 5;
 
-fn who_in(re: &LazyLock<Option<Regex>>, text: &str) -> Vec<String> {
-    let hits = all(re).into_iter().flat_map(|r| r.captures_iter(text));
-    hits.filter_map(|c| c.get(1).or_else(|| c.get(2)))
-        .map(|m| m.as_str().to_lowercase())
-        .filter(|who| !matches(&NO_NAME, who))
-        .collect()
+/// Somebody a merge waits for, and whether it is enough that they look at it.
+#[derive(Debug, PartialEq, Eq)]
+struct Whose {
+    who: String,
+    looks: bool,
+}
+
+fn who_in(re: &LazyLock<Option<Regex>>, text: &str) -> Vec<Whose> {
+    let Some(re) = all(re) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for hit in re.captures_iter(text) {
+        let looks = matches(&LOOK, &hit[0]);
+        // The groups with a name are no person.
+        let names = re.capture_names().zip(hit.iter()).skip(1);
+        let names = names.filter_map(|(name, m)| m.filter(|_| name.is_none()));
+        for m in names.filter(|m| !matches(&NO_NAME, m.as_str())) {
+            let who = m.as_str().to_lowercase();
+            found.push(Whose { who, looks });
+        }
+    }
+    found
 }
 
 /// Whose yes a merge waits for by `words`, what the person or a card of Quoll's says.
-fn waits_for(words: &str) -> Vec<String> {
-    let mut who = who_in(&WAITS, words);
-    who.extend(who_in(&WAITS_EN, words));
-    who
+fn waits_for(words: &str) -> Vec<Whose> {
+    [&WAITS, &ASKED, &WAITS_EN]
+        .iter()
+        .flat_map(|re| who_in(re, words))
+        .collect()
 }
 
-/// Who agreed, when that is all that `words` say.
+/// Who agreed or looked at it, when that is all that `words` say.
 pub(super) fn who_agreed(words: &str) -> Option<String> {
-    who_in(&CAME, own_lines(words).trim()).pop()
+    let own = own_lines(words);
+    let told = [&CAME, &LOOKED].into_iter();
+    told.flat_map(|re| who_in(re, own.trim()))
+        .map(|w| w.who)
+        .last()
 }
 
 /// Whether all that `words` say is that somebody agreed: that takes no order back.
@@ -73,46 +137,71 @@ pub(super) fn tells_of_a_yes(words: &str) -> bool {
     who_agreed(words).is_some()
 }
 
-/// Whose yes the merge of the PR at `url` still waits for, by `mine`, what the person wrote so far, and the
-/// `card` that they clicked. One that says "Rosa has not agreed yet. Merge #2 all the same?" waits no more.
-#[must_use]
-pub fn still_waits(mine: &[&str], card: &str, url: &str) -> Option<String> {
-    let number = url.rsplit('/').next().unwrap_or_default();
-    let came = |since: &[&str], who: &String| {
-        let mut yes = since
-            .iter()
-            .flat_map(|m| who_in(&CAME, own_lines(m).trim()));
-        yes.any(|w| w == *who)
-    };
-    let on_card = waits_for(card);
-    if let Some(who) = on_card.into_iter().find(|w| !came(mine, w)) {
-        return Some(who);
-    }
-    let (at, who) = mine.iter().enumerate().rev().find_map(|(at, m)| {
-        let own = own_lines(m);
-        let named = prs_by_number(&own);
-        let who = waits_for(&own);
-        let lately = mine.len() - at <= LATELY;
-        let this = named.contains(number) || named.is_empty() && lately;
-        (this && !who.is_empty()).then_some((at, who))
-    })?;
-    let since = mine.get(at + 1..).unwrap_or_default();
-    who.into_iter()
-        .find(|w| !came(since, w) && !card.to_lowercase().contains(w.as_str()))
+/// Whether what `w` waits for has come for the PR `number` by one of `since`, what the person wrote after it.
+/// "Judith 同意了 #75" says nothing of #74.
+fn came(since: &[&str], w: &Whose, number: &str) -> bool {
+    since.iter().any(|m| {
+        let mut own = own_lines(m);
+        if prs_by_number(&own).contains(number) {
+            own = own.replace(&format!("#{number}"), "");
+        }
+        let own = replaced(&THEN_MERGE_IT, own.trim(), "");
+        let told = |re| who_in(re, own.trim()).iter().any(|t| t.who == w.who);
+        told(&CAME) || w.looks && told(&LOOKED)
+    })
 }
 
-/// `words` as the order they are now that somebody agreed, as the person told in `since`; `None` when they wait
+/// Whose yes the merge of the PR at `url` still waits for, by `mine`, what the person wrote so far, and the
+/// `card` that they clicked, with what they wrote `since` it was asked. One that says "Rosa has not agreed yet.
+/// Merge #2 all the same?" waits no more.
+#[must_use]
+pub fn still_waits(mine: &[&str], (card, since): (&str, &[&str]), url: &str) -> Option<String> {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    if matches(&ALL_THE_SAME, card) {
+        return None;
+    }
+    let mut on_card = waits_for(card);
+    on_card.extend(who_in(&CARD_WAITS, card));
+    // A yes from before the card was for another PR: the card would not wait for it.
+    if let Some(w) = on_card.into_iter().find(|w| !came(since, w, number)) {
+        return Some(w.who);
+    }
+    let (at, whose) = mine.iter().enumerate().rev().find_map(|(at, m)| {
+        let own = own_lines(m);
+        let named = prs_by_number(&own);
+        let whose = waits_for(&own);
+        let lately = mine.len() - at <= LATELY;
+        let this = named.contains(number) || named.is_empty() && lately;
+        (this && !whose.is_empty()).then_some((at, whose))
+    })?;
+    let since = mine.get(at + 1..).unwrap_or_default();
+    // "Judith 提的意见都改好了" names her too, and says nothing of her yes.
+    let told_on_card = |w: &Whose| {
+        let mut sentences = card.split(['。', '；', ';', '！', '!', '？', '?', '\n']);
+        sentences.any(|s| {
+            let of_it = matches(&OF_THE_YES, s) || w.looks && matches(&LOOK, s);
+            of_it && s.to_lowercase().contains(&w.who)
+        })
+    };
+    whose
+        .into_iter()
+        .find(|w| !came(since, w, number) && !told_on_card(w))
+        .map(|w| w.who)
+}
+
+/// `words` as the order for the PR at `url` that they are now that somebody agreed, as the person told in `since`; `None` when they wait
 /// for nobody or that yes has not come.
 #[must_use]
-pub fn since_agreed(words: &str, since: &[&str]) -> Option<String> {
+pub fn since_agreed(words: &str, since: &[&str], url: &str) -> Option<String> {
+    let number = url.rsplit('/').next().unwrap_or_default();
     let own = own_lines(words);
-    let who = who_in(&CONDITION, &own);
-    let told: Vec<String> = since
-        .iter()
-        .flat_map(|m| who_in(&CAME, own_lines(m).trim()))
-        .collect();
-    (!who.is_empty() && who.iter().all(|w| told.contains(w)))
-        .then(|| replaced(&CONDITION, &own, "$2$3").trim().to_owned())
+    let whose = who_in(&CONDITION, &own);
+    (!whose.is_empty() && whose.iter().all(|w| came(since, w, number)))
+        .then(|| {
+            replaced(&CONDITION, &own, "${what}${merge}")
+                .trim()
+                .to_owned()
+        })
         .filter(|left| waits_for(left).is_empty())
 }
 
@@ -131,7 +220,7 @@ mod tests {
             "等 judith 同意了再合",
             "merge #74 once Judith agrees",
         ] {
-            let who = still_waits(&[order], bare, PR);
+            let who = still_waits(&[order], (bare, &[]), PR);
             assert_eq!(who.as_deref(), Some("judith"), "{order}");
             for yes in [
                 "Judith 同意了",
@@ -139,7 +228,11 @@ mod tests {
                 "Judith 那边说可以了",
                 "Judith approved it",
             ] {
-                assert_eq!(still_waits(&[order, yes], bare, PR), None, "{order} {yes}");
+                assert_eq!(
+                    still_waits(&[order, yes], (bare, &[]), PR),
+                    None,
+                    "{order} {yes}"
+                );
             }
             for no in [
                 "Judith 还没同意",
@@ -148,12 +241,16 @@ mod tests {
                 "Judith 同意了吗？",
             ] {
                 assert!(
-                    still_waits(&[order, no], bare, PR).is_some(),
+                    still_waits(&[order, no], (bare, &[]), PR).is_some(),
                     "{order} {no}"
                 );
             }
             let all_the_same = "Judith 还没点头。照样合并 #74、#75 吗？";
-            assert_eq!(still_waits(&[order], all_the_same, PR), None, "{order}");
+            assert_eq!(
+                still_waits(&[order], (all_the_same, &[]), PR),
+                None,
+                "{order}"
+            );
         }
         for order in [
             "合并 #74",
@@ -161,18 +258,23 @@ mod tests {
             "检查过了就合并 #74",
             "你同意就合",
         ] {
-            assert_eq!(still_waits(&[order], bare, PR), None, "{order}");
+            assert_eq!(still_waits(&[order], (bare, &[]), PR), None, "{order}");
         }
         let card = "合并 #74、#75 吗？你现在点好，等你告诉我 Selma 同意了再合并。";
-        assert_eq!(still_waits(&[], card, PR).as_deref(), Some("selma"));
-        assert_eq!(still_waits(&["Selma 同意了"], card, PR), None);
+        assert_eq!(still_waits(&[], (card, &[]), PR).as_deref(), Some("selma"));
+        assert_eq!(
+            still_waits(&["Selma 同意了"], (card, &["Selma 同意了"]), PR),
+            None
+        );
+        // Said before the card: it was about another PR.
+        assert!(still_waits(&["Selma 同意了"], (card, &[]), PR).is_some());
         let card = "合并 #74、#75 吗？\n\n等 Judith 点头了，你再点“合并”，点了我就合并。";
-        assert!(still_waits(&[], card, PR).is_some());
+        assert!(still_waits(&[], (card, &[]), PR).is_some());
     }
 
     #[test]
     fn once_they_agreed_it_is_an_order() {
-        let given = |words: &str, since: &[&str]| since_agreed(words, since);
+        let given = |words: &str, since: &[&str]| since_agreed(words, since, PR);
         let words = "Judith 点头就合并 #74 和 #75";
         let left = Some("合并 #74 和 #75".to_owned());
         assert_eq!(given(words, &["谢谢", "Judith 同意了"]), left);
@@ -203,6 +305,78 @@ mod tests {
             "同意了",
         ] {
             assert!(!tells_of_a_yes(words), "{words}");
+        }
+    }
+
+    /// Round 97 (12/27): each of the first was forgotten by the next card, the others are about no person.
+    #[test]
+    fn whom_it_waits_for_is_said_in_many_ways() {
+        let who = |words: &str| still_waits(&[words], ("合并 #74 吗？", &[]), PR);
+        for words in [
+            "Judith 批了就合并 #74",
+            "Judith OK 了就合并 #74",
+            "Judith 点个头就合并 #74",
+            "Judith 审完再合 #74",
+            "Judith 没点头就别合 #74",
+            "先问下 Judith，她同意就合并 #74",
+            "Judith 那边没问题就合并 #74",
+            "Judith 和 Rosa 都同意就合并 #74",
+            "merge #74 after Judith reviews it",
+            "merge #74 once Judith gives the ok",
+            "merge #74 if it's ok with Judith",
+            "wait for Judith, then merge #74",
+            "don't merge #74 until Judith agrees",
+        ] {
+            assert_eq!(who(words).as_deref(), Some("judith"), "{words}");
+        }
+        for words in [
+            "测试没问题就合并 #74",
+            "设计没问题就合并 #74",
+            "staging 没问题就合并 #74",
+            "#74 的 README 没问题就合",
+            "e2e-tests ok 就合并 #74",
+            "merge #74 if everything is ok",
+            "Judith 看过了，合并 #74",
+        ] {
+            assert_eq!(who(words), None, "{words}");
+        }
+    }
+
+    #[test]
+    fn which_yes_and_which_card_end_it() {
+        let order = "#74 等 Judith 点头再合";
+        let bare = ("合并 #74 吗？", [].as_slice());
+        for yes in [
+            "Judith 同意了 #74",
+            "Judith 点头了，合吧",
+            "Judith gave the ok, merge it",
+        ] {
+            assert_eq!(still_waits(&[order, yes], bare, PR), None, "{yes}");
+        }
+        for no in [
+            "Judith 同意了 #75",
+            "Judith 看过了",
+            "Judith 点头了，先别合",
+        ] {
+            assert!(still_waits(&[order, no], bare, PR).is_some(), "{no}");
+        }
+        let looks = "Judith 看完再合 #74";
+        assert_eq!(still_waits(&[looks, "Judith 看过了"], bare, PR), None);
+        let on = |card: &str| still_waits(&[order], (card, &[]), PR);
+        for card in [
+            "合并 #74 吗？Judith 提的意见都改好了。",
+            "合并 #74 吗？Judith 提的意见都回复了。",
+            "合并 #74 吗？我会等 Judith 点头。",
+        ] {
+            assert!(on(card).is_some(), "{card}");
+        }
+        for card in [
+            "不等 Judith 了，现在合并 #74 吗？",
+            "你说过等 Judith 点头再合，TA 还没点头。照样合并 #74 吗？",
+            "Judith 在 GitHub 上批准了 #74。合并 #74 吗？",
+            "Merge #74 without waiting for Judith?",
+        ] {
+            assert_eq!(on(card), None, "{card}");
         }
     }
 }
