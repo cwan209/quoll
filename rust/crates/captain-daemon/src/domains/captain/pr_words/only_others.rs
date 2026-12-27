@@ -219,6 +219,22 @@ fn goes_on_about_them(sentence: &str) -> bool {
         && of_several
         && !matches(&BACK, rest)
         && !matches(&NOT, &without(&PRAISE, rest))
+        && rest.split(['，', ',']).all(says_no_more)
+}
+
+/// Whether `part`, said of PRs that are to be merged, is known to say nothing else. "手滑", "弄反了", "main 冻结了"
+/// and "我来合" took nothing back (exploratory TQ138, 12/27), and such words have no end.
+fn says_no_more(part: &str) -> bool {
+    static ORDER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)合(?:并|上|掉|进去?|进来)?|并(?:进去?|掉)|收(?:进去?|掉|下)?|(?:放|推)?进\s*(?:main|master|主干|主分支)|",
+            r"我?(?:都|也|全)?(?:看|检查|试|测)(?:过|完|好)?了|没(?:什么)?问题|检查|测试|\bci\b|(?:通|都)?过了|变?绿了|",
+            r"都|也|一起|一块儿?|一并|可以|能|直接|现在|一下|帮我|麻烦|给我|把|啦|了|吧|呢|哈|请|你|我看|完?告诉我(?:一声)?|[\s、。！!~～]",
+        ))
+    });
+    static ASIDE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"谢|辛苦|冲突|撞|理顺|解决|处理|没问题|挺好|不错"));
+    part.trim().is_empty() || matches(&ASIDE, part) || without(&ORDER, part).trim().is_empty()
 }
 
 /// "#3!", sent alone after an order for the PR at `url`: the number was wrong.
@@ -372,6 +388,11 @@ mod tests {
             "等 #3 收了吧",
             "#3 合了吧，这个先放着",
             "#3 收了吧，我改主意了",
+            "#3 合了吧，弄反了",
+            "#3 和 #4 合并，手滑",
+            "#3 和 #4 合并，main 冻结了",
+            "#3 和 #4 我来合",
+            "#3 和 #4 合并完问我一声",
             "#3 和 #4 都别进 main",
         ] {
             assert!(!of_others(words), "{words}");

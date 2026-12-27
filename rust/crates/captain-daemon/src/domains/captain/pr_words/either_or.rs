@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::several::{asked_sentence, prs_by_number};
-use super::{Action, NOT, NUMBER, all, is_plain, matches, once_passed, regex, replaced};
+use super::{Action, NOT, NUMBER, URL, all, is_plain, matches, once_passed, regex, replaced};
 
 static OR: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)[\s，,]*(?:还是说?|或者?|,\s*or\b|\bor\b)\s*"));
@@ -40,6 +40,22 @@ fn by_the_button(question: &str, answer: &str, action: Action) -> Option<String>
             r"\b(?:after|once|when|if|unless|until|before|into|first)\b",
         ))
     });
+    /// Another time or another hand, said after the verb.
+    static NOT_NOW: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)明天|后天|今晚|周[一二三四五六日末]|下周|那天|自己|[我你他她]来|",
+            r"\b(?:tomorrow|tonight|later|as soon|next week|\w+self|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b",
+        ))
+    });
+    /// All that may stand before the verb. "Rosa 点头就合并 #83、#84 这两个" and "明天合并" wait for something,
+    /// and what they can wait for has no end (exploratory TQ136, 12/27).
+    static LEAD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)^\s*(?:(?:检查|测试|\bci\b|都|全|已经?|通过|变?绿|了|过|\s)+[，,])?",
+            r"(?:现在就?|这就|先|直接|一起|可以|已经|确认|要不要|是不是|是否|要|是|帮你|我|把|都|这[两三几]个|[\s，,、：:和跟与]|",
+            r"\b(?:should|shall|do|you|want|me|i|to|now|please|and|ok|okay)\b)*$",
+        ))
+    });
     static FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"先(合并)"));
     let sentence = asked_sentence(question)?;
     if all(&OR)?.split(sentence).count() != 2 {
@@ -48,7 +64,13 @@ fn by_the_button(question: &str, answer: &str, action: Action) -> Option<String>
     let asked = replaced(&FIRST, sentence, "$1");
     let clicked = prs_by_number(answer);
     let plain = action.asked_for(answer) && is_plain(answer, action);
-    let held = matches(&NOT, &asked) || matches(&MORE, &asked) || once_passed(&asked).is_some();
+    let at_once = all(action.verb())?.find(&asked).is_some_and(|verb| {
+        let lead = replaced(&NUMBER, &replaced(&URL, &asked[..verb.start()], " "), " ");
+        matches(&LEAD, &lead)
+    });
+    let held = !at_once
+        || [&NOT, &MORE, &NOT_NOW].iter().any(|re| matches(re, &asked))
+        || once_passed(&asked).is_some();
     if clicked.is_empty()
         || !plain
         || held
@@ -154,6 +176,13 @@ mod tests {
             "检查通过后合并 #66、#68 这两个，还是连 #67 一共三个？",
             "Merge #66 and #68 once Rosa agrees, or all three with #67?",
             "关掉 #66、#68 这两个，还是连 #67 一共三个？",
+            "Rosa 点头就合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "明天合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "冲突解决完合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "让 Rosa 合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "回滚合并 #66、#68 这两个，还是连 #67 一共三个？",
+            "Merge #66 and #68 tomorrow, or all three with #67?",
+            "Should Rosa merge #66 and #68, or all three with #67?",
             "等 Rosa 点头后合并 #66 和 #68，还是连 #67 一起合并？",
             "合并 #66 和 #68，还是先等等？",
         ] {

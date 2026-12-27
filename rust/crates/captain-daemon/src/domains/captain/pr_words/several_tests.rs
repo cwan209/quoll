@@ -423,9 +423,16 @@ fn one_that_is_fine_and_all_of_them() {
     for words in [
         "#41 留着，都合了吧",
         "#41 有问题，都合了吧",
+        "只有 #41 没问题，都合了吧",
         "#42 没问题，#41 留着，都合了吧",
     ] {
         assert!(!merged(words).contains(&41), "{words}");
     }
     assert!(merged("#41 没问题，都合了吧，合之前问我").len() < 2);
+    for words in [
+        "就 #41 没问题，都合了吧",
+        "only #41 is fine, merge them all",
+    ] {
+        assert!(merged(words).len() < 2, "{words}");
+    }
 }
