@@ -6,12 +6,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use super::Verify;
-use crate::domains::proc::{self, Spec};
+use crate::domains::lsof::lsof;
 
-const TIMEOUT: Duration = Duration::from_secs(5);
 /// Larger than any settings file.
 const LARGEST: u64 = 256 * 1024;
 
@@ -48,23 +46,6 @@ fn processes(listed: &str) -> impl Iterator<Item = (u32, Vec<(char, &str)>)> {
         }
     }
     all.into_iter()
-}
-
-async fn lsof(args: &[&str]) -> String {
-    // Not on the PATH of a daemon that macOS started.
-    let mac = "/usr/sbin/lsof";
-    let program = if Path::new(mac).exists() { mac } else { "lsof" };
-    let mut all = vec!["-nP".to_owned()];
-    all.extend(args.iter().map(|a| (*a).to_owned()));
-    // It exits with 1 when one of several things asked for is not there.
-    let out = proc::run(Spec {
-        program,
-        args: all,
-        env: proc::host_env(),
-        timeout: TIMEOUT,
-        ..Spec::default()
-    });
-    out.await.stdout
 }
 
 /// Of this user's programs. None where there is no `lsof`.
