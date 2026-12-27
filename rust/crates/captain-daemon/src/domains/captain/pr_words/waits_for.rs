@@ -14,9 +14,9 @@ const WHO: &str = r"([a-z][a-z0-9_.'’-]{1,20}|老板|领导|经理|主管|设�
 /// "Judith 和 Rosa 都同意": both.
 const AND: &str = r"(?:\s*(?:和|跟|与|、|&|\band\b)\s*)";
 const BESIDE: &str = r"(?:那边|这边|刚刚|刚才|刚|已经|已|今天|也|都|一|先|\s)*";
-const AGREES: &str = r"(?:点(?:了|过|个)?头|同意|批准?|签字|拍板|答应|确认|(?:说|觉得)\s*(?:可以|行|好|没问题|没意见|ok)|没意见|(?:那边|这边)\s*没问题|ok\b)";
+const AGREES: &str = r"(?:点(?:了|过|个)?头|同意|批准?|放行|签字|拍板|答应|确认|(?:说|觉得)\s*(?:可以|行|好|没问题|没意见|ok)|没意见|(?:那边|这边)\s*没问题|ok\b)";
 /// Not a yes: "等 Judith 同意再合" goes on waiting after "Judith 看过了".
-const LOOKS: &str = r"(?:看|审|review\s*)(?:完|过|好|一下)|回复?";
+const LOOKS: &str = r"(?:看|审|review\s*)(?:完|过|好|一下)|回(?:复|话)?";
 const AGREES_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both|gives?|gave|given)\s+)*(?:agree[sd]?|approve[sd]?|sign(?:s|ed)? (?:it )?off|(?:say|said)s?\s+(?:yes|ok|okay|it['’]?s (?:fine|ok|good))|(?:ok(?:ay)?|fine|happy)(?: with (?:it|this|that|them))?|(?:the|her|his|their) (?:ok(?:ay)?|yes|approval|go))\b";
 const LOOKS_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both)\s+)*(?:review(?:s|ed)?|look(?:s|ed)? at|read|seen)\b";
 /// Between the yes and the merge.
@@ -54,7 +54,7 @@ static LOOKED: LazyLock<Option<Regex>> = LazyLock::new(|| regex(&only(LOOKS, LOO
 
 fn only(zh: &str, en: &str) -> String {
     format!(
-        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?(?:{WHO}{AND})?{WHO}(?:{BESIDE}(?:{zh})\s*(?:了|啦)|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{en})(?:\s*(?:it|this|that|them|now))?[\s。.!！]*$"
+        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?(?:{WHO}{AND})?{WHO}(?:{BESIDE}(?:{zh})\s*(?:了|啦)|{BESIDE}(?:(?:{LOOKS})\s*了?|回我了?|(?:跟我|和我)?说|告诉我)\s*[，,：:]?\s*(?:说|觉得)?\s*(?:可以|行|没问题|没意见|ok)(?:了|啦|的)*|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{en})(?:\s*(?:it|this|that|them|now))?[\s。.!！]*$"
     )
 }
 /// What a card says of the yes of somebody it names.
@@ -132,6 +132,56 @@ pub(super) fn who_agreed(words: &str) -> Option<String> {
         .last()
 }
 
+/// "Marco 点头后合并 #65 和 #66", the button of a card that is clicked in advance.
+static ON_BUTTON: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(&format!(
+        r"(?i)^\s*(?:等到?|只要|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:{AGREES}|{LOOKS})\s*了?\s*(?:(?:以后|之后|后|的话)\s*[，,]?\s*(?:就|再)?|[，,]?\s*(?:就|再))\s*(?P<rest>合.*)$"
+    ))
+});
+static ON_BUTTON_EN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(&format!(
+        r"(?i)^\s*(?P<rest>merge\b.*?)\s+(?:once|when|after)\s+(?:{WHO}{AND})?{WHO}\s+(?:{AGREES_EN}|{LOOKS_EN})\s*$"
+    ))
+});
+/// What a question says of somebody it waits for.
+static IN_QUESTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let yes = format!(r"(?:(?:{AGREES}|{LOOKS})[、，,\s]*)+");
+    regex(&format!(
+        r"(?i)(?:{WHO}{AND})?{WHO}{BESIDE}还?没有?\s*{yes}|(?:在?等到?)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}{yes}(?:了|以后|之后|后|的话)*|\b(?:once|when|after)\s+(?:{WHO}{AND})?{WHO}\s+(?:{AGREES_EN}|{LOOKS_EN})"
+    ))
+});
+
+/// Whom the click on the button `answer` waits for, and the order without that.
+fn on_button(answer: &str) -> Option<(Vec<Whose>, String)> {
+    let hit = [&ON_BUTTON, &ON_BUTTON_EN]
+        .into_iter()
+        .find_map(|re| all(re)?.captures(answer))?;
+    let rest = hit.name("rest")?.as_str().to_owned();
+    let names = hit.iter().skip(1).flatten().count() - 1;
+    let whose = [&ON_BUTTON, &ON_BUTTON_EN].map(|re| who_in(re, answer));
+    let whose: Vec<Whose> = whose.into_iter().flatten().collect();
+    // Somebody it cannot tell for a person is no condition that could be kept.
+    (names > 0 && whose.len() == names).then_some((whose, rest))
+}
+
+/// The card `question` and the click `answer` without the somebody that both wait for. Whether that yes has
+/// come is for [`still_waits`] to say, which has the click too.
+pub(super) fn without_the_wait(question: &str, answer: &str) -> Option<(String, String)> {
+    let (whose, rest) = on_button(answer)?;
+    let same = |hit: &regex::Captures<'_>| {
+        let mut names = hit
+            .iter()
+            .skip(1)
+            .flatten()
+            .map(|m| m.as_str().to_lowercase());
+        names.all(|n| whose.iter().any(|w| w.who == n))
+    };
+    let question = all(&IN_QUESTION)?.replace_all(question, |hit: &regex::Captures<'_>| {
+        if same(hit) { " " } else { &hit[0] }.to_owned()
+    });
+    Some((question.into_owned(), rest))
+}
+
 /// Whether all that `words` say is that somebody agreed: that takes no order back.
 pub(super) fn tells_of_a_yes(words: &str) -> bool {
     who_agreed(words).is_some()
@@ -149,6 +199,15 @@ fn came(since: &[&str], w: &Whose, number: &str) -> bool {
         let told = |re| who_in(re, own.trim()).iter().any(|t| t.who == w.who);
         told(&CAME) || w.looks && told(&LOOKED)
     })
+}
+
+/// Whose yes the click on the button `answer` still waits for, by what they wrote `since` the card was asked.
+#[must_use]
+pub fn click_waits(answer: &str, since: &[&str], url: &str) -> Option<String> {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let (whose, _) = on_button(answer)?;
+    let missing = whose.into_iter().find(|w| !came(since, w, number));
+    missing.map(|w| w.who)
 }
 
 /// Whose yes the merge of the PR at `url` still waits for, by `mine`, what the person wrote so far, and the
@@ -287,6 +346,34 @@ mod tests {
             given("#74 等 Judith 同意了再合", &["Judith 同意了"]).as_deref(),
             Some("#74 合")
         );
+    }
+
+    /// Round 29 (12/27): clicked in advance, and lost once the yes had come.
+    #[test]
+    fn a_click_in_advance_waits_for_the_name_on_its_button() {
+        let waits = |button: &str, since: &[&str]| click_waits(button, since, PR);
+        for (button, yes) in [
+            ("Selma 说行后合并 #74 和 #75", "Selma 看完了，没意见"),
+            ("Marco 点头后合并 #74 和 #75", "Marco 那边 OK 了"),
+            ("Judith 放行后合并 #74 和 #75", "Judith 刚回我：可以"),
+            ("Merge #74 and #75 once Judith agrees", "Judith approved it"),
+        ] {
+            assert!(waits(button, &[]).is_some(), "{button}");
+            assert!(waits(button, &["Rosa 同意了"]).is_some(), "{button}");
+            assert_eq!(waits(button, &[yes]), None, "{button}");
+        }
+        let both = "Judith 和 Rosa 都点头后合并 #74";
+        assert_eq!(waits(both, &["Judith 同意了"]).as_deref(), Some("rosa"));
+        assert_eq!(waits(both, &["Judith 同意了", "Rosa 同意了"]), None);
+        for no in [
+            "Judith 刚回我：不可以",
+            "Judith 说不行，得先改",
+            "Judith 看完了，有意见",
+            "Judith 回我说可以吗？",
+            "Judith 看完了，没意见，不过先别合",
+        ] {
+            assert!(waits("Judith 放行后合并 #74", &[no]).is_some(), "{no}");
+        }
     }
 
     #[test]

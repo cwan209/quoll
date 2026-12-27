@@ -14,7 +14,7 @@ use super::{Action, NUMBER, URL, all, is_plain, matches, regex, replaced, urls};
 /// A wait for the checks in a question, however the merge follows.
 static ONCE_PASSED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)的?\s*(?:检查|测试|\bci\b)\s*(?:都|全部?|一)*\s*(?:通过|过|变?绿)了?\s*(?:之后|以后|后|的话|就|再)|",
+        r"(?i)的?\s*(?:检查|测试|\bci\b)\s*(?:都|也|全部?|一)*\s*(?:通过|过|变?绿)了?\s*(?:之后|以后|后|的话|就|再)|",
         r"\b(?:once|when|after|as soon as)\s+(?:(?:the|all|its|their)\s+)*(?:checks|ci|tests)\s+(?:(?:have|has|are|is|all)\s+)*(?:pass(?:es|ed)?|green)\b",
     ))
 });
@@ -130,6 +130,52 @@ mod tests {
             assert!(asks_for_later(late), "{late}");
         }
         assert!(!asks_for_later("检查都过了，bits 的 #1 和 #2 一起合并吗？"));
+    }
+
+    /// Whether the yes has come is looked at beside this (`click_waits`).
+    #[test]
+    fn a_button_that_waits_for_somebody_counts_for_its_prs() {
+        for (asked, answer) in [
+            (
+                "Selma 还没说行。等 Selma 看过说行、检查也通过后，合并 bits 的 #1 和 #2 吗？",
+                "Selma 说行后合并 #1 和 #2",
+            ),
+            (
+                "Marco 还没点头，等 Marco 点头、检查也通过后，合并 #1 和 #2 这两个吗？",
+                "Marco 点头后合并 #1 和 #2",
+            ),
+            (
+                "Judith 还没回话，等 Judith 回话同意、检查也通过后，合并 #1 和 #2 这两个吗？",
+                "Judith 同意后合并 #1 和 #2",
+            ),
+            (
+                "Judith 放行后合并 #1 和 #2 吗？",
+                "Judith 放行后合并 #1 和 #2",
+            ),
+            (
+                "Merge #1 and #2 once Judith agrees?",
+                "Merge #1 and #2 once Judith agrees",
+            ),
+        ] {
+            assert_eq!(given(asked, answer), [1, 2], "{asked}");
+        }
+        // The card waits for somebody else, or for something else too.
+        for (asked, answer) in [
+            (
+                "等 Rosa 点头后，合并 #1 和 #2 吗？",
+                "Judith 点头后合并 #1 和 #2",
+            ),
+            (
+                "Judith 点头、发版之后，合并 #1 和 #2 吗？",
+                "Judith 点头后合并 #1 和 #2",
+            ),
+            (
+                "Judith 点头后，明天合并 #1 和 #2 吗？",
+                "Judith 点头后合并 #1 和 #2",
+            ),
+        ] {
+            assert_eq!(given(asked, answer), Vec::<u32>::new(), "{asked}");
+        }
     }
 
     #[test]
