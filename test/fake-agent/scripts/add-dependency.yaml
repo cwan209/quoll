@@ -1,5 +1,5 @@
 # In a repository whose package is in web/: installs only what is missing, as a worker does. The task
-# "Adds a dependency" also adds web/lib2 to the package.
+# "Adds a dependency" also adds web/lib2 to the package, or a line to requirements.txt where there is one.
 - sh: |
     J="node $FAKE_AGENT_DIR/jget.ts"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -8,7 +8,12 @@
     done
     export GIT_AUTHOR_NAME=fake GIT_AUTHOR_EMAIL=fake@example.com GIT_COMMITTER_NAME=fake GIT_COMMITTER_EMAIL=fake@example.com
     if [ "$(capi task get "$TASK" --json | $J data.task.title)" = "Adds a dependency" ]; then
-      (cd web && npm install --offline ./lib2)
+      if [ -e requirements.txt ]; then
+        echo lib2 >> requirements.txt
+        cp requirements.txt installed.txt
+      else
+        (cd web && npm install --offline ./lib2)
+      fi
     fi
     echo x > "$TASK.txt"
     git add -A

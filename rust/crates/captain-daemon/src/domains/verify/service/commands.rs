@@ -69,7 +69,7 @@ impl Verify {
         if !matches!(split, Ok(true)) {
             return;
         }
-        let Ok(TaskPlace::Git { repo, .. }) = self.worktrees.place(task_id).await else {
+        let Ok(TaskPlace::Git { repo, base_sha, .. }) = self.worktrees.place(task_id).await else {
             return;
         };
         let mut jail = jail.clone();
@@ -79,10 +79,20 @@ impl Verify {
             .iter()
             .map(|s| format!("git submodule update --init -- {}", quoted(Path::new(s))))
             .collect();
-        todo.extend(self.worktrees.stale_installs(cwd, Path::new(&repo)).await);
+        let installs = self
+            .worktrees
+            .stale_installs(cwd, Path::new(&repo), &base_sha)
+            .await;
+        let last = installs.last().cloned();
+        todo.extend(installs);
+        let mut all_ran = true;
         for install in todo {
             let run = shell_command(&install, cwd, self.timeout, &jail);
             let done = self.worktrees.install_alone(run).await;
+            all_ran &= done.ok;
+            if all_ran && last.as_ref() == Some(&install) {
+                self.worktrees.set_up_again(cwd).await;
+            }
             let text = if done.ok {
                 format!("The subtasks changed the dependencies: ran `{install}` before the check.")
             } else {
