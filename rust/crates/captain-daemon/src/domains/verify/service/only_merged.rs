@@ -141,7 +141,7 @@ impl Verify {
         };
         if !self
             .worktrees
-            .dirty_files(Path::new(path))
+            .left_uncommitted(Path::new(path))
             .await?
             .is_empty()
         {
