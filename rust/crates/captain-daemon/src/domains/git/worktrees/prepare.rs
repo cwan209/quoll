@@ -35,6 +35,8 @@ pub type SetupOf = Arc<dyn Fn(&Path) -> SetupPlan + Send + Sync>;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 const TAIL: usize = 1500;
+/// How long what a command left running may keep its output open.
+const LINGER: Duration = Duration::from_secs(2);
 
 /// Files and directories whose content decides what an install runs or fetches.
 const STEERING: [&str; 14] = [
@@ -137,6 +139,7 @@ impl Worktrees {
         if let Some(n) = self.install(path, repo, base_sha, &plan).await {
             notes.push(n);
         }
+        self.setup_done(path);
         if notes.is_empty() {
             return;
         }
@@ -206,7 +209,8 @@ impl Worktrees {
         let mut done = Vec::new();
         for c in commands {
             let started = Instant::now();
-            let out = proc::run(Spec {
+            let (tell, pid) = tokio::sync::watch::channel(0);
+            let run = proc::run(Spec {
                 program: "sh",
                 args: vec!["-c".into(), format!("exec 2>&1; {c}")],
                 cwd: Some(path),
@@ -214,9 +218,12 @@ impl Worktrees {
                 stdin: None,
                 timeout: TIMEOUT,
                 tail: TAIL,
+                // A server among them (`redis-server &`) kept the task from starting for all of it.
+                linger: Some(LINGER),
+                pid: Some(&tell),
                 ..Spec::default()
-            })
-            .await;
+            });
+            let out = self.noted(path, pid, run).await;
             if out.code != 0 || out.timed_out {
                 let why = if out.timed_out {
                     "timed out".to_owned()
@@ -229,7 +236,12 @@ impl Worktrees {
                     out.stderr.trim()
                 ));
             }
-            done.push(format!("`{c}` ({} s)", started.elapsed().as_secs()));
+            let left = if out.left_running {
+                "; it left something running, which was stopped: a server that shall stay needs its output sent elsewhere, `>/dev/null 2>&1 &`"
+            } else {
+                ""
+            };
+            done.push(format!("`{c}` ({} s{left})", started.elapsed().as_secs()));
         }
         Some(format!("ran {}.", done.join(", ")))
     }

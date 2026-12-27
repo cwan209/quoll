@@ -277,6 +277,31 @@ pub fn signal_group(pgid: i32, sig: Signal) {
     }
 }
 
+/// How long a command an earlier daemon left running may take to end once asked.
+const END_WAIT: Duration = Duration::from_secs(3);
+
+/// The process `pid` as listed now.
+pub async fn listed(pid: i32) -> Option<ProcRef> {
+    let rows = tokio::task::spawn_blocking(list_processes).await;
+    let rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+    rows.iter().find(|r| r.pid == pid).map(ProcRow::as_ref)
+}
+
+/// Ends `left` and what it started, if it is still that process. Whether it was.
+pub async fn end_left(left: &ProcRef) -> bool {
+    let rows = tokio::task::spawn_blocking(list_processes).await;
+    let rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+    if !rows.iter().any(|r| left.is_still(&r.as_ref())) {
+        return false;
+    }
+    let tree: Vec<ProcRef> = collect_tree(&rows, left.pid, left.pid)
+        .iter()
+        .map(ProcRow::as_ref)
+        .collect();
+    kill_recorded(&tree, END_WAIT, list_processes).await;
+    true
+}
+
 /// Kill recorded processes that are still the same processes (pid and start time match):
 /// SIGTERM, wait up to `grace` for them to go, then SIGKILL whatever is left. Returns the pids that
 /// were still alive.

@@ -207,6 +207,8 @@ pub async fn heard_command(
         timeout,
         tail: OUTPUT_TAIL,
         linger: Some(LINGER),
+        // A server left behind keeps the port, and the next check then tests this code again.
+        alone: true,
         said,
         pid,
         ..Spec::default()
