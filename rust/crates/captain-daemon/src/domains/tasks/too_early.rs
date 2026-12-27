@@ -69,7 +69,7 @@ impl Tasks {
         if !gone {
             return Ok(());
         }
-        for id in before.difference(&waiting).cloned() {
+        for id in before.into_iter().filter(|id| !waiting.contains(id)) {
             let me = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(e) = me.tell_nothing_more_comes(&id).await {
