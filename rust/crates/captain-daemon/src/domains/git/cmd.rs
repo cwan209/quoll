@@ -85,7 +85,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(1800);
 /// How long an interrupted git gets to drop its lock and what it half made.
 const GRACE: Duration = Duration::from_secs(20);
 /// The commands that write files or the index.
-const WRITERS: [&str; 10] = [
+const WRITERS: [&str; 11] = [
     "add",
     "checkout",
     "checkout-index",
@@ -94,6 +94,7 @@ const WRITERS: [&str; 10] = [
     "read-tree",
     "reset",
     "restore",
+    "submodule",
     "switch",
     "worktree",
 ];
@@ -509,6 +510,10 @@ mod tests {
         );
         assert_eq!(
             of(&["--literal-pathspecs", "add", "-u"], false),
+            WRITE_TIMEOUT
+        );
+        assert_eq!(
+            of(&["-c", "a=b", "submodule", "update"], false),
             WRITE_TIMEOUT
         );
         assert_eq!(of(&["push", "origin", "x"], true), NETWORK_TIMEOUT);
