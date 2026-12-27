@@ -70,8 +70,22 @@ const UNSEEN: [&str; 11] = [
 /// the person got a card about it (real Claude, 12/27).
 fn about_a_page(text: &str) -> bool {
     let outside = text.lines().flat_map(|l| l.split('`').step_by(2));
-    let text = outside.collect::<Vec<_>>().join(" ").to_lowercase();
+    let mut text = outside.collect::<Vec<_>>().join(" ").to_lowercase();
+    // A script's name without backticks is none either: "desk/commands/website.py".
+    let names: Vec<String> = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || "._-/".contains(c)))
+        .map(|w| w.trim_end_matches('.').to_owned())
+        .filter(|w| is_script(w))
+        .collect();
+    for name in names {
+        text = text.replace(&name, " ");
+    }
     PAGE.iter().any(|w| text.contains(w))
+}
+
+fn is_script(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, e)| SCRIPTS.contains(&e))
 }
 
 fn about_using_it(text: &str) -> bool {

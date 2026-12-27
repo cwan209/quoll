@@ -527,7 +527,7 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     w.github?.set([{ repo: 'acme/app', number: 54, title: 'Later' }]);
     const later = 'https://github.com/acme/app/pull/54';
     const refused = await order(w, `merge ${later} --words '都合了吧'`);
-    expect(refused).toContain('not clear which PRs');
+    expect(refused).toContain('no task of yours made it');
     expect(refused).toContain('is a draft is none');
 
     w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', draft: true }]);

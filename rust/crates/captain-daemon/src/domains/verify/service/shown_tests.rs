@@ -224,7 +224,11 @@ fn a_command_with_such_a_word_is_no_page() {
     assert!(!about_a_page(
         "1. `python3 -m desk website tools.json` writes valid UTF-8 JSON\n2. `make test` passes"
     ));
+    assert!(!about_a_page(
+        "命令写在 desk/commands/website.py，输出有效 JSON"
+    ));
     assert!(about_a_page("The website shows what `desk website` wrote"));
+    assert!(about_a_page("网页由 build.py 生成，浏览器里能打开"));
     assert!(about_a_page("`/tools` 页面能按类别翻"));
     assert!(about_a_page("a stray ` here\nthe home page links to it"));
 }
