@@ -66,8 +66,11 @@ const UNSEEN: [&str; 11] = [
     "未实际",
 ];
 
+/// Not a word of a command or a file: "`python3 -m desk website tools.json` writes JSON" opened no page, and
+/// the person got a card about it (real Claude, 12/27).
 fn about_a_page(text: &str) -> bool {
-    let text = text.to_lowercase();
+    let outside = text.lines().flat_map(|l| l.split('`').step_by(2));
+    let text = outside.collect::<Vec<_>>().join(" ").to_lowercase();
     PAGE.iter().any(|w| text.contains(w))
 }
 
