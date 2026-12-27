@@ -23,6 +23,10 @@ function commitWeb(w: World): void {
   for (const name of ['lib', 'lib2']) packageJson(join(web, name), { name, version: '1.0.0' });
   execFileSync('npm', ['install', '--offline', '--package-lock-only'], { cwd: web });
   writeFileSync(join(w.repo, '.gitignore'), 'node_modules\n');
+  commitAll(w);
+}
+
+function commitAll(w: World): void {
   const me = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
   const git = (...args: string[]) => execFileSync('git', ['-C', w.repo, ...me, ...args]);
   git('add', '-A');
@@ -64,6 +68,32 @@ describe.skipIf(!realDaemonAvailable())('a package in a folder', { timeout: 120_
     expect(await notes(w, root)).toContainEqual(
       `note: The subtasks changed the dependencies: ran ${INSTALL} before the check.`,
     );
+    expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
+  });
+
+  test("the person's own setup runs again once a subtask changed what it installs", async () => {
+    const w = await world({
+      agents: { worker: 'add-dependency', verifier: 'verify-pass', leader: 'idle' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1', CAPTAIN_SCHEDULER: '1' },
+    });
+    writeFileSync(join(w.repo, 'requirements.txt'), 'lib\n');
+    writeFileSync(join(w.repo, '.gitignore'), 'installed.txt\n');
+    commitAll(w);
+    const install = 'cp requirements.txt installed.txt';
+    const config = {
+      setup: { repos: { [w.repo]: [install] } },
+      verify: { commands: ['cmp requirements.txt installed.txt'] },
+    };
+    writeFileSync(join(w.home, 'config.json'), JSON.stringify(config));
+    const root = await draft(w, 'Tree');
+    await draft(w, 'Adds a dependency', '--parent', root);
+    const other = await draft(w, 'Other', '--parent', root);
+    await w.capJson`plan approve ${root} --expect-version 0`;
+    await until('the tree is done', async () => (await node(w, root)).intent === 'done');
+
+    const again = `note: The subtasks changed the dependencies: ran \`${install}\` before the check.`;
+    expect(await notes(w, root)).toContain(again);
+    expect(await notes(w, other)).not.toContain(again);
     expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
   });
 });
