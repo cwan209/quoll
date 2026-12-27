@@ -74,7 +74,7 @@ pub(super) enum Word {
 /// What they say about the PR at `url` in `message`, or None.
 pub(super) fn word(message: &str, said: &Said<'_>, url: &str) -> Option<Word> {
     let number = url.rsplit('/').next().unwrap_or_default();
-    let this = BTreeSet::from([url.to_owned()]);
+    let open = &said.open | &BTreeSet::from([url.to_owned()]);
     let mut own = own_lines(message);
     // "#41 Fix the header" is what the PR is called.
     for title in said.titles.values().flat_map(|t| t.lines()) {
@@ -82,7 +82,7 @@ pub(super) fn word(message: &str, said: &Said<'_>, url: &str) -> Option<Word> {
             own = own.replace(title.trim(), " ");
         }
     }
-    let own = in_full(&numbered(&own, said), &this);
+    let own = in_full(&numbered(&own, said), &open);
     let mut found = None;
     for sentence in own.split(['.', '。', ';', '；', '!', '！', '\n']) {
         // "#41 可以，按钮还要改" goes on about #41.
