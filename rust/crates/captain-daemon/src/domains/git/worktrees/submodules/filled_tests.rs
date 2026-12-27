@@ -98,3 +98,41 @@ async fn merged_work_that_moves_one_makes_it_stale() {
     commit_file(&p.join("lib"), "own.txt", "o");
     assert!(stale().await.is_empty());
 }
+
+/// Killed in the middle, at each step: the next daemon sets the worktree up again.
+#[tokio::test]
+async fn one_that_was_cut_off_is_made_again() {
+    let s = subs();
+    let (_, w) = start(&s).await;
+    let p = Path::new(&w.path);
+    let lib = p.join("lib");
+    let git_dir = sh_git(&lib, &["rev-parse", "--absolute-git-dir"]);
+    let git_dir = Path::new(git_dir.trim());
+    let copy = sh_git(&s.ws.join("lib"), &["rev-parse", "--absolute-git-dir"]);
+    let from_copy = || sh_git(&lib, &["remote", "set-url", "origin", copy.trim()]);
+    let whole = async |step: &str| {
+        s.f.wt.fill_submodules(p, &s.ws).await;
+        assert_eq!(sh_git(p, &["status", "--porcelain"]), "", "{step}");
+        assert!(lib.join("deep/deep.txt").exists(), "{step}");
+        let url = sh_git(&lib, &["remote", "get-url", "origin"]);
+        assert_eq!(url.trim(), s.hub.to_str().unwrap(), "{step}");
+    };
+    // The files are there, and not all of them.
+    from_copy();
+    std::fs::remove_file(lib.join("README.md")).unwrap();
+    std::fs::write(git_dir.join("index.lock"), "").unwrap();
+    whole("checkout").await;
+    // A repository that is hardly begun, and an empty folder.
+    std::fs::remove_dir_all(&lib).unwrap();
+    std::fs::create_dir(&lib).unwrap();
+    std::fs::remove_file(git_dir.join("HEAD")).unwrap();
+    whole("clone").await;
+    // The outer one is done, the inner one not.
+    std::fs::remove_dir_all(lib.join("deep")).unwrap();
+    std::fs::create_dir(lib.join("deep")).unwrap();
+    whole("nested").await;
+    // One that is done is left alone.
+    commit_file(&lib, "work.txt", "w");
+    s.f.wt.fill_submodules(p, &s.ws).await;
+    assert!(lib.join("work.txt").exists());
+}

@@ -2,12 +2,12 @@
 //! one failed in every tree (exploratory test 12/27). Those the person has checked out are filled
 //! from the person's own copy: no network, no login, and most of the files on disk only once.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use captain_protocol::CaptainError;
 
-use super::super::Worktrees;
-use super::{MAX_DEPTH, links};
+use super::super::{Worktrees, internal};
+use super::{MAX_DEPTH, is_dir, links};
 use crate::domains::git::cmd::git_ok;
 
 /// A clone of a file path, which git refuses for submodules unless told.
@@ -31,7 +31,13 @@ impl Worktrees {
             for (sub, sha) in links(&staged) {
                 let name = at.join(&sub);
                 // One the person does not use, or the branch has at another place.
-                if !theirs.join(&sub).join(".git").exists() || !is_empty(&own.join(&sub)) {
+                if !theirs.join(&sub).join(".git").exists() {
+                    continue;
+                }
+                if self.is_filled(&own, &theirs, &sub).await {
+                    if depth < MAX_DEPTH {
+                        todo.push((name, depth + 1));
+                    }
                     continue;
                 }
                 match self.fill(&own, &theirs, &sub, &sha).await {
@@ -78,6 +84,7 @@ impl Worktrees {
             .sub_git(&from, &["remote", "get-url", "origin"])
             .await?;
         let name = self.name_of(own, sub).await?;
+        self.clear_cut(own, sub, &name).await?;
         let as_url = format!("submodule.{name}.url={copy}");
         let mut args = LOCAL.to_vec();
         args.extend(["-c", &as_url, "submodule", "--quiet", "update"]);
@@ -85,8 +92,6 @@ impl Worktrees {
         self.sub_git(own, &args).await?;
         // As a clone of the real one: the person's local branches there are not published, and
         // would count as work of this task.
-        self.sub_git(&to, &["remote", "set-url", "origin", &url])
-            .await?;
         let mut args = LOCAL.to_vec();
         args.extend(["fetch", "--quiet", "--prune", "--no-tags", &copy, REMOTES]);
         self.sub_git(&to, &args).await?;
@@ -94,7 +99,42 @@ impl Worktrees {
         for head in self.sub_git(&to, &heads).await?.lines() {
             self.sub_git(&to, &["update-ref", "-d", head]).await?;
         }
-        Ok(())
+        // Last: with the person's copy as its origin it is not done ([`Self::is_filled`]).
+        self.sub_git(&to, &["remote", "set-url", "origin", &url])
+            .await
+            .map(drop)
+    }
+
+    /// Whether nothing is to be done for `sub`. One whose making was cut off, by a killed daemon,
+    /// has its origin in the person's copy still, or has no repository at all.
+    async fn is_filled(&self, own: &Path, theirs: &Path, sub: &str) -> bool {
+        let to = own.join(sub);
+        if is_empty(&to) || !to.join(".git").exists() {
+            return false;
+        }
+        let git_dir = ["rev-parse", "--absolute-git-dir"];
+        let copy = self.sub_git(&theirs.join(sub), &git_dir).await;
+        let from = self
+            .sub_git(&to, &["config", "--local", "--get", "remote.origin.url"])
+            .await;
+        !matches!((copy, from), (Ok(c), Ok(f)) if c == f)
+    }
+
+    /// Takes away what a cut off making left of `sub`, its repository too: git would go on from it.
+    /// No agent was in the worktree yet.
+    async fn clear_cut(&self, own: &Path, sub: &str, name: &str) -> Result<(), CaptainError> {
+        let git_dir = self
+            .sub_git(own, &["rev-parse", "--absolute-git-dir"])
+            .await?;
+        let failed = |e: std::io::Error| internal(format!("clear {sub}: {e}"));
+        let made = Path::new(&git_dir).join("modules").join(name);
+        let to = own.join(sub);
+        for dir in [&made, &to] {
+            if is_dir(dir) {
+                std::fs::remove_dir_all(dir).map_err(failed)?;
+            }
+        }
+        std::fs::create_dir_all(&to).map_err(failed)
     }
 
     async fn name_of(&self, dir: &Path, sub: &str) -> Result<String, CaptainError> {
@@ -106,11 +146,15 @@ impl Worktrees {
             let key = key.strip_prefix("submodule.")?.strip_suffix(".path")?;
             (path == sub).then(|| key.to_owned())
         };
-        // A `=` would end the name on git's command line.
+        // A `=` would end the name on git's command line, and it names a folder to clear.
+        let plain = |n: &String| {
+            let mut parts = Path::new(n).components();
+            !n.contains('=') && parts.all(|c| matches!(c, Component::Normal(_)))
+        };
         out.split('\0')
             .find_map(of)
-            .filter(|n| !n.contains('='))
-            .ok_or_else(|| super::super::internal(format!("{sub} has no name in .gitmodules")))
+            .filter(plain)
+            .ok_or_else(|| internal(format!("{sub} has no name in .gitmodules")))
     }
 
     /// Git in the worktree itself, or in a submodule: there it finds the repository by itself, which
