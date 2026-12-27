@@ -59,13 +59,15 @@ pub fn is_plain_hold(text: &str, url: &str) -> bool {
 #[must_use]
 pub fn names(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
-    // "31 到 34" has no `#`.
-    let sharp = replaced(&TWO, text, "#$1$2#$3");
+    // "31 到 34" has no `#`, and "56 起到 58" is one as well (real Claude, 12/27).
+    let sharp = replaced(&TWO, text, "#$1 到 #$2");
     urls(text).contains(url) || prs_by_number(&in_full(&sharp, known)).contains(number)
 }
 
 static TWO: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    regex(r"(?i)#?\b(\d{1,7})(\s*(?:到|至|[-–—~～]|\b(?:to|through)\b)\s*)#?(\d{1,7})\b")
+    regex(
+        r"(?i)#?\b(\d{1,7})\s*[号起]{0,2}\s*(?:到|至|[-–—~～]|\b(?:to|through)\b)\s*#?(\d{1,7})\b",
+    )
 });
 
 #[cfg(test)]
@@ -114,6 +116,7 @@ mod tests {
         let has =
             |t: &str, n: u8| names(t, &format!("https://github.com/acme/app/pull/{n}"), &known);
         assert!(has("31 到 34 那几个文档的 PR 也合了", 32));
+        assert!(has("31 起到 34 的那些说明，一口气弄进去", 32));
         assert!(has("#31、#32 都进吧", 32));
         assert!(!has("31 到 34 都进", 35));
         assert!(!has("都进吧", 32));

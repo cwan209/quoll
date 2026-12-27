@@ -32,12 +32,13 @@ function model(): string {
   return file;
 }
 
-function reads(say: Record<number, string>, quote: string): void {
+function reads(say: Record<number, string>, quote: string, came = ''): void {
   const prs = Object.entries(say).map(([n, s]) => ({
     pr: `acme/app#${n}`,
     why: 'w',
     say: s,
     quote,
+    came,
   }));
   writeFileSync(answer, JSON.stringify({ is_error: false, result: JSON.stringify({ prs }) }));
 }
@@ -61,15 +62,17 @@ async function say(w: World, text: string): Promise<void> {
 }
 
 /** Quoll itself runs it: a loop it started before, as "RUN …" would be a newer message. */
-async function merge(w: World, n: number, words: string): Promise<string> {
+async function run(w: World, command: string): Promise<string> {
   const [script, out] = [join(w.home, 'order.sh'), join(w.home, 'order.out')];
   rmSync(out, { force: true });
-  const command = `capi captain pr merge ${url(n)} --words '${words}'`;
   writeFileSync(`${script}.tmp`, `${command} >${out}.tmp 2>&1; mv ${out}.tmp ${out}\n`);
   renameSync(`${script}.tmp`, script);
   await until('the order', () => existsSync(out));
   return readFileSync(out, 'utf8');
 }
+
+const merge = (w: World, n: number, words: string) =>
+  run(w, `capi captain pr merge ${url(n)} --words '${words}'`);
 
 async function start(): Promise<World> {
   rmSync(asked, { force: true });
@@ -139,4 +142,27 @@ test('what waits for the checks waits, and words the patterns know ask no model'
   const before = questions().length;
   expect(await merge(w, 42, '把 #42 合并了吧')).toContain('已合并');
   expect(questions()).toHaveLength(before);
+});
+
+// Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
+test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
+  const w = await start();
+  w.github?.set([
+    { repo: 'acme/app', number: 43, title: 'Fonts', author: 'mara' },
+    { repo: 'acme/door', number: 14, title: 'Reader' },
+  ]);
+  await w.capJson`source poll gh-mine`;
+  await say(w, '#43 等 Wim 看过再合');
+  const yes = 'Wim 看过后，合并 #43';
+  const card = `ask create '${yes} 吗？ ${url(43)}' --route-to user --options '${yes}' --options 先不合并`;
+  const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
+  await w.capJson`ask answer ${id} --text ${yes}`;
+  const words = 'Wim 那边过了，送进去，打扫那句以后再说';
+  await say(w, words);
+  reads({ 43: 'merge' }, words);
+  expect(await merge(w, 43, words)).toContain('Not done');
+  await say(w, '好了，送进去');
+  reads({ 43: 'merge' }, words, 'Wim 那边过了');
+  expect(await merge(w, 43, words)).toContain('已合并');
+  expect(questions()).toHaveLength(2);
 });
