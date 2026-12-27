@@ -9,6 +9,7 @@ use captain_core::{Run, RunRole};
 use captain_protocol::CaptainError;
 
 use super::super::in_flight::Saved;
+use super::breaks::Briefs;
 use super::died::{Died, Kept};
 use super::{Flight, Panel, State, Verify, verifier_policy};
 use crate::domain::BoxFuture;
@@ -19,7 +20,7 @@ impl Panel {
     fn new(
         id: u64,
         models: Vec<String>,
-        brief: String,
+        brief: Briefs,
         before: String,
         seq: i64,
         kept: Kept,
@@ -31,6 +32,8 @@ impl Panel {
             silent: HashSet::new(),
             models,
             brief,
+            breaker: None,
+            first: None,
             before,
             retried: kept.retried,
             asked: kept.asked,
@@ -54,7 +57,7 @@ impl Verify {
         self: &Arc<Self>,
         task_id: &str,
         models: Vec<String>,
-        brief: String,
+        brief: Briefs,
         kept: Kept,
         judge: Option<Run>,
     ) -> BoxFuture<'static, Result<Vec<String>, CaptainError>> {
@@ -89,6 +92,7 @@ impl Verify {
                     by: None,
                     worded: Some(kept.worded),
                     asked: true,
+                    halves: brief.breaks.is_some(),
                 },
             );
             me.lock().in_flight.insert(
@@ -106,11 +110,14 @@ impl Verify {
             let silent = judge.clone().filter(|r| r.role == RunRole::Verifier);
             let judge = judge.filter(|r| r.role != RunRole::Verifier);
             let mut started = Vec::new();
-            started.extend(me.seat_leader(&task_id, id, judge, &brief).await?);
-            let panel_models: &[String] = if started.is_empty() { &models } else { &[] };
-            for m in panel_models {
-                let mut req =
-                    StartRunRequest::new(&task_id, RunRole::Verifier, brief.clone(), m.clone());
+            started.extend(me.seat_leader(&task_id, id, judge, &brief.judge).await?);
+            let seats = if started.is_empty() {
+                brief.seats(&models)
+            } else {
+                Vec::new()
+            };
+            for (m, text, breaks) in seats {
+                let mut req = StartRunRequest::new(&task_id, RunRole::Verifier, text, m.clone());
                 req.policy = Some(verifier_policy());
                 req.effort.clone_from(&effort);
                 match me.start_or_ask(silent.as_ref(), req).await {
@@ -118,10 +125,7 @@ impl Verify {
                         started.push(run.id.clone());
                         // Before it is saved: that waits for the disk, and until it has its seat
                         // the verifier's verdict is refused.
-                        let seated = me
-                            .panel_mut(&mut me.lock(), &task_id, id)
-                            .map(|p| p.runs.push(run.id.clone()))
-                            .is_some();
+                        let seated = me.seat(&task_id, id, &run.id, breaks);
                         me.saved.add_run(&task_id, id, &run.id);
                         if !seated {
                             // The check was dropped while this one started: nobody else stops it.
@@ -148,6 +152,9 @@ impl Verify {
                     // Verifiers already started still count; the panel is just smaller.
                     Err(err) => {
                         tracing::warn!(task = task_id, model = m, error = %err, "a cross-verifier failed to start");
+                        if breaks {
+                            me.one_half(&task_id, id)?;
+                        }
                     }
                 }
             }
@@ -155,22 +162,32 @@ impl Verify {
             // One started after the text changed was not stopped with the others.
             me.stop_reworded(&task_id)?;
             // Verifiers that answered while the rest were starting are judged now.
-            let last = {
-                let mut st = me.lock();
-                me.panel_mut(&mut st, &task_id, id).and_then(|p| {
-                    p.starting = false;
-                    if p.answered() {
-                        p.runs.last().cloned()
-                    } else {
-                        None
-                    }
-                })
-            };
-            if let Some(last) = last {
+            if let Some(last) = me.all_started(&task_id, id) {
                 me.settle(&task_id, id, &last);
             }
             Ok(started)
         })
+    }
+
+    /// False when the check was dropped meanwhile.
+    fn seat(&self, task_id: &str, id: u64, run_id: &str, breaks: bool) -> bool {
+        let mut st = self.lock();
+        let Some(p) = self.panel_mut(&mut st, task_id, id) else {
+            return false;
+        };
+        p.runs.push(run_id.to_owned());
+        if breaks {
+            p.breaker = Some(run_id.to_owned());
+        }
+        true
+    }
+
+    /// The last verifier, when all have answered already.
+    fn all_started(&self, task_id: &str, id: u64) -> Option<String> {
+        let mut st = self.lock();
+        let p = self.panel_mut(&mut st, task_id, id)?;
+        p.starting = false;
+        p.answered().then(|| p.runs.last().cloned()).flatten()
     }
 
     /// A parent is verified once its last subtask is done, while that subtask's merge into the

@@ -1,5 +1,6 @@
 //! verdict.record.
 
+use super::breaks::Heard;
 use super::{Flight, RecordParams, Verify, findings, person};
 use captain_core::domains::verdicts::RecordVerdictParams;
 use captain_core::{RunRole, Verdict, VerdictStage};
@@ -80,21 +81,47 @@ impl Verify {
         let (task, notes) = self
             .store
             .query(|c| Ok((c.task_get(&task_id)?.task.task, person::notes(c, &task_id)?)))?;
+        if self.only_breaks(&task_id, &run.id) {
+            self.accounts_for_what_can_go_wrong(&task, &run, p)?;
+            return self.heard(task_id, run.id, p);
+        }
         findings::check_total(&task.acceptance, !notes.person.is_empty(), p.total)?;
         self.accounts_for_lessons(&task, p)?;
         self.accounts_for_decisions(&task, p)?;
         self.accounts_for_what_runs(&task, &run, p, &notes.person)?;
         self.accounts_for_what_is_cut_off(&run, p)?;
         self.accounts_for_what_can_go_wrong(&task, &run, p)?;
+        self.heard(task_id, run.id, p)
+    }
+
+    fn heard(
+        &self,
+        task_id: String,
+        run_id: String,
+        p: &RecordParams,
+    ) -> Result<Verdict, CaptainError> {
+        let p = match self.hear(&task_id, &run_id, p.clone()) {
+            Heard::Whole(p) => p,
+            Heard::Kept(v) => return Ok(v),
+        };
+        self.write(task_id, run_id, p)
+    }
+
+    pub(super) fn write(
+        &self,
+        task_id: String,
+        run_id: String,
+        p: RecordParams,
+    ) -> Result<Verdict, CaptainError> {
         self.record(&RecordVerdictParams {
             run_id: self.worker_of(&task_id)?.map(|w| w.id),
             task_id,
-            verifier_run_id: Some(run.id),
+            verifier_run_id: Some(run_id),
             stage: VerdictStage::Verifier,
             result: p.result,
             passed: p.passed,
             total: p.total,
-            summary: p.summary.clone(),
+            summary: p.summary,
         })
     }
 
