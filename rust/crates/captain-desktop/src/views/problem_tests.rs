@@ -1,6 +1,6 @@
 use captain_protocol::{CaptainError, ErrorCode};
 
-use super::{in_text, known, reason, was_offline};
+use super::{in_text, known, reason, sentence, was_offline};
 use crate::ui::language::set_for_this_thread;
 
 fn has_han(s: &str) -> bool {
@@ -254,4 +254,13 @@ fn a_stacked_pr_names_the_one_to_merge_first() {
     let e = CaptainError::new(ErrorCode::Conflict, "a builds on b")
         .with_data(serde_json::json!({"mergeFirst": "https://github.com/acme/app/pull/7"}));
     assert!(known(&e).unwrap().ends_with("先合并 #7"));
+}
+
+#[test]
+fn a_reason_that_stands_alone_starts_like_a_sentence() {
+    let say = |m: &str| sentence(&CaptainError::new(ErrorCode::Validation, m));
+    assert_eq!(say("the odd thing"), "The odd thing");
+    assert_eq!(say("odd.json is empty"), "odd.json is empty");
+    assert_eq!(say("/w/odd is new"), "/w/odd is new");
+    assert_eq!(say(""), "");
 }

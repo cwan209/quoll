@@ -55,6 +55,8 @@ pub struct Pending {
 #[derive(Debug, Default)]
 pub struct Page {
     pub items: Vec<Conn>,
+    /// The daemon has answered: until then nobody knows whether there are any.
+    pub listed: bool,
     /// By name, so a reload that reorders the list keeps the selection.
     pub selected: Option<String>,
     pub pending: Option<Pending>,
@@ -86,6 +88,7 @@ impl Page {
 
     /// A fresh list. A pending sign-in that is now connected is said once and dropped.
     pub fn set(&mut self, items: Vec<Conn>) {
+        self.listed = true;
         if let Some(p) = &self.pending
             && items.iter().any(|c| {
                 c.name == p.name

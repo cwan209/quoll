@@ -70,6 +70,11 @@ impl WikiView {
             return error.unwrap_or_else(|| {
                 let hint = if self.slug.is_some() || !self.listed {
                     t!("读取中…", "Loading…")
+                } else if self.items.is_empty() && self.query.trim().is_empty() {
+                    t!(
+                        "你对 agent 提问的回答会记在这里，agent 写的知识页也在这里。",
+                        "Your answers to agents' questions are kept here, and the pages agents write."
+                    )
                 } else {
                     t!("在左边选一页", "Pick a page on the left")
                 };

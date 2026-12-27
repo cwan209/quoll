@@ -523,11 +523,18 @@ impl Render for ConnectorsPage {
         self.clear_added(window, cx);
         let items = self.page.items.clone();
         let mut list = v_flex().id("connector-list").w_full();
-        if items.is_empty() {
-            list = list.child(div().p_3().text_color(Tone::Muted.hsla(cx)).child(t!(
-                "还没有连接器。在下面添加一个 MCP 服务器（如 Jira、Slack）。",
-                "No connectors yet. Add an MCP server (such as Jira or Slack) below."
-            )));
+        if items.is_empty() && self.page.listed {
+            list = list.child(
+                div()
+                    .id("no-connectors")
+                    .test_support()
+                    .p_3()
+                    .text_color(Tone::Muted.hsla(cx))
+                    .child(t!(
+                        "还没有连接器。在下面添加一个 MCP 服务器（如 Jira、Slack）。",
+                        "No connectors yet. Add an MCP server (such as Jira or Slack) below."
+                    )),
+            );
         }
         for c in &items {
             list = list.child(self.row(c, cx));
