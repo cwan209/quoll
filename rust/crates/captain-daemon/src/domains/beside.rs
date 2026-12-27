@@ -1,15 +1,16 @@
-//! Checks of several tasks run at once, on one machine. A suite that starts a server on a fixed port
-//! (or uses one database) then fails for all but the first, and good work went back to its worker
-//! (exploratory test, 12/27). They are not queued, which would hold up every task for the few that
-//! collide: a command that failed beside another one has to fail alone too.
+//! Several tasks run the person's checks at once, and install at once, on one machine. A suite that
+//! starts a server on a fixed port (or uses one database) then fails for all but the first, and good
+//! work went back to its worker (exploratory test, 12/27). They are not queued, which would hold up
+//! every task for the few that collide: a command that failed beside another one has to fail alone too.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::RwLock;
 
+/// Commands of one kind.
 #[derive(Debug, Default)]
-pub(super) struct Beside {
+pub struct Beside {
     /// Shared by the commands that run beside each other, held alone by one that is run again.
     turn: RwLock<()>,
     now: AtomicU64,
@@ -26,8 +27,21 @@ impl Drop for Counted<'_> {
 }
 
 impl Beside {
+    /// What comes of `run`, once more alone when it failed (`ok`) beside another one.
+    pub async fn or_alone<T, F>(&self, run: impl Fn() -> F, ok: impl Fn(&T) -> bool) -> T
+    where
+        F: Future<Output = T>,
+    {
+        let (out, met) = self.with_others(run()).await;
+        if ok(&out) || !met {
+            return out;
+        }
+        tracing::info!("a command failed beside another one: once more, alone");
+        self.alone(run()).await
+    }
+
     /// What came of `command`, and whether another one ran during any of it.
-    pub(super) async fn with_others<T>(&self, command: impl Future<Output = T>) -> (T, bool) {
+    async fn with_others<T>(&self, command: impl Future<Output = T>) -> (T, bool) {
         let _turn = self.turn.read().await;
         let others = self.now.fetch_add(1, Ordering::SeqCst);
         let _counted = Counted(&self.now);
@@ -38,7 +52,7 @@ impl Beside {
     }
 
     /// Once those under way have ended; others wait for it.
-    pub(super) async fn alone<T>(&self, command: impl Future<Output = T>) -> T {
+    pub async fn alone<T>(&self, command: impl Future<Output = T>) -> T {
         let _turn = self.turn.write().await;
         command.await
     }

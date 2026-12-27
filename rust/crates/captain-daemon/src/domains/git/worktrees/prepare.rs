@@ -20,7 +20,7 @@ use captain_core::domains::tasks::LogParams;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
-use crate::domains::proc::{self, Spec};
+use crate::domains::proc::{self, Output, Spec};
 
 /// What config.json says about preparing worktrees, read at each new worktree.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,6 +35,7 @@ pub type SetupOf = Arc<dyn Fn(&Path) -> SetupPlan + Send + Sync>;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
 const TAIL: usize = 1500;
+const YARN_1: &str = "yarn install --frozen-lockfile";
 /// How long what a command left running may keep its output open.
 const LINGER: Duration = Duration::from_secs(2);
 
@@ -206,24 +207,19 @@ impl Worktrees {
             }
             vec![cmd.join(" ")]
         };
+        // Yarn 1 breaks when another one fills the same cache: of three at once, all failed.
+        let alone = plan.commands.is_none() && commands.iter().any(|c| c.starts_with(YARN_1));
         let mut done = Vec::new();
         for c in commands {
             let started = Instant::now();
-            let (tell, pid) = tokio::sync::watch::channel(0);
-            let run = proc::run(Spec {
-                program: "sh",
-                args: vec!["-c".into(), format!("exec 2>&1; {c}")],
-                cwd: Some(path),
-                env: env(),
-                stdin: None,
-                timeout: TIMEOUT,
-                tail: TAIL,
-                // A server among them (`redis-server &`) kept the task from starting for all of it.
-                linger: Some(LINGER),
-                pid: Some(&tell),
-                ..Spec::default()
-            });
-            let out = self.noted(path, pid, run).await;
+            let run = || self.set_up(path, &c);
+            // Nobody waits ten minutes twice.
+            let ok = |o: &Output| o.code == 0 || o.timed_out;
+            let out = if alone {
+                self.installing.alone(run()).await
+            } else {
+                self.installing.or_alone(run, ok).await
+            };
             if out.code != 0 || out.timed_out {
                 let why = if out.timed_out {
                     "timed out".to_owned()
@@ -244,6 +240,24 @@ impl Worktrees {
             done.push(format!("`{c}` ({} s{left})", started.elapsed().as_secs()));
         }
         Some(format!("ran {}.", done.join(", ")))
+    }
+
+    async fn set_up(&self, path: &Path, command: &str) -> Output {
+        let (tell, pid) = tokio::sync::watch::channel(0);
+        let run = proc::run(Spec {
+            program: "sh",
+            args: vec!["-c".into(), format!("exec 2>&1; {command}")],
+            cwd: Some(path),
+            env: env(),
+            stdin: None,
+            timeout: TIMEOUT,
+            tail: TAIL,
+            // A server among them (`redis-server &`) kept the task from starting for all of it.
+            linger: Some(LINGER),
+            pid: Some(&tell),
+            ..Spec::default()
+        });
+        self.noted(path, pid, run).await
     }
 
     /// husky points `core.hooksPath` at `.husky/_`, which its install script makes and git
