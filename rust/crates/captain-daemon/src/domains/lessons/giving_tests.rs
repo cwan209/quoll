@@ -138,3 +138,22 @@ async fn every_agent_of_a_task_gets_the_lessons_its_page_shows() {
     assert!(given().is_empty());
     assert!(worker().await.contains("whole numbers"));
 }
+
+/// Only its worker builds it, so only the worker reads how it will be tried.
+#[tokio::test]
+async fn the_worker_of_a_task_checked_by_itself_knows_how_it_will_be_tried() {
+    let h = home().await;
+    let root = create(&h.store, json!({ "title": "Library" }));
+    let plain = create(&h.store, json!({ "title": "List", "parentId": root.id }));
+    let own = create(&h.store, json!({ "title": "Move", "parentId": root.id }));
+    let p = json!({"id": own.id, "expectVersion": own.version, "patch": {"verify": "own"}});
+    h.ok("task.update", p).await;
+    let told = async |id: &str, role| {
+        let brief = hand(&h.rt, &h.store, id, role).await.unwrap();
+        brief.contains("## How this work will be tried")
+    };
+    assert!(told(&own.id, RunRole::Worker).await);
+    assert!(!told(&own.id, RunRole::Leader).await);
+    assert!(!told(&own.id, RunRole::Verifier).await);
+    assert!(!told(&plain.id, RunRole::Worker).await);
+}

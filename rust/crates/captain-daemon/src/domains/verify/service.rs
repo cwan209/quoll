@@ -27,6 +27,7 @@ mod commands;
 mod cut_off;
 mod died;
 pub(crate) mod findings;
+pub(crate) mod forewarned;
 mod handed_early;
 pub(crate) mod judge;
 mod leader;
