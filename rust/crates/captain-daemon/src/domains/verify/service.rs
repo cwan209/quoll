@@ -666,17 +666,23 @@ pub(crate) async fn worker_jail(
     cwd: &Path,
 ) -> Jail {
     let host = cfg.vars();
-    if cfg.var("CAPTAIN_SANDBOX") == Some("0") || AgentConfig::load(&cfg.home).frees_checks() {
-        return Jail::new(host, None);
+    let mut jail =
+        if cfg.var("CAPTAIN_SANDBOX") == Some("0") || AgentConfig::load(&cfg.home).frees_checks() {
+            Jail::new(host, None)
+        } else {
+            let paths = JailPaths {
+                captain_home: cfg.home.clone(),
+                socket_path: cfg.socket_path.clone(),
+                git_common_dir: worktrees.common_dir(cwd).await,
+                cwd: cwd.to_path_buf(),
+                tmp_dirs: tmp_dirs(host),
+            };
+            Jail::new(host, Some(&paths))
+        };
+    if let Some(dirs) = worktrees.own_python(cwd, &jail.env).await {
+        jail.env.insert("PYTHONPATH".into(), dirs);
     }
-    let paths = JailPaths {
-        captain_home: cfg.home.clone(),
-        socket_path: cfg.socket_path.clone(),
-        git_common_dir: worktrees.common_dir(cwd).await,
-        cwd: cwd.to_path_buf(),
-        tmp_dirs: tmp_dirs(host),
-    };
-    Jail::new(host, Some(&paths))
+    jail
 }
 
 #[cfg(test)]
