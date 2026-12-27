@@ -29,7 +29,7 @@ impl Code {
             return Ok(note);
         }
         let dir = self.worktrees.path_for(&task.id);
-        let files = self.worktrees.dirty_files(Path::new(&dir)).await?;
+        let files = self.worktrees.left_uncommitted(Path::new(&dir)).await?;
         if files.is_empty() {
             return Ok(note);
         }

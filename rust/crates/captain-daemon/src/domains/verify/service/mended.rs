@@ -151,7 +151,7 @@ impl Verify {
         if answers.len() < asks.len() {
             return Ok(None);
         }
-        let dirty = self.worktrees.dirty_files(Path::new(path)).await?;
+        let dirty = self.worktrees.left_uncommitted(Path::new(path)).await?;
         if !dirty.is_empty() {
             return Ok(None);
         }

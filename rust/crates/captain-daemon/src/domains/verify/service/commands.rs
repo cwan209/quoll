@@ -45,7 +45,12 @@ impl Verify {
                 if self.needs_own_server(cwd).await {
                     jail.env.entry("CI".into()).or_insert_with(|| "1".into());
                 }
-                live.run(cwd, self.timeout, &jail).await
+                let before = self.worktrees.left_uncommitted(cwd).await;
+                let results = live.run(cwd, self.timeout, &jail).await;
+                if let Ok(before) = before {
+                    self.worktrees.note_made_by_check(cwd, &before).await;
+                }
+                results
             };
             let results = tokio::select! {
                 r = checked => r,

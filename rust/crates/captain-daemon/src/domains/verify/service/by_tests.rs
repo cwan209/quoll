@@ -12,7 +12,7 @@ use captain_core::{Task, TaskIntent, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
 use super::super::shell::OUTPUT_TAIL;
-use super::super::uncommitted::sections;
+use super::super::uncommitted::of_the_worker;
 use super::{Flight, TaskPlace, Verify, VerifyOut, proven};
 use crate::domains::git::worktrees::OwnWork;
 
@@ -119,7 +119,7 @@ impl Verify {
             return Ok(split.then_some(Proof::Subtasks));
         };
         // Only commits reach the result.
-        let left = sections(&self.worktrees, &task.id, work.place.path(), &own.base).await;
+        let left = of_the_worker(&self.worktrees, &task.id, work.place.path(), &own.base).await;
         if !left.is_empty() {
             return Ok(None);
         }
