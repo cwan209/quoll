@@ -110,8 +110,13 @@ pub(super) fn is_held(how: HowMany, said: &Said<'_>, url: &str) -> bool {
     let whole = said;
     let since = said.mine.iter().rev().take_while(|m| !orders(m, url));
     since.enumerate().any(|(ago, said)| {
-        // "Waiting 那个先放着" names it too.
-        let m = in_full(&numbered(said, whole), &this);
+        // "Waiting 那个先放着" names it too, but not the wish it came from: "slug 的 slugify 加 max_len，结尾
+        // 不留横线" held up the PR about slugs for good (real Claude, 12/27).
+        let m = if named_before(said) {
+            in_full(&numbered(said, whole), &this)
+        } else {
+            in_full(said, &this)
+        };
         let m = m.as_str();
         let own = without(&PRAISE, &spaced(&without(&WHETHER, &own_lines(m))));
         let own = match word(said, whole, url) {
@@ -210,6 +215,26 @@ mod tests {
         ] {
             assert!(!held(words), "{words}");
         }
+    }
+
+    #[test]
+    fn the_wish_it_came_from_holds_up_nothing() {
+        let url = "https://github.com/acme/app/pull/2";
+        let ready = format!("PR 已开：{url}");
+        let held = |before: &[&str], mine: &str| {
+            let said = Said {
+                before: before.to_vec(),
+                mine: vec![mine],
+                titles: [(url.to_owned(), "slug: add max_len".to_owned())].into(),
+                open: [url.to_owned()].into(),
+                ..Said::default()
+            };
+            is_held(HowMany::All, &said, url)
+        };
+        let wish = "都直接从 main 开，不要叠在一起：1) dice 加 parse；2) slug 的 slugify 加 max_len，结尾不留横线";
+        assert!(!held(&[wish, &ready], wish));
+        let wait = "slug 的 PR 先别合";
+        assert!(held(&[&ready, wait], wait));
     }
 
     #[test]
