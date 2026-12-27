@@ -17,6 +17,7 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
+use super::beside::Beside;
 use crate::clock::Clock;
 use crate::domain::{Call, Registry};
 use crate::domains::proc::{Said, said};
@@ -91,6 +92,7 @@ pub struct Checks {
     /// commands beside it, and the second failed on the port or lock file the first still had, so
     /// good work went back to its worker (exploratory C30, 12/24).
     running: InFlightFile<ProcRef>,
+    beside: Beside,
 }
 
 impl Checks {
@@ -100,6 +102,7 @@ impl Checks {
         Self {
             shown: Mutex::default(),
             running,
+            beside: Beside::default(),
         }
     }
 
@@ -184,7 +187,23 @@ impl Live<'_> {
         };
         let mut results = Vec::with_capacity(count);
         for n in 0..count {
-            let r = self.run_one(n, cwd, timeout, jail).await;
+            let (mut r, met) = self
+                .all
+                .beside
+                .with_others(self.run_one(n, cwd, timeout, jail))
+                .await;
+            if !r.ok && met {
+                tracing::info!(
+                    task = self.task_id,
+                    n,
+                    "failed beside another check: once more, alone"
+                );
+                r = self
+                    .all
+                    .beside
+                    .alone(self.run_one(n, cwd, timeout, jail))
+                    .await;
+            }
             let ok = r.ok;
             results.push(r);
             if !ok {
