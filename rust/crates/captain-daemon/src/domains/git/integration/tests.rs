@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use captain_core::domains::asks::AnswerParams;
 use captain_core::domains::runs::TransitionParams;
 use captain_core::{AskListParams, Confidence, RunRole, RunState};
 use serde_json::json;
@@ -292,7 +293,7 @@ async fn a_restart_adds_no_card_and_a_merge_closes_it(
         conflicts: vec!["b.txt".into()],
         ..p.clone()
     };
-    integ.on_problem(other).await;
+    integ.on_problem(other.clone()).await;
     let now = open();
     assert_eq!(now.len(), 1);
     assert!(
@@ -300,6 +301,27 @@ async fn a_restart_adds_no_card_and_a_merge_closes_it(
         "{}",
         now[0].body
     );
+    // "Later": the next sibling that finishes does not ask the same again, a worker that tried does.
+    let later = AnswerParams {
+        id: now[0].id.clone(),
+        text: "later".into(),
+    };
+    st.command_as("user", |c, ctx| c.ask_answer(ctx, &later))
+        .unwrap();
+    integ.on_problem(other.clone()).await;
+    assert!(open().is_empty(), "{:?}", open());
+    let tried = live_run(st, now[0].task_id.as_deref(), RunRole::Worker);
+    integ.on_problem(other).await;
+    assert_eq!(open().len(), 1);
+    let ended = TransitionParams {
+        id: tried.id,
+        to: RunState::Exited,
+        confidence: Confidence::Certain,
+        signal: None,
+        exit_code: Some(Some(0)),
+    };
+    st.command_as("system", |c, ctx| c.run_transition(ctx, &ended))
+        .unwrap();
     integ.integrate(root).await;
     assert_eq!(open().len(), 1, "it still conflicts");
     set_intent(st, root, TaskIntent::Done);

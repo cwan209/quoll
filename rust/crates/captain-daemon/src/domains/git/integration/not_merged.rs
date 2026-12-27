@@ -4,7 +4,9 @@
 //! goes through.
 
 use captain_core::domains::asks::DismissParams;
-use captain_core::{Ask, AskKind, AskListParams, AskState, CreateAskParams, TaskIntent};
+use captain_core::{
+    Ask, AskKind, AskListParams, AskState, CreateAskParams, RunListParams, RunRole, TaskIntent,
+};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::{DOES_NOT_MERGE, Integration, OWN_PR};
@@ -136,15 +138,46 @@ impl Integration {
     }
 
     fn stuck_cards(&self, task: Option<&str>) -> Result<Vec<Ask>, CaptainError> {
-        let mut open = self.store.query(|c| {
+        self.stuck(task, Some(AskState::Open))
+    }
+
+    fn stuck(&self, task: Option<&str>, state: Option<AskState>) -> Result<Vec<Ask>, CaptainError> {
+        let mut found = self.store.query(|c| {
             c.ask_all(&AskListParams {
                 task_id: task.map(str::to_owned),
-                state: Some(AskState::Open),
+                state,
                 ..AskListParams::default()
             })
         })?;
-        open.retain(|a| a.kind == AskKind::Stuck && a.author == "system");
-        Ok(open)
+        found.retain(|a| a.kind == AskKind::Stuck && a.author == "system");
+        Ok(found)
+    }
+
+    /// Whether `body` was asked about `task`, somebody settled it, and no worker has taken the
+    /// subtask up since. Each sibling that finishes meets the conflict anew: whoever said "later"
+    /// was asked again after every one of them, 41 times in a tree of 50 (load round, 12/27). It
+    /// cannot be forgotten: the task above is not verified without this work.
+    pub(super) fn settled_already(&self, task: &str, body: &str) -> Result<bool, CaptainError> {
+        let last = self.stuck(Some(task), None)?.into_iter().find(|a| {
+            a.is_for(AskReason::MergeConflict)
+                && a.state != AskState::Open
+                && a.closed_by.as_deref() != Some("system")
+        });
+        let Some(last) = last.filter(|a| a.text() == body) else {
+            return Ok(false);
+        };
+        // The part of an id after its letter grows with time, across kinds.
+        let made = |id: &str| id.split_once('_').map(|(_, at)| at.to_owned());
+        let runs = self.store.query(|c| {
+            c.run_list(&RunListParams {
+                task_id: Some(task.to_owned()),
+                ..RunListParams::default()
+            })
+        })?;
+        Ok(!runs
+            .items
+            .iter()
+            .any(|r| r.role == RunRole::Worker && made(&r.id) > made(&last.id)))
     }
 
     pub(super) fn close(&self, asks: Vec<Ask>, why: &str) -> Result<(), CaptainError> {
