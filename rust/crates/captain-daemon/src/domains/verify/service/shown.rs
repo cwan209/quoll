@@ -6,7 +6,7 @@
 use captain_core::{Event, ReadEventsParams, Run, RunRole, Task, VerdictResult, VerdictStage};
 use captain_protocol::{CaptainError, ErrorCode};
 
-use super::{Flight, RecordParams, Verify, only_merged, proven, whole};
+use super::{Flight, RecordParams, Verify, mended, only_merged, proven, whole};
 use crate::domains::report::commands_so_far;
 use crate::domains::text::clip;
 
@@ -179,6 +179,15 @@ fn person_goes_without(p: &RecordParams, told: &[String]) -> bool {
     })
 }
 
+/// The same where only a repair was looked at: what was wrong before must have been looked at again,
+/// a criterion only where its line does not say that it held before.
+fn passed_again(faults: &[String], p: &RecordParams) -> String {
+    let faults = faults.iter().map(String::as_str);
+    let before = passed("", p).filter(|l| !l.contains(mended::HELD));
+    let faults = faults.filter(|_| p.result == VerdictResult::Pass);
+    faults.chain(before).collect::<Vec<_>>().join("\n")
+}
+
 /// The lines this verdict says are right.
 fn passed<'a>(acceptance: &'a str, p: &'a RecordParams) -> impl Iterator<Item = &'a str> {
     let all = if p.result == VerdictResult::Pass {
@@ -240,6 +249,14 @@ impl Verify {
         Ok(looks.max().unwrap_or(Looked::Not))
     }
 
+    /// What was wrong before, where this check looks only at its repair.
+    fn only_repair(&self, task_id: &str) -> Option<Vec<String>> {
+        match self.lock().in_flight.get(task_id) {
+            Some(Flight::Panel(f)) => f.brief.mended.clone(),
+            _ => None,
+        }
+    }
+
     /// What this check ran, and what the daemon ran or saw run on the same files.
     /// `None`: nobody can tell.
     fn ran(&self, task: &Task, run: &Run) -> Result<Option<Vec<String>>, CaptainError> {
@@ -270,15 +287,20 @@ impl Verify {
         told: &[String],
     ) -> Result<(), CaptainError> {
         // A subtask that its tests finished: this is the first look at its pages.
-        let below = if p.result == VerdictResult::Pass {
+        let repair = self.only_repair(&task.id);
+        let below = if p.result == VerdictResult::Pass && repair.is_none() {
             self.store.query(|c| whole::unseen(c, task))?
         } else {
             Vec::new()
         };
         let excused = admits_no_page(p) || person_goes_without(p, told);
-        let named = passed(&task.acceptance, p).find(|l| about_a_page(l));
+        let right = match &repair {
+            Some(faults) => passed_again(faults, p),
+            None => passed(&task.acceptance, p).collect::<Vec<_>>().join("\n"),
+        };
+        let named = right.lines().find(|l| about_a_page(l));
         let page = named.is_some() && !excused || below.iter().any(|t| about_a_page(&t.acceptance));
-        let all: Vec<Wanted> = passed(&task.acceptance, p).flat_map(wanted).collect();
+        let all: Vec<Wanted> = right.lines().flat_map(wanted).collect();
         if run.role != RunRole::Verifier
             || !page && all.is_empty()
             // It only took in other work, and is told to run and open nothing.
@@ -300,7 +322,7 @@ impl Verify {
                 "start the work's server and look with `capi browser check http://localhost:<port>/<path>`",
             ));
         }
-        if looked == Looked::Opened && !excused && passed(&task.acceptance, p).any(about_using_it) {
+        if looked == Looked::Opened && !excused && right.lines().any(about_using_it) {
             return Err(refused(
                 "a criterion is about using the pages, and this check only looked at them".into(),
                 "go through them with `capi browser open <address> --json` and `capi browser do <tab> \"click <name>\" \"see <text>\"`",

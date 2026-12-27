@@ -5,7 +5,9 @@
 
 use std::path::Path;
 
-use captain_core::{AskKind, Core, ReadEventsParams, Task, Verdict, VerdictResult, VerdictStage};
+use captain_core::{
+    AskKind, Core, Event, ReadEventsParams, Task, Verdict, VerdictResult, VerdictStage,
+};
 use captain_protocol::CaptainError;
 
 use super::Verify;
@@ -26,6 +28,32 @@ pub(super) fn still_holds(c: &Core, task_id: &str) -> Result<Option<Verdict>, Ca
     let Some(last) = last.filter(|v| v.result == VerdictResult::Pass) else {
         return Ok(None);
     };
+    let done = |later: &[Event]| {
+        later.iter().any(|e| {
+            let to = e.payload.get("after").and_then(|a| a.get("intent"));
+            e.kind == "task.updated" && to.is_some_and(|i| i == "done")
+        })
+    };
+    Ok(unchanged_since(c, task_id, &last, done)?.then_some(last))
+}
+
+/// Whether the criteria, the brief, the decisions and the person's requests are those `last` was
+/// judged by.
+pub(super) fn same_words_since(
+    c: &Core,
+    task_id: &str,
+    last: &Verdict,
+) -> Result<bool, CaptainError> {
+    unchanged_since(c, task_id, last, |_| true)
+}
+
+/// `also`: what else must be true of the task's events from the verdict on.
+fn unchanged_since(
+    c: &Core,
+    task_id: &str,
+    last: &Verdict,
+    also: impl Fn(&[Event]) -> bool,
+) -> Result<bool, CaptainError> {
     let events = c.read_events(&ReadEventsParams {
         since: 0,
         limit: Some(10_000),
@@ -37,15 +65,11 @@ pub(super) fn still_holds(c: &Core, task_id: &str) -> Result<Option<Verdict>, Ca
         let id = e.payload.get("verdict").and_then(|v| v.get("id"));
         e.kind == VERDICT && id.is_some_and(|i| *i == last.id)
     }) else {
-        return Ok(None);
+        return Ok(false);
     };
     let (seq, later) = (events[at].seq, &events[at..]);
-    let done = later.iter().any(|e| {
-        let to = e.payload.get("after").and_then(|a| a.get("intent"));
-        e.kind == "task.updated" && to.is_some_and(|i| i == "done")
-    });
-    if !done || reworded_since(c, task_id, seq)? {
-        return Ok(None);
+    if !also(later) || reworded_since(c, task_id, seq)? {
+        return Ok(false);
     }
     let told = logged(c, task_id)?.iter().any(|i| {
         i.seq > seq
@@ -58,7 +82,7 @@ pub(super) fn still_holds(c: &Core, task_id: &str) -> Result<Option<Verdict>, Ca
         a.kind != AskKind::Permission
             && a.answered_at.as_ref().is_some_and(|t| *t > last.created_at)
     });
-    Ok((!told && !answered).then_some(last))
+    Ok(!told && !answered)
 }
 
 fn section(since: &Since, v: &Verdict) -> String {

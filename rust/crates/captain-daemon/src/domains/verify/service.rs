@@ -33,6 +33,7 @@ mod leader;
 mod left_out;
 mod lessons;
 mod light;
+mod mended;
 mod merged;
 mod not_checked;
 mod off_branch;
@@ -449,7 +450,11 @@ impl Verify {
         let task = &self.store.query(|c| c.task_get(&task.id))?.task.task;
         let judge = self.leaf_judge(task)?;
         let alone = models.len() == 1 && judge.is_none();
-        let breaks = self.to_break(task, own.as_ref(), alone)?;
+        let mended = match own.as_ref().filter(|_| alone) {
+            Some(own) => self.mended(task, own, place.path()).await?,
+            None => None,
+        };
+        let breaks = self.to_break(task, own.as_ref(), alone, mended.as_ref())?;
         let brief = self
             .brief_at(
                 task,
@@ -460,8 +465,12 @@ impl Verify {
             )
             .await?;
         let brief = Briefs {
-            judge: brief,
+            judge: match &mended {
+                Some(m) => format!("{brief}\n\n{}", m.to_judge()),
+                None => brief,
+            },
             breaks,
+            mended: mended.map(|m| m.faults),
         };
         let runs = self
             .start_panel(&task.id, models, brief, Kept::first(since, worded), judge)
