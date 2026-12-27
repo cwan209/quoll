@@ -10,6 +10,7 @@ use captain_protocol::CaptainError;
 
 use super::super::shell::{CommandResult, Jail, shell_command};
 use super::checks::Live;
+use super::ports::port_holder;
 use super::{Flight, Verify};
 use crate::domains::git::land::quoted;
 use crate::domains::git::worktrees::{TaskPlace, no_prompts};
@@ -40,6 +41,10 @@ impl Verify {
             let before = self.worktrees.head(task_id).await?;
             let checked = async {
                 self.install_anew(task_id, cwd, &jail).await;
+                let mut jail = jail.clone();
+                if self.needs_own_server(cwd).await {
+                    jail.env.entry("CI".into()).or_insert_with(|| "1".into());
+                }
                 live.run(cwd, self.timeout, &jail).await
             };
             let results = tokio::select! {
@@ -132,8 +137,11 @@ impl Verify {
             && let Ok(TaskPlace::Git { path, repo, .. }) = self.worktrees.place(&task.id).await
         {
             let (path, repo) = (Path::new(&path), Path::new(&repo));
-            let why = self.worktrees.missing_setting(path, repo, &f.output);
-            hint = why.await.map(|w| format!("\n\n{w}")).unwrap_or_default();
+            let why = match port_holder(&f.output, path).await {
+                Some(held) => Some(held),
+                None => self.worktrees.missing_setting(path, repo, &f.output).await,
+            };
+            hint = why.map(|w| format!("\n\n{w}")).unwrap_or_default();
         }
         let verdict = self.record(&RecordVerdictParams {
             task_id: task.id.clone(),

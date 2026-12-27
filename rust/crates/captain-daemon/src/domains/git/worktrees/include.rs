@@ -6,7 +6,7 @@
 //! says so.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::Worktrees;
 use super::aside::copy;
@@ -73,6 +73,14 @@ impl Worktrees {
             out.retain(|f| ignored.contains(f));
         }
         out
+    }
+
+    /// The settings of Playwright that are committed at `path`.
+    pub async fn test_settings(&self, path: &Path) -> Vec<PathBuf> {
+        let args = ["ls-files", "-z", "--", ":(glob)**/playwright*.config.*"];
+        let files = self.g(path, &args).await.unwrap_or_default();
+        let files = files.split('\0').filter(|f| !f.is_empty());
+        files.map(|f| path.join(f)).collect()
     }
 
     /// Why a check may have failed at `path`: `output` names a setting that the person's checkout
