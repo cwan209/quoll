@@ -5,7 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt as _, Window, div, px};
+use gpui_kit::{
+    AnyElement, ClickEvent, Context, SharedString, TestSupportExt as _, Window, div, px,
+};
 
 use super::commands::lasted;
 use super::entries::{Entry, numbers, progress};
@@ -165,7 +167,7 @@ impl CheckView {
                 .test_support()
                 .gap_1()
                 .child(div().text_sm().child(head))
-                .child(output(said, cx))
+                .child(output_to_copy((0, "check-said"), said, cx))
                 .when(!failed, |d| d.text_color(Tone::Muted.hsla(cx)))
                 .into_any_element(),
         )
@@ -194,7 +196,7 @@ impl CheckView {
             s.what.lines().next().unwrap_or_default()
         };
         let out = if open {
-            output(&s.out, cx)
+            output_to_copy((order(i), "check-out"), &s.out, cx)
         } else {
             last_rows(&s.out, FOLDED, cx)
         };
@@ -217,7 +219,11 @@ impl CheckView {
             .rounded_md()
             .cursor_pointer()
             .hover(|d| d.bg(Tone::Selected.hsla(cx)))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+            .on_click(cx.listener(move |this, e, _, cx| {
+                if !dragged(e) {
+                    this.toggle(key.clone(), cx);
+                }
+            }))
             .child(
                 h_flex()
                     .gap_2()
@@ -294,7 +300,7 @@ impl CheckView {
                     .px_2()
                     .py_1()
                     .text_sm()
-                    .child(marks::prose(said, cx))
+                    .child(marks::prose(order(i), ("check-note", i), said, cx))
                     .into_any_element(),
                 Item::Step(s) => self.step(run, i, s, e.live, cx),
                 Item::Failed(why) => {
@@ -322,6 +328,34 @@ impl CheckView {
         }
         out
     }
+}
+
+/// Where the `i`th of the log is on the page, below the commands.
+pub(super) fn order(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or_default().saturating_add(1000)
+}
+
+/// Whether the mouse was moved between press and release: that selects text, and folds no row.
+pub(super) fn dragged(e: &ClickEvent) -> bool {
+    let ClickEvent::Mouse(m) = e else {
+        return false;
+    };
+    let by = m.up.position - m.down.position;
+    by.x.abs() > px(3.) || by.y.abs() > px(3.)
+}
+
+/// [`output`] to select and copy from.
+pub(super) fn output_to_copy(
+    (at, id): (u64, &'static str),
+    text: &str,
+    cx: &Context<CheckView>,
+) -> AnyElement {
+    marks::plain(at, id, text.to_owned())
+        .cursor_text()
+        .text_xs()
+        .font_family(crate::ui::mono(cx))
+        .text_color(Tone::Muted.hsla(cx))
+        .into_any_element()
 }
 
 pub(super) fn output(text: &str, cx: &Context<CheckView>) -> AnyElement {
@@ -358,11 +392,12 @@ impl Render for CheckView {
                 .test_support()
                 .gap_1()
                 .child(div().text_sm().child(v.words()))
-                .child(
-                    div()
-                        .text_sm()
-                        .child(marks::prose(&score::summary(&v.summary), cx)),
-                )
+                .child(div().text_sm().child(marks::prose(
+                    u64::MAX,
+                    "check-why",
+                    &score::summary(&v.summary),
+                    cx,
+                )))
         });
         let alone = e.commands.as_ref().filter(|_| e.run.is_none());
         let not_begun = alone.map(|v| {

@@ -291,6 +291,35 @@ fn a_report_opens_web_pages_and_the_files_beside_it_and_nothing_else(cx: &mut Te
     assert_eq!(app.route(cx), Route::Reader { path, line: None });
 }
 
+/// A list lost its numbers and a link its address on the way to the clipboard (exploratory HS231).
+#[gpui_kit::test]
+fn a_report_is_copied_as_it_was_written(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let report = dir.path().join("report.md");
+    let text = "## Costs\n\n1. One [bill](https://a.b/c)\n2. Two";
+    std::fs::write(&report, text).unwrap();
+    let app = open(
+        cx,
+        vec![art(1, "t_a", "report", &report.to_string_lossy(), "报告")],
+    );
+    app.window(cx, |w, cx| {
+        let all = texts(w);
+        let of = |words: &str| all.iter().find(|t| t.text() == words).expect("a line");
+        let from = of("Costs").bounds().origin + point(px(1.), px(6.));
+        let to = of("Two").bounds().bottom_right() - point(px(1.), px(4.));
+        w.pointer_down(from, MouseButton::Left, cx);
+        w.pointer_move(to, Some(MouseButton::Left), cx);
+        w.pointer_up(to, MouseButton::Left, cx);
+    });
+    cx.run_until_parked();
+    app.window(cx, |w, cx| {
+        w.dispatch_action(Box::new(gpui_kit::base::input::Copy), cx);
+    });
+    cx.run_until_parked();
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some(text));
+}
+
 /// "The file is no longer there", of a report that was on the branch (exploratory HS195).
 #[gpui_kit::test]
 fn what_an_archived_task_made_is_read_from_its_branch(cx: &mut TestAppContext) {

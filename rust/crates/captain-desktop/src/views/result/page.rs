@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use captain_client::CallOptions;
-use gpui_kit::base::text::TextView;
+use gpui_kit::base::text::{SelectionFormat, TextView};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -391,7 +391,7 @@ impl ResultTab {
         let this = cx.entity().downgrade();
         let view = TextView::new(md)
             .style(text_style(cx))
-            .selectable(true)
+            .selection_format(SelectionFormat::SourceAcrossStyles)
             .markdown_extensions(with_diagrams(MarkdownExtensions::default().raw_html(false)))
             .on_link_click(move |url, ev, _, cx| {
                 if !ev.is_right_click() {

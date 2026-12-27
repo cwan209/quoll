@@ -8,8 +8,8 @@ mod support;
 
 use captain_desktop::app::routes::{Route, TaskTab};
 use captain_desktop::store::model::{Dep, Run, Verdict};
-use gpui_kit::TestAppContext;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::{MouseButton, TestAppContext, point, px};
 use serde_json::json;
 
 fn data() -> captain_desktop::store::model::Data {
@@ -155,4 +155,36 @@ fn a_long_brief_folds(cx: &mut TestAppContext) {
         w.find("detail-brief").bounds().size.height
     });
     assert!(open > folded, "{open:?} > {folded:?}");
+}
+
+/// Nothing of it could be selected, and with the cursor in the message box ⌘C copied nothing
+/// (exploratory HS232).
+#[gpui_kit::test]
+fn what_a_task_is_for_can_be_copied(cx: &mut TestAppContext) {
+    let mut d = data();
+    if let Some(n) = d.nodes.iter_mut().find(|n| n.id == "t_b") {
+        n.brief = "Read `config.json` first.".into();
+        n.acceptance = "It opens.".into();
+    }
+    let app = support::open(cx, d);
+    app.go(cx, Route::task("t_b"));
+    app.window(cx, |w, cx| {
+        let from = w.find("detail-brief").bounds();
+        let to = w.find("detail-acceptance").bounds();
+        let left = MouseButton::Left;
+        let end = to.bottom_right() - point(px(2.), px(4.));
+        w.pointer_down(from.origin + point(px(1.), px(6.)), left, cx);
+        w.pointer_move(end, Some(left), cx);
+        w.pointer_up(end, left, cx);
+    });
+    cx.run_until_parked();
+    app.window(cx, |w, cx| {
+        w.dispatch_action(Box::new(gpui_kit::base::input::Copy), cx);
+    });
+    cx.run_until_parked();
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some("Read config.json first.\nIt opens.")
+    );
 }

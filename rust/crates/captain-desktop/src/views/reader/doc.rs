@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui_kit::base::MarkdownExtensions;
-use gpui_kit::base::text::{CaretAffinity, TextView, TextViewState, TextViewStyle};
+use gpui_kit::base::text::{
+    CaretAffinity, SelectionFormat, TextView, TextViewState, TextViewStyle,
+};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -327,7 +329,7 @@ impl Render for Doc {
                 on_this_mac(&self.pictures, self.base.clone()),
                 cx,
             ))
-            .selectable(true)
+            .selection_format(SelectionFormat::SourceAcrossStyles)
             .scrollable(true)
             .on_link_click(move |url, _, _, cx| {
                 let _ = this.update(cx, |this, cx| this.follow(url, cx));

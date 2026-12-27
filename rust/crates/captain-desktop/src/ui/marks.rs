@@ -4,7 +4,13 @@
 use std::ops::Range;
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-use gpui_kit::{App, FontWeight, HighlightStyle, StyledText};
+use gpui_kit::base::SelectableText;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+use gpui_kit::prelude::*;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+use gpui_kit::{
+    App, Div, ElementId, FontWeight, HighlightStyle, SharedString, Stateful, StyledText, div,
+};
 
 /// The `code` spans of one line, ticks included. An odd tick is only a tick.
 #[must_use]
@@ -147,11 +153,31 @@ pub fn marked(text: &str) -> (String, Vec<Range<usize>>) {
 #[must_use]
 pub fn styled(text: &str, cx: &App) -> StyledText {
     let (text, code) = marked(text);
-    let tint = HighlightStyle {
-        background_color: Some(super::tone::Tone::Muted.hsla(cx).opacity(0.18)),
-        ..HighlightStyle::default()
-    };
+    let tint = look(Look::Code, cx);
     StyledText::new(text).with_highlights(code.into_iter().map(|r| (r, tint)))
+}
+
+/// Plain text to select and copy from. `at` is its place on the page: a selection over several texts
+/// is copied in that order.
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub fn plain(at: u64, id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    picked(id, SelectableText::new("text", text).document_order(at))
+}
+
+/// A press on it takes the keyboard: a message box that kept it would answer ⌘C with nothing.
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+fn picked(id: impl Into<ElementId>, text: SelectableText) -> Stateful<Div> {
+    div().id(id).focusable().child(text)
+}
+
+/// [`styled`], to select and copy from, as [`plain`].
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+#[must_use]
+pub fn selectable(at: u64, id: impl Into<ElementId>, text: &str, cx: &App) -> Stateful<Div> {
+    let (text, code) = marked(text);
+    let tint = look(Look::Code, cx);
+    let text = SelectableText::new("text", text).document_order(at);
+    picked(id, text.highlights(code.into_iter().map(|r| (r, tint))))
 }
 
 /// A place in a text that looks different.
@@ -212,13 +238,10 @@ fn marked_bold(text: &str) -> (String, Vec<(Range<usize>, Look)>) {
     (out, looks)
 }
 
-/// What an agent wrote between its commands: [`styled`], and its bold words are bold.
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-#[must_use]
-pub fn prose(text: &str, cx: &App) -> StyledText {
-    let (text, looks) = marked_bold(text);
+fn look(look: Look, cx: &App) -> HighlightStyle {
     let tint = super::tone::Tone::Muted.hsla(cx).opacity(0.18);
-    let style = |look| match look {
+    match look {
         Look::Code => HighlightStyle {
             background_color: Some(tint),
             ..HighlightStyle::default()
@@ -227,8 +250,19 @@ pub fn prose(text: &str, cx: &App) -> StyledText {
             font_weight: Some(FontWeight::BOLD),
             ..HighlightStyle::default()
         },
-    };
-    StyledText::new(text).with_highlights(looks.into_iter().map(|(r, look)| (r, style(look))))
+    }
+}
+
+/// What an agent wrote between its commands: [`selectable`], and its bold words are bold.
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+#[must_use]
+pub fn prose(at: u64, id: impl Into<ElementId>, text: &str, cx: &App) -> Stateful<Div> {
+    let (text, looks) = marked_bold(text);
+    let text = SelectableText::new("text", text).document_order(at);
+    picked(
+        id,
+        text.highlights(looks.into_iter().map(|(r, l)| (r, look(l, cx)))),
+    )
 }
 
 #[cfg(test)]

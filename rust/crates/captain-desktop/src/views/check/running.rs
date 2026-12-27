@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, Context, SharedString, TestSupportExt as _, div};
 use serde_json::json;
 
 use super::commands::{Check, State, checks};
-use super::draw::{end_of, last_rows, now, output};
+use super::draw::{dragged, end_of, last_rows, now, output, output_to_copy};
 use super::entries::{Entry, Verdict};
 use super::view::{CheckView, EVERY};
 use crate::t;
@@ -165,7 +165,11 @@ impl CheckView {
             let key = (format!("commands of {}", e.key), i);
             let over = matches!(c.state, State::Passed | State::Failed);
             let out = match c.state {
-                _ if over && self.open.contains(&key) => output(c.said().0, cx),
+                _ if over && self.open.contains(&key) => output_to_copy(
+                    (u64::try_from(i).unwrap_or_default(), "check-out"),
+                    c.said().0,
+                    cx,
+                ),
                 State::Passed => last_rows(&c.output, PASSED, cx),
                 State::Failed => output(&end_of(c.said().0, FAILED), cx),
                 State::Running | State::Waiting => output(&end_of(&c.output, LIVE), cx),
@@ -177,7 +181,11 @@ impl CheckView {
                 .gap_1()
                 .when(over, |d| {
                     d.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+                        .on_click(cx.listener(move |this, e, _, cx| {
+                            if !dragged(e) {
+                                this.toggle(key.clone(), cx);
+                            }
+                        }))
                 })
                 .child(
                     h_flex()
