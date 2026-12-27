@@ -7,39 +7,23 @@
 //! checkout is let through, and so is one nobody can tell anything about (`lsof` shows no other user's).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use captain_protocol::{CaptainError, ErrorCode, Role};
 use url::Url;
 
 use super::{Browser, err, guards};
 use crate::domain::Call;
-use crate::domains::proc::{self, Spec};
-
-const LSOF_MS: Duration = Duration::from_secs(5);
+use crate::domains::lsof::lsof;
 
 /// What `lsof -F` printed behind `tag`, one a line.
 fn fields(out: &str, tag: char) -> Vec<&str> {
     out.lines().filter_map(|l| l.strip_prefix(tag)).collect()
 }
 
-async fn lsof(args: &[&str]) -> String {
-    // It says 1 too when it could not look at one of several.
-    proc::run(Spec {
-        program: "lsof",
-        args: args.iter().map(|a| (*a).to_owned()).collect(),
-        env: proc::host_env(),
-        timeout: LSOF_MS,
-        ..Spec::default()
-    })
-    .await
-    .stdout
-}
-
 /// The directories of the programs that listen on `port`.
 async fn dirs_at(port: u16) -> Vec<PathBuf> {
     let at = format!("-iTCP:{port}");
-    let who = lsof(&["-nP", &at, "-sTCP:LISTEN", "-Fp"]).await;
+    let who = lsof(&[&at, "-sTCP:LISTEN", "-Fp"]).await;
     let pids = fields(&who, 'p').join(",");
     if pids.is_empty() {
         return Vec::new();
@@ -130,6 +114,12 @@ mod tests {
         let here = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = here.local_addr().unwrap().port();
         let dir = real(std::env::current_dir().unwrap());
+        if lsof(&["-p", &std::process::id().to_string()])
+            .await
+            .is_empty()
+        {
+            return; // no `lsof` on this machine
+        }
         assert_eq!(dirs_at(port).await, [dir]);
         drop(here);
         assert!(dirs_at(port).await.is_empty());
