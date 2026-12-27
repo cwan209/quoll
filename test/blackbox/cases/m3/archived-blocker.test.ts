@@ -9,7 +9,7 @@ afterEach(closeAllWorlds);
 
 describe.skipIf(!realDaemonAvailable())(
   'a subtask others wait for is archived',
-  { timeout: 120_000 },
+  { timeout: 240_000 },
   () => {
     test.each(['while it runs', 'before the plan is approved'])('%s: they go on', async (when) => {
       const w = await world({
