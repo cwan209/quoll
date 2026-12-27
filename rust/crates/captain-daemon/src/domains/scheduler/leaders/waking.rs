@@ -102,12 +102,16 @@ impl Leaders {
                 if id != root.task.id
                     && let Some(n) = nodes.get(&id)
                 {
+                    // It is told to split or merge only what nobody has begun: "todo" alone hid that.
+                    let state = match n.task.intent {
+                        TaskIntent::Todo => n.display_state.as_str(),
+                        other => other.as_str(),
+                    };
                     lines.push(format!(
-                        "{}- {} \"{}\": {}",
+                        "{}- {} \"{}\": {state}",
                         "  ".repeat(depth - 1),
                         n.task.id,
                         n.task.title,
-                        n.task.intent.as_str()
                     ));
                 }
             }

@@ -108,6 +108,29 @@ impl Worktrees {
         Some(text)
     }
 
+    /// The finished tasks whose first work `task_id` started from, and whose last work its branch does
+    /// not have, each with its branch.
+    pub async fn rest_not_here(
+        &self,
+        task_id: &str,
+    ) -> Result<Vec<(String, String)>, CaptainError> {
+        let Some(rec) = self.record_of(task_id)?.filter(|r| r.removed_at.is_none()) else {
+            return Ok(Vec::new());
+        };
+        let (mut at, mut early) = (Some(task_id.to_owned()), HashSet::new());
+        while let Some(id) = at {
+            early.extend(self.store().query(|c| c.task_handed_to(&id))?);
+            at = self.task(&id)?.parent_id;
+        }
+        if early.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut missing = self.missing(Path::new(&rec.repo), task_id).await?;
+        missing.retain(|t| t.intent == TaskIntent::Done && early.contains(&t.id));
+        let named = missing.into_iter();
+        Ok(named.map(|t| (t.title, self.branch_of(&t.id))).collect())
+    }
+
     async fn missing(&self, repo: &Path, task_id: &str) -> Result<Vec<Task>, CaptainError> {
         let mine = self.branch_of(task_id);
         if !self.branch_exists(repo, &mine).await {

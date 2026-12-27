@@ -50,6 +50,8 @@ describe.skipIf(!realDaemonAvailable())('work handed on early', { timeout: 120_0
       await w.capJson`task log ${engine.id} --kind note --text ${'the next has begun'}`;
 
       await until('the whole to be done', async () => (await node(w, root.id)).intent === 'done');
+      // It hands over the finished whole: what it had not merged yet was checked without that (12/27).
+      expect(await pageSays('without the last of it: ')).toContain('not handed over yet');
       const files = execFileSync('git', ['-C', w.repo, 'ls-tree', '--name-only', branchOf(root)], {
         encoding: 'utf8',
       });

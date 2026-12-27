@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use captain_core::{RunRole, Size, Task};
+use captain_core::{RunRole, RunState, Size, Task};
 
 use super::build::Seg;
 use super::model::{Hint, ReportRun, ReportTask, SegmentKind, Severity};
@@ -453,11 +453,17 @@ fn rework(runs: &[RunView<'_>], lang: Lang, out: &mut Vec<Hint>) {
             by_task.entry(t).or_default().push(v);
         }
     }
-    let mut found: Vec<_> = by_task.into_iter().filter(|(_, v)| v.len() > 1).collect();
+    let mut found: Vec<_> = by_task.into_iter().collect();
     found.sort_by_key(|(id, _)| *id);
     for (task_id, vs) in found {
-        // Runs come oldest first: the first did the work, the rest redid it.
-        let extra = &vs[1..];
+        // Runs come oldest first: the first did the work, the rest redid it. What follows one that
+        // Captain's own restart ended is the same agent, back in its conversation.
+        let back = |i: usize| vs[i - 1].run.state == RunState::Interrupted;
+        let Some(second) = (1..vs.len()).find(|&i| !back(i)) else {
+            continue;
+        };
+        let extra = &vs[second..];
+        let later = (second..vs.len()).filter(|&i| !back(i)).count();
         let ms: u64 = extra.iter().map(|v| v.run.totals.wall_ms).sum();
         let usd: f64 = extra.iter().map(|v| v.run.totals.cost_usd).sum();
         let unnamed = lang.pick("这个子任务".into(), "This subtask".into());
@@ -469,18 +475,18 @@ fn rework(runs: &[RunView<'_>], lang: Lang, out: &mut Vec<Hint>) {
                 format!(
                     "「{}」先后跑了 {} 个 agent，后面 {} 个是接着做或重做，共 {}、${usd:.2}。常见原因：你停过它、验收没过，或者和别的子任务改了同一个文件。",
                     short(title),
-                    vs.len(),
-                    extra.len(),
+                    later + 1,
+                    later,
                     secs(ms, lang)
                 ),
                 format!(
                     "\"{}\" took {} agents one after another; {} carried on or redid it, {} and ${usd:.2} in all. Usual reasons: you stopped it, it failed its check, or another subtask changed the same file.",
                     short(title),
-                    vs.len(),
-                    if extra.len() == 1 {
+                    later + 1,
+                    if later == 1 {
                         "the second".to_owned()
                     } else {
-                        format!("the {} later ones", extra.len())
+                        format!("the {later} later ones")
                     },
                     secs(ms, lang)
                 ),
