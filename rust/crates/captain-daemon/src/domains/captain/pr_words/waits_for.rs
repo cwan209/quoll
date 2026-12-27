@@ -2,10 +2,12 @@
 //! card left Judith out, and one more click would have merged without her; and "Selma 同意了" undid the click
 //! that waited for just that (real Claude, 12/27).
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::several::count_beside;
 use super::{all, matches, own_lines, prs_by_number, regex, replaced};
 
 /// Who it is. In Chinese characters nothing tells a name from "下午", so there it is a closed list. "测试没问题就合"
@@ -19,13 +21,15 @@ const AGREES: &str = r"(?:点(?:了|过|个)?头|同意|批准?|放行|签字|�
 const LOOKS: &str = r"(?:看|审|review\s*)(?:完|过|好|一下)|回(?:复|话)?";
 const AGREES_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both|gives?|gave|given)\s+)*(?:agree[sd]?|approve[sd]?|sign(?:s|ed)? (?:it )?off|(?:say|said)s?\s+(?:yes|ok|okay|it['’]?s (?:fine|ok|good))|(?:ok(?:ay)?|fine|happy)(?: with (?:it|this|that|them))?|(?:the|her|his|their) (?:ok(?:ay)?|yes|approval|go))\b";
 const LOOKS_EN: &str = r"(?:(?:has|have|is|are|just|also|already|both)\s+)*(?:review(?:s|ed)?|look(?:s|ed)? at|read|seen)\b";
+/// "Carla 回了，没问题，两个都行".
+const EACH: &str = r"(?:[这那]?(?:[两俩二三四五六七八九十]|\d)\s*个?|这些|都|全部?)";
 /// Between the yes and the merge.
 const THEN: &str = r"\s*(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就|再|才|后)";
 
 /// The condition, up to the merge.
 static WAITS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(&format!(
-        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:没有?\s*)?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?合"
+        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:没有?\s*)?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?(?:合|进\s*(?:#|main|主))"
     ))
 });
 /// "先问 Judith，她同意就合".
@@ -54,7 +58,7 @@ static LOOKED: LazyLock<Option<Regex>> = LazyLock::new(|| regex(&only(LOOKS, LOO
 
 fn only(zh: &str, en: &str) -> String {
     format!(
-        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?(?:{WHO}{AND})?{WHO}(?:{BESIDE}(?:{zh})\s*(?:了|啦)|{BESIDE}(?:(?:{LOOKS})\s*了?|回我了?|(?:跟我|和我)?说|告诉我)\s*[，,：:]?\s*(?:说|觉得)?\s*(?:可以|行|没问题|没意见|ok)(?:了|啦|的)*|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{en})(?:\s*(?:it|this|that|them|now))?[\s。.!！]*$"
+        r"(?i)^\s*(?:(?:好了?|嗯|刚?问[过了]+|ok(?:ay)?)\s*[，,]\s*)?(?:{WHO}{AND})?{WHO}(?:{BESIDE}(?:{zh})\s*(?:了|啦)|{BESIDE}(?:(?:{LOOKS})\s*了?|回我了?|(?:跟我|和我)?说|告诉我)\s*[，,：:]?\s*(?:说|觉得)?\s*(?:{EACH}都\s*)?(?:可以|行|没问题|没意见|ok)(?:了|啦|的)*|{BESIDE}(?:说|觉得)\s*(?:可以|行|没问题|没意见|ok)(?:了|啦)*|\s+{en})(?:\s*(?:it|this|that|them|now))?(?:\s*[，,]\s*{EACH}都?\s*(?:可以|行|没问题|没意见|ok|同意)(?:了|啦|的)*)?[\s。.!！]*$"
     )
 }
 /// What a card says of the yes of somebody it names.
@@ -123,6 +127,11 @@ fn waits_for(words: &str) -> Vec<Whose> {
         .collect()
 }
 
+/// Whether `words` say that something waits for somebody's yes.
+pub(super) fn waits_for_somebody(words: &str) -> bool {
+    !waits_for(words).is_empty()
+}
+
 /// Who agreed or looked at it, when that is all that `words` say.
 pub(super) fn who_agreed(words: &str) -> Option<String> {
     let own = own_lines(words);
@@ -187,11 +196,50 @@ pub(super) fn tells_of_a_yes(words: &str) -> bool {
     who_agreed(words).is_some()
 }
 
+/// The same of the PR at `url`, when a "but" about another one follows.
+pub(super) fn tells_of_a_yes_for(words: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    tells_of_a_yes(&without_but(&own_lines(words), number))
+}
+
+/// `own` without what it ends with about other PRs than `number`: "Wim 说可以，不过 #32 里打扫那句要先改" held up
+/// #31 as well (real Claude, 12/27). What could be about all of them stays.
+fn without_but(own: &str, number: &str) -> String {
+    static BUT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"(?i)^(?P<yes>[^，,。；;！!？?\n]+)[，,。；;]\s*(?:不过|但是?|只是|就是|\bbut\b)?\s*(?P<but>#\d+[^，,。；;！!？?\n#]*)[\s。.!！]*$",
+        )
+    });
+    static OF_ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"(?i)都|全|一起|一块|[它再才等合]|其[他它余]|\b(?:both|all|together|then|they|them|merge|wait|first)\b",
+        )
+    });
+    let hit = all(&BUT).and_then(|re| re.captures(own.trim()));
+    let yes =
+        hit.filter(|c| !matches(&OF_ALL, &c["but"]) && !prs_by_number(&c["but"]).contains(number));
+    yes.map_or_else(|| own.to_owned(), |c| c["yes"].to_owned())
+}
+
+/// Whether the yes in `words` counts as many PRs as `mine`, all that the person wrote, name beside that
+/// somebody. "两个都行" with three that wait leaves open which two; a message that counts nothing is fine.
+#[must_use]
+pub fn counts_right(words: &str, mine: &[&str]) -> bool {
+    let own = own_lines(words);
+    let (Some(who), Some((_, n))) = (who_agreed(words), count_beside(&own)) else {
+        return true;
+    };
+    let of_them = mine.iter().map(|m| own_lines(m));
+    let of_them = of_them.filter(|m| m.to_lowercase().contains(&who));
+    let named: BTreeSet<String> = of_them.flat_map(|m| prs_by_number(&m)).collect();
+    named.len() == n
+}
+
 /// Whether what `w` waits for has come for the PR `number` by one of `since`, what the person wrote after it.
 /// "Judith 同意了 #75" says nothing of #74.
 fn came(since: &[&str], w: &Whose, number: &str) -> bool {
     since.iter().any(|m| {
-        let mut own = own_lines(m);
+        let mut own = without_but(&own_lines(m), number);
         if prs_by_number(&own).contains(number) {
             own = own.replace(&format!("#{number}"), "");
         }
@@ -374,6 +422,45 @@ mod tests {
         ] {
             assert!(waits("Judith 放行后合并 #74", &[no]).is_some(), "{no}");
         }
+    }
+
+    /// Round 30 (12/27): two needless cards.
+    #[test]
+    fn a_yes_may_count_them_or_leave_another_one_out() {
+        let waits = |button: &str, yes: &str, url: &str| click_waits(button, &[yes], url).is_some();
+        let other = "https://github.com/acme/app/pull/75";
+        for yes in [
+            "Carla 回了，没问题，两个都行",
+            "Carla 说两个都可以",
+            "Carla 同意了，都行",
+        ] {
+            assert!(!waits("Carla 点头后合并 #74", yes, PR), "{yes}");
+        }
+        for no in [
+            "Carla 回了，两个都不行",
+            "Carla 回了，两个都行吗？",
+            "Carla 回了",
+        ] {
+            assert!(waits("Carla 点头后合并 #74", no, PR), "{no}");
+        }
+        let but = "Wim 说可以，不过 #75 里打扫那句要先改";
+        assert!(!waits("Wim 同意后合并 #74", but, PR));
+        assert!(waits("Wim 同意后合并 #75", but, other));
+        assert!(tells_of_a_yes_for(but, PR) && !tells_of_a_yes_for(but, other));
+        for no in [
+            "Wim 说可以，不过 #75 改完再一起合",
+            "Wim 说可以，不过 #75 改好才能合 #74",
+            "Wim 说可以，不过 #75 要改，都先放着",
+            "Wim 说可以，不过先别合",
+            "Wim 还没看，不过 #75 可以合",
+        ] {
+            assert!(waits("Wim 同意后合并 #74", no, PR), "{no}");
+        }
+        let two = "#74、#75 等 Carla 点头再合";
+        let yes = "Carla 回了，没问题，两个都行";
+        assert!(counts_right(yes, &[two, yes]));
+        assert!(!counts_right(yes, &[two, "#76 也等 Carla", yes]));
+        assert!(counts_right("Carla 同意了", &[two]));
     }
 
     #[test]

@@ -92,6 +92,9 @@ static DECIDED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)(?:我|都|也|就)*\s*(?:想好|看过|看完|看了|可以|检查过)了?|没(?:有)?意见|没(?:有)?冲突",
     )
 });
+/// "31 到 34 那几个文档的 PR": their numbers are said, and this only what they are about.
+static WHAT_THEY_ARE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)#\s*[这那]\s*几\s*个\s*(?:[^\s#，,]{0,8}?的?\s*prs?\b)?"));
 /// Between the parts of a sentence.
 const PARTS: [char; 2] = [',', '，'];
 const ENDS: [char; 7] = ['.', '。', ';', '；', '!', '！', '\n'];
@@ -335,6 +338,7 @@ pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
             for pr in [&URL, &NUMBER, &BARE] {
                 plain = replaced(pr, &plain, " # ");
             }
+            plain = replaced(&WHAT_THEY_ARE, &plain, "# ");
             if (ACTIONS.iter()).any(|a| *a == Action::Close && a.asked_for(&plain)) {
                 return false;
             }

@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::both::numbers;
 use super::corrected::is_same_too;
-use super::waits_for::tells_of_a_yes;
+use super::waits_for::{tells_of_a_yes, tells_of_a_yes_for, waits_for_somebody};
 use super::{
     Action, NOT, PRAISE, all, is_plain, matches, once_passed, own_lines, regex, takes_back, without,
 };
@@ -105,7 +105,10 @@ pub(super) fn without_card_wish(words: &str) -> String {
 #[must_use]
 pub fn undoes(later: &str, action: Action, url: &str) -> bool {
     is_other_number(later, url)
-        || takes_back(later, action) && !only_asks(later) && !is_only_of_others(later, url)
+        || takes_back(later, action)
+            && !only_asks(later)
+            && !tells_of_a_yes_for(later, url)
+            && !is_only_of_others(later, url)
 }
 
 /// Whether every sentence that the person typed names PRs, the one at `url` is none of them, and
@@ -145,8 +148,32 @@ pub(super) fn is_only_of_others(words: &str, url: &str) -> bool {
             };
             !named.is_empty()
                 && !named.contains(ours)
-                && (holds_it(s) || known() || goes_on_about_them(s))
+                && (holds_it(s) || they_wait(s) || known() || goes_on_about_them(s))
         })
+}
+
+/// Whether `sentence` says that the PRs it names wait for somebody, and at most how to be asked: "Carla 点头了
+/// 才能进 #43、#44，卡片先拿来" undid the click on #41 (12/27).
+fn they_wait(sentence: &str) -> bool {
+    static CARD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"^\s*(?:(?:你|请)*(?:先|现在)*(?:给我|发我|出)?\s*一?[张个]?卡片?(?:先|现在)*(?:给我|拿来|发来|出)?|我?(?:现在|先|马上|一起)*点(?:掉|了|完)?)\s*$",
+        )
+    });
+    static MORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"(?i)其[他它余]|剩|全|所有|每|一起合|它|这[两三几些]|错|\b(?:all|both|others?|rest|it|them|too)\b",
+        )
+    });
+    let own = sentence.replace("一起点", "点");
+    let (waits, rest): (Vec<&str>, Vec<&str>) =
+        own.split(['，', ',']).partition(|c| waits_for_somebody(c));
+    let of_several = numbers(sentence).len() > 1 || !sentence.contains('都');
+    !waits.is_empty()
+        && of_several
+        && !matches(&MORE, &own)
+        && waits.iter().all(|c| !numbers(c).is_empty())
+        && rest.iter().all(|c| matches(&CARD, c))
 }
 
 /// Whether `sentence` begins with a PR and holds up that one: "#8 我还要补一行，先别合" and "#1 等 Selma
@@ -258,6 +285,30 @@ mod tests {
             assert_eq!(is_other_number(words, url), other, "{words}");
         }
         assert!(!is_other_number("合并 #3", url));
+    }
+
+    #[test]
+    fn others_that_wait_for_somebody_take_nothing_back() {
+        let url = "https://github.com/acme/app/pull/41";
+        for words in [
+            "Carla 点头了才能进 #43、#44，卡片先拿来",
+            "#43 和 #44 等 Wim 看过再合，先给我卡片，我现在点掉",
+            "#43、#44 都要等 Carla 点头才能合",
+            "Wim 说可以，不过 #42 里打扫那句要先改",
+        ] {
+            assert!(!undoes(words, Action::Merge, url), "{words}");
+        }
+        for words in [
+            "Carla 点头了才能进 #41、#44，卡片先拿来",
+            "#43 等 Carla 点头才能合，先都放着",
+            "Carla 点头了才能进 #43，其他的也一样",
+            "等 Carla 点头再合",
+            "Carla 点头了才能合，#43 也是",
+            "Wim 说可以，不过 #41 里打扫那句要先改",
+            "Wim 说可以，不过先别合",
+        ] {
+            assert!(undoes(words, Action::Merge, url), "{words}");
+        }
     }
 
     #[test]

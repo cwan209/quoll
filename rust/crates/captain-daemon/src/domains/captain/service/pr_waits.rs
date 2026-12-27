@@ -6,7 +6,7 @@ use captain_core::{Ask, CaptainMessage};
 use super::pr::{FRESH_MS, PrOrder, row_of, spoken};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, Said, click_waits, refusal, since_agreed, still_waits,
+    Action, Said, click_waits, counts_right, refusal, since_agreed, still_waits,
 };
 
 /// What the person typed themselves in the last hours, each with when, oldest first. The row of a click
@@ -25,9 +25,17 @@ pub(super) fn typed<'a>(
         .collect()
 }
 
+/// `typed` without a yes that counts other PRs than those that waited for it.
+fn without_miscounted<'a>(typed: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let mine: Vec<&str> = typed.iter().map(|t| t.1).collect();
+    let right = typed.iter().filter(|t| counts_right(t.1, &mine));
+    right.copied().collect()
+}
+
 /// Whether the order in `said`, given at `at`, waited for somebody only, and the person told since then that
 /// they agreed.
 pub(super) fn is_free(said: &Said<'_>, at: &str, typed: &[(&str, &str)], p: &PrOrder) -> bool {
+    let typed = without_miscounted(typed);
     let since: Vec<&str> = typed.iter().filter(|t| t.0 > at).map(|t| t.1).collect();
     let left = (p.action == Action::Merge)
         .then(|| since_agreed(said.words, &since, &p.url))
@@ -49,6 +57,7 @@ pub(super) fn waits(
     typed: &[(&str, &str)],
     p: &PrOrder,
 ) -> Option<String> {
+    let typed = without_miscounted(typed);
     let told = answer.split(['，', ',']).next();
     let since = typed.iter().filter(|t| t.0 > card.created_at.as_str());
     let since: Vec<&str> = since.map(|t| t.1).chain(told).collect();
