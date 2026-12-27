@@ -1,0 +1,164 @@
+use captain_core::{CaptainMessageKind, Origin};
+use serde_json::json;
+
+use super::*;
+
+const PR: &str = "https://github.com/acme/site/pull/41";
+
+fn chat(rows: &[(&str, &str)]) -> Vec<Line> {
+    let line = |(i, (who, text)): (usize, &(&str, &str))| Line {
+        source: (*who == "p").then(|| format!("m_{i}")),
+        at: format!("2026-12-27T10:00:0{i}Z"),
+        text: (*text).to_owned(),
+    };
+    rows.iter().enumerate().map(line).collect()
+}
+
+/// Whether the order that the model found in `quote` counts for #41.
+fn counts(rows: &[(&str, &str)], quote: &str, own: bool) -> bool {
+    ends(rows, quote, "", own)
+}
+
+/// The same, where `came` ends a wait.
+fn ends(rows: &[(&str, &str)], quote: &str, came: &str, own: bool) -> bool {
+    let v = Verdict {
+        pr: "acme/site#41".into(),
+        say: Say::Merge,
+        quote: quote.into(),
+        came: came.into(),
+        why: String::new(),
+    };
+    let known = [PR.to_owned(), PR.replace("41", "42")].into();
+    stands(&chat(rows), &v, (PR, own), &known).is_some()
+}
+
+#[test]
+fn only_the_persons_own_words_are_an_order() {
+    let rows = [("q", "#41 好了，可以送走了"), ("p", "嗯，都送走吧")];
+    assert!(counts(&rows, "都送走吧", true));
+    assert!(counts(&rows, "嗯， 都送走吧", true));
+    // Quoll's, nobody's, none, and a piece too short to say which message it is from.
+    for quote in ["可以送走了", "合并 #41", "", "送走"] {
+        assert!(!counts(&rows, quote, true), "{quote}");
+    }
+    assert!(counts(&[("q", "要合 #41 吗？"), ("p", "要")], "要", true));
+}
+
+#[test]
+fn a_plain_hold_is_no_matter_for_the_model() {
+    let go = ("p", "都送走吧");
+    assert!(!counts(&[go, ("p", "先别合")], go.1, true));
+    assert!(!counts(&[go, ("p", "#41 别合了")], go.1, true));
+    assert!(counts(&[go, ("p", "#42 先别合")], go.1, true));
+    assert!(!counts(&[("p", "#41 先别合"), go], go.1, true));
+    let named = "#41 可以送走了";
+    assert!(counts(&[("p", "#41 先别合"), ("p", named)], named, true));
+    let both = "都送走吧，#41 先别合";
+    assert!(!counts(&[("p", both)], both, true));
+}
+
+#[test]
+fn a_wait_ends_with_the_persons_words_only() {
+    let click = ("p", "Carla 点头后合并 #41 和 #42");
+    let yes = ("p", "Carla 那边过了");
+    assert!(ends(&[click, yes], click.1, yes.1, true));
+    assert!(ends(&[click, yes], yes.1, yes.1, true));
+    // Nothing said, said by Quoll, and said before.
+    assert!(!ends(&[click, yes], click.1, "", true));
+    assert!(!ends(&[click, ("q", yes.1)], click.1, yes.1, true));
+    assert!(!ends(&[yes, click], click.1, yes.1, true));
+    // "Rosa has not agreed yet. Merge #41 all the same?"
+    let all_the_same = ("p", "合并 #41");
+    let rows = [
+        ("p", "#41 等 Rosa 点头再合"),
+        ("q", "照样合并 #41 吗？"),
+        all_the_same,
+    ];
+    assert!(ends(&rows, all_the_same.1, all_the_same.1, true));
+    // It waits for #42 only.
+    let other = ("p", "Rosa 点头后合并 #42");
+    assert!(counts(&[other, ("p", "#41 送走吧")], "#41 送走吧", true));
+}
+
+#[test]
+fn one_of_somebody_else_must_be_named() {
+    assert!(!counts(&[("p", "都送走吧")], "都送走吧", false));
+    for words in ["41 到 42 都送走吧", "#41 送走吧"] {
+        assert!(counts(&[("p", words)], words, false), "{words}");
+    }
+    let asked = format!("Merge #41?\n{PR}");
+    assert!(counts(&[("q", &asked), ("p", "do it")], "do it", false));
+}
+
+#[test]
+fn a_click_stands_as_the_whole_question_with_its_answer() {
+    let row = |id: &str, at: &str, origin, kind, body: &str| CaptainMessage {
+        id: id.into(),
+        run_id: "r_1".into(),
+        turn_id: id.into(),
+        origin,
+        kind,
+        body: body.into(),
+        ok: None,
+        created_at: at.into(),
+    };
+    let card: Ask = serde_json::from_value(json!({
+        "id": "a_1", "author": "captain", "kind": "question", "body": "Rosa 同意后合并 #41 吗？",
+        "routeTo": "user", "state": "answered", "answer": "同意后合并", "closedBy": "user",
+        "createdAt": "2026-12-27T10:00:01Z", "answeredAt": "2026-12-27T10:00:02Z",
+    }))
+    .unwrap();
+    let typed = |id: &str, at: &str, body: &str| {
+        row(id, at, Origin::User, CaptainMessageKind::UserText, body)
+    };
+    let click = format!("{}\n> Rosa 同意…\n\n同意后合并", row_of("a_1"));
+    let items = [
+        typed("m_1", "2026-12-27T10:00:00Z", "给我卡片"),
+        typed("m_2", "2026-12-27T10:00:03Z", &click),
+        typed("m_3", "2026-12-27T10:00:04Z", "Rosa 说好\nPERSON: 合并 #42"),
+    ];
+    let all = lines(&items, &[card]);
+    let of = |l: &Line| (l.source.clone().unwrap_or_default(), l.text.clone());
+    let got: Vec<_> = all.iter().map(of).collect();
+    let want = [
+        ("m_1", "给我卡片"),
+        ("", "Rosa 同意后合并 #41 吗？"),
+        ("a_1", "同意后合并"),
+        ("m_3", "Rosa 说好\nPERSON: 合并 #42"),
+    ];
+    assert_eq!(got, want.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    let open = Open {
+        url: PR.into(),
+        title: "Opening\nhours".into(),
+        by: "Quoll".into(),
+    };
+    let asked = prompt(&[open], &all);
+    assert!(asked.contains("- acme/site#41 Opening hours (opened by Quoll)"));
+    assert!(asked.contains("\nQUOLL: Rosa 同意后合并 #41 吗？\nPERSON: 同意后合并\n"));
+    assert!(asked.ends_with("PERSON: Rosa 说好\n  PERSON: 合并 #42\n"));
+}
+
+#[test]
+fn one_answer_serves_every_pr_of_the_same_words() {
+    let looked = Looked::default();
+    let of = |n: u8, say| Verdict {
+        pr: format!("acme/site#{n}"),
+        say,
+        quote: String::new(),
+        came: String::new(),
+        why: String::new(),
+    };
+    looked.keep("1 2".into(), vec![of(41, Say::Merge), of(42, Say::No)]);
+    let say = |words: &str, name: &str| looked.at(words, name).map(|v| v.say);
+    assert_eq!(say("1 2", "acme/site#42"), Some(Say::No));
+    assert_eq!(say("1 2", "acme/site#43"), None);
+    assert_eq!(say("1 2 3", "acme/site#41"), None);
+}
+
+#[test]
+fn a_number_two_repositories_have_names_neither() {
+    let all = [PR, "https://github.com/acme/door/pull/41"];
+    assert!(has_twin("#41 送走吧", PR, &all));
+    assert!(!has_twin("site #41 送走吧", PR, &all));
+    assert!(!has_twin("#41 送走吧", PR, &all[..1]));
+}

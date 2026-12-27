@@ -1,0 +1,142 @@
+// Luke 12/27: a small model reads what the fixed patterns for a merge do not know. The daemon checks
+// that the words it goes by are the person's, and lets it overrule no outright "not yet".
+import type { CaptainMessage } from '@captain/protocol';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, expect, test } from 'vitest';
+import { closeAllWorlds, world, type World } from '../../harness.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'merge-reader-'));
+afterEach(closeAllWorlds);
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+const [answer, asked] = [join(dir, 'answer.json'), join(dir, 'asked')];
+
+/** A `claude` that says what `reads` wrote last, and keeps every question. */
+function model(): string {
+  const file = join(dir, 'claude');
+  writeFileSync(file, `#!/bin/sh\ncat >> ${asked}\necho '=== end' >> ${asked}\ncat ${answer}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+function reads(say: Record<number, string>, quote: string): void {
+  const prs = Object.entries(say).map(([n, s]) => ({
+    pr: `acme/app#${n}`,
+    why: 'w',
+    say: s,
+    quote,
+  }));
+  writeFileSync(answer, JSON.stringify({ is_error: false, result: JSON.stringify({ prs }) }));
+}
+
+const questions = () =>
+  existsSync(asked) ? readFileSync(asked, 'utf8').split('=== end\n').slice(0, -1) : [];
+
+async function until(what: string, fn: () => Promise<boolean> | boolean): Promise<void> {
+  const end = Date.now() + 30_000;
+  while (!(await fn())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+async function say(w: World, text: string): Promise<void> {
+  await w.capJson`captain send ${text}`;
+  const rows = async () =>
+    (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items;
+  await until(`"${text}" in the chat`, async () => (await rows()).some((m) => m.body === text));
+}
+
+/** Quoll itself runs it: a loop it started before, as "RUN …" would be a newer message. */
+async function merge(w: World, n: number, words: string): Promise<string> {
+  const [script, out] = [join(w.home, 'order.sh'), join(w.home, 'order.out')];
+  rmSync(out, { force: true });
+  const command = `capi captain pr merge ${url(n)} --words '${words}'`;
+  writeFileSync(`${script}.tmp`, `${command} >${out}.tmp 2>&1; mv ${out}.tmp ${out}\n`);
+  renameSync(`${script}.tmp`, script);
+  await until('the order', () => existsSync(out));
+  return readFileSync(out, 'utf8');
+}
+
+async function start(): Promise<World> {
+  rmSync(asked, { force: true });
+  const w = await world({
+    github: { viewer: 'luke' },
+    agents: { captain: 'captain-exec' },
+    env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model() },
+  });
+  const [loop, script] = [join(w.home, 'loop.sh'), join(w.home, 'order.sh')];
+  writeFileSync(
+    loop,
+    `while [ -e ${loop} ]; do\n  if [ -e ${script} ]; then mv ${script} ${script}.now; sh ${script}.now; fi\n  sleep 0.1\ndone\n`,
+  );
+  await say(w, `RUN nohup sh ${loop} >/dev/null 2>&1 &`);
+  // All open, one of them a colleague's, so that nothing but the words says which is meant.
+  w.github?.set([
+    { repo: 'acme/app', number: 41, title: 'Spacing' },
+    { repo: 'acme/app', number: 42, title: 'Colours' },
+    { repo: 'acme/app', number: 43, title: 'Fonts', author: 'mara' },
+  ]);
+  await w.capJson`source add gh-mine --kind github-pr`;
+  await w.capJson`source poll gh-mine`;
+  return w;
+}
+
+test('words no pattern knows are read once, and merge what the person named', async () => {
+  const w = await start();
+  const words = '#41 跟 #42 送走吧，辛苦';
+  await say(w, words);
+  reads({ 41: 'merge', 42: 'merge', 43: 'no' }, words);
+  expect(await merge(w, 41, words)).toContain('已合并');
+  expect(await merge(w, 42, words)).toContain('已合并');
+  expect(await merge(w, 43, words)).toContain('Not done');
+  expect(questions()).toHaveLength(1);
+  expect(questions()[0]).toContain('acme/app#43 Fonts (opened by mara)');
+  expect(questions()[0]).toContain(`PERSON: ${words}`);
+});
+
+test('a yes of the model alone merges nothing', async () => {
+  const w = await start();
+  await say(w, '#41 看着不错');
+  // Not their words.
+  reads({ 41: 'merge' }, '#41 送走吧');
+  expect(await merge(w, 41, '#41 看着不错')).toContain('Not done');
+  // Held up outright, before or after.
+  await say(w, '#41 送走吧');
+  await say(w, '等等，先别合');
+  reads({ 41: 'merge' }, '#41 送走吧');
+  expect(await merge(w, 41, '#41 送走吧')).toContain('Not done');
+  // A colleague's PR that nobody named.
+  await say(w, '好了，全都送走吧');
+  reads({ 43: 'merge' }, '全都送走吧');
+  expect(await merge(w, 43, '全都送走吧')).toContain('Not done');
+  // No answer that can be read.
+  writeFileSync(answer, 'Not logged in');
+  await say(w, '#42 送走吧');
+  expect(await merge(w, 42, '#42 送走吧')).toContain('capi ask create');
+});
+
+test('what waits for the checks waits, and words the patterns know ask no model', async () => {
+  const w = await start();
+  const words = '#41 等它跑完，全绿就送走';
+  await say(w, words);
+  reads({ 41: 'after_checks' }, words);
+  expect(await merge(w, 41, words)).toContain('once its checks have passed');
+  await say(w, '把 #42 合并了吧');
+  const before = questions().length;
+  expect(await merge(w, 42, '把 #42 合并了吧')).toContain('已合并');
+  expect(questions()).toHaveLength(before);
+});

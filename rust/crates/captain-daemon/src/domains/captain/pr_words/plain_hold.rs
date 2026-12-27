@@ -1,0 +1,121 @@
+//! "先别合" said outright. A model that reads what the patterns do not know may not get past it
+//! (Luke 12/27 let one read them; `service/pr_second_look.rs`).
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::ranges::in_full;
+use super::several::prs_by_number;
+use super::{own_lines, regex, replaced, urls, without};
+
+static HOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)(?:别|不要|不许|不能|不准|不用|不|勿|暂停|取消|停止)\s*(?:再|急着|自动|直接)?\s*(?:把[^，,。；;！!？?\n]{0,12})?(?:合|并|收|merge)|先不要|先别|",
+        r"\b(?:don['’]?t|do not|not|never|no|stop|cancel|hold off(?: on)?|without)\s+(?:\w+\s+)?merg\w+|\b(?:hold off|not yet)\b",
+    ))
+});
+/// "合不合？" asks, "不合适" and "别的合了" say nothing of holding it up.
+static OTHER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"合不合并?|并不|不[合并](?:适|理|格|规|排)|(?:分|特|个|区|差|级|类)别|别的|不(?:得不|能不|要紧)",
+    )
+});
+/// "合并，别再问我": what must not happen there is the asking.
+static ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)(?:先?别|不要|不用|无需)\s*(?:再|又)?\s*(?:来|回头)?\s*(?:问|确认|弹|发|给我|等我)|\b(?:don['’]?t|do not|no need to) (?:ask|confirm)",
+    )
+});
+const ENDS: [char; 14] = [
+    '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '（', '）', '(', ')',
+];
+
+/// Whether `text` holds up the merge of the PR at `url` in so many words: it names it beside the
+/// "don't", or no PR at all.
+#[must_use]
+pub fn is_plain_hold(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let known = BTreeSet::from([url.to_owned()]);
+    let own = in_full(&own_lines(text), &known);
+    let mut named: BTreeSet<String> = BTreeSet::new();
+    own.split(ENDS).any(|part| {
+        let mut here = prs_by_number(part);
+        here.extend(
+            urls(part)
+                .iter()
+                .filter_map(|u| Some(u.rsplit('/').next()?.to_owned())),
+        );
+        if !here.is_empty() {
+            named = here;
+        }
+        let plain = replaced(&ASKING, &without(&OTHER, part), " ");
+        super::matches(&HOLD, &plain) && (named.is_empty() || named.contains(number))
+    })
+}
+
+/// Whether `text` names the PR at `url` by its number, alone, in a list or in a range.
+#[must_use]
+pub fn names(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    // "31 到 34" has no `#`.
+    let sharp = replaced(&TWO, text, "#$1$2#$3");
+    urls(text).contains(url) || prs_by_number(&in_full(&sharp, known)).contains(number)
+}
+
+static TWO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(?i)#?\b(\d{1,7})(\s*(?:到|至|[-–—~～]|\b(?:to|through)\b)\s*)#?(\d{1,7})\b")
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PR: &str = "https://github.com/acme/app/pull/41";
+
+    #[test]
+    fn a_plain_hold_is_seen_for_its_pr() {
+        for t in [
+            "先别合",
+            "#41 先别合",
+            "都合了吧，#41 先别合",
+            "#40 和 #41 不要合并",
+            "先别把 #41 合了",
+            "don't merge it yet",
+            "please hold off on #41",
+            "不合了",
+            "#41 先别",
+            "取消合并",
+            "not yet，把 #41 到 #44 都合了",
+        ] {
+            assert!(is_plain_hold(t, PR), "{t}");
+        }
+        for t in [
+            "#42 先别合",
+            "#42 先别合，其他的都合了吧",
+            "对，绿了你就直接合，别再问我",
+            "合不合？",
+            "#41 合了吧，不用确认",
+            "分别合并",
+            "这个颜色不合适",
+            "merge it, don't ask me again",
+            "别的都合了吧",
+        ] {
+            assert!(!is_plain_hold(t, PR), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_number_in_a_range_names_the_pr() {
+        let known: BTreeSet<String> = [31, 32, 34]
+            .map(|n| format!("https://github.com/acme/app/pull/{n}"))
+            .into();
+        let has =
+            |t: &str, n: u8| names(t, &format!("https://github.com/acme/app/pull/{n}"), &known);
+        assert!(has("31 到 34 那几个文档的 PR 也合了", 32));
+        assert!(has("#31、#32 都进吧", 32));
+        assert!(!has("31 到 34 都进", 35));
+        assert!(!has("都进吧", 32));
+    }
+}

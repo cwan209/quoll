@@ -6,6 +6,11 @@ use super::pr::spoken;
 
 /// What the person has read or written before the row `end`.
 pub(super) fn told(items: &[CaptainMessage], end: usize) -> Vec<&str> {
+    let rows = told_rows(items, end).into_iter();
+    rows.map(|m| m.body.as_str()).collect()
+}
+
+pub(super) fn told_rows(items: &[CaptainMessage], end: usize) -> Vec<&CaptainMessage> {
     let before = items.iter().take(end).enumerate();
     let texts = before.filter(|(i, m)| match m.kind {
         CaptainMessageKind::UserText => matches!(m.origin, Origin::User | Origin::CaptainSay),
@@ -14,7 +19,7 @@ pub(super) fn told(items: &[CaptainMessage], end: usize) -> Vec<&str> {
         }
         _ => false,
     });
-    texts.map(|(_, m)| m.body.as_str()).collect()
+    texts.map(|(_, m)| m).collect()
 }
 
 /// Whether the text at `at` belongs to the turn of a notice into which the person wrote: that turn
