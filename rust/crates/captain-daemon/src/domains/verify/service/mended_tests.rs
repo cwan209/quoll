@@ -70,6 +70,29 @@ async fn after_a_repair_only_the_repair_is_checked() {
     );
 }
 
+/// A leader asks what to do about a fault right after the check that found it.
+#[tokio::test]
+async fn an_answer_since_is_told_and_the_rest_is_not_checked_again() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    let (run, _) = check(&h, &id).await;
+    failed(&h, &id, &run, fault()).await;
+    let p =
+        json!({"taskId": id, "kind": "question", "body": "Keep the old disks?", "routeTo": "user"});
+    let ask = h.ok("ask.create", p).await["ask"]["id"].clone();
+    h.rt.clock.advance(1000);
+    let p = json!({"id": ask, "text": "keep them as they are"});
+    h.ok("ask.answer", p).await;
+    commit_file(&at, "a.txt", "two\n");
+    let (_, again) = check(&h, &id).await;
+    let since = again.split("## Checked before the repair").nth(1);
+    let since = since.unwrap_or_else(|| panic!("{again}"));
+    assert!(
+        since.contains("The person answered: keep them as they are"),
+        "{since}"
+    );
+}
+
 #[tokio::test]
 async fn new_words_and_no_new_commit_are_checked_whole() {
     let h = Harness::new(true).await;

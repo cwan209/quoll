@@ -9,7 +9,8 @@ use captain_core::{Core, RunRole, Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
 use super::Verify;
-use super::only_merged::same_words_since;
+use super::only_merged::{answered_since, same_words_since};
+use super::person;
 use crate::domains::git::worktrees::OwnWork;
 
 /// On the line of a criterion that was not looked at again.
@@ -22,6 +23,9 @@ pub(super) struct Mended {
     pub faults: Vec<String>,
     /// Every line on a criterion.
     lines: Vec<String>,
+    /// What the person answered since. A leader often asks them what to do about a fault, and one
+    /// such answer had the whole program checked again (real Claude, 12/27).
+    answers: Vec<String>,
     checked: String,
 }
 
@@ -77,16 +81,23 @@ fn failed_before(c: &Core, task_id: &str) -> Result<Option<Verdict>, CaptainErro
 
 impl Mended {
     fn since(&self) -> String {
-        format!(
+        let repair = format!(
             "Since then came the repair: `git log --oneline {0}..HEAD`, `git diff {0}..HEAD`.",
             self.checked
+        );
+        if self.answers.is_empty() {
+            return repair;
+        }
+        format!(
+            "{repair} The person also answered since then. What they ask for there is part of the change, and what they accept as it is counts as no fault any more:\n- {}\n\n",
+            self.answers.join("\n- ")
         )
     }
 
     /// For the verifier that goes through the criteria.
     pub(super) fn to_judge(&self) -> String {
         format!(
-            "## Checked before the repair\n\nAn earlier check went through all of this at commit {}, by the same criteria and requests as now. It said:\n{}\n\n{} The size of this check follows the size of that change. See first that each thing that did not hold is mended, the way the person meets it, and also wherever else the program does the same. Then read the diff, decide which criteria it could have changed, and check those, with the repository's own tests once where no record below shows them passed. Every other criterion is [pass] with \"{HELD}\" on its line: run no command for it and open no page. What you find wrong on the way counts as ever.",
+            "## Checked before the repair\n\nAn earlier check went through all of this at commit {}, by the same criteria as now. It said:\n{}\n\n{} The size of this check follows the size of that change. See first that each thing that did not hold is mended, the way the person meets it, and also wherever else the program does the same. Then read the diff, decide which criteria it could have changed, and check those, with the repository's own tests once where no record below shows them passed. Every other criterion is [pass] with \"{HELD}\" on its line: run no command for it and open no page. What you find wrong on the way counts as ever.",
             self.checked,
             self.lines.join("\n"),
             self.since()
@@ -118,6 +129,12 @@ impl Verify {
         let (Some(last), Some(rec)) = (last, rec) else {
             return Ok(None);
         };
+        let asks = self.store.query(|c| answered_since(c, &task.id, &last))?;
+        let answers = person::answers(&asks);
+        // Something else than a question: nobody can tell here what it changed.
+        if answers.len() < asks.len() {
+            return Ok(None);
+        }
         let dirty = self.worktrees.dirty_files(Path::new(path)).await?;
         if !dirty.is_empty() {
             return Ok(None);
@@ -133,6 +150,7 @@ impl Verify {
         Ok(since.await.map(|checked| Mended {
             faults: marked(&last.summary, "- [fail]"),
             lines,
+            answers,
             checked,
         }))
     }
