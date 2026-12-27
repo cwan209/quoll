@@ -291,3 +291,29 @@ fn a_script_is_handed_to_quoll(cx: &mut TestAppContext) {
         "{said}"
     );
 }
+
+/// The best hits stood out of sight when the list was scrolled down before the search (12/27).
+#[gpui_kit::test]
+fn a_search_shows_its_first_hits(cx: &mut TestAppContext) {
+    let items = (0..60)
+        .map(|n| lesson(&format!("l_{n}"), &format!("经验 {n}"), "kept"))
+        .collect();
+    let (app, _) = open(cx, items);
+    let first = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        app.window(cx, |w, _| {
+            f32::from(w.find(("lesson-row", 0usize)).bounds().origin.y)
+        })
+    };
+    let top = first(cx);
+    for _ in 0..59 {
+        app.window(cx, |w, cx| w.press("down", cx));
+        cx.run_until_parked();
+    }
+    assert!(first(cx) < top - 100., "the list went down");
+    app.window(cx, |w, cx| {
+        w.click("library-search", cx);
+        w.input("经验", cx);
+    });
+    assert!((first(cx) - top).abs() < 1.);
+}

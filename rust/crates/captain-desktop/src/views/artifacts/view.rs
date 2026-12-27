@@ -77,6 +77,7 @@ impl ArtifactsView {
             InputState::new(window, cx).placeholder(t!("搜标题和任务", "Search titles and tasks"))
         });
         let store = nav::store(cx);
+        let scroll = ScrollHandle::new();
         let subs = vec![
             cx.observe(&store, |this, store, cx| {
                 let n = store.read(cx).data().artifact_news();
@@ -85,7 +86,7 @@ impl ArtifactsView {
                     Self::load(cx);
                 }
             }),
-            cx.observe(&search, |_, _, cx| cx.notify()),
+            library::on_typing(&search, &scroll, cx),
             cx.subscribe(&nav::navigator(cx), |this, _, _: &nav::Moved, cx| {
                 if this.not_opened.take().is_some() {
                     cx.notify();
@@ -95,7 +96,7 @@ impl ArtifactsView {
         Self::load(cx);
         Self {
             search,
-            scroll: ScrollHandle::new(),
+            scroll,
             items: Vec::new(),
             archived: Titles::new(),
             listed: false,

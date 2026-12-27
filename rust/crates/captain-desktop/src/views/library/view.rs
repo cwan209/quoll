@@ -9,7 +9,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FontWeight, Global, ScrollHandle, SharedString,
-    Stateful, Subscription, Task, TestSupportExt as _, Window, div, px,
+    Stateful, Subscription, Task, TestSupportExt as _, Window, div, point, px,
 };
 
 use super::Shelf;
@@ -249,7 +249,33 @@ pub fn same_words(input: &Entity<InputState>, window: &mut Window, cx: &mut App)
 }
 
 pub fn keep_words(words: &str, cx: &mut App) {
-    words.clone_into(&mut cx.default_global::<Place>().words);
+    let place = cx.default_global::<Place>();
+    if place.words != words {
+        to_top(&place.scroll);
+        words.clone_into(&mut place.words);
+    }
+}
+
+/// Other words find other rows: in a list scrolled down the best of them stood out of sight.
+fn to_top(scroll: &ScrollHandle) {
+    scroll.set_offset(point(px(0.), px(0.)));
+}
+
+/// Draws a shelf again as its search is typed, from the top of its list when the words changed.
+pub fn on_typing<V: 'static>(
+    search: &Entity<InputState>,
+    scroll: &ScrollHandle,
+    cx: &mut Context<V>,
+) -> Subscription {
+    let (mut words, scroll) = (search.read(cx).value(), scroll.clone());
+    cx.observe(search, move |_, search, cx| {
+        let now = search.read(cx).value();
+        if now != words {
+            words = now;
+            to_top(&scroll);
+        }
+        cx.notify();
+    })
 }
 
 /// Calls `search` once the typing pauses, or at once on Enter.

@@ -62,6 +62,7 @@ impl LessonsView {
             InputState::new(window, cx).placeholder(t!("搜经验、仓库和任务", "Search lessons"))
         });
         let store = nav::store(cx);
+        let scroll = ScrollHandle::new();
         let subs = vec![
             cx.observe(&store, |this, store, cx| {
                 // Lessons have no topic of their own; the daemon notes on the task that it read it.
@@ -71,7 +72,7 @@ impl LessonsView {
                     Self::load(cx);
                 }
             }),
-            cx.observe(&search, |_, _, cx| cx.notify()),
+            library::on_typing(&search, &scroll, cx),
             // Decided in a terminal meanwhile: read again on the way in.
             cx.subscribe(&nav::navigator(cx), |this, nav, _: &nav::Moved, cx| {
                 if *nav.read(cx).current() == Route::Lessons {
@@ -85,7 +86,7 @@ impl LessonsView {
         Self::load(cx);
         Self {
             search,
-            scroll: ScrollHandle::new(),
+            scroll,
             items: Vec::new(),
             listed: false,
             open: given::wanted(cx),
