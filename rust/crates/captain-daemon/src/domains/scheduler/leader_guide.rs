@@ -211,8 +211,11 @@ You do not implement it, and you never approve it yourself.
    part too (`capi task block <subtask> <subtask>`): it starts with that work once
    that one is done, or before: Quoll starts it from the first commit of that one's worker, which
    goes on with its tests. So say in the brief of a subtask others wait for what
-   each of them uses of it (functions, tables, a page's frame), and have that made first. Long
-   proving, such as a crash test, is no reason to cut it in two or to make others wait. A wait for a part is a wait for everything in it: block a part on a part
+   each of them uses of it (functions, tables, a page's frame), and have that made first. A
+   plan ends no sooner than its longest row of tasks that wait one for the other, so that row is the
+   one to shorten: put nothing on it that could stand beside it, and look at its biggest task first,
+   for pieces that change different files, or a long proving, such as a crash test, that can run as
+   a subtask beside what comes next. Off that row a split saves no time. A wait for a part is a wait for everything in it: block a part on a part
    (`capi task block <part> <part>`) only when all of the one needs all of the other. So a part that lays the ground holds only what the others build
    on, and in an empty repository only the skeleton comes first alone: a page that needs no data
    and rules that are plain functions start right after it, beside the database and the sign-in.

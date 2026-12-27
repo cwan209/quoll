@@ -50,6 +50,7 @@ pub use domains::sources::{
 };
 pub use domains::tasks::derive::{
     DeriveInput, RunBrief, SchedulePositions, derive_nodes, display_state_of, schedule_positions,
+    size_minutes,
 };
 pub use domains::tasks::{
     DeleteResult, HistoryItem, HistoryPage, MoveParams, PickResult, TaskCreateParams, TaskGet,

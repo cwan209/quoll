@@ -13,7 +13,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::briefs::hard_to_read;
 use super::pages::{has_mockup, not_shown, unheld};
 use super::{PlanReviews, is_live_node};
-use crate::domains::plans::levels::{one_at_a_time, one_by_one, too_wide};
+use crate::domains::plans::levels::{longest_row, one_at_a_time, one_by_one, too_wide};
 use crate::run_control::short_id;
 
 /// Refused this often, a plan goes to the person as it is: better one with a gap than a leader
@@ -77,6 +77,7 @@ pub(super) fn find(c: &Core, root_id: &str) -> Result<Gaps, CaptainError> {
         look: [
             one_by_one(c, root_id)?,
             one_at_a_time(c, root_id)?,
+            longest_row(c, root_id)?,
             unheld(c, root_id)?,
         ]
         .concat(),
