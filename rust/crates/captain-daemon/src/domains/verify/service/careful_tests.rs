@@ -75,7 +75,7 @@ async fn work_that_can_lose_something_gets_a_stronger_check() {
     // The last look before the person, at a tree with such a part.
     let run = check_of(&h, &library).await;
     assert_eq!(run.model, "opus");
-    let told = run.brief.split(WHOLE).nth(1).unwrap();
+    let told = run.brief.split(BESIDE).nth(1).unwrap();
     assert!(told.trim_start().starts_with("- mover\n\nTake"), "{told}");
 
     for id in [&page, &shop] {

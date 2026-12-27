@@ -50,27 +50,56 @@ pub(super) fn marked(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
     Ok(out)
 }
 
-fn how() -> String {
+/// Beside a verifier that goes through the criteria (`breaks.rs`).
+const BESIDE: &str = "## A mistake here costs a lot\n\nThis work can lose or show somebody's things. The parts below were marked for that, and at most tried alone. Try them in the finished program, the way the person meets them: make it go wrong on purpose, and see what the person is told and what they can still do.";
+
+/// `alone`: this verifier has the criteria to go through as well.
+fn how(alone: bool) -> String {
+    let which = if alone {
+        format!("Take the cases that fit this work, the worst first, and at least {LEAST}")
+    } else {
+        "Take the cases that fit this work, the worst first, and try each on every action the program has that it can happen to".to_owned()
+    };
+    let lines = if alone {
+        format!(
+            "Under Details write a line for each, at least {LEAST}, also when all criteria hold"
+        )
+    } else {
+        "Under Details write a line for each".to_owned()
+    };
+    let counts = if alone {
+        "record partial, one criterion less than the ones that hold, with a line"
+    } else {
+        "record partial, with a line"
+    };
     format!(
-        "Take the cases that fit this work, the worst first, and at least {LEAST}:\n\
+        "{which}:\n\
 - It moves, changes or deletes files or records: {LOCK}, a name that is taken, a file that changed or went away after it was listed, no room left, the program stopped half-way (stop only what you started). Put the bad one in the middle of several: the others after it must still get done. Try it on every way the program has: each of its actions, within one disk and to another one (a disk image does), in the folder it takes from and in the one it puts into. What holds on one way says nothing of the others.\n\
 - It holds private data, or some may do more than others: ask for each address or command without signing in, as another person, and after access was taken away; look for what an error, a log or a link gives away.\n\
-- It takes orders, money or a sign-in: the same thing sent twice, a wrong password many times, broken input, a step that fails after another one is done.\n\n\
+- It takes orders, money or a sign-in: the same thing sent twice, a wrong password many times, broken input, a step that fails after another one is done.\n\
+- What the plan or the code itself treats as special (a disk format it cannot fully write, a record without a date, an empty list, a name as long as real ones get): make that for real and go through the program with it, also next to ordinary ones.\n\n\
 After each, go on and undo, too, where the program offers it, and look at the things themselves, not only at the message: is anything lost, overwritten, there twice or shown to somebody who may not see it? Does the person learn what is wrong? Can they go on, and can they go back? A test of the repository counts as one try only when you read what it does and saw it pass. Use made-up data only, under `$TMPDIR`, in a copy of any database, and nothing outside this computer; take the locks off again when you are done.\n\n\
-Under Details write a line for each, at least {LEAST}, also when all criteria hold (`Tried`, `held`, `fault` and `accepted` stay English): `Tried <what you made go wrong>: <held | fault>, <what happened>`. It is a fault when something is lost, overwritten or shown to the wrong person, or when the person is stuck: one bad file stops all the others, or there is no way on or no way back. That counts although no criterion names it: record partial, one criterion less than the ones that hold, with a line `- [fail] <what goes wrong>: <what happens>`. A message that could be clearer is a note, no fault. What the person accepted in words quoted in this brief is `accepted`."
+{lines} (`Tried`, `held`, `fault` and `accepted` stay English): `Tried <what you made go wrong>: <held | fault>, <what happened>`. It is a fault when something is lost, overwritten or shown to the wrong person, or when the person is stuck: one bad file stops all the others, or there is no way on or no way back. That counts although no criterion names it: {counts} `- [fail] <what goes wrong>: <what happens>`. A message that could be clearer is a note, no fault. What the person accepted in words quoted in this brief is `accepted`."
     )
 }
 
+fn below(task: &Task, marked: &[Task]) -> Vec<String> {
+    let below = marked.iter().filter(|t| t.id != task.id);
+    below.map(|t| format!("- {}", t.title)).collect()
+}
+
+/// For a verifier that does nothing else; `None` unless this is the check of a whole tree.
+pub(super) fn to_break(task: &Task, marked: &[Task]) -> Option<String> {
+    let below = below(task, marked);
+    (!below.is_empty()).then(|| format!("{BESIDE}\n\n{}\n\n{}", below.join("\n"), how(false)))
+}
+
 fn section(task: &Task, marked: &[Task]) -> String {
-    let below: Vec<String> = marked
-        .iter()
-        .filter(|t| t.id != task.id)
-        .map(|t| format!("- {}", t.title))
-        .collect();
+    let below = below(task, marked);
     match (marked.is_empty(), below.is_empty()) {
         (true, _) => String::new(),
-        (false, true) => format!("{ALONE}\n\n{}", how()),
-        (false, false) => format!("{WHOLE}\n\n{}\n\n{}", below.join("\n"), how()),
+        (false, true) => format!("{ALONE}\n\n{}", how(true)),
+        (false, false) => format!("{WHOLE}\n\n{}\n\n{}", below.join("\n"), how(true)),
     }
 }
 
@@ -135,7 +164,7 @@ impl Verify {
     }
 
     /// It passed, took in other work since, and is told to look at that alone.
-    fn only_took_in(&self, task: &Task) -> Result<bool, CaptainError> {
+    pub(super) fn only_took_in(&self, task: &Task) -> Result<bool, CaptainError> {
         let held = self
             .store
             .query(|c| only_merged::still_holds(c, &task.id))?;
@@ -162,6 +191,9 @@ impl Verify {
         run: &Run,
         p: &RecordParams,
     ) -> Result<(), CaptainError> {
+        if self.in_halves(&task.id) && !self.only_breaks(&task.id, &run.id) {
+            return Ok(());
+        }
         if run.role != RunRole::Verifier || !self.is_careful(task)? || self.only_took_in(task)? {
             return Ok(());
         }

@@ -47,6 +47,10 @@ pub struct Saved {
     /// Whether a verifier checks it, whatever else shows that it works (`service/by_tests.rs`).
     #[serde(default)]
     pub asked: bool,
+    /// Two verifiers give one verdict together (`service/breaks.rs`): one that is on record is of
+    /// both, and what the first of them said is lost with the daemon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub halves: bool,
 }
 
 #[derive(Debug)]
@@ -168,6 +172,7 @@ mod tests {
                 by: None,
                 worded: Some(8),
                 asked: true,
+                halves: false,
             },
         );
         f.add_run("t1", 3, "r_1");

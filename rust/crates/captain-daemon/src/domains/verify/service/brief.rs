@@ -23,7 +23,7 @@ const GOAL_RULE: &str = "One check comes before the criteria: did the work do wh
 /// to show, or a page unproven for want of one (Luke's website, 12/25). It never starts a Chrome of
 /// its own: in its sandbox that fails (real Claude, 12/23). In four checks it saved the wide pictures and
 /// opened none, and passed a table that had lost a column (real Claude, 12/25).
-const PAGES: &str = "- A criterion about how a page looks or behaves: look at the page itself. Start the server as the repository says (in the background, on a free port), then `capi browser check http://localhost:<port>/<path>` shows it on a phone and on a desktop in one call: pictures of the whole page (open them with Read, and see that it is this project's page: the port may belong to another program), errors of the console, pictures that did not load, scrolling sideways. Do not start a Chrome of your own. What a task with subtasks does as a whole you walk through yourself: a subtask's screenshots show only its own part, before the parts were merged. What a page does, you do: `capi browser open <address> --json` gives a tab, and `capi browser do <tab> \"type Email = ann@example.com\" \"click Sign in\" \"see Welcome\"` works it by the names a person reads, several steps in one call (`capi browser snapshot <tab>` lists the names). The pages behind a sign-in or a sent form are the ones nobody has looked at: go there that way, and before you sign out or go on, `capi browser check <tab>` takes that tab at both widths. Open the pictures of both widths with Read, the wide one too, and see that every column and text is whole: a table inside a box of its own can lose a column while `sideways` is 0. `sidewaysInside` names what is cut off or scrolls inside its box, at each width by itself: a carousel may, a column the person needs may not. Quoll holds a pass to it: under Details, say of each `Cut off <what, at which width>: <meant so | fault>, <what the picture shows>`. A page that you did not see at one of the widths you name under Details. `curl` is for what no page shows, never in place of this. A worker's screenshot counts only for a state you cannot reach, and only once you opened it. That a screenshot is missing, or that something does not show in one, is never a [fail]: look yourself. [unchecked] is only for what none of this shows, never [pass] from reading the CSS. Note the pid of a server as you start it (`echo $!`), stop it by that pid, never by its name (another task may run the same command), and close your tabs before you record the verdict.";
+pub(super) const PAGES: &str = "- A criterion about how a page looks or behaves: look at the page itself. Start the server as the repository says (in the background, on a free port), then `capi browser check http://localhost:<port>/<path>` shows it on a phone and on a desktop in one call: pictures of the whole page (open them with Read, and see that it is this project's page: the port may belong to another program), errors of the console, pictures that did not load, scrolling sideways. Do not start a Chrome of your own. What a task with subtasks does as a whole you walk through yourself: a subtask's screenshots show only its own part, before the parts were merged. What a page does, you do: `capi browser open <address> --json` gives a tab, and `capi browser do <tab> \"type Email = ann@example.com\" \"click Sign in\" \"see Welcome\"` works it by the names a person reads, several steps in one call (`capi browser snapshot <tab>` lists the names). The pages behind a sign-in or a sent form are the ones nobody has looked at: go there that way, and before you sign out or go on, `capi browser check <tab>` takes that tab at both widths. Open the pictures of both widths with Read, the wide one too, and see that every column and text is whole: a table inside a box of its own can lose a column while `sideways` is 0. `sidewaysInside` names what is cut off or scrolls inside its box, at each width by itself: a carousel may, a column the person needs may not. Quoll holds a pass to it: under Details, say of each `Cut off <what, at which width>: <meant so | fault>, <what the picture shows>`. A page that you did not see at one of the widths you name under Details. `curl` is for what no page shows, never in place of this. A worker's screenshot counts only for a state you cannot reach, and only once you opened it. That a screenshot is missing, or that something does not show in one, is never a [fail]: look yourself. [unchecked] is only for what none of this shows, never [pass] from reading the CSS. Note the pid of a server as you start it (`echo $!`), stop it by that pid, never by its name (another task may run the same command), and close your tabs before you record the verdict.";
 
 /// A website passed a check of its features, wording and width, and was plain (Luke 12/25).
 const LOOK: &str = "- A criterion about how a page looks: judge it as the person will see it, not from the CSS. Have the finished page and the mockup's page side by side at both widths: `capi browser check` for the one, `capi browser check <page of the mockup> --mockup <task> --hash <hash>` (both stand in the brief's section on the mockup) for the other. [fail] when the page is visibly plainer than the mockup: a picture that is missing or an empty frame, a label in place of a picture, an unstyled button or field, type, colours or spacing that fell away, something cut off. [fail] too when a page states a fact about the person or their business that neither they nor the brief gave (a name, a price, a review, somebody else's video as theirs) as if it were true; the same in square brackets (\"[your name]\") is right. Say in one sentence which page and what the worker has to change. That its features work says nothing about its look.";
@@ -41,7 +41,7 @@ const SAY_WHICH: &str = "- The person follows your check live. Start the `descri
 /// Verifiers wrote `timeout 590 …` by habit.
 const NO_TIMEOUT: &str = "- This is macOS: there is no `timeout` command, and `sed`, `date` and `stat` take BSD options.";
 
-fn running() -> String {
+pub(super) fn running() -> String {
     if cfg!(target_os = "macos") {
         format!("{RUNNING}\n{SAY_WHICH}\n{NO_TIMEOUT}")
     } else {
@@ -125,19 +125,25 @@ fn landed_before(own: &OwnWork) -> String {
 }
 
 impl Verify {
-    /// The brief, with what Captain found in the worktree itself.
+    /// The brief, with what Captain found in the worktree itself. `breaks_too`: no other verifier
+    /// looks for what goes wrong (`breaks.rs`).
     pub(super) async fn brief_at(
         &self,
         task: &Task,
         own: Option<&OwnWork>,
         path: &str,
         commands: Option<&[String]>,
+        breaks_too: bool,
     ) -> Result<String, CaptainError> {
         let words = self.store.query(|c| told_to_a_check(c, &task.id))?;
         let brief = [
             self.brief(task, own, commands)?,
             self.whole(task)?,
-            self.carefully(task)?,
+            if breaks_too {
+                self.carefully(task)?
+            } else {
+                String::new()
+            },
             words,
         ];
         let brief = brief.into_iter().filter(|s| !s.is_empty());
@@ -168,7 +174,7 @@ impl Verify {
     }
 
     /// The notes, the brief as the worker got it, and what a plan the person approved decided.
-    fn stored(&self, id: &str) -> Result<(person::Notes, String, String), CaptainError> {
+    pub(super) fn stored(&self, id: &str) -> Result<(person::Notes, String, String), CaptainError> {
         self.store.query(|c| {
             let mut notes = person::notes(c, id)?;
             notes.prs = still_open(c, &notes.prs)?;

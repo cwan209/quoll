@@ -147,7 +147,9 @@ impl Verify {
                     verdicts,
                     silent: HashSet::new(),
                     models: saved.models,
-                    brief: String::new(),
+                    brief: String::new().into(),
+                    breaker: None,
+                    first: None,
                     before,
                     retried: true,
                     asked: false,
@@ -209,6 +211,10 @@ impl Verify {
                 }
                 verdicts.insert(run, v);
             }
+        }
+        if saved.halves {
+            runs.retain(|r| verdicts.contains_key(r));
+            return Ok((runs, verdicts));
         }
         // Somebody on the panel had not started yet.
         if runs.len() > saved.runs.len() && runs.len() < saved.models.len() {
