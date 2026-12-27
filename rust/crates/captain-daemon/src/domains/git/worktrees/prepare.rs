@@ -7,7 +7,8 @@
 //! - commands the person put in config.json (`setup.repos`) run as written, like verify.commands;
 //! - otherwise, only when the files that steer an install are the same as on the default branch
 //!   (so they are the person's), the lockfile's package manager installs with lifecycle scripts
-//!   off. Any change there and the worker installs inside its sandbox instead;
+//!   off, at the top or, with nothing there, in each folder that has a lockfile of its own. Any
+//!   change there and the worker installs inside its sandbox instead;
 //! - a gitignored hooks directory (husky's `.husky/_`, made by an install script) is copied from
 //!   the person's own checkout, which runs nothing.
 
@@ -20,6 +21,7 @@ use captain_core::domains::tasks::LogParams;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use crate::domains::git::land::quoted;
 use crate::domains::proc::{self, Output, Spec};
 
 /// What config.json says about preparing worktrees, read at each new worktree.
@@ -57,7 +59,16 @@ const STEERING: [&str; 14] = [
     ".yarn",
 ];
 
-/// The install for the lockfile at the worktree's top, scripts off; `None` for no JS project.
+pub(super) const LOCKFILES: [&str; 6] = [
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+];
+
+/// The install for the lockfile in `dir`, scripts off; `None` for no JS project.
 #[must_use]
 pub fn auto_install(dir: &Path) -> Option<Vec<&'static str>> {
     let has = |f: &str| dir.join(f).exists();
@@ -99,6 +110,47 @@ pub fn auto_install(dir: &Path) -> Option<Vec<&'static str>> {
     Some(cmd.to_vec())
 }
 
+/// An install in one folder of a worktree.
+pub(super) struct Install {
+    /// Empty for the top.
+    pub folder: String,
+    pub command: String,
+}
+
+/// More folders than this with a lockfile of their own is a collection, not one product.
+const MAX_FOLDERS: usize = 4;
+/// Folders whose packages belong to somebody else, or are not there to be run.
+const NOT_OURS: [&str; 10] = [
+    "node_modules",
+    "vendor",
+    "third_party",
+    "examples",
+    "example",
+    "fixtures",
+    "__fixtures__",
+    "testdata",
+    "templates",
+    "template",
+];
+
+/// The folders with a lockfile of their own among the tracked `lockfiles` of a repository that has
+/// none at its top (`frontend/` beside a server), outermost first: what is below one is its own.
+fn folders_with_a_lockfile<'a>(lockfiles: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut all: Vec<&str> = lockfiles
+        .filter_map(|f| Some(f.rsplit_once('/')?.0))
+        .filter(|d| !d.split('/').any(|part| NOT_OURS.contains(&part)))
+        .collect();
+    all.sort_unstable();
+    let mut out: Vec<&str> = Vec::new();
+    for d in all {
+        let inside = |top: &&str| Path::new(d).starts_with(top);
+        if !out.iter().any(inside) {
+            out.push(d);
+        }
+    }
+    out
+}
+
 /// A changed path that steers an install, at any depth (workspaces have their own package.json).
 #[must_use]
 pub fn steers_install(path: &str) -> bool {
@@ -110,10 +162,14 @@ fn env() -> BTreeMap<String, String> {
         .into_iter()
         .filter(|(k, _)| !k.starts_with("GIT_"))
         .collect();
-    // No prompt can be answered here: corepack's download question, pnpm's TTY checks.
-    env.insert("CI".into(), "1".into());
-    env.insert("COREPACK_ENABLE_DOWNLOAD_PROMPT".into(), "0".into());
+    env.extend(no_prompts());
     env
+}
+
+/// No prompt can be answered here: corepack's download question, pnpm's TTY checks.
+#[must_use]
+pub fn no_prompts() -> [(String, String); 2] {
+    [("CI", "1"), ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")].map(|(k, v)| (k.into(), v.into()))
 }
 
 impl Worktrees {
@@ -130,13 +186,7 @@ impl Worktrees {
         if let Some(n) = self.copy_hooks(path, repo).await {
             notes.push(n);
         }
-        let plan = self.setup.get().map_or(
-            SetupPlan {
-                commands: None,
-                auto: true,
-            },
-            |f| f(repo),
-        );
+        let plan = self.setup_plan(repo);
         if let Some(n) = self.install(path, repo, base_sha, &plan).await {
             notes.push(n);
         }
@@ -185,6 +235,47 @@ impl Worktrees {
         out
     }
 
+    pub(super) fn setup_plan(&self, repo: &Path) -> SetupPlan {
+        self.setup.get().map_or(
+            SetupPlan {
+                commands: None,
+                auto: true,
+            },
+            |f| f(repo),
+        )
+    }
+
+    /// The installs of a worktree: at its top, or else in its folders. A tree's own worktree has no
+    /// worker that would do it: with the web part in a folder, the finished tree failed its check
+    /// with "vitest: not found" (exploratory test 12/27).
+    pub(super) async fn auto_installs(&self, path: &Path) -> Vec<Install> {
+        if let Some(cmd) = auto_install(path) {
+            return vec![Install {
+                folder: String::new(),
+                command: cmd.join(" "),
+            }];
+        }
+        let mut args = vec!["ls-files", "-z", "--"];
+        let globs: Vec<String> = LOCKFILES.iter().map(|f| format!(":(glob)**/{f}")).collect();
+        args.extend(globs.iter().map(String::as_str));
+        let Ok(tracked) = self.g(path, &args).await else {
+            return Vec::new();
+        };
+        let folders = folders_with_a_lockfile(tracked.split('\0'));
+        if folders.len() > MAX_FOLDERS {
+            tracing::info!(n = folders.len(), "too many folders to install in");
+            return Vec::new();
+        }
+        let install = |d: &str| {
+            let cmd = auto_install(&path.join(d))?;
+            Some(Install {
+                folder: d.to_owned(),
+                command: format!("cd {} && {}", quoted(Path::new(d)), cmd.join(" ")),
+            })
+        };
+        folders.into_iter().filter_map(install).collect()
+    }
+
     async fn install(
         &self,
         path: &Path,
@@ -198,17 +289,21 @@ impl Worktrees {
             if !plan.auto {
                 return None;
             }
-            let cmd = auto_install(path)?;
+            let all = self.auto_installs(path).await.into_iter();
+            let cmds: Vec<String> = all.map(|i| i.command).collect();
+            if cmds.is_empty() {
+                return None;
+            }
             if let Some(f) = self.steered_by_tree(repo, base).await.ok()? {
                 return Some(format!(
                     "dependencies not installed: {f} differs from the default branch (this task tree changed it), and Quoll installs only what the person's own branch sets up; the worker installs them itself (`{}`).",
-                    cmd.join(" ")
+                    cmds.join("`, `")
                 ));
             }
-            vec![cmd.join(" ")]
+            cmds
         };
         // Yarn 1 breaks when another one fills the same cache: of three at once, all failed.
-        let alone = plan.commands.is_none() && commands.iter().any(|c| c.starts_with(YARN_1));
+        let alone = plan.commands.is_none() && commands.iter().any(|c| c.contains(YARN_1));
         let mut done = Vec::new();
         for c in commands {
             let started = Instant::now();
@@ -335,6 +430,23 @@ mod tests {
         let pnpm = auto_install(d.path()).unwrap();
         assert_eq!(pnpm[0], "pnpm");
         assert!(pnpm.contains(&"--ignore-scripts"));
+    }
+
+    #[test]
+    fn folders_of_their_own_outermost_first() {
+        let of = |files: &[&'static str]| folders_with_a_lockfile(files.iter().copied());
+        assert_eq!(
+            of(&[
+                "web/yarn.lock",
+                "web/package-lock.json",
+                "web/docs/yarn.lock",
+                "web-admin/yarn.lock",
+                "tools/fixtures/a/yarn.lock",
+                "",
+            ]),
+            ["web", "web-admin"]
+        );
+        assert!(of(&["yarn.lock", "examples/a/yarn.lock"]).is_empty());
     }
 
     #[test]

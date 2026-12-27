@@ -3,13 +3,15 @@
 use std::path::Path;
 use std::time::Duration;
 
+use captain_core::domains::tasks::LogParams;
 use captain_core::domains::verdicts::RecordVerdictParams;
 use captain_core::{Run, Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
-use super::super::shell::{CommandResult, Jail};
+use super::super::shell::{CommandResult, Jail, shell_command};
 use super::checks::Live;
 use super::{Flight, Verify};
+use crate::domains::git::worktrees::{TaskPlace, no_prompts};
 
 /// How often they run when commits keep coming under them.
 const ROUNDS: usize = 3;
@@ -35,8 +37,12 @@ impl Verify {
         let jail: Jail = self.jail(cwd).await;
         for _ in 0..ROUNDS {
             let before = self.worktrees.head(task_id).await?;
+            let checked = async {
+                self.install_anew(task_id, cwd, &jail).await;
+                live.run(cwd, self.timeout, &jail).await
+            };
             let results = tokio::select! {
-                r = live.run(cwd, self.timeout, &jail) => r,
+                r = checked => r,
                 () = self.dropped(task_id, since) => {
                     tracing::info!(task = task_id, "the check was dropped: its commands are stopped");
                     return Ok(Some(Vec::new()));
@@ -48,6 +54,46 @@ impl Verify {
             tracing::info!(task = task_id, "a commit came during the verify commands");
         }
         Ok(None)
+    }
+
+    /// Installs what the subtasks' merged work needs and the tree's worktree does not have yet. In
+    /// the jail of the check, which runs these packages too: the files that steer an install are the
+    /// agents' here. A task without subtasks has a worker, who installs what it adds.
+    async fn install_anew(&self, task_id: &str, cwd: &Path, jail: &Jail) {
+        let split = self.store.query(|c| {
+            let near = c.task_nodes_around(&[task_id])?;
+            let below = |id: &Option<String>| id.as_deref() == Some(task_id);
+            Ok::<_, CaptainError>(near.values().any(|n| below(&n.task.parent_id)))
+        });
+        if !matches!(split, Ok(true)) {
+            return;
+        }
+        let Ok(TaskPlace::Git { repo, .. }) = self.worktrees.place(task_id).await else {
+            return;
+        };
+        let mut jail = jail.clone();
+        jail.env.extend(no_prompts());
+        for install in self.worktrees.stale_installs(cwd, Path::new(&repo)).await {
+            let run = shell_command(&install, cwd, self.timeout, &jail);
+            let done = self.worktrees.install_alone(run).await;
+            let text = if done.ok {
+                format!("The subtasks changed the dependencies: ran `{install}` before the check.")
+            } else {
+                let why = &done.output;
+                format!("`{install}` failed before the check:\n{why}")
+            };
+            let note = LogParams {
+                id: task_id.to_owned(),
+                kind: "note".into(),
+                text,
+            };
+            if let Err(e) = self
+                .store
+                .command_as("system", |c, ctx| c.task_log(ctx, &note))
+            {
+                tracing::warn!(task = task_id, error = %e, "an install was not noted");
+            }
+        }
     }
 
     /// Records how the person's commands ended. The verdict, if one failed: the check is over.
