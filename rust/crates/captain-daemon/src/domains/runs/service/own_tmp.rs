@@ -33,7 +33,7 @@ impl Runs {
     }
 
     /// Once an hour, removes the directories of runs that ended a week ago, and the huge files
-    /// of those that ended an hour ago; what they installed or built there too, once the task is
+    /// and test leftovers of those that ended an hour ago; what they installed or built there too, once the task is
     /// finished.
     pub fn sweep_tmp(&self) {
         let now = self.rt.clock.now_ms();

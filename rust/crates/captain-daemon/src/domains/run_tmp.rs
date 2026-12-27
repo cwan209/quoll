@@ -163,7 +163,7 @@ pub enum Need {
     Nothing,
     /// All but its huge files and what tools made there and make again.
     Sources,
-    /// All but its huge files.
+    /// All but its huge files and what test runs left.
     Small,
     All,
 }
@@ -196,15 +196,24 @@ fn remove_over(dir: &Path, limit: u64) {
 /// Installed packages, and what a tool marked as a cache that may go at any time. Agents clone and
 /// build in their temporary directories too: 4.3 GB in a day and a half (Luke's Mac, 12/25).
 fn is_made_again(dir: &Path) -> bool {
-    dir.file_name().is_some_and(|n| n == "node_modules") || is_marked_cache(dir)
+    dir.file_name().is_some_and(|n| n == "node_modules")
+        || is_marked_cache(dir)
+        || is_of_a_test_run(dir)
+}
+
+/// What pytest keeps of its last three runs, for whoever looks at a failure right after it. Every
+/// run writes it anew: over 20 GB in two hours, no file of it huge (real Claude, 12/27).
+fn is_of_a_test_run(dir: &Path) -> bool {
+    dir.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("pytest-of-"))
 }
 
 /// Where what goes is put first, beside the directories: deleting it may take a while, and a run
 /// that starts meanwhile must not wait for that.
 const GOING: &str = ".going";
 
-/// Moves the directories under `dir` that are made again to `going`. Links are not followed.
-fn move_made_again(dir: &Path, going: &Path) {
+/// Moves the directories under `dir` that `goes` names to `going`. Links are not followed.
+fn move_away(dir: &Path, going: &Path, goes: fn(&Path) -> bool) {
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = e.path();
         // Of the entry itself, also when it is a link.
@@ -212,17 +221,17 @@ fn move_made_again(dir: &Path, going: &Path) {
         if !m.is_dir() {
             continue;
         }
-        if !is_made_again(&path) {
-            move_made_again(&path, going);
+        if !goes(&path) {
+            move_away(&path, going, goes);
             continue;
         }
         // No two that exist share it.
         let to = going.join(m.ino().to_string());
         let moved = existing_or_new(going).and_then(|()| fs::rename(&path, to));
         match moved {
-            Ok(()) => tracing::info!(dir = %path.display(), "temporary build output removed"),
+            Ok(()) => tracing::info!(dir = %path.display(), "temporary output removed"),
             Err(error) => {
-                tracing::warn!(dir = %path.display(), %error, "temporary build output not removed");
+                tracing::warn!(dir = %path.display(), %error, "temporary output not removed");
             }
         }
     }
@@ -247,13 +256,17 @@ fn sweep_over(runs_dir: &Path, need: impl Fn(&str) -> Need, huge: u64) {
     for (dir, need) in dirs.iter().filter(|(d, _)| d.exists()) {
         match need {
             Need::Nothing => remove(dir),
-            Need::Sources => {
+            Need::Sources | Need::Small => {
+                let goes = if *need == Need::Sources {
+                    is_made_again
+                } else {
+                    is_of_a_test_run
+                };
                 if let Some(root) = dir.parent() {
-                    move_made_again(dir, &root.join(GOING));
+                    move_away(dir, &root.join(GOING), goes);
                 }
                 remove_over(dir, huge);
             }
-            Need::Small => remove_over(dir, huge),
             Need::All => {}
         }
     }
@@ -387,11 +400,13 @@ mod tests {
         put("site/node_modules/a/node_modules/b/index.js", "x");
         put("site/index.js", "unsaved");
         put("dist/app.js", "x");
+        put("pytest-of-ann/pytest-0/test_library0/a.jpg", "x");
         let person = home.path().join("person/node_modules");
         fs::create_dir_all(&person).unwrap();
         std::os::unix::fs::symlink(&person, clone.join("node_modules")).unwrap();
         sweep(&runs, |_| Need::Small);
         assert!(clone.join("target/debug/app").exists());
+        assert!(!clone.join("pytest-of-ann").exists());
         sweep(&runs, |_| Need::Sources);
         assert!(!clone.join("target").exists() && !clone.join("site/node_modules").exists());
         for kept in ["site/index.js", "dist/app.js", "node_modules"] {
