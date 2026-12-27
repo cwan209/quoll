@@ -411,6 +411,7 @@ impl RepoView {
             Shown::Nothing => say(t!("选一个文件来看", "Pick a file to read").into()),
             Shown::Loading => say(t!("读取中…", "Loading…").into()),
             Shown::Note(n) => say(n.clone()),
+            Shown::Picture(p) => p.draw(),
             Shown::File(f) => match f.drawn(self.held) {
                 Some(inner) => {
                     let diff = div().flex_1().min_h_0().child(inner.draw(|d| d, cx));
@@ -423,7 +424,7 @@ impl RepoView {
         let header = match &self.shown {
             Shown::Nothing => None,
             Shown::File(f) => Some(self.header(Some(f), cx)),
-            Shown::Loading | Shown::Note(_) => Some(self.header(None, cx)),
+            Shown::Loading | Shown::Picture(_) | Shown::Note(_) => Some(self.header(None, cx)),
         };
         v_flex()
             .flex_1()

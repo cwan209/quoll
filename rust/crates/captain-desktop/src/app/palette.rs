@@ -14,6 +14,7 @@ use super::routes::Route;
 use super::search::{Found, Hit, search};
 use crate::store::Changed;
 use crate::ui::tone::Tone;
+use crate::views::archive;
 use crate::views::library::{self, Shelf};
 use crate::{t, tf};
 
@@ -43,6 +44,19 @@ fn page_hits(query: &str) -> impl Iterator<Item = Hit> {
             title: title.to_owned(),
             path: t!("页面", "Page").to_owned(),
         })
+}
+
+/// The id of the last hit, which looks for the words in the archive. The tasks here leave archived
+/// ones out, and "nothing found" read as if the task were gone.
+const IN_ARCHIVE: &str = "in archive";
+
+fn in_archive(query: &str) -> Option<Hit> {
+    let words = query.trim();
+    (!words.is_empty()).then(|| Hit {
+        id: IN_ARCHIVE.to_owned(),
+        title: tf!("在归档里找「{words}」", "Search the archive for “{words}”"),
+        path: String::new(),
+    })
 }
 
 #[allow(missing_debug_implementations)] // holds an input entity
@@ -91,6 +105,7 @@ impl Palette {
         let query = self.input.read(cx).value().to_string();
         self.found = search(nav::store(cx).read(cx).data(), &query, LIMIT);
         self.found.hits.extend(page_hits(&query));
+        self.found.hits.extend(in_archive(&query));
     }
 
     /// The tasks changed: the choice stays on its task, wherever that is in the list now.
@@ -113,6 +128,11 @@ impl Palette {
 
     fn open(&self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(hit) = self.found.hits.get(i) {
+            if hit.id == IN_ARCHIVE {
+                archive::page::find(&self.input.read(cx).value(), cx);
+                window.close_dialog(cx);
+                return;
+            }
             let page = pages().into_iter().find(|(id, ..)| *id == hit.id);
             let to = page.map_or_else(
                 || Route::opening(nav::store(cx).read(cx).data(), &hit.id),
@@ -149,6 +169,7 @@ impl Render for Palette {
             .max_h(room.max(px(80.)))
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
+        let mut nothing = None;
         for (i, hit) in self.found.hits.iter().enumerate() {
             let label = SharedString::from(hit.title.clone());
             list = list.child(
@@ -187,9 +208,10 @@ impl Render for Palette {
                     ),
             );
         }
-        if self.found.hits.is_empty() {
-            list = list.child(
+        if self.found.hits.iter().all(|h| h.id == IN_ARCHIVE) {
+            nothing = Some(
                 div()
+                    .px_2()
                     .text_sm()
                     .text_color(Tone::Muted.hsla(cx))
                     .child(t!("没有找到", "Nothing found")),
@@ -224,6 +246,7 @@ impl Render for Palette {
                 this.choose(to, cx);
             }))
             .child(Input::new(&self.input))
+            .children(nothing)
             .child(list)
             .children(more)
     }

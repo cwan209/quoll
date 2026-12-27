@@ -11,6 +11,7 @@ use captain_protocol::CaptainError;
 use super::super::shell::{CommandResult, Jail, shell_command};
 use super::checks::Live;
 use super::{Flight, Verify};
+use crate::domains::git::land::quoted;
 use crate::domains::git::worktrees::{TaskPlace, no_prompts};
 
 /// How often they run when commits keep coming under them.
@@ -68,14 +69,30 @@ impl Verify {
         if !matches!(split, Ok(true)) {
             return;
         }
-        let Ok(TaskPlace::Git { repo, .. }) = self.worktrees.place(task_id).await else {
+        let Ok(TaskPlace::Git { repo, base_sha, .. }) = self.worktrees.place(task_id).await else {
             return;
         };
         let mut jail = jail.clone();
         jail.env.extend(no_prompts());
-        for install in self.worktrees.stale_installs(cwd, Path::new(&repo)).await {
+        let subs = self.worktrees.stale_submodules(cwd, Path::new(&repo)).await;
+        let mut todo: Vec<String> = subs
+            .iter()
+            .map(|s| format!("git submodule update --init -- {}", quoted(Path::new(s))))
+            .collect();
+        let installs = self
+            .worktrees
+            .stale_installs(cwd, Path::new(&repo), &base_sha)
+            .await;
+        let last = installs.last().cloned();
+        todo.extend(installs);
+        let mut all_ran = true;
+        for install in todo {
             let run = shell_command(&install, cwd, self.timeout, &jail);
             let done = self.worktrees.install_alone(run).await;
+            all_ran &= done.ok;
+            if all_ran && last.as_ref() == Some(&install) {
+                self.worktrees.set_up_again(cwd).await;
+            }
             let text = if done.ok {
                 format!("The subtasks changed the dependencies: ran `{install}` before the check.")
             } else {
@@ -110,6 +127,14 @@ impl Verify {
         if let (Some(_), Some(w)) = (failed, worker) {
             live.keep(&self.rt.config.runs_dir, std::slice::from_ref(&w.id));
         }
+        let mut hint = String::new();
+        if let Some(f) = failed
+            && let Ok(TaskPlace::Git { path, repo, .. }) = self.worktrees.place(&task.id).await
+        {
+            let (path, repo) = (Path::new(&path), Path::new(&repo));
+            let why = self.worktrees.missing_setting(path, repo, &f.output);
+            hint = why.await.map(|w| format!("\n\n{w}")).unwrap_or_default();
+        }
         let verdict = self.record(&RecordVerdictParams {
             task_id: task.id.clone(),
             run_id: worker.map(|w| w.id.clone()),
@@ -124,7 +149,7 @@ impl Verify {
             total: None,
             summary: failed.map_or_else(
                 || format!("verify commands passed: {}", commands.join(", ")),
-                |f| format!("`{}` failed:\n{}", f.command, f.output),
+                |f| format!("`{}` failed:\n{}{hint}", f.command, f.output),
             ),
         })?;
         if failed.is_none() {

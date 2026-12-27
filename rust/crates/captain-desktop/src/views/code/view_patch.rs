@@ -13,8 +13,9 @@ use gpui_kit::{AnyElement, App, Entity, TestSupportExt as _, div};
 use super::super::editor_line::{first_line, same_place};
 use super::super::flipped;
 use super::super::grammars::with_languages;
-use super::super::model::{Body, DiffResult, DiffView, diff_call, parse};
+use super::super::model::{Body, DiffResult, DiffView, binary, diff_call, parse};
 use super::super::patches::{Patch, Sig, has_lines, sig_in};
+use super::super::picture;
 use super::inner::AsPatch;
 use super::{BUILT_MAX, CodeView, STICKY_ROWS, Shown};
 use crate::ui::tone::Tone;
@@ -247,6 +248,27 @@ impl CodeView {
         self.fetch_patch(path, true, cx);
     }
 
+    /// Shows the open file as the picture it is, once that is read.
+    pub(super) fn find_picture(&mut self, path: &str, cx: &mut Context<Self>) {
+        let shown = match &self.shown {
+            Shown::Picture(p) => Some(p),
+            _ => None,
+        };
+        let (task, file) = (self.task_id.clone(), path.to_owned());
+        picture::find(&self.task_id, path, shown, cx, move |this, found, _| {
+            if this.task_id != task || this.selected.as_deref() != Some(file.as_str()) {
+                return;
+            }
+            match found {
+                Some(p) => this.shown = Shown::Picture(p),
+                None if matches!(this.shown, Shown::Picture(_)) => {
+                    this.shown = Shown::Error(binary().into());
+                }
+                None => {}
+            }
+        });
+    }
+
     /// Ask for a file's patch and show it if that file is still the open one. `quiet`: nobody
     /// clicked, so a failure leaves what is shown.
     pub(super) fn fetch_patch(&mut self, path: String, quiet: bool, cx: &mut Context<Self>) {
@@ -267,8 +289,10 @@ impl CodeView {
             match got {
                 Ok(Some(p)) => this.show_patch(&path, p, cx),
                 Ok(None) => {
-                    let binary = t!("二进制文件，不显示内容", "Binary file, content not shown");
-                    this.shown = Shown::Error(binary.into());
+                    if !matches!(&this.shown, Shown::Picture(p) if p.is(&path)) {
+                        this.shown = Shown::Error(binary().into());
+                    }
+                    this.find_picture(&path, cx);
                 }
                 Err(e) if !quiet => {
                     this.shown = Shown::Error(crate::views::problem::reason(&e).into());

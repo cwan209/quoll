@@ -10,6 +10,8 @@ use captain_protocol::CaptainError;
 use super::super::cmd::{GitOptions, GitPin, git};
 use super::Worktrees;
 
+mod filled;
+
 /// Deep enough for submodules of submodules under `vendor/…`; a bound, not a rule.
 const MAX_DEPTH: usize = 12;
 

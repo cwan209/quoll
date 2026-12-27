@@ -145,6 +145,9 @@ fn is_used(items: &[CaptainMessage], p: &PrOrder, id: &str) -> bool {
         .any(|m| m.kind == CaptainMessageKind::Event && m.body == row)
 }
 
+/// What is open where the PR is, and the titles it goes by.
+type Names = (BTreeMap<String, String>, BTreeMap<String, String>);
+
 /// The message or card that orders `p`, or why nothing does. `open`: the open PRs of its
 /// repository, empty where GitHub was not asked. `titles`: what else the person may call them.
 /// `own`: Quoll's PRs, and whether Quoll has seen PRs of this repository only.
@@ -633,6 +636,36 @@ impl Captain {
             .ok_or_else(|| CaptainError::new(ErrorCode::Forbidden, no))
     }
 
+    /// Which message or card asks for `p`, and what is open with its titles. What cannot be undone is
+    /// judged with everything known at once: without the list of Quoll's own PRs, "都合了吧" was taken to
+    /// mean a colleague's too, and nobody asked again with it (real Claude, 12/27).
+    async fn judged(
+        &self,
+        rows: &[CaptainMessage],
+        cards: &[Ask],
+        p: &PrOrder,
+        now: i64,
+    ) -> Result<(Result<String, String>, Names), CaptainError> {
+        let mut names = Names::default();
+        if !matches!(p.action, Action::Merge | Action::Close) {
+            let nothing = (&names.0, &names.1);
+            let found = order(rows, cards, p, now, nothing, (&BTreeSet::new(), false));
+            if found.is_ok() {
+                return Ok((found, names));
+            }
+        }
+        let alone = self.store.query(|c| sees_only(c, &p.url))?;
+        // Only of a repository Quoll works in: its name alone does not say whose it is.
+        if alone || self.works_in(&p.url)? {
+            let open = open_prs(&p.url).await.unwrap_or_default();
+            let titles = self.with_task_titles(&open)?;
+            names = (open, titles);
+        }
+        let own = self.own_prs()?.into_iter().collect();
+        let found = order(rows, cards, p, now, (&names.0, &names.1), (&own, alone));
+        Ok((found, names))
+    }
+
     /// The person's message or card that asks for `p`, when they wrote it, whether it says to solve
     /// conflicts first, and its words when they ask for it once the checks have passed.
     async fn ordered(&self, p: &PrOrder) -> Result<Given, CaptainError> {
@@ -651,24 +684,7 @@ impl Captain {
         let after = after_checks(&mut page.items, &mut cards, p);
         let p = after.as_ref().map_or(p, |a| &a.order);
         let now = self.rt.clock.now_ms();
-        let mut found = order(
-            &page.items,
-            &cards,
-            p,
-            now,
-            (&BTreeMap::new(), &BTreeMap::new()),
-            (&BTreeSet::new(), false),
-        );
-        let mut names = (BTreeMap::new(), BTreeMap::new());
-        let alone = found.is_err() && self.store.query(|c| sees_only(c, &p.url))?;
-        // Only of a repository Quoll works in: its name alone does not say whose it is.
-        if found.is_err() && (alone || self.works_in(&p.url)?) {
-            let open = open_prs(&p.url).await.unwrap_or_default();
-            let own = self.own_prs()?.into_iter().collect();
-            let titles = self.with_task_titles(&open)?;
-            found = order(&page.items, &cards, p, now, (&open, &titles), (&own, alone));
-            names = (open, titles);
-        }
+        let (mut found, names) = self.judged(&page.items, &cards, p, now).await?;
         if found.is_err()
             && let Some(id) = agreed(&page.items, &self.open_cards()?, p, now)
         {

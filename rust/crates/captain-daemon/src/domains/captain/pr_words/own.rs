@@ -77,6 +77,21 @@ static EACH: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static IS_IN: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"合(?:了|掉)[吧啦]?\s*$"));
 static ONE: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)[成变]|[一同1]\s*(?:个|条|起|份)|\bone\b|\bsingle\b"));
+/// Before a list, beside what says how. "手册 #3 到 #12" calls them by what they are about; before a 把 any
+/// other word may be who did it, or when: "Rosa 把 #1 和 #2 合了", "发版前把 #1 和 #2 都合了吧" (12/27).
+static LISTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)^[^把将]*$|把|将|帮忙|那|从|这|先|今天|顺便|按(?:编号|次序)|\b(?:from|of|numbers?)\b",
+    )
+});
+static NOT_NOW: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"[前空想]\s*$|差点|居然|竟然|最好|考虑"));
+/// They have made up their mind, and say no more of the PRs.
+static DECIDED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)(?:我|都|也|就)*\s*(?:想好|看过|看完|看了|可以|检查过)了?|没(?:有)?意见|没(?:有)?冲突",
+    )
+});
 /// Between the parts of a sentence.
 const PARTS: [char; 2] = [',', '，'];
 const ENDS: [char; 7] = ['.', '。', ';', '；', '!', '！', '\n'];
@@ -213,6 +228,22 @@ fn named(part: &str, url: &str, said: &Said<'_>) -> Option<Vec<String>> {
     Some(found)
 }
 
+/// Whether `part`, behind an order, takes it back in part: "都合了吧，或者只合 #1". "还是合了吧" does not.
+fn wavers(part: &str) -> bool {
+    let part = part.trim_start().to_lowercase();
+    let or = ["或者", "或是", "or "].iter().any(|w| part.starts_with(w));
+    let only = part.contains(['只', '仅']) || !Action::Merge.asked_for(&part);
+    or || part.starts_with("还是") && only
+}
+
+/// Whether the merge in `part`, `plain` with `#` for its PRs, is for each of them as they stand. "把 42 和 41
+/// 合并" can ask to make one of the two, "#3 和 #4 合了吧" is said of both (refused 3 times of 3, real Claude,
+/// 12/27), but not in "#3 和 #4 太碎了，合了吧".
+fn is_for_a_list(part: &str, plain: &str) -> bool {
+    let before = plain.split('#').next().unwrap_or_default();
+    !part.contains('成') && !matches(&NOT_NOW, before) && !says_more(&without(&LISTED, before))
+}
+
 /// How often `words` name the PR at `url`.
 fn times_named(words: &str, url: &str, said: &Said<'_>) -> usize {
     let number = url.rsplit('/').next().unwrap_or_default();
@@ -274,7 +305,12 @@ pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
         let mut about: Vec<String> = Vec::new();
         // Nothing was said about those but that they are fine.
         let mut only_fine = true;
+        // Two that go in without a word that it is each of them.
+        let mut may_be_one = false;
         for (i, part) in parts.iter().enumerate() {
+            if ordered && wavers(part) {
+                return false;
+            }
             let Some(names) = named(part, url, said) else {
                 return false;
             };
@@ -303,7 +339,10 @@ pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
                 return false;
             }
             if !Action::Merge.asked_for(part) {
-                only_fine &= !says_more(&plain);
+                only_fine &= !says_more(&without(&DECIDED, &plain));
+                if may_be_one && !only_fine {
+                    return false;
+                }
                 // "合之前问我" is about the merge as well.
                 if part.contains('合') {
                     return false;
@@ -329,11 +368,13 @@ pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
             if says_more(plain.get(from.unwrap_or(0)..).unwrap_or_default()) {
                 return false;
             }
-            // "把 42 和 41 合并" can ask to make one of the two, "#3 和 #4 合了吧" is said of both (refused
-            // 3 times of 3, real Claude, 12/27).
-            let each = matches(&EACH, part) || (matches(&IS_IN, part) && !matches(&ONE, &words));
-            if about.len() != 1 && (part.contains('成') || !each) {
-                return false;
+            if about.len() != 1 {
+                let is_one = !matches(&IS_IN, part) || matches(&ONE, &words) || !only_fine;
+                let each = matches(&EACH, part);
+                if !is_for_a_list(part, &plain) || is_one && !each {
+                    return false;
+                }
+                may_be_one = !each;
             }
             // Named with the others and once more by itself: "#3 到 #12 都合了吧，#7 留着". No list
             // of words has all the ways to leave one out.
@@ -485,6 +526,10 @@ mod tests {
             ("#41、#42 合掉", vec![41, 42]),
             ("#41 和 #42 分别合了吧", vec![41, 42]),
             ("#41 和 #42 合了吧，#43 先放着", vec![41, 42]),
+            ("#41 和 #42 看过了，合了吧", vec![41, 42]),
+            ("#41 和 #42 都不错，合了吧", vec![41, 42]),
+            ("麻烦把 #41 和 #42 都合了吧", vec![41, 42]),
+            ("看板的 #41 和 #42 都合了吧", vec![41, 42]),
         ] {
             assert_eq!(merged(words, None), prs, "{words}");
         }
@@ -557,6 +602,19 @@ mod tests {
             "#41 和 #42 合了吗",
             "#41 和 #42 先别合了",
             "#41 和 #42 分别合了哪些",
+            // Round 98 (12/27): both were merged. The first want one PR, or are not sure.
+            "#41 和 #42 太碎了，合了吧",
+            "#41 和 #42 合了吧，太碎了",
+            "#41 和 #42 是一回事，合掉吧",
+            "#41 跟 #42 拆得太细，合了吧",
+            "#41 和 #42 都合了吧，还是分开",
+            "#41 和 #42 都合了吧，或者只合 #41",
+            "Rosa 把 #41 和 #42 合了",
+            "同事把 #41 和 #42 合了",
+            "差点把 #41 和 #42 合了",
+            "发版前把 #41 和 #42 都合了吧",
+            "有空把 #41 和 #42 都合了吧",
+            "发版前 #41 和 #42 都合了吧",
         ] {
             assert_eq!(merged(words, None), Vec::<u32>::new(), "{words}");
         }

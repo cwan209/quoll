@@ -121,3 +121,18 @@ fn it_says_that_kept_lessons_stay() {
     );
     assert!(!summary(&json!({"tasks": 1, "lessons": 0})).contains("经验"));
 }
+
+#[test]
+fn words_find_an_entry_by_any_name_in_it() {
+    let e = entries(&nodes());
+    let found = |words: &str| -> Vec<_> {
+        let hits = e.iter().filter(|e| e.matches(words));
+        hits.map(|e| (e.root.id.as_str(), e.found_in(words)))
+            .collect()
+    };
+    assert_eq!(found(" ").len(), 2);
+    assert_eq!(found("OLD 任务"), [("old", None)]);
+    assert_eq!(found("a1"), [("old", Some("a1 任务"))]);
+    assert_eq!(found("keep"), [("lone", None)]);
+    assert!(found("nowhere").is_empty());
+}

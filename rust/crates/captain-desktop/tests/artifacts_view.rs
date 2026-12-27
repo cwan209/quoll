@@ -320,6 +320,36 @@ fn a_report_is_copied_as_it_was_written(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some(text));
 }
 
+/// "Only tasks, web pages and files open, not #costs" (exploratory HS228).
+#[gpui_kit::test]
+fn a_link_to_a_heading_goes_there(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let report = dir.path().join("report.md");
+    let filler = "Words.\n\n".repeat(80);
+    let text = format!("[costs](#costs)\n\n[nowhere](#nowhere)\n\n{filler}## Costs\n\n{filler}");
+    std::fs::write(&report, text).unwrap();
+    let app = open(
+        cx,
+        vec![art(1, "t_a", "report", &report.to_string_lossy(), "报告")],
+    );
+    let top = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            let all = texts(w);
+            let line = all.iter().find(|t| t.text() == "Costs").expect("a heading");
+            line.bounds().top()
+        })
+    };
+    click_link(&app, "nowhere", cx);
+    app.window(cx, |w, _| {
+        let said = w.find("strip-words").label().map(str::to_owned);
+        assert!(said.is_some_and(|s| s.contains("nowhere")));
+    });
+    let below = top(cx);
+    click_link(&app, "costs", cx);
+    app.window(cx, |w, _| assert!(w.try_find("strip-words").is_none()));
+    assert!(top(cx) < px(200.) && below > px(800.), "{below:?}");
+}
+
 /// "The file is no longer there", of a report that was on the branch (exploratory HS195).
 #[gpui_kit::test]
 fn what_an_archived_task_made_is_read_from_its_branch(cx: &mut TestAppContext) {

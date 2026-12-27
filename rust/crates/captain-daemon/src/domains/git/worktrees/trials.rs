@@ -220,6 +220,34 @@ impl Worktrees {
         Ok(true)
     }
 
+    /// Removes a worktree without uncommitted work. Git refuses every one that has submodules, so
+    /// those are looked at here (exploratory test 12/27: no version could be picked).
+    async fn remove_clean(
+        &self,
+        repo: &Path,
+        path: &str,
+        base_sha: &str,
+    ) -> Result<(), CaptainError> {
+        let dir = Path::new(path);
+        let mut args = vec!["worktree", "remove"];
+        if self.has_submodules(dir).await {
+            let mut left = self.dirty_files(dir).await?;
+            left.extend(self.unpushed_submodules(dir, base_sha).await?);
+            if !left.is_empty() {
+                return Err(CaptainError::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "{path} has work that is only there ({}): commit it, and push the commits of submodules",
+                        left.join(", ")
+                    ),
+                ));
+            }
+            args.push("--force");
+        }
+        args.push(path);
+        self.g(repo, &args).await.map(drop)
+    }
+
     /// Trial pick (§21.6): the picked variant's work becomes the task's own. Its worktree moves to
     /// the task's path (or is re-made there from its branch when it was already removed) and its
     /// branch is renamed to the task's, so integration, the code view and shipping see an
@@ -303,22 +331,15 @@ impl Worktrees {
             }
         }
         if own_live {
-            self.g(repo_p, &["worktree", "remove", &path]).await?;
+            self.remove_clean(repo_p, &path, base_sha).await?;
             self.removed(Path::new(&path)).await;
         }
         if self.branch_exists(repo_p, &branch).await {
             self.g(repo_p, &["branch", "-D", &branch]).await?;
         }
         self.make_room(repo_p, Path::new(&path)).await?;
-        if self.is_worktree(from_path).await {
-            let from = from_path.to_string_lossy();
-            self.g(repo_p, &["worktree", "move", &from, &path]).await?;
-            self.mind_hooks(repo_p, false).await;
-            self.removed(from_path).await;
-        } else {
-            self.add_worktree(repo_p, Path::new(&path), &[&path, from_branch])
-                .await?;
-        }
+        self.put_variant(task_id, repo_p, (from_path, from_branch), &path, base_sha)
+            .await?;
         // Renaming a branch checked out in a worktree moves that worktree's HEAD with it.
         self.g(repo_p, &["branch", "-m", from_branch, &branch])
             .await?;
@@ -332,6 +353,36 @@ impl Worktrees {
         }
         tracing::info!(task_id, from_branch, path, "trial variant adopted");
         self.record_adopted(task_id, &repo, &path, &branch, base_sha)
+    }
+
+    /// The variant's worktree in the task's place, still on its own branch.
+    async fn put_variant(
+        &self,
+        task_id: &str,
+        repo_p: &Path,
+        (from_path, from_branch): (&Path, &str),
+        path: &str,
+        base_sha: &str,
+    ) -> Result<(), CaptainError> {
+        let from = from_path.to_string_lossy();
+        if self.is_worktree(from_path).await && self.has_submodules(from_path).await {
+            // Git does not move one with submodules. Its work is committed: made again from that.
+            self.remove_clean(repo_p, &from, base_sha).await?;
+            self.mind_hooks(repo_p, false).await;
+            self.removed(from_path).await;
+            self.add_worktree(repo_p, Path::new(path), &[path, from_branch])
+                .await?;
+            self.prepare(task_id, Path::new(path), repo_p, base_sha)
+                .await;
+        } else if self.is_worktree(from_path).await {
+            self.g(repo_p, &["worktree", "move", &from, path]).await?;
+            self.mind_hooks(repo_p, false).await;
+            self.removed(from_path).await;
+        } else {
+            self.add_worktree(repo_p, Path::new(path), &[path, from_branch])
+                .await?;
+        }
+        Ok(())
     }
 
     /// Git renames the branch first and the worktree's HEAD after it. Cut in between, or with a lock
@@ -435,7 +486,7 @@ impl Worktrees {
                 .await?;
         }
         if live {
-            self.g(repo_p, &["worktree", "remove", &rec.path]).await?;
+            self.remove_clean(repo_p, &rec.path, &rec.base_sha).await?;
             self.mind_hooks(repo_p, false).await;
             self.removed(Path::new(&rec.path)).await;
         }

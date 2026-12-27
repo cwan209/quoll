@@ -118,6 +118,15 @@ pub struct Shown {
     pub links: Vec<Link>,
 }
 
+impl Shown {
+    /// The task the page came from.
+    #[must_use]
+    pub fn written_by(&self) -> Option<&str> {
+        let from = |l: &&Link| l.role == "source" && l.direction == "out" && l.kind == "task";
+        self.links.iter().find(from).map(|l| l.id.as_str())
+    }
+}
+
 /// One list row. `snippet` is the search hit's text, on one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {

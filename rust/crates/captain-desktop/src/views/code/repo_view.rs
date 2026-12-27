@@ -18,9 +18,11 @@ use super::grammars::with_languages;
 use super::inner_draw::Inner;
 use super::list_edge::split;
 use super::model::{
-    Body, DiffResult, FileStatus, ReadResult, TreeResult, diff_call, parse, read_call, tree_call,
+    Body, DiffResult, FileStatus, ReadResult, TreeResult, binary, diff_call, parse, read_call,
+    tree_call,
 };
 use super::patches::Patch;
+use super::picture::{self, Picture};
 use super::repo::{as_hunk, find, whole};
 use super::tree::{FileTree, TreeRow};
 use crate::app::nav;
@@ -64,6 +66,7 @@ enum Shown {
     Nothing,
     Loading,
     File(File),
+    Picture(Picture),
     Note(SharedString),
 }
 
@@ -276,7 +279,11 @@ impl RepoView {
                 Ok(r) => match r.body() {
                     Body::Text(text) => text,
                     Body::Note(n) => {
-                        this.shown = Shown::Note(n.into());
+                        // A picture on screen stays until it is read again.
+                        if !matches!(&this.shown, Shown::Picture(p) if p.is(&path)) {
+                            this.shown = Shown::Note(n.into());
+                        }
+                        this.find_picture(&path, cx);
                         return;
                     }
                 },
@@ -298,6 +305,27 @@ impl RepoView {
                     this.draw(path, &text, (true, got.ok().and_then(Patch::of)), cx);
                 }
             });
+        });
+    }
+
+    /// Shows the open file as the picture it is, once that is read.
+    fn find_picture(&mut self, path: &str, cx: &mut Context<Self>) {
+        let shown = match &self.shown {
+            Shown::Picture(p) => Some(p),
+            _ => None,
+        };
+        let file = path.to_owned();
+        picture::find(&self.task_id, path, shown, cx, move |this, found, _| {
+            if this.selected.as_ref() != Some(&file) {
+                return;
+            }
+            match found {
+                Some(p) => this.shown = Shown::Picture(p),
+                None if matches!(this.shown, Shown::Picture(_)) => {
+                    this.shown = Shown::Note(binary().into());
+                }
+                None => {}
+            }
         });
     }
 

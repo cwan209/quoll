@@ -131,9 +131,7 @@ impl ReadResult {
     #[must_use]
     pub fn body(&self) -> Body {
         match &self.content {
-            _ if self.binary => {
-                Body::Note(t!("二进制文件，不显示内容", "Binary file, content not shown").into())
-            }
+            _ if self.binary => Body::Note(binary().into()),
             _ if self.too_large => Body::Note(tf!(
                 "文件太大（{}），不显示内容",
                 "File too large ({}), content not shown",
@@ -143,6 +141,11 @@ impl ReadResult {
             None => Body::Note(t!("读不到这个文件", "Cannot read this file").into()),
         }
     }
+}
+
+#[must_use]
+pub fn binary() -> &'static str {
+    t!("二进制文件，不显示内容", "Binary file, content not shown")
 }
 
 fn size(bytes: u64) -> String {

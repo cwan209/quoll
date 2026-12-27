@@ -43,7 +43,7 @@ fn tips_say_what_a_bar_is() {
         "启动会话 · ~$0.10"
     );
     assert_eq!(say(3, |w| matches!(w, What::Sum(..))), "模型在想 · 30s");
-    assert!(how_to_read(&l, View::Line).contains(":10，"));
+    assert!(how_to_read(&l, View::Line, l.to_ms).contains(":10，"));
 }
 
 /// "09:10 to 08:55" read as less than a day and was two.
@@ -52,8 +52,26 @@ fn a_report_over_several_days_says_which_day() {
     let (r, mut l) = (report(), list());
     let life = |l: &List| tip(&r, l, &l.items[1], bar(&l.items[1], |w| w == What::Life));
     assert!(!life(&l).contains('月'), "one day: {}", life(&l));
-    assert!(!how_to_read(&l, View::Line).contains('月'));
+    assert!(!how_to_read(&l, View::Line, l.to_ms).contains('月'));
     l.to_ms += 2 * 24 * 60 * 60 * 1000;
-    assert_eq!(how_to_read(&l, View::Line).matches('月').count(), 2);
+    assert_eq!(
+        how_to_read(&l, View::Line, l.to_ms).matches('月').count(),
+        2
+    );
     assert!(life(&l).contains('月'), "{}", life(&l));
+}
+
+/// "14:10 to 14:10" was the whole line for work of last year.
+#[test]
+fn a_report_of_another_day_says_which_day() {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let mut l = list();
+    let line = how_to_read(&l, View::Line, l.to_ms + 3 * DAY);
+    assert_eq!(line.matches('月').count(), 1, "{line}");
+    assert!(!line.contains('年'), "{line}");
+    let line = how_to_read(&l, View::Line, l.to_ms + 430 * DAY);
+    assert_eq!(line.matches('年').count(), 1, "{line}");
+    l.to_ms += 2 * DAY;
+    let line = how_to_read(&l, View::Line, l.to_ms + 430 * DAY);
+    assert_eq!(line.matches('年').count(), 2, "{line}");
 }

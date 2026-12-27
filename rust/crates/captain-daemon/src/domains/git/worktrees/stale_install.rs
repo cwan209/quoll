@@ -2,11 +2,13 @@
 //! merged into it: with a dependency one of them added, the finished tree failed its check with
 //! "vitest: not found", for want of an install no agent was there to do (exploratory test 12/27).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::Worktrees;
-use super::prepare::LOCKFILES;
+use super::prepare::{LOCKFILES, steers_install};
+use super::state::is_sha;
+use crate::domains::git::cmd::GitPin;
 
 /// What the package managers write at the end of an install; `node_modules` itself for the others.
 const DONE: [&str; 6] = [
@@ -19,11 +21,19 @@ const DONE: [&str; 6] = [
 ];
 
 impl Worktrees {
-    /// The installs that the lockfiles in `path` are newer than. None where the person sets
-    /// worktrees up by commands of their own: those may be meant for a new one only.
-    pub async fn stale_installs(&self, path: &Path, repo: &Path) -> Vec<String> {
+    /// The installs that the lockfiles in `path` are newer than. Where the person sets worktrees up
+    /// by commands of their own (`uv sync`): all of those, once the work since `base` changed what
+    /// they install.
+    pub async fn stale_installs(&self, path: &Path, repo: &Path, base: &str) -> Vec<String> {
         let plan = self.setup_plan(repo);
-        if plan.commands.is_some() || !plan.auto {
+        if let Some(own) = plan.commands {
+            return if self.wants_changed(path, base).await {
+                own
+            } else {
+                Vec::new()
+            };
+        }
+        if !plan.auto {
             return Vec::new();
         }
         let all = self.auto_installs(path).await;
@@ -33,10 +43,67 @@ impl Worktrees {
             .collect()
     }
 
+    /// Whether a file that names dependencies changed since the worktree was set up, first at
+    /// `base`, last where [`Self::set_up_again`] says.
+    async fn wants_changed(&self, path: &Path, base: &str) -> bool {
+        let last = match self.last_setup(path) {
+            Some(at) => std::fs::read_to_string(at).ok(),
+            None => return false,
+        };
+        let since = last.as_deref().filter(|s| is_sha(s)).unwrap_or(base);
+        let args = ["diff", "--name-only", "-z", since, "HEAD", "--"];
+        let changed = self.g(path, &args).await.unwrap_or_default();
+        changed.split('\0').any(names_dependencies)
+    }
+
+    /// The person's commands ran through on what is committed at `path` now.
+    pub async fn set_up_again(&self, path: &Path) {
+        let (Some(at), Ok(head)) = (
+            self.last_setup(path),
+            self.g(path, &["rev-parse", "HEAD"]).await,
+        ) else {
+            return;
+        };
+        if let Err(e) = std::fs::write(&at, head.trim()) {
+            tracing::warn!(file = %at.display(), error = %e, "a setup was not noted: it will run again");
+        }
+    }
+
+    /// In git's own folder for the worktree, which goes with it.
+    fn last_setup(&self, path: &Path) -> Option<PathBuf> {
+        match self.git_options(path).pin {
+            Some(GitPin::At { git_dir, .. }) => Some(git_dir.join("quoll-set-up")),
+            _ => None,
+        }
+    }
+
     /// `install` with no other install beside it: some package managers break each other's cache.
     pub async fn install_alone<T>(&self, install: impl Future<Output = T>) -> T {
         self.installing.alone(install).await
     }
+}
+
+/// Beside those of JavaScript: Python, Ruby, PHP. Go and Rust fetch what they need by themselves.
+fn names_dependencies(path: &str) -> bool {
+    const NAMES: [&str; 11] = [
+        "pyproject.toml",
+        "uv.lock",
+        "poetry.lock",
+        "Pipfile",
+        "Pipfile.lock",
+        "setup.py",
+        "setup.cfg",
+        "environment.yml",
+        "Gemfile",
+        "Gemfile.lock",
+        "composer.lock",
+    ];
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let text = Path::new(name)
+        .extension()
+        .is_some_and(|e| e == "txt" || e == "in");
+    let requirements = name.starts_with("requirements") || path.contains("requirements/");
+    steers_install(path) || NAMES.contains(&name) || (requirements && text)
 }
 
 fn is_stale(dir: &Path) -> bool {
@@ -53,6 +120,22 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn files_that_name_dependencies() {
+        for p in [
+            "uv.lock",
+            "api/requirements.txt",
+            "requirements/dev.in",
+            "requirements-dev.txt",
+            "web/package.json",
+        ] {
+            assert!(names_dependencies(p), "{p}");
+        }
+        for p in ["", "src/lock.py", "docs/requirements.md", "go.sum"] {
+            assert!(!names_dependencies(p), "{p}");
+        }
+    }
 
     #[test]
     fn an_install_is_stale_once_the_lockfile_changed() {

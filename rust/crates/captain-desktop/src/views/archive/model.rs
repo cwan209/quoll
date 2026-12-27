@@ -79,6 +79,31 @@ pub fn entries(nodes: &[Node]) -> Vec<Entry> {
 }
 
 impl Entry {
+    /// Whether every word is in a name on this entry: its own, a subtask's, the task it was a part
+    /// of or went into.
+    #[must_use]
+    pub fn matches(&self, words: &str) -> bool {
+        if words.trim().is_empty() {
+            return true;
+        }
+        let kids = self.kids.iter().map(|(_, k)| k.title.as_str());
+        let others = self.part_of.iter().chain(&self.merged_into);
+        let names = [self.root.title.as_str()].into_iter().chain(kids);
+        let names: Vec<_> = names.chain(others.map(String::as_str)).collect();
+        has_all(&names.join("\n"), words)
+    }
+
+    /// The first subtask that `words` found, where the entry's own name does not say why it is
+    /// listed.
+    #[must_use]
+    pub fn found_in(&self, words: &str) -> Option<&str> {
+        if has_all(&self.root.title, words) {
+            return None;
+        }
+        let mut kids = self.kids.iter().map(|(_, k)| k.title.as_str());
+        kids.find(|title| has_all(title, words))
+    }
+
     /// `12月20日 09:02 · 3 个任务 · $0.41`: when it was archived, how much work and what it cost,
     /// and for a subtask the task it was a part of.
     #[must_use]
@@ -103,6 +128,11 @@ impl Entry {
         .collect::<Vec<_>>()
         .join(" · ")
     }
+}
+
+fn has_all(text: &str, words: &str) -> bool {
+    let (text, words) = (text.to_lowercase(), words.to_lowercase());
+    words.split_whitespace().all(|w| text.contains(w))
 }
 
 /// What the page asks the host to call.

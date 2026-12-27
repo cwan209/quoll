@@ -2257,7 +2257,10 @@ Luke 的 workspace（`~/repos`）是一个装着多个仓库的目录，本身�
   否则按顶层 lockfile（顶层没有时，各子目录自己的 lockfile，最多 4 个）跑包管理器安装，**关掉生命周期脚本**，并且只在决定安装行为的文件（package.json、各 lockfile、.npmrc、
   .pnpmfile.cjs、.yarnrc*、.yarn/ 等，任意深度）和默认分支一样时才跑：daemon 在沙箱外，树的分支是 agent 写的（§22.5）。
   改过就不装，记一条 task note 让 worker 自己装。拆开的任务自己的 worktree 没有 worker：
-  检查命令之前，lockfile 比装好的依赖新就在检查的沙箱里再装一次。`setup.auto: false` 关掉自动安装。每步结果写 task note，失败不影响 worktree。
+  检查命令之前，lockfile 比装好的依赖新就在检查的沙箱里再装一次。写了 `setup.repos` 的仓库，依赖清单
+  （`uv.lock`、`requirements*.txt` 等）在上次准备之后变过，就把那些命令再跑一遍。
+  submodule：人的 checkout 里有的，从人的那份本地复制进新 worktree（不联网）；子任务的合并挪动了它，检查之前更新一次。`setup.auto: false` 关掉自动安装。安装之前，仓库里有 `.worktreeinclude`（和 Claude Code 同一个约定，
+  `.gitignore` 语法）时，把它点名的、git 忽略的文件（`.env`）从人的 checkout 拷进来；没有它就不拷，检查因此失败时说明里写缺哪个设置。每步结果写 task note，失败不影响 worktree。
 
   ```json
   { "setup": { "auto": true, "repos": { "web": ["pnpm install --frozen-lockfile"] } } }

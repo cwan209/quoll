@@ -5,8 +5,9 @@
 mod support;
 
 use captain_desktop::app::routes::Route;
-use gpui_kit::TestAppContext;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::base::test_support::texts;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::{MouseButton, TestAppContext, point, px};
 use serde_json::{Value, json};
 
 const W1: &str = "w_00000000000000000000000000000001";
@@ -564,4 +565,39 @@ fn the_keyboard_searches_and_opens_the_next_page(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("wiki-edit", cx));
     press(cx, "up");
     assert_eq!(at(cx), "旧决定");
+}
+
+/// Its links said "no such file", its pictures were empty (exploratory HS229).
+#[gpui_kit::test]
+fn a_page_finds_the_files_of_the_task_that_wrote_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("report.md"), "x").unwrap();
+    let root = dir.path().to_owned();
+    let app = support::open(cx, support::sample());
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, params| {
+                let mut reply = answer(method, params)?;
+                match method {
+                    "wiki.show" => reply["page"]["body"] = json!("[report](report.md)"),
+                    "code.dir" => reply = json!({"path": root, "kind": "repo", "note": null}),
+                    _ => {}
+                }
+                Ok(reply)
+            });
+        });
+    });
+    let slug = Some(W2.into());
+    app.go(cx, Route::Wiki { slug });
+    cx.run_until_parked();
+    app.window(cx, |w, cx| {
+        let all = texts(w);
+        let line = all.iter().find(|t| t.text() == "report").expect("the link");
+        let at = line.bounds().origin + point(px(6.), px(8.));
+        w.pointer_down(at, MouseButton::Left, cx);
+        w.pointer_up(at, MouseButton::Left, cx);
+    });
+    cx.run_until_parked();
+    let path = dir.path().join("report.md").to_str().unwrap().to_owned();
+    assert_eq!(app.route(cx), Route::Reader { path, line: None });
 }

@@ -583,6 +583,33 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     ).toEqual([url]);
   });
 
+  // Real Claude, 12/27: a colleague's PR on the list was merged along, twice more after the first fix,
+  // which only knew Quoll's own PRs in the second look.
+  test("'merge them all' leaves out a colleague's PR, and one held up by its name", async () => {
+    const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new Greeting --phase approved --brief hi --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+    await until('the task to pass', async () => (await now()).intent === 'done');
+    const mine = { repo: 'acme/app', number: 1, headRef: branchOf(task), title: 'Greeting page' };
+    w.github?.set([mine, { repo: 'acme/app', number: 2, title: 'Colours' }]);
+    const [url, other] = [1, 2].map((n) => `https://github.com/acme/app/pull/${n}`);
+    await asCaptain(w, `capi captain say '还开着：${url} 和 Mara 的 ${other}'`);
+
+    await say(w, 'Greeting 等 Rosa');
+    await say(w, '都合了吧');
+    expect(await order(w, `merge ${url} --words 都合了吧`)).toContain('held this PR up');
+    expect(await order(w, `merge ${other} --words 都合了吧`)).toContain('no task of yours');
+    expect(writes(w).some((a) => a[1] === 'merge')).toBe(false);
+
+    await say(w, '#1 想好了，合了吧');
+    await say(w, '那都合了吧');
+    expect(await order(w, `merge ${other} --words 那都合了吧`)).toContain('no task of yours');
+    expect(await order(w, `merge ${url} --words 那都合了吧`)).toContain('已合并');
+  });
+
   test('a stacked PR is merged once it goes against main', async () => {
     const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
     const { task } = await w.capJson<{
