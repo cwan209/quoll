@@ -214,6 +214,9 @@ impl ArtifactsView {
                                     "这里显示不了它，点右上角打开。",
                                     "It cannot be shown here; open it at the top right."
                                 )),
+                                Preview::Empty => {
+                                    Body::Note(t!("文件是空的。", "The file is empty."))
+                                }
                                 Preview::Missing => Body::Note(t!(
                                     "文件已经不在了。",
                                     "The file is no longer there."

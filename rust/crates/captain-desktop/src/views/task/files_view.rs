@@ -9,7 +9,7 @@ use captain_client::{CallOptions, Env};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Entity, ObjectFit, SharedString, Task,
+    AnyElement, App, ClickEvent, Context, Div, Entity, ObjectFit, SharedString, Task,
     TestSupportExt as _, Window, div, img, rems,
 };
 
@@ -22,6 +22,7 @@ use crate::store::model::unix_seconds;
 use crate::ui::open_path;
 use crate::ui::parts;
 use crate::ui::paths::Made;
+use crate::ui::pictures;
 use crate::ui::tone::Tone;
 use crate::views::sidebar::menu::Say;
 use crate::{t, tf};
@@ -168,6 +169,10 @@ impl FilesPanel {
             };
             let _ = this.update(cx, |this, cx| {
                 if (&this.dir, &this.files, &this.page) != (&found.0, &found.1, &found.2) {
+                    // One drawn again has the old name: the old picture would stay.
+                    if !pictures_in(&this.files).eq(pictures_in(&found.1)) {
+                        pictures::drop_read(cx.entity_id(), cx);
+                    }
                     (this.dir, this.files, this.page) = found;
                     cx.notify();
                 }
@@ -324,9 +329,10 @@ impl FilesPanel {
             .tooltip(parts::whole(f.path.clone()))
             .on_click(move |_, _, cx| this.update(cx, |t, cx| t.open(&made, false, cx)))
             .child(
-                img(self.dir.join(&f.path))
+                img(pictures::file(cx.entity_id(), &self.dir.join(&f.path), cx))
                     .size_full()
-                    .object_fit(ObjectFit::Cover),
+                    .object_fit(ObjectFit::Cover)
+                    .with_fallback(|| not_drawn().into_any_element()),
             )
             .into_any_element()
     }
@@ -345,6 +351,16 @@ impl FilesPanel {
         })
         .detach();
     }
+}
+
+fn pictures_in(files: &[File]) -> impl Iterator<Item = &File> {
+    files.iter().filter(|f| files::is_picture(&f.path))
+}
+
+/// Half written, or no picture whatever its name says.
+fn not_drawn() -> Div {
+    let words = t!("这张图打不开", "This picture can't be shown");
+    div().size_full().p_2().text_xs().opacity(0.7).child(words)
 }
 
 /// Captain makes a folder for a task without a repository, unless the person named one of theirs.
