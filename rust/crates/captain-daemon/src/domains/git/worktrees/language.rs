@@ -107,9 +107,19 @@ impl Worktrees {
         for l in subjects.stdout.lines().filter(|l| has_han(l)) {
             out.push(format!("commit {}", l.trim()));
         }
-        let diff = self
-            .raw(cwd, &["diff", "--no-color", "--unified=0", base, "--"])
-            .await;
+        // Larger files count as binary. A dump of 400 MB was read here as text, and nothing else was
+        // answered for 15 s.
+        let text_only = "core.bigFileThreshold=1m";
+        let diff = [
+            "-c",
+            text_only,
+            "diff",
+            "--no-color",
+            "--unified=0",
+            base,
+            "--",
+        ];
+        let diff = self.raw(cwd, &diff).await;
         let mut file = String::new();
         for l in diff.stdout.lines() {
             if let Some(f) = l.strip_prefix("+++ b/") {

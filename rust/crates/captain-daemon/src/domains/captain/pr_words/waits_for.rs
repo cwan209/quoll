@@ -123,12 +123,18 @@ fn waits_for(words: &str) -> Vec<Whose> {
         .collect()
 }
 
+/// Who agreed or looked at it, when that is all that `words` say.
+pub(super) fn who_agreed(words: &str) -> Option<String> {
+    let own = own_lines(words);
+    let told = [&CAME, &LOOKED].into_iter();
+    told.flat_map(|re| who_in(re, own.trim()))
+        .map(|w| w.who)
+        .last()
+}
+
 /// Whether all that `words` say is that somebody agreed: that takes no order back.
 pub(super) fn tells_of_a_yes(words: &str) -> bool {
-    let own = own_lines(words);
-    [&CAME, &LOOKED]
-        .iter()
-        .any(|re| !who_in(re, own.trim()).is_empty())
+    who_agreed(words).is_some()
 }
 
 /// Whether what `w` waits for has come for the PR `number` by one of `since`, what the person wrote after it.

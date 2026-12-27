@@ -248,7 +248,7 @@ impl Verify {
         };
         let mut all: Vec<String> = own.into_iter().map(|c| c.command).collect();
         if let Some(Flight::Panel(f)) = self.lock().in_flight.get(&task.id) {
-            all.extend(proven::told_in(&f.brief));
+            all.extend(proven::told_in(&f.brief.judge));
         }
         // The person's own commands, which passed just before.
         let verdicts = self.store.query(|c| c.verdict_list(&task.id))?;

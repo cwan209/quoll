@@ -72,11 +72,7 @@ impl Verify {
         }
         let task = self.store.query(|c| c.task_get(task_id))?.task.task;
         let worker = self.worker_of(&task.id)?;
-        let verdicts: Vec<Verdict> = flight
-            .runs
-            .iter()
-            .filter_map(|r| flight.verdicts.get(r).cloned())
-            .collect();
+        let verdicts = flight.counted();
         if !flight.silent.is_empty() {
             let mut silent: Vec<&String> = flight.silent.iter().collect();
             silent.sort();

@@ -34,6 +34,7 @@ pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
 pub use solve::{keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only};
+use these::{asks_for_these, without_their_yes};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
 use usual::in_known_words;
@@ -58,6 +59,7 @@ mod said_yes;
 mod several;
 mod since_green;
 mod solve;
+mod these;
 mod to_mend;
 mod told_of_one;
 mod usual;
@@ -116,8 +118,8 @@ static FILLER: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static PRAISE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\b(?:(?:it )?(?:looks|is|are|all) (?:good|great|fine|ok|okay|ready)(?: to me)?|",
-        r"no (?:problems?|issues?|bugs?|comments?)|not bad|good|great|nice|perfect)\b|",
-        r"没有?问题|没毛病|不错|看起来|看着|很好|好的|我?(?:都|已经)?看过了|我?(?:都|已经)?(?:想|考虑)(?:好|清楚)了|[好行]",
+        r"no (?:problems?|issues?|bugs?|comments?)|not bad|i see|understood|makes sense|good|great|nice|perfect)\b|",
+        r"没有?问题|没毛病|不错|看起来|看着|很好|好的|我?(?:明白|懂|知道|了解|清楚)了|原来如此|我?(?:都|已经)?看过了|我?(?:都|已经)?(?:想|考虑)(?:好|清楚)了|[好行]",
     ))
 });
 /// The words around a comment or a label.
@@ -497,8 +499,15 @@ pub fn card_refusal(
     let one_of_two = text.is_none().then(|| chosen(question, answer, action));
     let one_of_two = one_of_two.flatten();
     let question = one_of_two.as_deref().unwrap_or(question);
+    let merges = text.is_none() && action == Action::Merge;
+    let told = merges
+        .then(|| without_their_yes(question, answer))
+        .flatten();
+    let who = told.as_ref().map(|(who, _)| who.as_str());
+    let answer = told.as_ref().map_or(answer, |(_, rest)| rest.as_str());
     let of_it = is_card_of(&about, url)
-        || (text.is_none() && is_named(question, url) && is_list(question, action));
+        || (text.is_none() && is_named(question, url) && is_list(question, action))
+        || (merges && asks_for_these(question, answer, who, url));
     if !of_it {
         return Some(
             "the card they answered names other PRs, and does not say how many it is for"

@@ -317,6 +317,22 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       expect(await merge()).toContain('已合并');
     });
 
+    // Real Claude, 12/27: clicked while the checks ran again on the same commit, and nobody told Quoll.
+    test('also when they passed on that commit before', async () => {
+      const { w, seen } = await begin();
+      await seen('SUCCESS');
+      await seen('PENDING');
+      await say(w, '#41 绿了就合');
+      const merge = () => order(w, `merge ${PR} --words '#41 绿了就合'`);
+      expect(await merge()).toContain('You get a message');
+      const passed = 'The checks of acme/app#41 have passed';
+      const told = async () => (await rows(w)).filter((m) => m.body.includes(passed)).length;
+      expect(await told()).toBe(0);
+      await seen('SUCCESS');
+      await until('the news', async () => (await told()) === 1);
+      expect(await merge()).toContain('已合并');
+    });
+
     // The second card did nothing when it was clicked (real Claude, 12/26).
     test.each([
       [`合并 ${PR} 吗？`, '检查过了就合'],

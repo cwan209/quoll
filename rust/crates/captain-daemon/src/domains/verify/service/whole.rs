@@ -112,7 +112,14 @@ mod tests {
     async fn check(h: &Harness, id: &str) -> (String, String) {
         let out: Value = h.ok("task.verify", json!({"id": id})).await;
         let run = out["verifierRunId"].as_str().unwrap().to_owned();
-        (run, started(h).pop().unwrap().brief)
+        let mut told = started(h).into_iter().rev().map(|r| r.brief);
+        (run, told.find(|b| b.starts_with("# Verify")).unwrap())
+    }
+
+    /// The verifier that only makes things go wrong.
+    fn beside(h: &Harness, id: &str) -> String {
+        let saved = h.domains.verify.saved.get(id).unwrap();
+        saved.runs[1].clone()
     }
 
     #[tokio::test]
@@ -143,7 +150,8 @@ mod tests {
         // The next one looks at what came after.
         let partial =
             json!({"result": "partial", "passed": 0, "total": 1, "summary": "1. [fail] no"});
-        record(&h, &run, &root, partial).await;
+        record(&h, &run, &root, partial.clone()).await;
+        record(&h, &beside(&h, &root), &root, partial).await;
         h.rt.clock.advance(1_000);
         let fix = new(&h, "fix", Some(&root)).await;
         done(&h, &fix).await;

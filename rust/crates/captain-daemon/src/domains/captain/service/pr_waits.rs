@@ -39,11 +39,18 @@ pub(super) fn is_free(said: &Said<'_>, at: &str, typed: &[(&str, &str)], p: &PrO
     })
 }
 
-/// Why the click on `card` has to wait for somebody still.
-pub(super) fn waits(card: &Ask, typed: &[(&str, &str)], p: &PrOrder) -> Option<String> {
+/// Why the click on `card` has to wait for somebody still. The button may tell of the yes itself:
+/// "Rosa 都看过了，合并 #1 和 #2".
+pub(super) fn waits(
+    card: &Ask,
+    answer: &str,
+    typed: &[(&str, &str)],
+    p: &PrOrder,
+) -> Option<String> {
+    let told = answer.split(['，', ',']).next();
     let since = typed.iter().filter(|t| t.0 > card.created_at.as_str());
-    let since: Vec<&str> = since.map(|t| t.1).collect();
-    let mine: Vec<&str> = typed.iter().map(|t| t.1).collect();
+    let since: Vec<&str> = since.map(|t| t.1).chain(told).collect();
+    let mine: Vec<&str> = typed.iter().map(|t| t.1).chain(told).collect();
     let who = (p.action == Action::Merge)
         .then(|| still_waits(&mine, (&card.body, &since), &p.url))
         .flatten()?;

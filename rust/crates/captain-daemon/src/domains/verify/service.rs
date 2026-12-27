@@ -17,6 +17,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 pub mod answers;
+mod breaks;
 mod brief;
 mod by_tests;
 mod careful;
@@ -50,6 +51,7 @@ mod settle;
 mod shown;
 pub(crate) mod told;
 mod turn_over;
+mod undeliverable;
 mod unsaid;
 mod whole;
 mod withdraw;
@@ -75,6 +77,7 @@ use crate::own_lock::{self, OwnGuard};
 use crate::run_control::RunChanged;
 use crate::runtime::Runtime;
 use crate::store::Store;
+use breaks::Briefs;
 use checks::Checks;
 use died::{Died, Kept};
 use proven::Proven;
@@ -135,7 +138,7 @@ pub struct VerifyParams {
     pub verifiers: Option<Vec<String>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecordParams {
     pub result: VerdictResult,
@@ -176,7 +179,11 @@ struct Panel {
     silent: HashSet<String>,
     /// What started them, to start them again once if they all go quiet.
     models: Vec<String>,
-    brief: String,
+    brief: Briefs,
+    /// The verifier that only makes things go wrong (breaks.rs).
+    breaker: Option<String>,
+    /// Of two halves the one that answered first: its verdict waits for the other's.
+    first: Option<String>,
     /// The worktree's HEAD and status when they started: a verifier must leave it as it was.
     before: String,
     retried: bool,
@@ -379,7 +386,7 @@ impl Verify {
         self.supersede_fail_asks(&task.id)?;
         let worker = self.worker_of(&task.id)?;
         let place = self.worktrees.place(&task.id).await?;
-        if let Some(verdict) = self.off_branch(task, worker.as_ref()).await? {
+        if let Some(verdict) = self.undeliverable(task, worker.as_ref()).await? {
             return Ok(VerifyOut {
                 verdict: Some(verdict),
                 verifier_run_id: None,
@@ -441,15 +448,22 @@ impl Verify {
         // The commands can take minutes: the verifier judges the task as it reads now.
         let worded = self.log_head();
         let task = &self.store.query(|c| c.task_get(&task.id))?.task.task;
+        let judge = self.leaf_judge(task)?;
+        let alone = models.len() == 1 && judge.is_none();
+        let breaks = self.to_break(task, own.as_ref(), alone)?;
         let brief = self
             .brief_at(
                 task,
                 own.as_ref(),
                 place.path(),
                 (!untouched).then_some(commands.as_slice()),
+                breaks.is_none(),
             )
             .await?;
-        let judge = self.leaf_judge(task)?;
+        let brief = Briefs {
+            judge: brief,
+            breaks,
+        };
         let runs = self
             .start_panel(&task.id, models, brief, Kept::first(since, worded), judge)
             .await?;
@@ -548,7 +562,7 @@ impl Verify {
             );
             let kept = flight.again();
             let brief = match &flight.stood_still {
-                Some(last) => progress::told_next(&flight.brief, last),
+                Some(last) => flight.brief.each(|b| progress::told_next(b, last)),
                 None => flight.brief,
             };
             self.start_panel(task_id, flight.models, brief, kept, None)
