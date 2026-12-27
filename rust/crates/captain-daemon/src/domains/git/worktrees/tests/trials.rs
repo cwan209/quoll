@@ -251,3 +251,41 @@ async fn a_pick_cut_by_a_leftover_lock_ends_on_the_tasks_branch() {
     assert_eq!(sh_git(here, &["branch", "--show-current"]), w.branch);
     assert_eq!(sh_git(here, &["status", "--porcelain"]), "");
 }
+
+/// Exploratory test 12/27: git neither moves nor removes a worktree that has submodules, so with one
+/// checked out no version could be picked.
+#[tokio::test]
+async fn a_variant_with_a_submodule_can_be_picked_and_given_back() {
+    let f = fx();
+    let lib = f.tmp.path().join("lib-origin");
+    crate::testkit::init_repo(&lib);
+    let ws = f.wt.workspace();
+    let local = ["-c", "protocol.file.allow=always", "submodule"];
+    let git = |dir: &Path, args: &[&str]| sh_git(dir, &[&local[..], args].concat());
+    git(ws, &["add", "-q", lib.to_str().unwrap(), "lib"]);
+    sh_git(ws, &["commit", "-q", "-m", "add lib"]);
+    let t = create(&f.store, json!({"title": "t"}));
+    let base = sh_git(ws, &["rev-parse", "HEAD"]);
+    let own = f.wt.ensure(&t.id).await.unwrap();
+    assert!(Path::new(&own.path).join("lib/README.md").exists());
+    let (id, v) = trial(&f, &t.id, &base, 2);
+    let (p1, b1) = v[0].clone();
+    git(Path::new(&p1), &["update", "-q", "--init"]);
+    commit_file(Path::new(&p1), "one.txt", "1\n");
+    let adopt = async || f.wt.adopt_variant(&t.id, Path::new(&p1), &b1, &base).await;
+
+    commit_file(&Path::new(&p1).join("lib"), "only-here.txt", "x");
+    assert_eq!(adopt().await.unwrap_err().body.code, ErrorCode::Conflict);
+    sh_git(
+        &Path::new(&p1).join("lib"),
+        &["reset", "-q", "--hard", "HEAD~1"],
+    );
+    let w = adopt().await.unwrap();
+    picked(&f, &id, 1);
+    let here = Path::new(&w.path);
+    assert!(here.join("one.txt").exists() && here.join("lib/README.md").exists());
+    assert!(!Path::new(&p1).exists());
+    assert_eq!(sh_git(here, &["branch", "--show-current"]), w.branch);
+    f.wt.release_to_variant(&t.id, &b1).await.unwrap();
+    assert!(!here.exists());
+}

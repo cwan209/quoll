@@ -88,7 +88,7 @@ pub(super) fn by_hand(repo: &Path, branch: &str) -> String {
     format!("{} merge --ff --no-edit {branch}", git_in(repo))
 }
 
-pub(super) fn quoted(path: &Path) -> String {
+pub(crate) fn quoted(path: &Path) -> String {
     let path = path.display().to_string();
     let plain = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
     if path.chars().all(plain) {

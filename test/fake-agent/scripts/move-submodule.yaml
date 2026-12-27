@@ -1,0 +1,17 @@
+# As hand-over-text, in a repository with the submodule lib/. The task "Moves lib" also makes a
+# commit in it, pushes that and commits the new pointer.
+- sh: |
+    J="node $FAKE_AGENT_DIR/jget.ts"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      TASK=$(capi whoami --json | $J data.taskId) && [ -n "$TASK" ] && break
+      sleep 0.3
+    done
+    export GIT_AUTHOR_NAME=fake GIT_AUTHOR_EMAIL=fake@example.com GIT_COMMITTER_NAME=fake GIT_COMMITTER_EMAIL=fake@example.com
+    if [ "$(capi task get "$TASK" --json | $J data.task.title)" = "Moves lib" ]; then
+      (cd lib && echo new > new.txt && git add new.txt && git commit -q -m new && git push -q origin HEAD:refs/heads/new)
+    fi
+    echo x > "$TASK.txt"
+    git add -A
+    git commit -q -m "work of $TASK"
+    capi task set "$TASK" --intent verify --expect-version "$(capi task get "$TASK" --json | $J data.task.version)" --json
+- stop: 'Handed over.'
