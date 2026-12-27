@@ -17,6 +17,7 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
+use super::beside::Beside;
 use crate::clock::Clock;
 use crate::domain::{Call, Registry};
 use crate::domains::proc::{Said, said};
@@ -91,31 +92,46 @@ pub struct Checks {
     /// commands beside it, and the second failed on the port or lock file the first still had, so
     /// good work went back to its worker (exploratory C30, 12/24).
     running: InFlightFile<ProcRef>,
+    /// Those of the daemon before, until the first check of this one.
+    earlier: tokio::sync::Mutex<HashMap<String, ProcRef>>,
+    beside: Beside,
 }
 
 impl Checks {
     pub fn new(home: &Path) -> Self {
         let running = InFlightFile::named(home, "checks-running.json");
-        running.load();
+        let earlier = running.load().into();
         Self {
             shown: Mutex::default(),
             running,
+            earlier,
+            beside: Beside::default(),
         }
     }
 
-    /// Ends the command an earlier check of the task left running, if it is still that process.
+    /// Ends the command an earlier check of the task left running, if it is still that process, and
+    /// all that an earlier daemon left: one of another task held the port just as well (12/27).
     pub(super) async fn end_left(&self, task_id: &str) {
-        let Some(left) = self.running.get(task_id) else {
-            return;
-        };
-        if end_left(&left).await {
+        {
+            let mut earlier = self.earlier.lock().await;
+            for (task, left) in earlier.drain() {
+                self.end(&task, &left).await;
+            }
+        }
+        if let Some(left) = self.running.get(task_id) {
+            self.end(task_id, &left).await;
+        }
+    }
+
+    async fn end(&self, task_id: &str, left: &ProcRef) {
+        if end_left(left).await {
             tracing::info!(
                 task_id,
                 pid = left.pid,
                 "ended a verify command left running"
             );
         }
-        self.over(task_id, &left);
+        self.over(task_id, left);
     }
 
     /// Notes the process `pid` of a command, and returns once it has one.
@@ -184,7 +200,23 @@ impl Live<'_> {
         };
         let mut results = Vec::with_capacity(count);
         for n in 0..count {
-            let r = self.run_one(n, cwd, timeout, jail).await;
+            let (mut r, met) = self
+                .all
+                .beside
+                .with_others(self.run_one(n, cwd, timeout, jail))
+                .await;
+            if !r.ok && met {
+                tracing::info!(
+                    task = self.task_id,
+                    n,
+                    "failed beside another check: once more, alone"
+                );
+                r = self
+                    .all
+                    .beside
+                    .alone(self.run_one(n, cwd, timeout, jail))
+                    .await;
+            }
             let ok = r.ok;
             results.push(r);
             if !ok {
@@ -329,9 +361,15 @@ mod tests {
 
         let next = Checks::new(home.path());
         next.end_left("t_2").await;
-        assert!(old.try_wait().unwrap().is_none(), "of another task");
+        assert!(!old.wait().unwrap().success(), "whatever task it is of");
+        let mut own = slow();
+        let (tell, pid) = watch::channel(0);
+        tell.send_replace(i32::try_from(own.id()).unwrap());
+        next.note("t_1", pid).await.unwrap();
+        next.end_left("t_2").await;
+        assert!(own.try_wait().unwrap().is_none(), "of another task, now");
         next.end_left("t_1").await;
-        assert!(!old.wait().unwrap().success());
+        assert!(!own.wait().unwrap().success());
         assert!(Checks::new(home.path()).running.all().is_empty());
     }
 
@@ -341,9 +379,8 @@ mod tests {
         let mut other = slow();
         let mut of = noted(home.path(), &other).await;
         of.start.push('0');
-        let next = Checks::new(home.path());
-        next.running.set("t_1", of);
-        next.end_left("t_1").await;
+        Checks::new(home.path()).running.set("t_1", of);
+        Checks::new(home.path()).end_left("t_1").await;
         assert!(other.try_wait().unwrap().is_none());
         let group = nix::unistd::Pid::from_raw(i32::try_from(other.id()).unwrap());
         nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL).unwrap();

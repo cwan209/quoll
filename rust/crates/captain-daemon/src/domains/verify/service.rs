@@ -17,6 +17,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 pub mod answers;
+mod beside;
 mod brief;
 mod by_tests;
 mod careful;
