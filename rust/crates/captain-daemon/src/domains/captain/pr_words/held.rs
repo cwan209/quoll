@@ -8,6 +8,7 @@ use regex::Regex;
 use super::own::numbered;
 use super::ranges::in_full;
 use super::several::{HowMany, found, prs_by_number};
+use super::to_mend::{Word, word};
 use super::{
     Action, BARE, NOT, PRAISE, Said, URL, is_plain, matches, once_passed, own_lines, regex, spaced,
     urls, without, without_solving,
@@ -34,6 +35,12 @@ static KEPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)留(?:[^言意神]|$)|除了|除外|例外|再说|明天|后天|下周|周[一二三四五六日末]|关(?:掉|了|吧)|作废|(?:我|他|她)自己|在看|发版|上线[之以]?后|",
         r"n['’]t\b|\b(?:close|drop|myself|want to (?:review|look|check|see|read|try|test)|skip|except|waits?|waiting|tomorrow|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b",
     ))
+});
+
+/// "不给" and "没反应" in what they want changed say nothing of the merge: "#1 还要改，长度不给的话默认
+/// 40" held #1 up for good, also once that was done (real Claude, 12/27).
+static IN_A_CHANGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(?i)不(?:[^合要准急行能许可同]|$)|没|先(?:把|改|修)|\b(?:no|without|instead)\b")
 });
 
 /// How many messages back a "not yet" that names no PR may still be about one of the rest.
@@ -83,6 +90,11 @@ pub(super) fn is_held(how: HowMany, said: &Said<'_>, url: &str) -> bool {
         let m = in_full(&numbered(said, whole), &this);
         let m = m.as_str();
         let own = without(&PRAISE, &spaced(&without(&WHETHER, &own_lines(m))));
+        let own = match word(said, whole, url) {
+            // `to_mend.rs` holds it until something is pushed.
+            Some(Word::Change) => without(&IN_A_CHANGE, &own),
+            _ => own,
+        };
         if !matches(&NOT, &own) && !matches(&KEPT, &own) {
             return false;
         }
@@ -134,6 +146,21 @@ mod tests {
             "#7 我自己来合",
             "#7 作废",
             "#7 要发版后才能进",
+        ] {
+            assert!(held(words), "{words}");
+        }
+        // Until something is pushed (`to_mend.rs`).
+        for words in [
+            "#7 还要改，max_len 不给的话默认 40",
+            "#7 有问题，按钮点了没反应",
+            "#7 要改，先把字号调大",
+        ] {
+            assert!(!held(words), "{words}");
+        }
+        for words in [
+            "#7 还要改，先别合",
+            "#7 不能合，还要改",
+            "#7 要改，不急着合",
         ] {
             assert!(held(words), "{words}");
         }

@@ -446,6 +446,10 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     if action == Action::Merge && own::is_ordered(&words, said, url) {
         return None;
     }
+    let words = match action {
+        Action::Merge => own::without_a_fine_one(&words).unwrap_or(words),
+        _ => words,
+    };
     let words = without_kept_back(&words, action, url);
     let (words, repo_named) = without_repo(&words, url);
     let (words, how_many) = match several(&spaced(&words)) {

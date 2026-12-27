@@ -226,6 +226,22 @@ fn says_more(part: &str) -> bool {
     !(left.chars()).all(|c| c.is_whitespace() || "#-、&".contains(c))
 }
 
+/// What is left of "#41 没问题，都合了吧": "都合了吧". 都 is for more than the one PR that is fine, and only #41
+/// was merged, with a card for the rest (real Claude, 12/27). Two that are named may be all it is for.
+pub(super) fn without_a_fine_one(words: &str) -> Option<String> {
+    let (first, rest) = words.split_once(PARTS)?;
+    let (mut plain, mut named) = (first.to_owned(), 0);
+    for pr in [&URL, &NUMBER] {
+        named += all(pr)?.find_iter(&plain).count();
+        plain = replaced(pr, &plain, " # ");
+    }
+    let fine = named == 1 && !Action::Merge.asked_for(first) && !says_more(&plain);
+    let order = rest.split(PARTS).next().unwrap_or_default();
+    let of_all = matches(&EACH, order) && Action::Merge.asked_for(order);
+    let more = [&URL, &NUMBER].iter().any(|re| matches(re, rest));
+    (fine && of_all && !more && !first.contains(ENDS)).then(|| rest.to_owned())
+}
+
 /// Whether `words` tell Quoll to merge its own PR at `url`, by its number and now.
 pub(super) fn is_ordered(words: &str, said: &Said<'_>, url: &str) -> bool {
     let quolls = said.own.contains(url) && said.open.contains(url);

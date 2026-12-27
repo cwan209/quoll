@@ -398,3 +398,34 @@ fn a_card_may_ask_for_a_merge_as_soon_as_the_checks_pass() {
         }
     }
 }
+
+/// Real Claude, 12/27: #1 was merged, and a card asked about the other three.
+#[test]
+fn one_that_is_fine_and_all_of_them() {
+    let told = format!("还开着：{PR}、{}、{}", site(42), site(43));
+    let merged = |words: &str| -> Vec<u32> {
+        let every: BTreeSet<String> = [41, 42, 43].map(site).into();
+        let said = Said {
+            words,
+            before: vec![&told],
+            open: every.clone(),
+            own: every,
+            ..Said::default()
+        };
+        let given = |n: &u32| refusal(&said, Action::Merge, &site(*n), None).is_none();
+        [41, 42, 43].into_iter().filter(given).collect()
+    };
+    for words in ["#41 没问题，都合了吧", "#42 看过了，都合了吧"] {
+        assert_eq!(merged(words), [41, 42, 43], "{words}");
+    }
+    assert_eq!(merged("#41 没问题，合了吧"), [41]);
+    assert_eq!(merged("#41 和 #42 看过了，都合了吧"), [41, 42]);
+    for words in [
+        "#41 留着，都合了吧",
+        "#41 有问题，都合了吧",
+        "#42 没问题，#41 留着，都合了吧",
+    ] {
+        assert!(!merged(words).contains(&41), "{words}");
+    }
+    assert!(merged("#41 没问题，都合了吧，合之前问我").len() < 2);
+}

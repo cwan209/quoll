@@ -62,7 +62,7 @@ static TURNS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 /// What a message says of a PR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Word {
+pub(super) enum Word {
     /// It is well as it is.
     Fine,
     /// They want it changed.
@@ -72,7 +72,7 @@ enum Word {
 }
 
 /// What they say about the PR at `url` in `message`, or None.
-fn word(message: &str, said: &Said<'_>, url: &str) -> Option<Word> {
+pub(super) fn word(message: &str, said: &Said<'_>, url: &str) -> Option<Word> {
     let number = url.rsplit('/').next().unwrap_or_default();
     let this = BTreeSet::from([url.to_owned()]);
     let mut own = own_lines(message);
