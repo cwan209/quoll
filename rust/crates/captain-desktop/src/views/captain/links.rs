@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use captain_client::CallOptions;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Task};
+use gpui_kit::{App, Entity, Global, Task};
 use serde_json::json;
 
 use super::path_links::paths_in;
@@ -151,9 +151,28 @@ pub fn open(url: &str, cx: &mut App) -> Task<Option<(String, Tone)>> {
     })
 }
 
+/// The strip's words about the last link that did not open.
+struct Unopened(usize);
+
+impl Global for Unopened {}
+
+/// Says why a link did not open, until the next one is followed.
+pub fn not_opened(why: String, cx: &mut App) {
+    let turn = strip::failed_until(why, cx);
+    cx.set_global(Unopened(turn));
+}
+
+/// What the link before could not open is no news once another is followed.
+pub fn forget_unopened(cx: &mut App) {
+    if let Some(&Unopened(turn)) = cx.try_global() {
+        strip::over(turn, cx);
+    }
+}
+
 /// [`open`] for a text that no view has a place for notices in: the strip says how it went. A
 /// relative file starts in `base`, the folder of the text, before where the chat's may.
 pub fn follow(url: &str, base: Option<PathBuf>, cx: &mut App) {
+    forget_unopened(cx);
     let opened = open_with(url, cx, |target, cx| {
         let roots = base.into_iter().chain(open_path::captain_roots(cx));
         open_path::look(target, roots.collect(), cx)
@@ -161,7 +180,7 @@ pub fn follow(url: &str, base: Option<PathBuf>, cx: &mut App) {
     cx.spawn(async move |cx| {
         if let Some((text, tone)) = opened.await {
             cx.update(|cx| match tone {
-                Tone::Failed => strip::failed(text, cx),
+                Tone::Failed => not_opened(text, cx),
                 _ => strip::say(text, cx),
             });
         }
