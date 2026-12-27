@@ -195,6 +195,7 @@ pub struct Worktrees {
     installing: Beside,
     /// Held while the hooks all worktrees share are read and written.
     hooks: Mutex<()>,
+    settings: tokio::sync::Mutex<()>,
     /// Commits that only brought the default branch into a PR's branch.
     brought_in: brought_in::BroughtIn,
     tidied: tokio::sync::Mutex<build_output::Tidied>,
@@ -259,6 +260,7 @@ impl Worktrees {
             setup: OnceLock::new(),
             installing: Beside::default(),
             hooks: Mutex::default(),
+            settings: tokio::sync::Mutex::default(),
             tidied: tokio::sync::Mutex::default(),
         })
     }
@@ -728,6 +730,7 @@ mod rewritten;
 mod saved;
 mod scan;
 mod secrets;
+mod settings_before;
 mod settings_kept;
 mod setup_left;
 mod shared_deps;

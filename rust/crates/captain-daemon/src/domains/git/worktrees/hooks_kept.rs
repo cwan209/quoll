@@ -105,17 +105,23 @@ fn keep(now: &Path, kept: &Path, worktrees: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
+/// A file name for the repository with this git directory.
+pub(super) fn id_of(common: &Path) -> String {
+    let mut id = String::new();
+    for b in Sha256::digest(common.to_string_lossy().as_bytes()) {
+        let _ = write!(id, "{b:02x}");
+    }
+    id
+}
+
 impl Worktrees {
     /// Before a worktree of `repo` is made, and with `new: false` after one was removed.
     pub(super) async fn mind_hooks(&self, repo: &Path, new: bool) {
-        self.mind_checkout(repo).await;
+        self.mind_checkout(repo, new).await;
         let Some(common) = self.common_dir(repo).await else {
             return;
         };
-        let mut id = String::new();
-        for b in Sha256::digest(common.as_bytes()) {
-            let _ = write!(id, "{b:02x}");
-        }
+        let id = id_of(Path::new(&common));
         let kept = self.d.worktrees_dir.with_file_name("hooks-before").join(id);
         let now = Path::new(&common).join("hooks");
         let mut worktrees = vec![self.d.worktrees_dir.clone()];

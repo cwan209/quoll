@@ -220,6 +220,8 @@ impl Worktrees {
             return Ok(());
         };
         let repo_p = Path::new(&repo);
+        // While it still counts as an agent's.
+        self.mind_checkout(repo_p, false).await;
         if force && !exists(&path.join(".git")) {
             // git was deleting it when it was cut off, and refuses what is left.
             remove_all(path)?;
