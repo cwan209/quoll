@@ -17,6 +17,7 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
+use super::ports::port_taken;
 use crate::clock::Clock;
 use crate::domain::{Call, Registry};
 use crate::domains::beside::Beside;
@@ -201,7 +202,9 @@ impl Live<'_> {
         let mut results = Vec::with_capacity(count);
         for n in 0..count {
             let run = || self.run_one(n, cwd, timeout, jail);
-            let r = self.all.beside.or_alone(run, |r| r.ok).await;
+            // It may have passed on the other one's server.
+            let ok = |r: &CommandResult| r.ok && !port_taken(&r.output);
+            let r = self.all.beside.or_alone(run, ok).await;
             let ok = r.ok;
             results.push(r);
             if !ok {
