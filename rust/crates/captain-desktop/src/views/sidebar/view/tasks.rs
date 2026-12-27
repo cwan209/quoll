@@ -160,7 +160,7 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Tasks {
-        self.open_trees(window, cx);
+        let moving = self.open_trees(window, cx);
         let d = self.store.read(cx).data();
         let scale = text_scale(window);
         let width = f32::from(self.room.width) / scale;
@@ -195,8 +195,8 @@ impl Sidebar {
                 let x = self.scroll.offset().x;
                 self.scroll.set_offset(point(x, px(-top * scale)));
             }
-            // Trees that open or shut still move the row.
-            self.reveal = self.shares.values().any(|s| *s > 0. && *s < 1.);
+            // Trees that open or shut still move the row, or have yet to let it out.
+            self.reveal = moving;
         }
         let top = top.min(height - view).max(0.);
         let shown: Vec<Shown> = (lines.iter())
@@ -228,8 +228,10 @@ impl Sidebar {
         }
     }
 
-    /// Moves every tree on screen towards open or shut. One that shuts keeps its rows until it is.
-    fn open_trees(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Moves every tree on screen towards open or shut, and says whether one is not there yet. One
+    /// that shuts keeps its rows until it is.
+    fn open_trees(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut moving = false;
         let mut trees = Vec::new();
         let d = self.store.read(cx).data();
         self.rows.lines(d, &mut |_| 0., &mut |id, open| {
@@ -240,10 +242,14 @@ impl Sidebar {
         self.shares = (trees.into_iter())
             .map(|(id, open)| {
                 let at = SharedString::from(format!("open-{id}"));
-                let share = motion::fill(at, if open { 1. } else { 0. }, window, cx);
+                let to = if open { 1. } else { 0. };
+                let share = motion::fill(at, to, window, cx);
+                // One that has just begun is still at its old end.
+                moving |= (share - to).abs() > 0.001;
                 (id, share)
             })
             .collect();
+        moving
     }
 
     fn height(&self, d: &Data, r: &Row, below: &Rollup, width: f32, window: &Window) -> f32 {
@@ -308,7 +314,15 @@ impl Sidebar {
         let says = row.depth > 0 || status == Status::Archiving;
         let word = (says && status != Status::Done)
             .then_some(label)
-            .filter(|w| room - wide(w) >= title.min(LEAST_TITLE));
+            // "Not started" is what the still dot says already: it takes no letter of a name.
+            .filter(|w| {
+                let least = if status == Status::Todo {
+                    title
+                } else {
+                    title.min(LEAST_TITLE)
+                };
+                room - wide(w) >= least
+            });
         room -= word.map_or(0., wide);
         // The pointer never costs a row letters of its name (12/23: 「订单服务失…」, and at large
         // text one letter): the cost shows only beside a name that keeps its one line whole.
