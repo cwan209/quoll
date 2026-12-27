@@ -42,8 +42,9 @@ describe.skipIf(!realDaemonAvailable())('installs at the same time', { timeout: 
     writeFileSync(join(bin, 'yarn'), yarn, { mode: 0o755 });
     writeFileSync(join(w.repo, 'package.json'), '{}\n');
     writeFileSync(join(w.repo, 'yarn.lock'), '# yarn lockfile v1\n');
+    const me = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
     const git = (...args: string[]) =>
-      execFileSync('git', ['-C', w.repo, ...args], { encoding: 'utf8' });
+      execFileSync('git', ['-C', w.repo, ...me, ...args], { encoding: 'utf8' });
     git('add', '-A');
     git('commit', '-q', '-m', 'yarn');
     git('push', '-q', 'origin', 'HEAD');
