@@ -117,6 +117,26 @@ fn dropping_a_row_puts_it_in_the_targets_place() {
     assert!(place_at(&d, &d.nodes[0], &d.nodes[1]).is_err());
 }
 
+/// "Booking pages" dropped on the card of another part stood beside that part, not in it (12/27).
+#[test]
+fn a_card_with_subtasks_takes_a_dropped_row_in() {
+    let d = three();
+    let to = |moving: usize, target: usize| {
+        let a = onto_card(&d, &d.nodes[moving], &d.nodes[target])?;
+        let p = &a.call.params;
+        let of = |k: &str| p.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        Ok::<_, String>((of("newParentId"), of("before")))
+    };
+    assert_eq!(to(1, 2), Ok((Some("t_000b".into()), None)));
+    // The main task's card is the top level.
+    assert_eq!(to(3, 0), Ok((Some("t_0001".into()), None)));
+    // One without subtasks gives its place, and so does any to a group.
+    assert_eq!(to(4, 1), Ok((Some("t_0001".into()), Some("t_000a".into()))));
+    assert_eq!(to(2, 1), Ok((Some("t_0001".into()), Some("t_000a".into()))));
+    assert!(to(3, 2).is_err(), "it is there already");
+    assert!(to(0, 2).is_err());
+}
+
 #[test]
 fn the_merge_question_says_what_becomes_of_the_other_task() {
     let mut d = three();

@@ -14,7 +14,7 @@ use super::super::edits::{Setting, set, starts_alone};
 use super::links::{take_out, take_out_question};
 use super::ops::{Edit, wait_for};
 use super::rows::{TaskRow, children};
-use super::shape::{indent, merge, outdent, place_at, shift};
+use super::shape::{indent, merge, onto_card, outdent, place_at, shift};
 use super::view::{FOLD_W, TableEvent, Target, TaskTable, number_w};
 use crate::ui::menu::{Menu, MenuExt, Pick};
 use crate::ui::parts;
@@ -109,14 +109,14 @@ impl TaskTable {
             .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
     }
 
-    /// A row dropped on a task elsewhere on the page.
+    /// A row dropped on a task of the tree beside the plan.
     pub(in crate::views::plan) fn moved_onto(
         &self,
         d: &RowDrag,
         onto: &str,
         cx: &mut Context<Self>,
     ) {
-        let ev = self.dropped(&d.id, onto, place_at);
+        let ev = self.dropped(&d.id, onto, onto_card);
         cx.emit(ev);
     }
 

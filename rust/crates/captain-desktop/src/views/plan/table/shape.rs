@@ -298,6 +298,30 @@ pub fn place_at(d: &PlanData, moving: &PlanNode, target: &PlanNode) -> Result<Ac
     Ok(move_to(moving, parent, before))
 }
 
+/// Dropping row `moving` on the card of `target` in the tree. The table has a place between two
+/// rows and the tree has none: there a card with subtasks takes the row in, as its last. A group
+/// dropped on another one takes its place, as in the table.
+pub fn onto_card(d: &PlanData, moving: &PlanNode, target: &PlanNode) -> Result<Action, String> {
+    let group = !children(d, &moving.id).is_empty();
+    let takes_in = target.parent_id.is_none() || (!group && !children(d, &target.id).is_empty());
+    if !takes_in || moving.parent_id.is_none() {
+        return place_at(d, moving, target);
+    }
+    let (n, into) = (&moving.title, &target.title);
+    if moving.parent_id.as_deref() == Some(&target.id) {
+        return Err(tf!(
+            "「{n}」已经在「{into}」下面了",
+            "“{n}” is already under “{into}”"
+        ));
+    }
+    let mut a = move_to(moving, &target.id, None);
+    a.ok = tf!(
+        "已把「{n}」移到「{into}」下面",
+        "Moved “{n}” under “{into}”"
+    );
+    Ok(a)
+}
+
 fn no_root_move() -> String {
     t!("根任务不能移动", "The root task can't move").into()
 }
