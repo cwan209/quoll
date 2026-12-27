@@ -90,16 +90,33 @@ pub fn tip(r: &Report, l: &List, item: &Item, bar: &Bar) -> String {
     }
 }
 
+/// When the list began and ended. With the day when that was not `now`'s: work of last year read
+/// "14:10 to 14:10" (exploratory test 12/27).
+fn ends(l: &List, now_ms: i64) -> (String, String) {
+    let (from, to) = (moment(l.from_ms, l), moment(l.to_ms, l));
+    let dated = |ms: i64, short: &str| {
+        let day = stamp(ms.div_euclid(1000), now_ms.div_euclid(1000));
+        (day.len() > short.len()).then_some(day)
+    };
+    // Both on one day: the first names it for the two.
+    let one_day = !to.contains(' ');
+    (
+        dated(l.from_ms, &from).unwrap_or(from),
+        dated(l.to_ms, &to).filter(|_| !one_day).unwrap_or(to),
+    )
+}
+
 /// The line while nothing is pointed at: how to read this view.
 #[must_use]
-pub fn how_to_read(l: &List, view: View) -> String {
+pub fn how_to_read(l: &List, view: View, now_ms: i64) -> String {
     match view {
-        View::Line => tf!(
-            "{} 到 {}，指着一段看它在干什么",
-            "{} to {}; point at a stretch to see what it was",
-            moment(l.from_ms, l),
-            moment(l.to_ms, l)
-        ),
+        View::Line => {
+            let (from, to) = ends(l, now_ms);
+            tf!(
+                "{from} 到 {to}，指着一段看它在干什么",
+                "{from} to {to}; point at a stretch to see what it was"
+            )
+        }
         View::Time => t!(
             "最长的排满一行，点一行看最久的几步",
             "The longest fills its row; click a row for its longest steps"

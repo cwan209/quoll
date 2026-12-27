@@ -62,7 +62,8 @@ pub fn read(path: &Path) -> Preview {
 }
 
 /// Markdown that shows the picture at `path`, when it is one the app can draw.
-fn readable_picture(path: &Path) -> Option<String> {
+#[must_use]
+pub fn readable_picture(path: &Path) -> Option<String> {
     let name = path.to_str().filter(|p| is_svg(path) || is_picture(p))?;
     let url = file_url(name);
     picture(&url, None).is_some().then(|| format!("![]({url})"))

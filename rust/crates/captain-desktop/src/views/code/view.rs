@@ -24,6 +24,7 @@ use super::live::Watch;
 use super::model::{Body, ReadResult, Row, diff_call, parse, read_call};
 use super::notes::Notes;
 use super::patches::has_lines;
+use super::picture::Picture;
 use super::state::{CodeState, STALE};
 use super::tree::{FileTree, language};
 use crate::app::nav;
@@ -74,13 +75,14 @@ enum Shown {
     },
     /// A file with comments that the diff does not list any more.
     Gone(String),
+    Picture(Picture),
     Error(SharedString),
 }
 
 #[allow(missing_debug_implementations)] // holds entities
 pub struct CodeView {
     task_id: String,
-    state: CodeState,
+    pub(super) state: CodeState,
     shown: Shown,
     mode: DiffMode,
     /// The mode the person picked, and whether the page was stacked then: what suits the wide page
@@ -306,13 +308,22 @@ impl CodeView {
                         let body = r.body();
                         Shown::Text {
                             inner: this.held(&path, &body, cx),
-                            path,
+                            path: path.clone(),
                             body,
                             editor: None,
                         }
                     }
                     Err(e) => Shown::Error(crate::views::problem::reason(&e).into()),
                 };
+                if matches!(
+                    &this.shown,
+                    Shown::Text {
+                        body: Body::Note(_),
+                        ..
+                    }
+                ) {
+                    this.find_picture(&path, cx);
+                }
                 this.read_page(cx);
             });
             return;
@@ -545,6 +556,7 @@ impl CodeView {
                 }))
                 .into_any_element(),
             Shown::Gone(path) => self.gone_page(path, cx),
+            Shown::Picture(p) => p.draw(),
             // The library would say here that nothing changed.
             Shown::Patch {
                 cut: true, text, ..
