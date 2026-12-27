@@ -14,6 +14,8 @@ use std::sync::{Mutex, PoisonError};
 
 use super::git::worktrees::is_marked_cache;
 
+mod test_runs;
+
 /// In the run directory: the path of the run's temporary directory.
 const RECORD: &str = "tmp-dir";
 const NAME_LEN: usize = 8;
@@ -203,6 +205,21 @@ fn is_made_again(dir: &Path) -> bool {
 /// that starts meanwhile must not wait for that.
 const GOING: &str = ".going";
 
+/// Moves `dir` to `going`, on the same disk.
+fn set_aside(dir: &Path, going: &Path) {
+    let moved = fs::symlink_metadata(dir).and_then(|m| {
+        existing_or_new(going)?;
+        // No two that exist share it.
+        fs::rename(dir, going.join(m.ino().to_string()))
+    });
+    match moved {
+        Ok(()) => tracing::info!(dir = %dir.display(), "temporary output removed"),
+        Err(error) => {
+            tracing::warn!(dir = %dir.display(), %error, "temporary output not removed");
+        }
+    }
+}
+
 /// Moves the directories under `dir` that are made again to `going`. Links are not followed.
 fn move_made_again(dir: &Path, going: &Path) {
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -212,18 +229,10 @@ fn move_made_again(dir: &Path, going: &Path) {
         if !m.is_dir() {
             continue;
         }
-        if !is_made_again(&path) {
+        if is_made_again(&path) {
+            set_aside(&path, going);
+        } else {
             move_made_again(&path, going);
-            continue;
-        }
-        // No two that exist share it.
-        let to = going.join(m.ino().to_string());
-        let moved = existing_or_new(going).and_then(|()| fs::rename(&path, to));
-        match moved {
-            Ok(()) => tracing::info!(dir = %path.display(), "temporary build output removed"),
-            Err(error) => {
-                tracing::warn!(dir = %path.display(), %error, "temporary build output not removed");
-            }
         }
     }
 }
@@ -245,6 +254,9 @@ fn sweep_over(runs_dir: &Path, need: impl Fn(&str) -> Need, huge: u64) {
         }
     }
     for (dir, need) in dirs.iter().filter(|(d, _)| d.exists()) {
+        if let (Need::Small | Need::Sources, Some(root)) = (need, dir.parent()) {
+            test_runs::all(dir, &root.join(GOING));
+        }
         match need {
             Need::Nothing => remove(dir),
             Need::Sources => {
@@ -258,14 +270,28 @@ fn sweep_over(runs_dir: &Path, need: impl Fn(&str) -> Need, huge: u64) {
         }
     }
     drop(busy);
-    // Also what a daemon that died here had left.
-    for root in dirs
-        .keys()
-        .filter_map(|d| d.parent())
-        .collect::<BTreeSet<_>>()
-    {
+    remove_set_aside(dirs.keys());
+}
+
+/// What was put aside beside `dirs`, also by a daemon that died before it was deleted.
+fn remove_set_aside<'a>(dirs: impl Iterator<Item = &'a PathBuf>) {
+    for root in dirs.filter_map(|d| d.parent()).collect::<BTreeSet<_>>() {
         remove(&root.join(GOING));
     }
+}
+
+/// Removes what older test runs left, of agents at work too.
+pub fn sweep_test_runs(runs_dir: &Path) {
+    let busy = BUSY.lock().unwrap_or_else(PoisonError::into_inner);
+    let entries = fs::read_dir(runs_dir).into_iter().flatten().flatten();
+    let dirs: BTreeSet<PathBuf> = entries.filter_map(|e| recorded(&e.path())).collect();
+    for dir in &dirs {
+        if let Some(root) = dir.parent() {
+            test_runs::older(dir, &root.join(GOING));
+        }
+    }
+    drop(busy);
+    remove_set_aside(dirs.iter());
 }
 
 #[cfg(test)]
@@ -387,11 +413,20 @@ mod tests {
         put("site/node_modules/a/node_modules/b/index.js", "x");
         put("site/index.js", "unsaved");
         put("dist/app.js", "x");
+        for n in 1..=2 {
+            let at = a.join(format!("claude-501/pytest-of-luke/pytest-{n}"));
+            fs::create_dir_all(at).unwrap();
+        }
+        let test_runs = a.join("claude-501/pytest-of-luke");
+        sweep_test_runs(&runs);
+        assert!(!test_runs.join("pytest-1").exists() && test_runs.join("pytest-2").exists());
+        sweep(&runs, |_| Need::All);
+        assert!(test_runs.exists());
         let person = home.path().join("person/node_modules");
         fs::create_dir_all(&person).unwrap();
         std::os::unix::fs::symlink(&person, clone.join("node_modules")).unwrap();
         sweep(&runs, |_| Need::Small);
-        assert!(clone.join("target/debug/app").exists());
+        assert!(clone.join("target/debug/app").exists() && !test_runs.exists());
         sweep(&runs, |_| Need::Sources);
         assert!(!clone.join("target").exists() && !clone.join("site/node_modules").exists());
         for kept in ["site/index.js", "dist/app.js", "node_modules"] {
