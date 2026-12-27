@@ -421,7 +421,7 @@ impl WorkerHandover {
         })
     }
 
-    /// The live leader of the task's tree.
+    /// The leader of the task's tree, also one that waits to start (as `Asks::leader_for`).
     fn leader_of(&self, task: &Task) -> Result<Option<Run>, CaptainError> {
         let (root, leaders) = self.store.query(|c| {
             let mut root = task.clone();
@@ -436,7 +436,7 @@ impl WorkerHandover {
                 })?
                 .items
                 .into_iter()
-                .filter(|r| r.role == RunRole::Leader && r.state.is_live())
+                .filter(|r| r.role == RunRole::Leader && !r.state.is_terminal())
                 .collect();
             Ok((root, leaders))
         })?;

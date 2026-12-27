@@ -1,7 +1,7 @@
 #![allow(clippy::many_single_char_names)]
 use super::*;
 use crate::domain::CallOptions;
-use crate::testkit::{Harness, RunCall, settle};
+use crate::testkit::{Harness, RunCall, queued_run, settle};
 use serde_json::json;
 
 fn relayed(h: &Harness) -> Vec<String> {
@@ -573,4 +573,18 @@ async fn a_draft_set_to_done_waits_for_no_review() {
         .unwrap()
         .ask;
     assert_eq!(got.state, AskState::Dismissed);
+}
+
+/// Drafts under an approved tree are its leader's to approve, also while it waits to start.
+#[tokio::test]
+async fn drafts_under_a_leader_that_waits_to_start_are_no_card() {
+    let h = Harness::new(true).await;
+    let new = |p: serde_json::Value| h.ok("task.create", p);
+    let root = new(json!({"title": "Site", "phase": "approved", "brief": "b", "acceptance": "a"}));
+    let root = root.await["task"]["id"].as_str().unwrap().to_owned();
+    new(json!({"title": "Page", "parentId": root, "phase": "draft"})).await;
+    let waits = || h.store.query(draft_roots).unwrap().contains_key(&root);
+    assert!(waits());
+    queued_run(&h.store, Some(&root), RunRole::Leader);
+    assert!(!waits());
 }

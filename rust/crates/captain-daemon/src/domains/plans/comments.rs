@@ -351,7 +351,7 @@ impl CommentRouting {
             }
             if let Some(run_id) = &node.current_run_id {
                 let run = c.run_get(run_id)?.run;
-                if run.role == RunRole::Worker && run.state.is_live() {
+                if run.role == RunRole::Worker && !run.state.is_terminal() {
                     return Ok(Some(Target::Run(run.id)));
                 }
             }
@@ -422,7 +422,7 @@ impl CommentRouting {
 
     fn has_ended(&self, run: &str) -> bool {
         let run = self.store.query(|c| c.run_get(run));
-        !run.is_ok_and(|r| r.run.state.is_live())
+        !run.is_ok_and(|r| !r.run.state.is_terminal())
     }
 
     async fn deliver(&self, target: &Target, key: &str, text: &str, words: &str) {

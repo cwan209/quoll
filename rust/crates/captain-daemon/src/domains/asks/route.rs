@@ -22,27 +22,26 @@ impl Asks {
         };
         // The person and Captain may message any run; the others only the leaders above them.
         let any_tree = matches!(caller.kind, Role::User | Role::Captain);
-        let answers = self.store.query(|c| {
-            let active = c.runs_active()?;
-            let Some(leader) = active
-                .iter()
-                .map(|r| &r.run)
-                .find(|r| r.id == run_id && r.role == RunRole::Leader && r.state.is_live())
-            else {
-                return Ok(false);
-            };
-            let (Some(leads), Some(task)) = (&leader.task_id, task_id) else {
-                return Ok(any_tree);
-            };
-            let mut cur = Some(c.scope_task(task)?);
-            while let Some(t) = cur {
-                if t.id == *leads {
-                    return Ok(true);
+        let answers =
+            self.store.query(|c| {
+                let active = c.runs_active()?;
+                let Some(leader) = active.iter().map(|r| &r.run).find(|r| {
+                    r.id == run_id && r.role == RunRole::Leader && !r.state.is_terminal()
+                }) else {
+                    return Ok(false);
+                };
+                let (Some(leads), Some(task)) = (&leader.task_id, task_id) else {
+                    return Ok(any_tree);
+                };
+                let mut cur = Some(c.scope_task(task)?);
+                while let Some(t) = cur {
+                    if t.id == *leads {
+                        return Ok(true);
+                    }
+                    cur = t.parent_id.map(|p| c.scope_task(&p)).transpose()?;
                 }
-                cur = t.parent_id.map(|p| c.scope_task(&p)).transpose()?;
-            }
-            Ok(any_tree)
-        })?;
+                Ok(any_tree)
+            })?;
         Ok(if answers { to } else { PERSON.to_owned() })
     }
 }
