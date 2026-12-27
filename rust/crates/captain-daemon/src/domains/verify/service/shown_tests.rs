@@ -218,3 +218,13 @@ async fn a_page_of_a_subtask_nobody_looked_at_counts_too() {
     let e = h.domains.verify.record_from_verifier(&run, &p).unwrap_err();
     assert!(e.body.message.contains("opened none"), "{e}");
 }
+
+#[test]
+fn a_command_with_such_a_word_is_no_page() {
+    assert!(!about_a_page(
+        "1. `python3 -m desk website tools.json` writes valid UTF-8 JSON\n2. `make test` passes"
+    ));
+    assert!(about_a_page("The website shows what `desk website` wrote"));
+    assert!(about_a_page("`/tools` 页面能按类别翻"));
+    assert!(about_a_page("a stray ` here\nthe home page links to it"));
+}

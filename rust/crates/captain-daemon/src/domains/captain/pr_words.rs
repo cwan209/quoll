@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
+use all_told::is_told_of;
 use beside::without_kept_back;
 use either_or::chosen;
 use except::without_left_out;
@@ -42,6 +43,7 @@ pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_me
 
 mod after_checks;
 mod agreed;
+mod all_told;
 mod awaits;
 mod beside;
 mod both;
@@ -574,6 +576,15 @@ fn numbers(own: &str, in_chat: &BTreeSet<String>) -> Vec<(Option<String>, String
     found.into_iter().map(|n| (None, n)).collect()
 }
 
+/// What is open there says which PR is meant only when they named the repository.
+fn open_there(said: &Said<'_>, repo_named: bool) -> BTreeSet<String> {
+    if repo_named {
+        said.open.clone()
+    } else {
+        BTreeSet::new()
+    }
+}
+
 /// Why it is not clear that `own`, the words of `said` without quotes and the text, is about the PR
 /// at `url`. `repo_named`: they named its repository, so the PRs of others are not in question.
 /// `how_many`: the order is for several.
@@ -612,9 +623,7 @@ fn which(
         in_repo(&mut prs);
         prs
     };
-    let none = BTreeSet::new();
-    // What is open there says which PR is meant only when they named the repository.
-    let open = if repo_named { &said.open } else { &none };
+    let open = open_there(said, repo_named);
     if how_many.is_some_and(|how| is_held(how, said, url)) {
         return Some("the person held this PR up before".to_owned());
     }
@@ -638,7 +647,9 @@ fn which(
             (None, _) => said.before.iter().rev().map(|t| urls(t)).collect(),
         };
         chat.iter_mut().for_each(in_repo);
-        return (!is_among(how, chat.into_iter(), open, url)).then(|| {
+        let these =
+            is_among(how, chat.into_iter(), &open, url) || is_told_of(how, said, action, url);
+        return (!these).then(|| {
             "it is not clear which PRs the person means: those named last in the chat are not as many, or not this one".to_owned()
         });
     }
@@ -680,7 +691,7 @@ fn which(
         |q| in_question(&q),
     );
     let this = BTreeSet::from([url.to_owned()]);
-    (last != this && *open != this).then(|| {
+    (last != this && open != this).then(|| {
         let why = "it is not clear which PR the person means";
         if last.is_empty() {
             format!("{why}: the chat named none before")
