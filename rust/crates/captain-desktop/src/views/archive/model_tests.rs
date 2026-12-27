@@ -136,3 +136,16 @@ fn words_find_an_entry_by_any_name_in_it() {
     assert_eq!(found("keep"), [("lone", None)]);
     assert!(found("nowhere").is_empty());
 }
+
+#[test]
+fn an_entry_says_its_repository_where_there_are_several() {
+    let mut all = nodes();
+    let said = |all: &[Node]| -> Vec<_> { entries(all).into_iter().map(|e| e.repo).collect() };
+    assert_eq!(said(&all), [None, None]);
+    all[1].repo = Some("north/web".into());
+    all[0].repo = Some("south/web".into());
+    // A subtask archived alone is where its tree is.
+    let two = ["north/web", "south/web"].map(|r| Some(r.to_owned()));
+    assert_eq!(said(&all), two);
+    assert!(entries(&all)[0].meta(0).contains(" · north/web · 4 "));
+}

@@ -30,6 +30,7 @@ use crate::views::standing::{held_by, standing, tone, word};
 use crate::views::status::{Status, done_of};
 use crate::views::status_mark::{FADED, StatusMark, steps};
 use crate::views::task::menu::Item;
+use crate::views::task::repo;
 
 const SLIDE: Duration = Duration::from_millis(320);
 const TITLE: f32 = 14.;
@@ -165,6 +166,13 @@ impl Sidebar {
         let scale = text_scale(window);
         let width = f32::from(self.room.width) / scale;
         let below = Rollup::new(d);
+        let places = repo::names(d.top_level());
+        self.namesakes = (repo::namesakes(d.top_level(), &places).into_iter())
+            .map(str::to_owned)
+            .collect();
+        self.places = (places.into_iter())
+            .map(|(id, place)| (id.to_owned(), place))
+            .collect();
         let lines = self.rows.lines(
             d,
             &mut |r| self.height(d, r, &below, width, window),
@@ -271,7 +279,13 @@ impl Sidebar {
     /// The words under a main task's title; none under a finished one that has been seen. A subtask
     /// has its word at the right, too narrow for the name of what it waits for.
     fn under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
-        let words = self.kept_under(d, n, depth, below)?;
+        let words = self.kept_under(d, n, depth, below);
+        let place = self.places.get(&n.id);
+        // Two of the same name: only the repository tells which is which.
+        let words = match place.filter(|_| self.namesakes.contains(&n.id)) {
+            Some(place) => Some(words.map_or_else(|| place.clone(), |w| format!("{place} · {w}"))),
+            None => words,
+        }?;
         // Only where a line stood already: one more would move every row below it.
         Some(if d.is_archiving(&n.id) {
             Status::Archiving.label().to_owned()
@@ -351,7 +365,13 @@ impl Sidebar {
         let (word, cost) = self.right(n, row, (status, label), width, window);
         let under = self.under(d, n, row.depth, below);
         // What a screen reader says is what stands there.
-        let read = under.clone().unwrap_or_else(|| label.to_owned());
+        let read = match &under {
+            Some(words) if self.namesakes.contains(&id) && status == Status::Done => {
+                format!("{words} · {label}")
+            }
+            Some(words) => words.clone(),
+            None => label.to_owned(),
+        };
         let word = word.filter(|_| under.is_none());
         let words = under.as_ref().map_or(0., |_| UNDER);
         let title = row.place.height - words - bar(row.has_children) - 2. * MAIN_PAD;
@@ -451,7 +471,10 @@ impl Sidebar {
             })
             .when(n.parent_id.is_none(), |t| t.font_weight(FontWeight::MEDIUM))
             .when(self.pressed.as_deref() != Some(n.id.as_str()), |t| {
-                t.tooltip(parts::whole(n.title.clone()))
+                t.tooltip(parts::whole(match self.places.get(&n.id) {
+                    Some(place) => format!("{} · {place}", n.title),
+                    None => n.title.clone(),
+                }))
             })
             .child(n.title.clone())
     }

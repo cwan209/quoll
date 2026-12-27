@@ -4,6 +4,8 @@
 //! a leader or worker starts seconds after the task exists. Then Captain gets the correction as
 //! the person's message and makes the task again in the right place.
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{Value, json};
 
 use super::menu::calls::Call;
@@ -12,7 +14,7 @@ use crate::store::model::{Data, Node};
 use crate::{t, tf};
 
 /// Where a tree can work.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Place {
     /// The workspace, when it is itself a repository.
     Workspace,
@@ -40,6 +42,48 @@ impl Place {
             Self::None => t!("不用仓库", "No repo").to_owned(),
         }
     }
+}
+
+/// Where each of these top-level tasks works, by its id; nothing while all are in one place, which
+/// needs no saying. Two folders of the same name are told apart by the one they are in.
+#[must_use]
+pub fn names<'a>(roots: impl Iterator<Item = &'a Node>) -> HashMap<&'a str, String> {
+    let at: Vec<(&str, Place)> = roots.map(|n| (n.id.as_str(), Place::of(n))).collect();
+    if at.windows(2).all(|two| two[0].1 == two[1].1) {
+        return HashMap::new();
+    }
+    let mut folders: HashMap<String, HashSet<&Place>> = HashMap::new();
+    for (_, place) in &at {
+        folders.entry(place.label()).or_default().insert(place);
+    }
+    let name = |place: &Place| {
+        let label = place.label();
+        let shared = folders.get(&label).is_some_and(|same| same.len() > 1);
+        match place {
+            Place::Repo(r) if shared => {
+                let above = r.rsplit('/').nth(1).filter(|a| !a.is_empty());
+                above.map_or_else(|| label.clone(), |above| format!("{above}/{label}"))
+            }
+            _ => label,
+        }
+    };
+    at.iter().map(|(id, place)| (*id, name(place))).collect()
+}
+
+/// Those of `roots` that only their place tells from another one of the same name.
+#[must_use]
+pub fn namesakes<'a, S: std::hash::BuildHasher>(
+    roots: impl Iterator<Item = &'a Node>,
+    names: &HashMap<&'a str, String, S>,
+) -> HashSet<&'a str> {
+    let mut same: HashMap<&str, Vec<&str>> = HashMap::new();
+    for n in roots.filter(|_| !names.is_empty()) {
+        same.entry(&n.title).or_default().push(&n.id);
+    }
+    same.into_values()
+        .filter(|ids| ids.iter().any(|id| names.get(id) != names.get(ids[0])))
+        .flatten()
+        .collect()
 }
 
 /// `system.repos`' answer as places. One it cannot read counts as a workspace of repositories.
@@ -190,6 +234,35 @@ mod tests {
         d.nodes[0].intent = "done".into();
         let c = change(&d, get(&d, "t_1"), &repo("api"));
         assert!(matches!(c, Some(Change::Tell { pause: None, .. })), "{c:?}");
+    }
+
+    #[test]
+    fn a_place_is_named_where_tasks_work_in_several() {
+        let at = |id: &str, title: &str, repo: Option<&str>| Node {
+            id: id.into(),
+            title: title.into(),
+            repo: repo.map(Into::into),
+            ..Node::default()
+        };
+        let mut roots = vec![
+            at("a", "Fix it", Some("web")),
+            at("b", "Fix it", Some("web")),
+        ];
+        assert!(names(roots.iter()).is_empty());
+        roots.push(at("c", "Fix it", Some("/w/north/api")));
+        roots.push(at("d", "Fix it", Some("/w/south/api")));
+        roots.push(at("e", "Other", None));
+        let said = names(roots.iter());
+        let said_of = |id: &str| said[id].as_str();
+        assert_eq!(
+            ["a", "c", "d", "e"].map(said_of),
+            ["web", "north/api", "south/api", "工作区"]
+        );
+        assert_eq!(namesakes(roots.iter(), &said).len(), 4);
+        // The same place tells nothing apart.
+        let two = [&roots[0], &roots[1], &roots[4]];
+        let said = names(two.into_iter());
+        assert!(namesakes(two.into_iter(), &said).is_empty());
     }
 
     #[test]

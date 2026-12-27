@@ -12,7 +12,7 @@ use gpui_kit::{
     App, Entity, FontWeight, Pixels, Rems, ScrollHandle, SharedString, Size, Subscription,
     TestSupportExt as _, Window, canvas, div, px, rems, size,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use self::tasks::{Pill, Place};
 use super::rows::Rows;
@@ -75,6 +75,10 @@ pub struct Sidebar {
     room: Size<Pixels>,
     /// How far each tree on screen is open, 0 to 1, as last drawn.
     shares: HashMap<String, f32>,
+    /// Where each main task works, if not all work in one place, and those that only this tells
+    /// from another one of the same name.
+    places: HashMap<String, String>,
+    namesakes: HashSet<String>,
     pill: Pill,
     /// The task of the page, and whether its row still has to be scrolled into view.
     on: Option<String>,
@@ -172,6 +176,8 @@ impl Sidebar {
             // A first guess, so that the first frame is nearly right.
             room: size(px(crate::app::sidebar_width::DEFAULT - 16.), px(600.)),
             shares: HashMap::new(),
+            places: HashMap::new(),
+            namesakes: HashSet::new(),
             pill: Pill::default(),
             on: None,
             reveal: false,

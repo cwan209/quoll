@@ -1,9 +1,12 @@
 //! ⌘K: find a task by name. Platform-free ranking here; the box itself is `app::palette`.
 
-use crate::store::model::Data;
+use std::collections::HashMap;
 
-/// One hit: the task, its title and the titles above it (`主任务 › 子任务`) for telling apart
-/// tasks with the same name.
+use crate::store::model::Data;
+use crate::views::task::repo;
+
+/// One hit: the task, its title and what tells it from others of the same name: its repository
+/// where tasks work in several, and the titles above it (`web · 主任务 › 子任务`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub id: String,
@@ -25,7 +28,7 @@ pub struct Found {
 pub fn search(data: &Data, query: &str, limit: usize) -> Found {
     let q = query.trim().to_lowercase();
     let words: Vec<&str> = q.split_whitespace().collect();
-    let mut scored: Vec<(u8, usize, Hit)> = Vec::new();
+    let mut scored: Vec<(u8, usize, (&str, &str))> = Vec::new();
     for (order, n) in data.nodes.iter().enumerate() {
         if n.archived_at.is_some() {
             continue;
@@ -38,15 +41,19 @@ pub fn search(data: &Data, query: &str, limit: usize) -> Found {
             continue;
         }
         let rank = u8::from(!title.starts_with(&q)) * 2 + u8::from(n.parent_id.is_some());
-        scored.push((rank, order, hit(data, &n.id, &n.title)));
+        scored.push((rank, order, (&n.id, &n.title)));
     }
     scored.sort_by_key(|(rank, order, _)| (*rank, *order));
     let more = scored.len().saturating_sub(limit);
-    let hits = scored.into_iter().take(limit).map(|(_, _, h)| h).collect();
+    let places = repo::names(data.top_level());
+    let shown = scored.into_iter().take(limit);
+    let hits = shown
+        .map(|(_, _, (id, title))| hit(data, &places, id, title))
+        .collect();
     Found { hits, more }
 }
 
-fn hit(data: &Data, id: &str, title: &str) -> Hit {
+fn hit(data: &Data, places: &HashMap<&str, String>, id: &str, title: &str) -> Hit {
     let mut above = Vec::new();
     let mut cur = data.node(id).and_then(|n| n.parent_id.as_deref());
     while let Some(p) = cur.and_then(|p| data.node(p)).filter(|_| above.len() < 16) {
@@ -54,10 +61,13 @@ fn hit(data: &Data, id: &str, title: &str) -> Hit {
         cur = p.parent_id.as_deref();
     }
     above.reverse();
+    let above = above.join(" › ");
+    let place = places.get(data.root_of(id)).cloned();
+    let path = [place, Some(above).filter(|a| !a.is_empty())];
     Hit {
         id: id.to_owned(),
         title: title.to_owned(),
-        path: above.join(" › "),
+        path: path.into_iter().flatten().collect::<Vec<_>>().join(" · "),
     }
 }
 
@@ -104,5 +114,27 @@ mod tests {
         assert_eq!(search(&data, "login", 10), Found::default());
         let one = search(&data, "", 1);
         assert_eq!((one.hits.len(), one.more), (1, 1));
+    }
+
+    #[test]
+    fn with_several_repositories_a_hit_says_its_own() {
+        let in_repo = |n: Node, repo: &str| Node {
+            repo: Some(repo.into()),
+            ..n
+        };
+        let data = Data {
+            nodes: vec![
+                in_repo(node("a", None, "Fix the login"), "north/web"),
+                in_repo(node("b", None, "Fix the login"), "south/web"),
+                node("c", Some("b"), "Login test"),
+            ],
+            ..Data::default()
+        };
+        let hits = search(&data, "login", 10).hits;
+        let paths: Vec<_> = hits.iter().map(|h| h.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["south/web · Fix the login", "north/web", "south/web"]
+        );
     }
 }

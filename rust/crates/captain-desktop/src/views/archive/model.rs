@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::store::model::{Node, unix_seconds, usd};
 use crate::views::captain::chat::stamp;
+use crate::views::task::repo;
 use crate::{t, tf};
 
 /// An archived main task: the root and its subtree, depth-first.
@@ -15,6 +16,8 @@ pub struct Entry {
     pub root: Node,
     /// The title of the task it was a part of: subtasks of two trees may have the same name.
     pub part_of: Option<String>,
+    /// Where it worked, if not all that is archived worked in one place.
+    pub repo: Option<String>,
     /// The task that does its work now: a leader put it into that one.
     pub merged_into: Option<String>,
     pub kids: Vec<(usize, Node)>,
@@ -69,11 +72,27 @@ pub fn entries(nodes: &[Node]) -> Vec<Entry> {
             Entry {
                 root: r.clone(),
                 part_of: parent.and_then(|p| titles.get(p)).map(|t| (*t).to_owned()),
+                repo: None,
                 merged_into: took_over.get(r.id.as_str()).map(|t| (*t).to_owned()),
                 kids,
             }
         })
         .collect();
+    let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    // Only the top-level task says where its tree works.
+    let top = |e: &Entry| {
+        let mut top = by_id.get(e.root.id.as_str()).copied();
+        for _ in 0..32 {
+            let up = top.and_then(|n| n.parent_id.as_deref());
+            top = up.and_then(|p| by_id.get(p).copied()).or(top);
+        }
+        top
+    };
+    let tops: Vec<Option<&Node>> = out.iter().map(top).collect();
+    let places = repo::names(tops.iter().copied().flatten());
+    for (e, top) in out.iter_mut().zip(&tops) {
+        e.repo = top.and_then(|n| places.get(n.id.as_str()).cloned());
+    }
     out.sort_by(|a, b| b.root.archived_at.cmp(&a.root.archived_at));
     out
 }
@@ -105,7 +124,7 @@ impl Entry {
     }
 
     /// `12月20日 09:02 · 3 个任务 · $0.41`: when it was archived, how much work and what it cost,
-    /// and for a subtask the task it was a part of.
+    /// for a subtask the task it was a part of, and the repository where there are several.
     #[must_use]
     pub fn meta(&self, now: i64) -> String {
         let at = self.root.archived_at.as_deref().and_then(unix_seconds);
@@ -114,6 +133,7 @@ impl Entry {
         let b = &self.root.badges;
         [
             at.map(|at| stamp(at, now)),
+            self.repo.clone(),
             Some(tf!("{tasks} 个任务", "{tasks} task{s}")),
             (b.cost_usd > 0.).then(|| usd(b.cost_usd, b.cost_is_estimate)),
             self.part_of
