@@ -6,6 +6,7 @@ use regex::Regex;
 
 use super::both::numbers;
 use super::corrected::is_same_too;
+use super::waits_for::tells_of_a_yes;
 use super::{
     Action, NOT, PRAISE, all, is_plain, matches, once_passed, own_lines, regex, takes_back, without,
 };
@@ -39,9 +40,9 @@ static HOW_IT_STANDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
-/// Whether all that the person typed is such questions, or where their PRs are.
+/// Whether all that the person typed is such questions, where their PRs are, or that somebody agreed.
 pub(super) fn only_asks(words: &str) -> bool {
-    if tells_where(words) {
+    if tells_where(words) || tells_of_a_yes(words) {
         return true;
     }
     let own = own_lines(words);

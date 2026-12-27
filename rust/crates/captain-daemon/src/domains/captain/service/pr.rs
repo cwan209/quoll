@@ -23,6 +23,7 @@ use super::pr_grew::grew;
 use super::pr_mended::{Wish, met, wish};
 use super::pr_stacked::pointed_at_main;
 use super::pr_told::told;
+use super::pr_waits::{is_free, typed, waits};
 use super::pr_when_done::Standing;
 use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
@@ -136,6 +137,14 @@ pub(super) fn row_of(card: &str) -> String {
     format!("Answer to your question {}:", short_id(card))
 }
 
+/// Whether `p` was carried out before for the message or card `id`.
+fn is_used(items: &[CaptainMessage], p: &PrOrder, id: &str) -> bool {
+    let row = format!("{DONE}{} {} {id}", p.action.name(), p.url);
+    items
+        .iter()
+        .any(|m| m.kind == CaptainMessageKind::Event && m.body == row)
+}
+
 /// The message or card that orders `p`, or why nothing does. `open`: the open PRs of its
 /// repository, empty where GitHub was not asked. `titles`: what else the person may call them.
 /// `own`: Quoll's PRs, and whether Quoll has seen PRs of this repository only.
@@ -196,18 +205,15 @@ fn order(
         });
         message || card
     };
-    let used = |id: &str| {
-        let row = format!("{DONE}{} {} {id}", p.action.name(), p.url);
-        items
-            .iter()
-            .any(|m| m.kind == CaptainMessageKind::Event && m.body == row)
-    };
     let allowed = |id: &str, at: &str, no: Option<String>| {
         no.or_else(|| {
             held_since(at).then(|| "the person said something against it afterwards".to_owned())
         })
-        .or_else(|| used(id).then(|| "this was already done for these words".to_owned()))
+        .or_else(|| {
+            is_used(items, p, id).then(|| "this was already done for these words".to_owned())
+        })
     };
+    let typed = typed(items, cards, now_ms);
     for (i, m) in &said {
         if words.is_empty() || !squeezed(&m.body).contains(&words) || !fresh(&m.created_at) {
             continue;
@@ -231,7 +237,9 @@ fn order(
             alone,
             titles: titles.clone(),
         };
-        match allowed(&m.id, &m.created_at, refusal(&said, p.action, &p.url, text)) {
+        let no = refusal(&said, p.action, &p.url, text)
+            .filter(|_| !is_free(&said, &m.created_at, &typed, p));
+        match allowed(&m.id, &m.created_at, no) {
             None => return Ok(m.id.clone()),
             Some(no) if m.created_at.as_str() > why.0 => why = (&m.created_at, no),
             Some(_) => {}
@@ -248,6 +256,7 @@ fn order(
         let clicked = p.action == Action::Comment
             && text.is_some_and(|t| is_the_yes(&a.body, &a.options, answer, &p.url, t));
         let no = card_refusal(&a.body, answer, p.action, &p.url, text).filter(|_| !clicked);
+        let no = no.or_else(|| waits(&a.body, &typed, p));
         match allowed(&a.id, at, no) {
             None => return Ok(a.id.clone()),
             Some(no) if at.as_str() > why.0 => why = (at, no),

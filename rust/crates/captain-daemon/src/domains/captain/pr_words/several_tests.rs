@@ -436,3 +436,20 @@ fn one_that_is_fine_and_all_of_them() {
         assert!(merged(words).len() < 2, "{words}");
     }
 }
+
+/// Its text says why #84 stays out, and the click did nothing (real Claude, 12/27).
+#[test]
+fn a_card_may_ask_for_only_one_and_name_another_below() {
+    let q = format!(
+        "检查通过后，只合并 #83 吗？\n\n我把你说的“这个先放着”理解成 #84 先不合并。CI 还在跑：\n- [#83 A]({})\n- [#84 B]({})",
+        site(83),
+        site(84)
+    );
+    assert!(asks_for_later(&q));
+    let refused = |n: u32| {
+        let then = once_passed("检查通过后合并 #83").unwrap_or_default();
+        card_refusal(&q, &then, Action::Merge, &site(n), None)
+    };
+    assert_eq!(refused(83), None);
+    assert!(refused(84).is_some());
+}
