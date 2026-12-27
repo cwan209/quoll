@@ -5,6 +5,8 @@ use captain_protocol::CaptainError;
 
 use super::Verify;
 
+const SECRET: &str = "the commits hold what looks like ";
+
 impl Verify {
     pub(super) async fn undeliverable(
         &self,
@@ -15,7 +17,10 @@ impl Verify {
             Some(why) => why,
             None => match self.too_large(task).await? {
                 Some(why) => why,
-                None => return Ok(None),
+                None => match self.secret(task).await? {
+                    Some(why) => why,
+                    None => return Ok(None),
+                },
             },
         };
         let verdict = self.record(&RecordVerdictParams {
@@ -31,6 +36,27 @@ impl Verify {
         self.lock().in_flight.remove(&task.id);
         self.failed(task, &verdict, worker).await?;
         Ok(Some(verdict))
+    }
+
+    /// Said once: an agent that hands the same over again found it to be no secret, and GitHub, which
+    /// can tell, has the last word.
+    async fn secret(&self, task: &Task) -> Result<Option<String>, CaptainError> {
+        // Its commits are its subtasks', each looked at when it was handed over.
+        if self.is_split(&task.id)? {
+            return Ok(None);
+        }
+        let found = self.worktrees.secrets(&task.id).await?;
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let past = self.store.query(|c| c.verdict_list(&task.id))?;
+        if past.iter().any(|v| v.summary.contains(SECRET)) {
+            return Ok(None);
+        }
+        Ok(Some(format!(
+            "{SECRET}{}. GitHub refuses a branch with a secret in any of its commits. Take it out of the commits that added it: one more commit that deletes it is not enough. Have the code read it from where this repository gets its other secrets, else from an environment variable, and say in your evidence which one the person has to set. If it is made up (an example, test data), write one that does not look real.",
+            found.join(", ")
+        )))
     }
 
     async fn too_large(&self, task: &Task) -> Result<Option<String>, CaptainError> {

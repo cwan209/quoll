@@ -19,16 +19,19 @@ impl Worktrees {
         let Some(rec) = self.live_record(task_id).await? else {
             return Ok(Vec::new());
         };
-        let Some(url) = self.push_url(Path::new(&rec.repo)).await else {
-            return Ok(Vec::new());
-        };
-        if !gh_name(&url).is_some_and(|n| n.to_lowercase().starts_with("github.com/")) {
+        if !self.is_at_github(Path::new(&rec.repo)).await {
             return Ok(Vec::new());
         }
         let own = self.own_work(&rec).await?;
         Ok(self
             .larger_than(Path::new(&rec.path), &own.base, LIMIT)
             .await)
+    }
+
+    pub(super) async fn is_at_github(&self, repo: &Path) -> bool {
+        let url = self.push_url(repo).await;
+        url.and_then(|u| gh_name(&u))
+            .is_some_and(|n| n.to_lowercase().starts_with("github.com/"))
     }
 
     async fn larger_than(&self, dir: &Path, base: &str, limit: u64) -> Vec<String> {
