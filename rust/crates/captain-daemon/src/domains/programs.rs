@@ -130,13 +130,22 @@ fn code_says(out: &Output) -> Found {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
+    /// Written by a child: a program started by another test while this process has the file open
+    /// for writing keeps it "busy", and it then counted as missing (CI, 12/27).
     fn program(dir: &Path, name: &str, script: &str) -> String {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let written = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+                "sh",
+            ])
+            .arg(&path)
+            .arg(script)
+            .status();
+        assert!(written.unwrap().success());
         path.display().to_string()
     }
 
