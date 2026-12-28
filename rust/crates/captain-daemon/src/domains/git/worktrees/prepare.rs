@@ -21,6 +21,7 @@ use captain_core::domains::tasks::LogParams;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::compose::COMPOSE_PROJECT;
 use crate::domains::git::land::quoted;
 use crate::domains::proc::{self, Output, Spec};
 
@@ -189,6 +190,7 @@ impl Worktrees {
         if let Some(n) = self.fill_submodules(path, repo).await {
             notes.push(n);
         }
+        self.neighbours(path, repo).await;
         // First: an install may need an ignored `.npmrc`.
         if let Some(n) = self.copy_included(path, repo).await {
             notes.push(n);
@@ -346,11 +348,13 @@ impl Worktrees {
 
     async fn set_up(&self, path: &Path, command: &str) -> Output {
         let (tell, pid) = tokio::sync::watch::channel(0);
+        let project = self.compose_project(path);
+        let own = project.map(|p| (COMPOSE_PROJECT.to_owned(), p));
         let run = proc::run(Spec {
             program: "sh",
             args: vec!["-c".into(), format!("exec 2>&1; {command}")],
             cwd: Some(path),
-            env: env(),
+            env: env().into_iter().chain(own).collect(),
             stdin: None,
             timeout: TIMEOUT,
             tail: TAIL,

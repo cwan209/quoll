@@ -16,12 +16,13 @@ static ONLY_ASKS: Pattern = LazyLock::new(|| {
     .ok()
 });
 /// How many tests ran, as the runners sum it up: cargo, nextest, node, mocha, rspec, Swift, pytest,
-/// vitest and jest, .NET.
+/// vitest and jest, .NET, Python's unittest (Django's too), minitest.
 static COUNTED: Pattern = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?m)^test result: \w+\. (\d+) passed; (\d+) failed|^\s*Summary \[.*?\]\s+(\d+) tests? run|",
         r"^(?:#|ℹ) tests (\d+)$|^\s*(\d+) passing\b|^(\d+) examples?,|\bExecuted (\d+) tests?\b|",
-        r"^=+ .*?\b(\d+) passed|^\s*Tests:?\s.*?\b(\d+) passed|\bPassed:\s+(\d+)",
+        r"^=+ .*?\b(\d+) passed|^\s*Tests:?\s.*?\b(\d+) passed|\bPassed:\s+(\d+)|",
+        r"^Ran (\d+) tests? in |^(\d+) runs, \d+ assertions",
     ))
     .ok()
 });
@@ -103,6 +104,7 @@ mod tests {
             "\n  0 passing (2ms)\n",
             "0 examples, 0 failures\n",
             "\t Executed 0 tests, with 0 failures (0 unexpected) in 0.000 seconds\n",
+            "Found 0 test(s).\n\n-----\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n",
         ] {
             assert!(ran_no_tests("t", output), "{output}");
         }
@@ -116,6 +118,8 @@ mod tests {
             "===== 4 passed, 1 warning in 0.12s =====\n",
             "ℹ tests 10\nℹ pass 10\n",
             "  10 passing (2ms)\n",
+            "Found 1 test(s).\n-----\nRan 1 test in 0.021s\n\nOK\n",
+            "12 runs, 30 assertions, 0 failures, 0 errors, 0 skips\n",
             "test result: ok. 10 passed; 0 failed; 0 ignored\n",
             "",
             "ok\n",

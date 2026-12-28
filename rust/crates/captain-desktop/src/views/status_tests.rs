@@ -27,6 +27,24 @@ fn run(id: &str, task: &str, role: &str, state: &str) -> (String, Run) {
 }
 
 #[test]
+fn a_check_after_a_task_was_done_does_not_take_the_done_back() {
+    let done = node("x", "done", 0);
+    let mut d = Data {
+        nodes: vec![done.clone()],
+        ..Data::default()
+    };
+    d.runs.extend([run("r_v", "x", "verifier", "working")]);
+    assert_eq!(Status::of(&d, &done), Status::Done);
+    // Its row stays as quiet as before, and its page says what goes on.
+    let head = crate::views::result::model::headline(&d, &done);
+    assert_eq!(head.text, "做完了，正在补一次验收");
+    assert_eq!(head.tone, Tone::Success);
+    // Sent back for what the check found, it is not done.
+    let back = node("x", "verify", 0);
+    assert_eq!(Status::of(&d, &back), Status::Verifying);
+}
+
+#[test]
 fn asks_win_then_options_then_verifiers_then_idle_leaves() {
     let leaf = node("leaf", "running", 0);
     let parent = node("parent", "running", 2);

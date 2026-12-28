@@ -63,7 +63,11 @@ pub fn headline(d: &Data, n: &Node) -> Headline {
     match x.evidence {
         Some((Evidence::Checking, text)) => Headline {
             text,
-            tone: Tone::Muted,
+            tone: if n.display_state == "done" {
+                Tone::Success
+            } else {
+                Tone::Muted
+            },
             by: None,
         },
         Some((kind, verdict)) => {

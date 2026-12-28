@@ -55,7 +55,12 @@ pub fn plan_uninstall(env: &Env, purge: bool, macos: bool) -> UninstallPlan {
     }
     let wt = l.home.join("worktrees");
     let mut worktrees: Vec<PathBuf> = std::fs::read_dir(&wt)
-        .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                // Links to folders beside the person's checkouts hold nothing of ours.
+                .filter(|p| !p.is_symlink())
+                .collect()
+        })
         .unwrap_or_default();
     worktrees.sort();
     if purge {
