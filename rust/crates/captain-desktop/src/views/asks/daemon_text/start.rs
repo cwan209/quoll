@@ -19,14 +19,33 @@ const SLOW: &str = "git took too long to put the files into ";
 const SLOW_END: &str = " and was stopped";
 const REPO_AWAY: &str = " has work in the repository ";
 const REPO_AWAY_END: &str = ", which is not there";
+const NOT_FETCHED: &str = "the work it waited for is merged, but git could not fetch it: ";
 const BUSY: &str = "a git command Quoll started earlier ";
 
 /// Why, and what to do about it where that is not on the task page.
 pub(in crate::views::asks) fn cause(text: &str) -> (String, Option<String>) {
-    known(text).map_or_else(
+    // First: the reason in it has words of its own.
+    let known = not_fetched(text).or_else(|| known(text));
+    known.map_or_else(
         || (reason(text.split_once(FIX).map_or(text, |(w, _)| w)), None),
         |(why, how)| (why, Some(how)),
     )
+}
+
+/// A task that waits for a merge (`git/worktrees/repos.rs`).
+fn not_fetched(text: &str) -> Option<(String, String)> {
+    let why = reason(between(text, NOT_FETCHED, FIX)?);
+    Some((
+        tf!(
+            "它等的 PR 已经合并，但 git 拿不到合并后的代码：{why}",
+            "the PR it waited for is merged, but git could not fetch the merged code: {why}"
+        ),
+        t!(
+            "它还没开始，免得在旧代码上做。先让 git 能连上远端，在仓库里运行 `git fetch` 可以试。",
+            "It has not started, so as not to work on old code. Give git access to the remote; `git fetch` in the repository shows whether it works."
+        )
+        .to_owned(),
+    ))
 }
 
 fn known(text: &str) -> Option<(String, String)> {
@@ -149,6 +168,12 @@ mod tests {
             ),
             "原因：它等的几个子任务改了同样的地方，合不到一起（captain/t_2：a.rs, b.rs）。\n在计划页给这几个子任务排好先后，再重新打开后一个，让它的 agent 合并前一个的分支。\n然后点「重试」。"
         );
+        assert_eq!(
+            card(
+                "the work it waited for is merged, but git could not fetch it: Host key verification failed. Fix: set git's access to the remote right, `git fetch` in the repository shows whether it works."
+            ),
+            "原因：它等的 PR 已经合并，但 git 拿不到合并后的代码：Host key verification failed。\n它还没开始，免得在旧代码上做。先让 git 能连上远端，在仓库里运行 `git fetch` 可以试。\n然后点「重试」。"
+        );
         let taken = card(
             "the repository has a branch named quoll, and next to it git cannot make Quoll's own branches (quoll/<task>). Rename it: git -C /w/app branch -m quoll <new name>.",
         );
@@ -183,7 +208,10 @@ mod tests {
         daemon_writes(&[
             ("scheduler/stuck.rs", &[FIX]),
             ("asks.rs", &[FIX]),
-            ("git/worktrees/repos.rs", &[REPO_AWAY, REPO_AWAY_END]),
+            (
+                "git/worktrees/repos.rs",
+                &[REPO_AWAY, REPO_AWAY_END, NOT_FETCHED],
+            ),
             ("git/worktrees/moved.rs", &[MOVED, MOVED_END, LINK]),
             ("git/worktrees/pr_units.rs", &[APART, NOT_MERGED]),
             (
