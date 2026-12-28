@@ -74,6 +74,37 @@ fn a_wait_past_other_cards_goes_around_them_each_its_own_way() {
 }
 
 #[test]
+fn parts_after_one_base_and_before_one_end_take_two_ways() {
+    let (base, parts, end) = (1, 2..9, 9);
+    let waits: Vec<_> = (parts.clone().map(|p| (base, p)))
+        .chain(parts.map(|p| (p, end)))
+        .collect();
+    let mut items = wide(9);
+    items.push(item("k", Some(4)));
+    // Wide, and with the narrow cards beside a plan.
+    for l in [
+        layout(&items, &waits, Flow::Across),
+        beside(&items, &waits, 600.).1,
+    ] {
+        let outs = |to_end: bool| -> Vec<f32> {
+            let lines = l.lines.iter().filter(|x| (x.to == end) == to_end);
+            let out = lines.filter_map(|x| match x.tie {
+                Tie::Around(out) => Some(out),
+                _ => None,
+            });
+            out.collect()
+        };
+        let (from_base, to_end) = (outs(false), outs(true));
+        assert!(from_base.len() == 6 && from_base.iter().all(|o| (o - from_base[0]).abs() < 0.01));
+        assert!(to_end.len() == 6 && to_end.iter().all(|o| (o - to_end[0]).abs() < 0.01));
+        assert!((from_base[0] - to_end[0]).abs() > 1.);
+        // Neither runs under the cards of the next column.
+        let next = l.boxes[10].x;
+        assert!((right(&l.boxes[4]) + from_base[0].max(to_end[0])) < next);
+    }
+}
+
+#[test]
 fn who_waits_stands_below_and_all_others_keep_the_plans_order() {
     let l = layout(&wide(4), &[(4, 2)], Flow::Across);
     let mut down: Vec<usize> = (1..5).collect();
