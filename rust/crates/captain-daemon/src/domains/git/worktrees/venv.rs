@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use captain_protocol::CaptainError;
+
 use super::Worktrees;
+use crate::domains::git::land::quoted;
 use crate::domains::proc::{self, Spec};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -88,6 +91,9 @@ with open(os.path.join(new, lib, "quoll.pth"), "w") as f:
         f.write("import site; site.addsitedir(%r)\n" % p)
 "##;
 
+/// Written into each environment made here.
+const OURS: &str = "quoll-made";
+
 /// In an environment that is being made: a daemon that stopped meanwhile left half of one.
 const UNFINISHED: &str = "quoll-unfinished";
 
@@ -111,19 +117,92 @@ fn projects(ls: &str) -> BTreeSet<&str> {
         .collect()
 }
 
+fn envs_in(dir: &str) -> [PathBuf; 3] {
+    NAMES.map(|n| Path::new(dir).join(n))
+}
+
+fn is_txt(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "txt")
+}
+
+/// Whether a file at `path` names Python packages.
+fn names_packages(path: &str) -> bool {
+    const NAMES: [&str; 7] = [
+        "pyproject.toml",
+        "uv.lock",
+        "poetry.lock",
+        "Pipfile",
+        "Pipfile.lock",
+        "setup.py",
+        "setup.cfg",
+    ];
+    let name = path.rsplit('/').next().unwrap_or_default();
+    NAMES.contains(&name) || (path.contains("requirements") && is_txt(Path::new(name)))
+}
+
+/// Whether `file` in `dir` is of a project that can be installed: many `pyproject.toml` only hold
+/// the settings of tools.
+fn is_package(dir: &Path, file: &Path) -> bool {
+    let text = || std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+    match file.to_str() {
+        Some("setup.py" | "setup.cfg") => dir.join("setup.py").is_file(),
+        Some("pyproject.toml") => text().lines().any(|l| l.trim() == "[project]"),
+        _ => false,
+    }
+}
+
+/// The command that installs what the project in `dir` wants into its environment `env`. `changed`:
+/// its files that name dependencies and changed.
+fn install(dir: &Path, env: &Path, changed: &[&Path]) -> Option<String> {
+    changed.first()?;
+    let has = |f: &str| dir.join(f).is_file();
+    let name = env.file_name()?.to_str()?;
+    // These find `.venv` by themselves, and no other.
+    if name == ".venv" {
+        let known = [
+            ("uv.lock", "uv sync --frozen"),
+            ("poetry.lock", "poetry install --no-interaction"),
+            ("Pipfile.lock", "pipenv sync --dev"),
+        ];
+        if let Some((_, command)) = known.iter().find(|(lock, _)| has(lock)) {
+            return Some((*command).to_owned());
+        }
+    }
+    let mut what: Vec<String> = changed
+        .iter()
+        .filter(|f| is_txt(f))
+        .map(|f| format!("-r {}", quoted(f)))
+        .collect();
+    if changed.iter().any(|f| is_package(dir, f)) {
+        what.push("-e .".to_owned());
+    }
+    what.first()?;
+    let what = what.join(" ");
+    // An environment made by uv has no pip.
+    Some(if dir.join(name).join("bin/pip").exists() {
+        format!("{name}/bin/python -m pip install {what}")
+    } else {
+        format!("uv pip install --python {name}/bin/python {what}")
+    })
+}
+
 impl Worktrees {
-    /// An environment in the worktree at `path` for each that the person has in `repo`.
-    pub(super) async fn environments(&self, path: &Path, repo: &Path) -> Option<String> {
+    async fn tracked_projects(&self, path: &Path) -> Result<String, CaptainError> {
         let globs = PROJECTS.map(|f| match f {
             "requirements" => format!(":(glob)**/{f}/*.txt"),
             _ => format!(":(glob)**/{f}"),
         });
         let mut args = vec!["ls-files", "-z", "--"];
         args.extend(globs.iter().map(String::as_str));
-        let tracked = self.g(path, &args).await.ok()?;
+        self.g(path, &args).await
+    }
+
+    /// An environment in the worktree at `path` for each that the person has in `repo`.
+    pub(super) async fn environments(&self, path: &Path, repo: &Path) -> Option<String> {
+        let tracked = self.tracked_projects(path).await.ok()?;
         let mut wanted: Vec<PathBuf> = projects(&tracked)
             .into_iter()
-            .flat_map(|dir| NAMES.map(|n| Path::new(dir).join(n)))
+            .flat_map(envs_in)
             .filter(|env| is_env(&repo.join(env)))
             .filter(|env| !path.join(env).exists() || path.join(env).join(UNFINISHED).exists())
             .collect();
@@ -140,6 +219,37 @@ impl Worktrees {
             });
         }
         (!said.is_empty()).then(|| said.join(" "))
+    }
+
+    /// The installs of the environments made here ([`make`]) whose project's dependencies changed
+    /// since `since`: what a subtask installed went into its own.
+    pub(super) async fn environment_installs(&self, path: &Path, since: &str) -> Vec<String> {
+        let args = ["diff", "--name-only", "-z", since, "HEAD", "--"];
+        let changed = self.g(path, &args).await.unwrap_or_default();
+        let changed: Vec<&str> = changed.split('\0').filter(|f| names_packages(f)).collect();
+        let Ok(tracked) = self.tracked_projects(path).await else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for env in projects(&tracked).into_iter().flat_map(envs_in) {
+            if !path.join(&env).join(OURS).is_file() {
+                continue;
+            }
+            let dir = env.parent().unwrap_or(Path::new(""));
+            let here: Vec<&Path> = changed
+                .iter()
+                .filter_map(|f| Path::new(f).strip_prefix(dir).ok())
+                .filter(|f| path.join(dir).join(f).is_file())
+                .collect();
+            if let Some(command) = install(&path.join(dir), &env, &here) {
+                out.push(if dir.as_os_str().is_empty() {
+                    command
+                } else {
+                    format!("cd {} && {command}", quoted(dir))
+                });
+            }
+        }
+        out
     }
 }
 
@@ -161,6 +271,7 @@ async fn make(theirs: &Path, new: &Path, repo: &Path, path: &Path) -> Result<(),
     })
     .await;
     if out.code == 0 {
+        std::fs::write(new.join(OURS), "").map_err(failed)?;
         return std::fs::remove_file(new.join(UNFINISHED)).map_err(failed);
     }
     // An agent makes its own where there is none, and would trip over half of one.

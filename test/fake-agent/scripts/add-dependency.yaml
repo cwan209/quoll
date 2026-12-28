@@ -11,6 +11,7 @@
       if [ -e requirements.txt ]; then
         echo lib2 >> requirements.txt
         cp requirements.txt installed.txt
+        [ ! -e .venv ] || .venv/bin/pip install -r requirements.txt
       else
         (cd web && npm install --offline ./lib2)
       fi

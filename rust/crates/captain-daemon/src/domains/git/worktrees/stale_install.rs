@@ -27,7 +27,7 @@ impl Worktrees {
     pub async fn stale_installs(&self, path: &Path, repo: &Path, base: &str) -> Vec<String> {
         let plan = self.setup_plan(repo);
         if let Some(own) = plan.commands {
-            return if self.wants_changed(path, base).await {
+            return if self.wants_changed(path, base).await.is_some() {
                 own
             } else {
                 Vec::new()
@@ -37,23 +37,29 @@ impl Worktrees {
             return Vec::new();
         }
         let all = self.auto_installs(path).await;
-        all.into_iter()
+        let mut stale: Vec<String> = all
+            .into_iter()
             .filter(|i| is_stale(&path.join(&i.folder)))
             .map(|i| i.command)
-            .collect()
+            .collect();
+        if let Some(since) = self.wants_changed(path, base).await {
+            stale.extend(self.environment_installs(path, &since).await);
+        }
+        stale
     }
 
-    /// Whether a file that names dependencies changed since the worktree was set up, first at
-    /// `base`, last where [`Self::set_up_again`] says.
-    async fn wants_changed(&self, path: &Path, base: &str) -> bool {
+    /// Where the worktree was set up last, first at `base`, then where [`Self::set_up_again`] says, if
+    /// a file that names dependencies changed since.
+    async fn wants_changed(&self, path: &Path, base: &str) -> Option<String> {
         let last = match self.last_setup(path) {
             Some(at) => std::fs::read_to_string(at).ok(),
-            None => return false,
+            None => return None,
         };
         let since = last.as_deref().filter(|s| is_sha(s)).unwrap_or(base);
         let args = ["diff", "--name-only", "-z", since, "HEAD", "--"];
         let changed = self.g(path, &args).await.unwrap_or_default();
-        changed.split('\0').any(names_dependencies)
+        let any = changed.split('\0').any(names_dependencies);
+        any.then(|| since.to_owned())
     }
 
     /// The person's commands ran through on what is committed at `path` now.

@@ -97,8 +97,24 @@ impl Manager {
     }
 }
 
-/// The first line that says something.
+/// What the repository asks for: at its top or, with nothing there, in the folders right below, if
+/// they agree (`web/.nvmrc` beside a server in another language).
 fn asked(worktree: &Path) -> Option<String> {
+    if let Some(top) = asked_in(worktree) {
+        return Some(top);
+    }
+    let below = std::fs::read_dir(worktree).ok()?.flatten();
+    let below = below.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+    let mut all: Vec<String> = below
+        .filter(|e| e.file_name() != "node_modules")
+        .filter_map(|e| asked_in(&e.path()))
+        .collect();
+    all.dedup();
+    all.pop().filter(|_| all.is_empty())
+}
+
+/// The first line that says something.
+fn asked_in(worktree: &Path) -> Option<String> {
     [".nvmrc", ".node-version"].iter().find_map(|f| {
         let text = std::fs::read_to_string(worktree.join(f)).ok()?;
         let mut lines = text
@@ -192,5 +208,12 @@ mod tests {
         let at = nvm.join("versions/node/v22.3.0/bin").display().to_string();
         assert_eq!(first(&at), None, "first already");
         assert_eq!(first(&person).as_deref(), Some("v22.3.0"));
+        std::fs::remove_file(repo.join(".node-version")).unwrap();
+        for folder in ["web", "admin"] {
+            write(&repo.join(folder).join(".nvmrc"), "18");
+            assert_eq!(first(&person).as_deref(), Some("v18.20.1"), "{folder}");
+        }
+        write(&repo.join("docs/.nvmrc"), "22");
+        assert_eq!(first(&person), None, "they do not agree");
     }
 }
