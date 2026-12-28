@@ -15,8 +15,8 @@ use super::resume_again::After;
 const PROMPT_AFTER_START: std::time::Duration = std::time::Duration::from_secs(30);
 
 use super::{
-    NOT_DELIVERED, NeedsUser, Queued, RESTARTED_AT_TRUST, RESTARTED_ON_MODEL, Runs,
-    STOPPED_BY_PERSON, agent_state, conflict, lock, uuid_v4,
+    NOT_DELIVERED, NeedsUser, Queued, RESTARTED_AT_TRUST, RESTARTED_ON_MODEL, RESTARTED_ON_SESSION,
+    Runs, STOPPED_BY_PERSON, agent_state, conflict, lock, uuid_v4,
 };
 
 impl Runs {
@@ -132,6 +132,7 @@ impl Runs {
             was == Some(RunState::Starting) && !info.stopped_by_us && !finished && !replaced;
         // The reason stays on the run row and in run.ended (12/17: "killed (exit 143)", no why).
         let signal = match &retry {
+            None if replaced => RESTARTED_ON_SESSION,
             None if at_start => ENDED_AT_START,
             None if to == RunState::Killed && self.stopped_by_person(run_id) => STOPPED_BY_PERSON,
             None => "process:exit",

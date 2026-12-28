@@ -89,6 +89,11 @@ pub const RESTARTED_AT_TRUST: &str = "restarted:workspace_trust";
 /// The last signal of a run stopped to start again on another model (`failed_turn.rs`).
 pub const RESTARTED_ON_MODEL: &str = "restarted:model";
 
+/// `lastSignal` of a resumed run that ended at once: its session is opened again, or a new one starts
+/// in its place. Read as a stop, its leader spent a turn on it, and was woken for it by the next
+/// restart too (12/28).
+const RESTARTED_ON_SESSION: &str = "restarted:session";
+
 /// The last signal of a run the person stopped themselves. The app says so by it (real Claude, 12/25:
 /// "Not running" beside a task they had stopped).
 pub const STOPPED_BY_PERSON: &str = "person:stop";
@@ -105,7 +110,7 @@ pub fn ended_for_restart(run: &Run) -> bool {
     run.state.is_terminal()
         && matches!(
             run.last_signal.as_deref(),
-            Some(RESTARTED_AT_TRUST | RESTARTED_ON_MODEL)
+            Some(RESTARTED_AT_TRUST | RESTARTED_ON_MODEL | RESTARTED_ON_SESSION)
         )
 }
 

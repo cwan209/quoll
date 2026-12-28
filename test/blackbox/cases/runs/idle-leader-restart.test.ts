@@ -94,6 +94,37 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await checkInvariants(w)).violations).toEqual([]);
     });
 
+    test('a worker whose session is gone starts anew, and its leader hears nothing of that', async () => {
+      const w = await world({
+        agents: { leader: 'answers-each', worker: 'busy-long' },
+        env: { CAPTAIN_SCHEDULER: '1' },
+      });
+      const { leader } = await ledTree(w, 'Cache');
+      const workers = async () =>
+        (await w.capJson<{ items: Run[] }>`run list --limit 100`).items.filter(
+          (r) => r.role === 'worker',
+        );
+      const working = async () => (await workers()).find((r) => r.state === 'working');
+      await until('a working worker', async () => (await working()) !== undefined);
+      const session = (await working())?.sessionRef ?? '';
+      await quiet();
+
+      await w.daemon.stop();
+      w.forgetSession(session);
+      await w.daemon.start();
+      await until('a new worker', async () => (await working())?.resumedFrom === null);
+      const next = await carriedOn(w, leader);
+      await w.capJson`wait --any ${next?.id ?? ''}:idle --timeout 30s`;
+      await quiet();
+      expect(inputs(w, 'stopped (exited)')).toBe(0);
+
+      await w.daemon.stop();
+      await w.daemon.start();
+      const last = await carriedOn(w, next?.id ?? '');
+      await w.capJson`wait --any ${last?.id ?? ''}:idle --timeout 30s`;
+      expect(told(w, last?.id ?? '')).toEqual([false]);
+    });
+
     test('restarted again before its process is up, it is still resumed', async () => {
       const w = await world({
         agents: { leader: 'slow-start', worker: 'busy-long' },
