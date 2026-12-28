@@ -38,6 +38,7 @@ mod mended;
 mod merged;
 mod not_checked;
 mod off_branch;
+pub(crate) mod one_unseen;
 mod only_merged;
 mod panel;
 mod person;

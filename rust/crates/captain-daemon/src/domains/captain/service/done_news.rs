@@ -23,6 +23,7 @@ use crate::domains::git::repo_guard::repo_dir;
 use crate::domains::git::ship::auto_pr;
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pr_checks::{has_checks, newest_pr};
+use crate::domains::verify::service::one_unseen;
 use crate::domains::workspace_config::PullRequestMode;
 use crate::files::keep_json;
 use crate::own_lock::{self, OwnGuard};
@@ -179,11 +180,15 @@ impl Captain {
         self.with_waiting(|w| w.contains_key(task_id))
     }
 
-    /// What the news that a task is done also says: its open question, comments without an answer, and
-    /// that the person said to merge it then.
+    /// What the news that a task is done also says: its open question, comments without an answer, a
+    /// point nobody could check, and that the person said to merge it then.
     pub(super) fn left_open(&self, task_id: &str) -> String {
         self.store
-            .query(|c| Ok(still_asked(c, task_id)? + &no_answer_yet(c, task_id)?))
+            .query(|c| {
+                Ok(still_asked(c, task_id)?
+                    + &no_answer_yet(c, task_id)?
+                    + &one_unseen::told(c, task_id)?)
+            })
             .unwrap_or_default()
             + &self.to_merge(task_id).unwrap_or_default()
     }
