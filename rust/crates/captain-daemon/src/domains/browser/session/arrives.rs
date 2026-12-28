@@ -78,12 +78,14 @@ impl Session {
     }
 }
 
+/// Loading the page again did not bring such a tab back in 13 of 13 tries on a Mac, a new tab in the
+/// same Chrome worked in 12 of 12 (12/28).
 pub(super) fn lost(r: &str, what: Input) -> CaptainError {
     let what = match what {
         Input::Typing => "got none of the text, twice",
         Input::Pressing => "did not get the click, twice",
     };
     err(ErrorCode::Conflict, format!("{r} {what}")).with_hint(
-        "nothing happened on the page. Load it again (capi browser goto <tab> <url>) or open it in a new tab, then repeat the step",
+        "nothing happened on the page. This tab may take no input any more, also after loading the page again: open the same address in a new tab and repeat the step there",
     )
 }
