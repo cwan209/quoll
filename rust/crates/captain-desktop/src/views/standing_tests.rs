@@ -378,3 +378,35 @@ fn a_task_that_waits_for_a_free_agent_says_so() {
     set(&mut d, "t_3", "blocked");
     assert_eq!(queued(&d, get(&d, "t_3")), None);
 }
+
+/// The whole tree stood still because the person had paused one subtask, and nothing said so.
+#[test]
+fn a_tree_held_up_by_a_paused_subtask_names_it() {
+    let mut d = tree();
+    d.runs.clear();
+    d.deps = vec![dep("t_2", "t_3")];
+    for n in d.nodes.iter_mut().filter(|n| n.id != "t_1") {
+        n.intent = "done".into();
+        n.display_state = "done".into();
+    }
+    for n in &mut d.nodes {
+        if n.id == "t_2" {
+            (n.intent, n.display_state) = ("blocked".into(), "blocked".into());
+        } else if n.id == "t_3" {
+            (n.intent, n.display_state) = ("todo".into(), "blocked".into());
+        }
+    }
+    let name = get(&d, "t_2").title.clone();
+    let idle = |d: &Data| standing(d, get(d, "t_1"), Status::Idle, None, Some((1, 3))).unwrap();
+    assert_eq!(idle(&d), format!("「{name}」已暂停 · 还剩 2 个"));
+    assert_eq!(word(&d, get(&d, "t_1"), Status::Idle), "等待中");
+    assert_eq!(
+        held_by(&d, get(&d, "t_3")),
+        Some(format!("等已暂停的「{name}」"))
+    );
+    // Another one goes on by itself meanwhile.
+    for n in d.nodes.iter_mut().filter(|n| n.id == "t_3") {
+        n.display_state = "ready".into();
+    }
+    assert!(!idle(&d).contains("暂停"));
+}

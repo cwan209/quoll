@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Item, led, live_run, subtree, subtree_live_runs};
-use crate::store::model::{Data, Node};
+use crate::store::model::{Data, Node, Run};
 use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
 use crate::{t, tf};
@@ -82,6 +82,42 @@ pub enum Action {
     Nothing,
 }
 
+/// The question before a stop, and its button: which agent it is that stops.
+fn stop(d: &Data, n: &Node) -> (String, &'static str) {
+    let t = &n.title;
+    // The check is another agent's: stopping this one left it running, and the notice said that
+    // the run was stopped (exploratory TQ48, 12/23).
+    if n.intent == "verify" {
+        return (
+            tf!(
+                "「{t}」正在验收。这里只停干活的 agent，验收会继续。要全停，用「暂停」。",
+                "“{t}” is being verified. This stops only the agent that worked on it; the check goes on. To stop both, use Pause."
+            ),
+            t!("只停 agent", "Stop the agent"),
+        );
+    }
+    // The main task's own agent only waits by then: the question named "the agent", and all the
+    // others worked on (exploratory HS250, 12/28).
+    let on = at_work_below(d, n);
+    if on > 0 {
+        let agents = plural(on == 1, "agent works", "agents work");
+        return (
+            tf!(
+                "这里只停「{t}」自己的 agent，子任务里的 {on} 个 agent 会接着做。要全停，用「暂停」。",
+                "This stops only the agent of “{t}” itself; {on} {agents} on in its subtasks. To stop all, use Pause."
+            ),
+            t!("只停它自己的", "Stop its own agent"),
+        );
+    }
+    (
+        tf!(
+            "停掉「{t}」的运行？agent 会被打断。",
+            "Stop the run of “{t}”? The agent will be interrupted."
+        ),
+        t!("停止", "Stop"),
+    )
+}
+
 /// The question to ask before `item` runs, or None to run it straight away.
 #[must_use]
 pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
@@ -119,22 +155,10 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         ""
     };
     match item {
-        // The check is another agent's: stopping this one left it running, and the notice said that
-        // the run was stopped (exploratory TQ48, 12/23).
-        Item::Stop if n.intent == "verify" => ask(
-            tf!(
-                "「{t}」正在验收。这里只停干活的 agent，验收会继续。要全停，用「暂停」。",
-                "“{t}” is being verified. This stops only the agent that worked on it; the check goes on. To stop both, use Pause."
-            ),
-            t!("只停 agent", "Stop the agent"),
-        ),
-        Item::Stop => ask(
-            tf!(
-                "停掉「{t}」的运行？agent 会被打断。",
-                "Stop the run of “{t}”? The agent will be interrupted."
-            ),
-            t!("停止", "Stop"),
-        ),
+        Item::Stop => {
+            let (text, button) = stop(d, n);
+            ask(text, button)
+        }
         Item::Cancel => ask(
             tf!(
                 "取消{what}？{}{}{}",
@@ -301,6 +325,26 @@ fn waiting(d: &Data, n: &Node) -> String {
     out
 }
 
+/// How many agents are in a turn on the subtasks of `n`.
+fn at_work_below(d: &Data, n: &Node) -> usize {
+    let below = |r: &&Run| r.at_work() && r.task_id.as_ref() != Some(&n.id);
+    subtree_live_runs(d, n).into_iter().filter(below).count()
+}
+
+fn paused(d: &Data, n: &Node) -> &'static str {
+    if subtree_live_runs(d, n).is_empty() {
+        t!(
+            "已暂停，不会自动开始。点「继续」接着做",
+            "paused; it won't start by itself. Click Resume to go on"
+        )
+    } else {
+        t!(
+            "已暂停，agent 会停下。点「继续」接着做",
+            "paused; its agents stop. Click Resume to go on"
+        )
+    }
+}
+
 /// What `item` does on `n`, once confirmed.
 #[must_use]
 pub fn action(d: &Data, n: &Node, item: Item) -> Action {
@@ -343,6 +387,11 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
                             "已停止「{t}」的 agent，验收继续",
                             "Stopped the agent of “{t}”; the check goes on"
                         )
+                    } else if at_work_below(d, n) > 0 {
+                        tf!(
+                            "已停止「{t}」自己的 agent，子任务接着做",
+                            "Stopped the agent of “{t}” itself; its subtasks go on"
+                        )
                     } else {
                         tf!("已停止「{t}」的运行", "Stopped the run of “{t}”")
                     },
@@ -368,13 +417,7 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         Item::Move => Action::Pick(Pick::Move),
         Item::Dep => Action::Pick(Pick::Dep),
         Item::Done => intent("done", t!("标为完成", "marked done")),
-        Item::Blocked => intent(
-            "blocked",
-            t!(
-                "已暂停，agent 会停下。点「继续」接着做",
-                "paused; its agents stop. Click Resume to go on"
-            ),
-        ),
+        Item::Blocked => intent("blocked", paused(d, n)),
         Item::Resume => Action::Calls(resume(d, n)),
         Item::Cancel => intent("cancelled", t!("已取消", "cancelled")),
         Item::Reopen => intent("todo", t!("重新打开", "reopened")),

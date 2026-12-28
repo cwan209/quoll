@@ -216,7 +216,8 @@ pub fn queued(d: &Data, n: &Node) -> Option<usize> {
 /// What holds up a task where nobody works: what it waits for, or else the first of its subtasks
 /// that waits for a merge or for something outside it. "Not running" named no reason (12/24).
 fn waits_in(d: &Data, n: &Node) -> Option<String> {
-    held_by(d, n).or_else(|| rest_of(d, n)).or_else(|| {
+    let first = || held_by(d, n).or_else(|| rest_of(d, n));
+    first().or_else(|| paused_below(d, n)).or_else(|| {
         let from_outside = |x: &&Dep| {
             still_waits(d, x)
                 && d.is_under(&x.blocked_id, &n.id)
@@ -225,6 +226,27 @@ fn waits_in(d: &Data, n: &Node) -> Option<String> {
         let x = d.deps.iter().find(from_outside)?;
         waits_for(d, d.node(&x.blocked_id)?)
     })
+}
+
+/// The person paused a subtask, and all the rest is done or waits for it: "Not running" on the main
+/// task did not say what holds it up (exploratory HS252, 12/28).
+fn paused_below(d: &Data, n: &Node) -> Option<String> {
+    if goes_on_below(d, n) {
+        return None;
+    }
+    let paused = |x: &&Node| x.intent == "blocked" && x.id != n.id && d.is_under(&x.id, &n.id);
+    let title = &d.nodes.iter().find(paused)?.title;
+    Some(tf!("「{title}」已暂停", "“{title}” is paused"))
+}
+
+/// The task that `n` waits for, when it is the last one and paused: nothing begins by itself then.
+#[must_use]
+pub fn waits_for_paused<'a>(d: &'a Data, n: &Node) -> Option<&'a Node> {
+    let mut on = (d.deps.iter())
+        .filter(|x| x.blocked_id == n.id && still_waits(d, x))
+        .filter_map(|x| d.node(&x.blocker_id));
+    let only = on.next().filter(|x| x.intent == "blocked")?;
+    on.next().is_none().then_some(only)
 }
 
 /// It began on the first commit of another task, did what it could and ended its turn: its agent is
@@ -257,6 +279,10 @@ fn waits_for(d: &Data, n: &Node) -> Option<String> {
         .filter_map(|x| Some((d.node(&x.blocker_id)?, x.until_merged == Some(true))));
     let (first, merge) = on.next()?;
     let first = &first.title;
+    if let Some(paused) = waits_for_paused(d, n) {
+        let title = &paused.title;
+        return Some(tf!("等已暂停的「{title}」", "Waits for paused “{title}”"));
+    }
     Some(match on.count() {
         0 if merge => tf!("等「{first}」合并", "Waits until “{first}” is merged"),
         0 => tf!("等「{first}」", "Waits for “{first}”"),
