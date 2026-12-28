@@ -8,6 +8,9 @@ use super::Captain;
 use super::pr::{PrOrder, spoken};
 use super::pr_green::since;
 
+/// Said when something came into the PR after the words that `p` rests on.
+pub(super) const GREW: &str = "Not done: the PR has a commit from after the person's words.";
+
 const SPOKE: &str =
     "Not done: the person wrote something while this was looked at. Read that first.";
 
@@ -23,9 +26,16 @@ impl Captain {
     ) -> Result<Value, CaptainError> {
         let mut last = Err(CaptainError::new(ErrorCode::Conflict, SPOKE));
         for _ in 0..LOOKS {
-            last = self.look_and_do(caller, p).await;
+            last = self.look_and_do(caller, p, false).await;
             if !last.as_ref().is_err_and(|e| e.body.message == SPOKE) {
                 break;
+            }
+        }
+        if last.as_ref().is_err_and(|e| e.body.message == GREW) {
+            // It may be just what they asked for with it (`pr_as_told.rs`).
+            let anew = self.look_and_do(caller, p, true).await;
+            if !anew.as_ref().is_err_and(|e| e.body.message == GREW) {
+                return anew;
             }
         }
         last
