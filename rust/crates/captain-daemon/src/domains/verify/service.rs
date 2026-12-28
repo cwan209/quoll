@@ -495,6 +495,11 @@ impl Verify {
             Some(own) => self.worktrees.only_texts(Path::new(path), &own.base).await,
             None => Vec::new(),
         };
+        // Texts do not run: there is nothing to make go wrong.
+        let breaks = match breaks {
+            Some(b) if only.is_empty() || self.is_careful(task)? => Some(b),
+            _ => None,
+        };
         let mut judge = self
             .brief_at(task, own, path, commands, breaks.is_none())
             .await?;
