@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use captain_core::domains::runs::RunListParams;
@@ -122,12 +123,21 @@ async fn is_in_use(worktree: &Path) -> Result<bool, CaptainError> {
     Ok(true)
 }
 
-fn take_away(dir: &Path, going: &Path) -> Result<(), CaptainError> {
+/// Where `dir` is now. `None`: it could not be moved, to another disk for example.
+fn move_away(dir: &Path, going: &Path) -> Option<PathBuf> {
     static NTH: AtomicU64 = AtomicU64::new(0);
-    let to = going.join(NTH.fetch_add(1, Ordering::Relaxed).to_string());
-    // Another disk, or the name is taken: then where it is.
-    let moved = std::fs::create_dir_all(going).and_then(|()| std::fs::rename(dir, &to));
-    remove_all(if moved.is_ok() { &to } else { dir })?;
+    // Those of a daemon before this one may still be there.
+    let nth = NTH.fetch_add(1, Ordering::Relaxed);
+    let to = going.join(format!("{}-{nth}", std::process::id()));
+    std::fs::create_dir_all(going)
+        .and_then(|()| std::fs::rename(dir, &to))
+        .is_ok()
+        .then_some(to)
+}
+
+fn take_away(dir: &Path, going: &Path) -> Result<(), CaptainError> {
+    let moved = move_away(dir, going);
+    remove_all(moved.as_deref().unwrap_or(dir))?;
     let _ = std::fs::remove_dir(going);
     Ok(())
 }
@@ -174,6 +184,27 @@ impl Worktrees {
             dropped += self.drop_build_output_of_evals().await?;
         }
         Ok(dropped)
+    }
+
+    /// Takes a whole worktree away at once and deletes it afterwards: with 100,000 files in each, a
+    /// person who archived a tree of four waited 110 s for it (exploratory test, 12/28). `false`: it is
+    /// still there.
+    pub(super) fn take_worktree_away(&self, path: &Path) -> bool {
+        static ONE: Mutex<()> = Mutex::new(());
+        let going = self.going();
+        let Some(moved) = move_away(path, &going) else {
+            return false;
+        };
+        // A thread of its own, since a daemon that stops waits for those of the runtime. What it does
+        // not get to is deleted by the next round of `drop_build_output`.
+        std::thread::spawn(move || {
+            let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Err(e) = remove_all(&moved) {
+                tracing::warn!(path = %moved.display(), error = %e, "a removed worktree is not deleted yet");
+            }
+            let _ = std::fs::remove_dir(going);
+        });
+        true
     }
 
     fn going(&self) -> PathBuf {

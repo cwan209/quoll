@@ -682,6 +682,11 @@ impl Domain for Verify {
     }
 }
 
+/// Whether the checks, which run what agents wrote, run without a sandbox.
+pub(crate) fn checks_are_free(cfg: &crate::config::DaemonConfig) -> bool {
+    cfg.var("CAPTAIN_SANDBOX") == Some("0") || AgentConfig::load(&cfg.home).frees_checks()
+}
+
 /// The sandbox for verify commands (§22.5), also used by trials. None when `agents.workerLimits`
 /// gives the worker none, or when `CAPTAIN_SANDBOX=0` turned every sandbox off for debugging.
 pub(crate) async fn worker_jail(
@@ -690,19 +695,18 @@ pub(crate) async fn worker_jail(
     cwd: &Path,
 ) -> Jail {
     let host = cfg.vars();
-    let mut jail =
-        if cfg.var("CAPTAIN_SANDBOX") == Some("0") || AgentConfig::load(&cfg.home).frees_checks() {
-            Jail::new(host, None)
-        } else {
-            let paths = JailPaths {
-                captain_home: cfg.home.clone(),
-                socket_path: cfg.socket_path.clone(),
-                git_common_dir: worktrees.common_dir(cwd).await,
-                cwd: cwd.to_path_buf(),
-                tmp_dirs: tmp_dirs(host),
-            };
-            Jail::new(host, Some(&paths))
+    let mut jail = if checks_are_free(cfg) {
+        Jail::new(host, None)
+    } else {
+        let paths = JailPaths {
+            captain_home: cfg.home.clone(),
+            socket_path: cfg.socket_path.clone(),
+            git_common_dir: worktrees.common_dir(cwd).await,
+            cwd: cwd.to_path_buf(),
+            tmp_dirs: tmp_dirs(host),
         };
+        Jail::new(host, Some(&paths))
+    };
     if let Some(dirs) = worktrees.own_python(cwd, &jail.env).await {
         jail.env.insert("PYTHONPATH".into(), dirs);
     }

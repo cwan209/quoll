@@ -11,7 +11,8 @@ import { node, until } from '../m3/live-tree.ts';
 
 afterEach(closeAllWorlds);
 
-const INSTALL = '`cd web && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`';
+const INSTALL =
+  '`cd web && { npm ci --prefer-offline --no-audit --no-fund || npm ci --prefer-offline --no-audit --no-fund --ignore-scripts; }`';
 
 function commitWeb(w: World): void {
   const web = join(w.repo, 'web');

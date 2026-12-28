@@ -7,7 +7,7 @@ use captain_core::{CleanupItemKind, CleanupJob};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::json;
 
-use super::super::cmd::git_ok_untrimmed;
+use super::super::cmd::{GitPin, git_ok_untrimmed};
 use super::forget::forget_gone;
 use super::pin::refs;
 use super::saved::Snapshot;
@@ -228,6 +228,14 @@ impl Worktrees {
             .await
     }
 
+    /// `git worktree lock`.
+    fn is_locked(&self, path: &Path) -> bool {
+        match self.git_options(path).pin {
+            Some(GitPin::At { git_dir, .. }) => git_dir.join("locked").exists(),
+            _ => false,
+        }
+    }
+
     /// Once nothing is installed there any more.
     async fn remove_quiet(&self, path: &Path, force: bool) -> Result<(), CaptainError> {
         let Some(repo) = self.repo_of_worktree(path).await? else {
@@ -247,7 +255,9 @@ impl Worktrees {
             // git was deleting it when it was cut off, and refuses what is left.
             remove_all(path)?;
         }
-        if exists(path) {
+        // One that the person locked is for git to refuse.
+        let locked = self.is_locked(path);
+        if exists(path) && !(force && !locked && self.take_worktree_away(path)) {
             let p = path.to_string_lossy();
             let mut args = vec!["worktree", "remove"];
             if force {

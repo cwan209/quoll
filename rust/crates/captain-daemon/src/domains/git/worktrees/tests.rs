@@ -432,6 +432,7 @@ async fn a_new_worktree_gets_the_persons_setup_and_ignored_hooks() {
     f.wt.set_setup(Arc::new(|_| SetupPlan {
         commands: Some(vec!["echo ok > setup-ran".into()]),
         auto: true,
+        free: false,
     }));
     let t = create(&f.store, json!({"title": "t"}));
     let w = f.wt.ensure(&t.id).await.unwrap();
@@ -466,6 +467,7 @@ async fn a_setup_under_way_is_told_with_its_command() {
     f.wt.set_setup(Arc::new(move |_| SetupPlan {
         commands: commands.clone(),
         auto: true,
+        free: false,
     }));
     let t = create(&f.store, json!({"title": "t"}));
     let now = || f.store.setups();
