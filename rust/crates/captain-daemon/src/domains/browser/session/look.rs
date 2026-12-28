@@ -127,7 +127,11 @@ fn parts(window: u32, page: u32) -> Vec<(u32, u32)> {
 }
 
 impl Session {
-    async fn eval_later(&self, session: &str, expr: &str) -> Result<Value, CaptainError> {
+    pub(super) async fn eval_later(
+        &self,
+        session: &str,
+        expr: &str,
+    ) -> Result<Value, CaptainError> {
         let p = json!({ "expression": expr, "returnByValue": true, "awaitPromise": true });
         let r = self
             .until_dialog("Runtime.evaluate", p, Some(session))

@@ -6,6 +6,7 @@ use base64::Engine;
 use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::{Value, json};
 
+use super::arrives::{Input, lost};
 use super::element::gone_or;
 use super::{Accept, Answered, ConsoleEntry, Frame, LOAD_WAIT, Session, blocked_or, err, snapshot};
 
@@ -329,7 +330,19 @@ impl Session {
             self.mouse(session, "mouseMoved", at).await?;
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        self.listen_for(session, node, r, Input::Pressing).await?;
         self.mouse(session, "mousePressed", at).await?;
+        if !self.took(session, node, r).await {
+            self.mouse(session, "mouseReleased", at).await?;
+            self.have_drawn(session).await?;
+            at = self.center(session, node, r).await?;
+            self.listen_for(session, node, r, Input::Pressing).await?;
+            self.mouse(session, "mousePressed", at).await?;
+            if !self.took(session, node, r).await {
+                self.mouse(session, "mouseReleased", at).await?;
+                return Err(lost(r, Input::Pressing));
+            }
+        }
         self.mouse(session, "mouseReleased", at).await?;
         self.settle(session, Duration::from_millis(300)).await;
         Ok(())
@@ -343,19 +356,10 @@ impl Session {
         submit: bool,
     ) -> Result<(), CaptainError> {
         let (session, node) = self.backend_of(id, r)?;
-        if !self.before_typing(&session, node, r, text).await? {
-            if self.keeps_own_text(&session, node, r).await? {
-                self.select_all(&session).await?;
-            }
-            if text.is_empty() {
-                self.key(&session, "Backspace").await?;
-            } else if self.by_keys(&session, node, r, text).await? {
-                for c in text.chars() {
-                    self.character(&session, c).await?;
-                }
-            } else {
-                self.until_dialog("Input.insertText", json!({ "text": text }), Some(&session))
-                    .await?;
+        if !self.write_in(&session, node, r, text).await? {
+            self.have_drawn(&session).await?;
+            if !self.write_in(&session, node, r, text).await? {
+                return Err(lost(r, Input::Typing));
             }
         }
         if submit {
@@ -363,6 +367,34 @@ impl Session {
             self.settle(&session, Duration::from_millis(300)).await;
         }
         Ok(())
+    }
+
+    /// False when none of it reached the page.
+    async fn write_in(
+        &self,
+        session: &str,
+        node: i64,
+        r: &str,
+        text: &str,
+    ) -> Result<bool, CaptainError> {
+        if self.before_typing(session, node, r, text).await? {
+            return Ok(true);
+        }
+        if self.keeps_own_text(session, node, r).await? {
+            self.select_all(session).await?;
+        }
+        self.listen_for(session, node, r, Input::Typing).await?;
+        if text.is_empty() {
+            self.key(session, "Backspace").await?;
+        } else if self.by_keys(session, node, r, text).await? {
+            for c in text.chars() {
+                self.character(session, c).await?;
+            }
+        } else {
+            self.until_dialog("Input.insertText", json!({ "text": text }), Some(session))
+                .await?;
+        }
+        Ok(self.took(session, node, r).await)
     }
 
     pub async fn press(&self, id: &str, key: &str, shift: bool) -> Result<(), CaptainError> {
@@ -524,6 +556,15 @@ impl Session {
             let p = json!({ "format": "jpeg", "quality": 70, "maxWidth": 1600, "maxHeight": 1200, "everyNthFrame": 1 });
             self.cdp.send("Page.startScreencast", p, Some(session));
         }
+        Ok(())
+    }
+
+    /// Puts the tab where Chrome draws it.
+    pub(super) fn bring_up(&self, session: &str) -> Result<(), CaptainError> {
+        if self.headed {
+            return self.drawing(session);
+        }
+        self.cdp.send("Page.bringToFront", json!({}), Some(session));
         Ok(())
     }
 
