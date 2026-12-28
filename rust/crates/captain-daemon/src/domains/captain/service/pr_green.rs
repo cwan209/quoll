@@ -85,9 +85,17 @@ impl Green {
         self.0.get(url).filter(|k| now_ms - k.at_ms < HOLDS_MS)
     }
 
-    /// Where the person gave the order kept for the PR `key` (`owner/repo#7`).
-    pub(super) fn source_of(&self, key: &str) -> Option<String> {
-        self.0.get(&address_of(key)?).map(|k| k.source)
+    /// Where the person gave the order kept for the PR `key` (`owner/repo#7`), unless they held it up
+    /// since: "its checks have passed, do what they asked for" came after "#2 先别合" (real Claude,
+    /// 12/28).
+    pub(super) fn source_of(&self, c: &Core, key: &str) -> Result<Option<String>, CaptainError> {
+        let Some(url) = address_of(key) else {
+            return Ok(None);
+        };
+        let Some(kept) = self.0.get(&url) else {
+            return Ok(None);
+        };
+        Ok(unopposed(c, &kept, &url)?.then_some(kept.source))
     }
 
     pub(super) fn source_of_url(&self, url: &str, now_ms: i64) -> Option<String> {
