@@ -33,6 +33,8 @@ impl Domain for Slow {
             "trial.start",
             "task.archive",
             "run.send",
+            "code.diff",
+            "code.tree",
         ] {
             let gate = Arc::clone(&self.0);
             reg.method(method, move |_: Value, _: Call| {
@@ -136,6 +138,20 @@ async fn a_long_call_holds_up_no_other_and_words_keep_their_order() {
     gate.notify_one();
     assert_eq!(c.next().await, Some(3));
     assert_eq!(c.next().await, Some(4));
+
+    // The changes of a large tree hold up no other page (HS243), and come in the order asked for:
+    // an older list must not replace a newer one.
+    let task = json!({"taskId": "t_abcd"});
+    c.ask(5, "code.diff", &task).await;
+    c.ask(6, "code.tree", &task).await;
+    c.ask(7, "task.brief", &brief).await;
+    assert_eq!(c.next().await, Some(7));
+    assert_eq!(c.next().await, None);
+    gate.notify_one();
+    assert_eq!(c.next().await, Some(5));
+    assert_eq!(c.next().await, None);
+    gate.notify_one();
+    assert_eq!(c.next().await, Some(6));
 
     rt.shutdown.cancel();
     let _ = tokio::time::timeout(Duration::from_secs(10), serving).await;

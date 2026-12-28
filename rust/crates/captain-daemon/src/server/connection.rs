@@ -57,6 +57,10 @@ const LONG: &[&str] = &[
     "trial.start",
     "trial.stop",
 ];
+/// What the code pages read: a finished tree's changes take a git run or more for every subtask,
+/// seconds in a large repository, and no other page loaded meanwhile. They wait for each other, so
+/// an older list never comes after a newer one, and nothing else waits for them.
+const CODE: &[&str] = &["code.diff", "code.read", "code.search", "code.tree"];
 /// A client this far behind is dropped (`lagged`) and resubscribes or re-attaches (§9.1).
 pub const MAX_BACKLOG: usize = 1024 * 1024;
 
@@ -221,36 +225,68 @@ struct TerminalState {
 type Request = (Caller, u64, String, Value, CallOptions);
 
 /// Requests on one connection answer in order; callers rely on it for read-your-writes. Except the
-/// long ones: the app has one connection, and nothing new reached it while one was served.
-async fn serve_requests(
-    mut requests: mpsc::UnboundedReceiver<Request>,
-    outbox: Outbox,
-    closed: CancellationToken,
-    rt: Arc<Runtime>,
-    dispatcher: Dispatcher,
-) {
-    while let Some((caller, id, method, params, opts)) = requests.recv().await {
-        outbox.room(&closed).await;
-        // Nobody is left to read this answer. A change that was asked for is still made.
-        if closed.is_cancelled() && !changes_something(&method) {
+/// long ones and those about code: the app has one connection, and nothing new reached it while one
+/// was served.
+async fn serve_requests(mut requests: mpsc::UnboundedReceiver<Request>, server: Server) {
+    let (code, mut about_code) = mpsc::unbounded_channel::<Request>();
+    let aside = server.clone();
+    tokio::spawn(async move {
+        while let Some(request) = about_code.recv().await {
+            if let Some(serve) = aside.admit(request).await {
+                serve.await;
+            }
+        }
+    });
+    while let Some(request) = requests.recv().await {
+        let method = request.2.as_str();
+        if CODE.contains(&method) {
+            let _ = code.send(request);
             continue;
         }
-        if let Err(e) = still_valid(&caller, rt.runs().as_ref(), &rt.tokens) {
-            outbox.answer(id, &method, Err(*e.body));
+        let long = LONG.contains(&method);
+        let Some(serve) = server.admit(request).await else {
             continue;
-        }
-        let long = LONG.contains(&method.as_str());
-        let (dispatcher, outbox, closed) = (dispatcher.clone(), outbox.clone(), closed.clone());
-        let serve = async move {
-            let answer = dispatcher.dispatch(&caller, &method, params, opts, closed);
-            let answer = answer.await;
-            outbox.answer(id, &method, answer);
         };
         if long {
             tokio::spawn(serve);
         } else {
             serve.await;
         }
+    }
+}
+
+/// What it takes to answer one connection's requests.
+#[derive(Clone)]
+struct Server {
+    outbox: Outbox,
+    closed: CancellationToken,
+    rt: Arc<Runtime>,
+    dispatcher: Dispatcher,
+}
+
+impl Server {
+    /// The work of answering a request, once there is room for the answer; none when nobody waits
+    /// for it, or when the caller may not ask any more.
+    async fn admit(
+        &self,
+        (caller, id, method, params, opts): Request,
+    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        self.outbox.room(&self.closed).await;
+        // Nobody is left to read this answer. A change that was asked for is still made.
+        if self.closed.is_cancelled() && !changes_something(&method) {
+            return None;
+        }
+        if let Err(e) = still_valid(&caller, self.rt.runs().as_ref(), &self.rt.tokens) {
+            self.outbox.answer(id, &method, Err(*e.body));
+            return None;
+        }
+        let (dispatcher, outbox) = (self.dispatcher.clone(), self.outbox.clone());
+        let closed = self.closed.clone();
+        Some(async move {
+            let answer = dispatcher.dispatch(&caller, &method, params, opts, closed);
+            let answer = answer.await;
+            outbox.answer(id, &method, answer);
+        })
     }
 }
 
@@ -296,10 +332,12 @@ pub async fn serve_connection<R, W>(
     let (req_tx, req_rx) = mpsc::unbounded_channel();
     let req_task = tokio::spawn(serve_requests(
         req_rx,
-        outbox.clone(),
-        closed.clone(),
-        Arc::clone(&rt),
-        dispatcher,
+        Server {
+            outbox: outbox.clone(),
+            closed: closed.clone(),
+            rt: Arc::clone(&rt),
+            dispatcher,
+        },
     ));
 
     let mut conn = Conn {
