@@ -43,7 +43,7 @@ async function asQuoll(w: World, command: string): Promise<string> {
 }
 
 /** A finished task with a PR, "都合了吧" said of it, and then main has a change it conflicts with. */
-async function ordered() {
+async function ordered(before?: string) {
   const w = await world({
     github: { viewer: 'luke' },
     agents: { captain: 'captain-exec', worker: 'solve-main', verifier: 'verify-pass' },
@@ -88,6 +88,7 @@ async function ordered() {
   };
   await show({ headSha: old, checks: 'SUCCESS' });
   await asQuoll(w, `capi captain say '还开着：${URL}'`);
+  if (before !== undefined) await say(w, before);
   await say(w, '都合了吧');
 
   writeFileSync(join(hub, `${task.id}.txt`), 'theirs\n');
@@ -158,6 +159,33 @@ describe.skipIf(!realDaemonAvailable())(
       await solved();
       await pushed({ checks: 'SUCCESS' });
       expect(await merge()).toContain('已合并');
+    });
+
+    // Real Claude, 12/28: "its checks have passed, do what else they asked for", two minutes after a "wait".
+    test('is not brought up again when it is green after a "wait"', async () => {
+      const { w, conflicts, solved, pushed, merge } = await ordered();
+      await conflicts();
+      await asQuoll(w, MERGE);
+      await solved();
+      await pushed({ checks: 'PENDING' });
+      await say(w, '先别合');
+      await pushed({ checks: 'SUCCESS' });
+      // Without the "wait" it is told after 15 s of quiet, and it looks every 5 s.
+      await new Promise((r) => setTimeout(r, 25_000));
+      const asked = (await rows(w)).filter((m) => m.body.includes('and the person waits for that'));
+      expect(asked).toEqual([]);
+      expect(await merge()).toContain('they wrote since');
+    });
+
+    test('is asked about when they wanted a say before the order', async () => {
+      const { w, conflicts, solved, pushed, merge } = await ordered('有冲突先问我');
+      await conflicts();
+      expect(await asQuoll(w, MERGE)).not.toContain('on no card');
+      await solved();
+      await pushed({ checks: 'SUCCESS' });
+      const before = merges(w);
+      expect(await merge()).toContain('after the person');
+      expect(merges(w)).toBe(before);
     });
 
     test('is not covered with other work in it, nor after a "wait"', async () => {

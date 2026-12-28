@@ -29,6 +29,7 @@ use crate::views::library::view::{self as library, Line, Scrolls};
 use crate::views::library::{self as shelves, Shelf};
 use crate::views::reader::file::stamp;
 use crate::views::reader::text::prepare;
+use crate::views::task::repo;
 use crate::{t, tf};
 use captain_client::CallOptions;
 
@@ -339,6 +340,15 @@ impl ArtifactsView {
         let store = nav::store(cx);
         let data = store.read(cx).data();
         let found = self.found(cx).into_iter();
+        // Where work goes on in several repositories, each output says which one it came from.
+        let places = repo::names(data.top_level());
+        let sub = |a: &Artifact| {
+            let title = task_title(a, data, &self.archived);
+            match places.get(data.root_of(&a.task_id)) {
+                Some(place) if !title.is_empty() => format!("{place} · {title}"),
+                _ => title.to_owned(),
+            }
+        };
         let rows: Vec<_> = found
             .enumerate()
             .map(|(i, a)| {
@@ -346,8 +356,7 @@ impl ArtifactsView {
                     kind: a.kind_label().into(),
                     when: shelves::when(&a.created_at),
                     title: a.name().to_owned().into(),
-                    sub: Some(task_title(a, data, &self.archived).to_owned())
-                        .filter(|t| !t.is_empty()),
+                    sub: Some(sub(a)).filter(|t| !t.is_empty()),
                     old: None,
                     open: self.open.as_ref() == Some(&a.id),
                 };

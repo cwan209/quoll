@@ -3,12 +3,16 @@
 //! checked", merged the PR, and its tests were red on main (round 8 with real Claude, 12/24). There
 //! the task is checked once more. It stays done meanwhile, and nobody hears of a check that passes;
 //! what fails goes back to its agent.
+//!
+//! A small task that was done on its tests alone is looked at in the same way, with CI or without: a
+//! verifier held up six small fixes for minutes and found nothing, so it comes after them, and they
+//! are merged meanwhile (Luke, 12/28).
 
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use captain_core::{Core, Task, TaskIntent, VerdictResult, VerdictStage};
+use captain_core::{Core, HistoryItem, Task, TaskIntent, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +20,7 @@ use serde_json::Value;
 use super::ShipTrees;
 use super::landing::STOP_WAIT;
 use super::late::CheckAgain;
+use crate::domains::git::land::LANDED_NOTE;
 use crate::domains::git::send_back::SendBack;
 use crate::domains::sources::pr_checks::{checks_seen, has_checks};
 use crate::domains::verify::service::findings::nothing_failed;
@@ -28,6 +33,14 @@ const CHECKING: &str = "Checked again together with what was merged in: this rep
 pub(in crate::domains) const BROKEN: &str = "no longer passes with what was merged in";
 /// Follows [`BROKEN`] when the person merged the PR before that was known.
 pub(in crate::domains) const TOO_LATE: &str = ", and its PR is merged already";
+/// Ends the note of a task that was done on its tests alone.
+pub(in crate::domains) const LOOK_AFTER: &str =
+    "A verifier looks at it afterwards, and nothing waits for that.";
+const LOOKING: &str = "Checked after it was done on its tests alone";
+/// Captain reads it too, as it does [`BROKEN`].
+pub(in crate::domains) const FAULTY: &str = "has a fault that its tests did not show";
+/// Follows [`FAULTY`] where there is no PR and the work landed.
+pub(in crate::domains) const LANDED: &str = ", and is on the default branch already";
 /// Several PRs merged in a row are one check.
 const QUIET_MS: i64 = 60_000;
 const TICK: Duration = Duration::from_secs(5);
@@ -58,16 +71,50 @@ fn is_merge(text: &str) -> bool {
     text.starts_with("note: ") && text.ends_with(UNCHECKED)
 }
 
+fn is_on_tests(text: &str) -> bool {
+    text.starts_with("note: ") && text.ends_with(LOOK_AFTER)
+}
+
 /// Whether something was merged into the task's branch since its last check ended.
 pub(in crate::domains) fn unchecked(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
+    not_checked_since(c, task_id, is_merge)
+}
+
+/// Whether a verifier has yet to look at what was done on its tests.
+fn on_tests(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
+    not_checked_since(c, task_id, is_on_tests)
+}
+
+fn not_checked_since(
+    c: &Core,
+    task_id: &str,
+    what: fn(&str) -> bool,
+) -> Result<bool, CaptainError> {
     let past = c.task_past(task_id)?;
-    let Some(merged) = past.iter().rfind(|i| is_merge(&i.text)) else {
+    let Some(noted) = past.iter().rfind(|i| what(&i.text)) else {
         return Ok(false);
     };
     let verdicts = c.verdict_list(task_id)?;
     Ok(!verdicts
         .iter()
-        .any(|v| v.stage == VerdictStage::Verifier && v.created_at > merged.ts))
+        .any(|v| v.stage == VerdictStage::Verifier && v.created_at > noted.ts))
+}
+
+/// Whether the newest of these checks was for work done on its tests.
+fn was_on_tests(past: &[HistoryItem]) -> bool {
+    past.iter()
+        .rev()
+        .find_map(|i| begins(&i.text))
+        .unwrap_or(false)
+}
+
+/// Whether such a check begins with this note, and if so, for work done on its tests.
+fn begins(text: &str) -> Option<bool> {
+    let text = text.strip_prefix("note: ")?;
+    if text.starts_with(LOOKING) {
+        return Some(true);
+    }
+    text.starts_with(CHECKING).then_some(false)
 }
 
 /// Whether the finished task, or a part of it with a PR of its own, waits for such a check.
@@ -88,11 +135,7 @@ pub(in crate::domains) fn pending(c: &Core, task_id: &str) -> Result<bool, Capta
 /// Whether the check that just ended was one of these, not one the person asked for.
 pub(in crate::domains) fn was_recheck(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
     let past = c.task_past(task_id)?;
-    let begun = past.iter().rfind(|i| {
-        i.text
-            .strip_prefix("note: ")
-            .is_some_and(|t| t.starts_with(CHECKING))
-    });
+    let begun = past.iter().rfind(|i| begins(&i.text).is_some());
     let Some(begun) = begun else {
         return Ok(false);
     };
@@ -119,7 +162,7 @@ fn unheard(c: &Core, task_id: &str) -> Result<Option<String>, CaptainError> {
     let told = c
         .task_past(task_id)?
         .iter()
-        .any(|i| i.ts >= last.created_at && i.text.contains(BROKEN));
+        .any(|i| i.ts >= last.created_at && (i.text.contains(BROKEN) || i.text.contains(FAULTY)));
     Ok((!told).then_some(last.summary))
 }
 
@@ -133,7 +176,7 @@ impl ShipTrees {
             let text = e.json.pointer("/payload/text").and_then(Value::as_str);
             if e.json.get("type").and_then(Value::as_str) == Some("task.logged")
                 && e.json.get("actor").and_then(Value::as_str) == Some("system")
-                && text.is_some_and(|t| t.ends_with(UNCHECKED))
+                && text.is_some_and(|t| t.ends_with(UNCHECKED) || t.ends_with(LOOK_AFTER))
             {
                 let due = Due {
                     at_ms: self.rt.clock.now_ms() + QUIET_MS,
@@ -177,10 +220,14 @@ impl ShipTrees {
     }
 
     async fn recheck(&self, id: &str, due: &Due) -> Result<(), CaptainError> {
-        let (task, open) = self
-            .store
-            .query(|c| Ok((c.task_get(id)?.task.task, unchecked(c, id)?)))?;
-        if !open || task.intent != TaskIntent::Done || task.archived_at.is_some() {
+        let (task, merged, on_tests) = self.store.query(|c| {
+            Ok((
+                c.task_get(id)?.task.task,
+                unchecked(c, id)?,
+                on_tests(c, id)?,
+            ))
+        })?;
+        if !(merged || on_tests) || task.intent != TaskIntent::Done || task.archived_at.is_some() {
             // Begun by a daemon that stopped between the verdict and what follows from it.
             if !due.begun
                 && let Some(why) = self.store.query(|c| unheard(c, id))?
@@ -194,7 +241,7 @@ impl ShipTrees {
         if due.begun {
             return Ok(());
         }
-        if !self.wants_check(&task).await? {
+        if !on_tests && !self.wants_check(&task).await? {
             self.rechecks.forget(id);
             return Ok(());
         }
@@ -207,7 +254,8 @@ impl ShipTrees {
             }
         });
         if mine {
-            self.note(id, format!("{CHECKING}."))?;
+            let why = if on_tests { LOOKING } else { CHECKING };
+            self.note(id, format!("{why}."))?;
             self.rt.bus.emit(&CheckAgain(id.to_owned()));
         }
         Ok(())
@@ -257,9 +305,16 @@ impl ShipTrees {
             return Ok(());
         }
         let merged = self.is_merged(&task.id).await;
-        let late = if merged { TOO_LATE } else { "" };
         let past = self.store.query(|c| c.task_past(&task.id))?;
-        let tries = past.iter().filter(|i| i.text.contains(BROKEN)).count();
+        let on_tests = was_on_tests(&past);
+        let landed = past.iter().any(|i| i.text.starts_with(LANDED_NOTE));
+        let late = match (merged, landed) {
+            (true, _) => TOO_LATE,
+            (false, true) if on_tests => LANDED,
+            _ => "",
+        };
+        let what = if on_tests { FAULTY } else { BROKEN };
+        let tries = past.iter().filter(|i| i.text.contains(what)).count();
         if tries < MAX_FIXES {
             let back = SendBack {
                 rt: &self.rt,
@@ -268,25 +323,42 @@ impl ShipTrees {
             };
             let id = &task.id;
             let log = format!(
-                "It {BROKEN}{late}; sent back to its agent ({} of {MAX_FIXES})",
+                "It {what}{late}; sent back to its agent ({} of {MAX_FIXES})",
                 tries + 1
             );
-            let note = format!(
-                "[capi] Task {id} \"{}\" was done and verified. Then Quoll merged other work into its branch, without a conflict, and the two together fail:\n{}\n\nThe task is open again; mending this is your job. See what came in with `git log -m --first-parent`, keep what both sides meant, run the task's checks, commit, log evidence, and hand it over: `capi task set {id} --intent verify --expect-version <version from capi task get>`. {}\n\nAsk (`capi ask create`) only if the two sides truly contradict each other and you cannot tell which one is right.",
-                task.title,
-                b.why,
-                if merged {
+            let ends = match late {
+                TOO_LATE => {
                     "Its PR is merged already, so the default branch fails the same way: Quoll opens a new PR when you are done."
-                } else {
-                    "Quoll updates the PR when it is done."
                 }
-            );
+                LANDED => {
+                    "It is on the default branch already: Quoll lands your repair there when you are done."
+                }
+                _ => "Quoll updates the PR when it is done.",
+            };
+            let note = if on_tests {
+                format!(
+                    "[capi] Task {id} \"{}\" was done on its tests. A verifier looked at it since and found what they do not show:\n{}\n\nThe task is open again; mending this is your job. First add a test that fails because of it, then mend it, run the task's checks, commit, log evidence, and hand it over: `capi task set {id} --intent verify --expect-version <version from capi task get>`. Where the verifier is wrong, change nothing, log why with `capi task log {id} --kind evidence` and hand it over. {ends}",
+                    task.title, b.why
+                )
+            } else {
+                format!(
+                    "[capi] Task {id} \"{}\" was done and verified. Then Quoll merged other work into its branch, without a conflict, and the two together fail:\n{}\n\nThe task is open again; mending this is your job. See what came in with `git log -m --first-parent`, keep what both sides meant, run the task's checks, commit, log evidence, and hand it over: `capi task set {id} --intent verify --expect-version <version from capi task get>`. {ends}\n\nAsk (`capi ask create`) only if the two sides truly contradict each other and you cannot tell which one is right.",
+                    task.title, b.why,
+                )
+            };
             match back.send(&task, log, &note).await {
                 Ok(_) => return Ok(()),
                 Err(e) => {
                     tracing::warn!(task = task.id, error = %e, "could not send a task back to its agent");
                 }
             }
+        }
+        if on_tests {
+            let text = format!(
+                "It {FAULTY}{late}, and its agent could not be told. Reopen the task and say what to do.\n{}",
+                b.why
+            );
+            return self.ask_offering(&task, &text, &[]);
         }
         self.ask_offering(
             &task,

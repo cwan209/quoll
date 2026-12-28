@@ -579,6 +579,18 @@ async fn a_draft_whose_leader_ended_before_the_plan_stands_still() {
 }
 
 #[tokio::test]
+async fn a_draft_whose_leader_stopped_with_nothing_written_stands_still() {
+    let c = Case::new().await;
+    let t = c.task(None, "draft").await;
+    let run = c.run(&t, RunRole::Leader, &["working"]);
+    assert_eq!(c.found(), vec![]);
+    c.moved(&run, "idle", None);
+    assert_eq!(c.found(), vec![(t.clone(), Why::Quiet(run))]);
+    c.task(Some(&t), "draft").await;
+    assert_eq!(c.found(), vec![], "there is a plan now");
+}
+
+#[tokio::test]
 async fn a_draft_whose_leader_was_stopped_is_left_alone() {
     let c = Case::new().await;
     let t = c.task(None, "draft").await;

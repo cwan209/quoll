@@ -122,6 +122,14 @@ impl Worktrees {
             && self.dirty_files(at).await.is_ok_and(|f| f.is_empty())
     }
 
+    /// Lines changed in each file since `base`, as `git diff --numstat -z` has them.
+    pub async fn numstat(&self, at: &Path, base: &str) -> Option<String> {
+        let out = self
+            .raw(at, &["diff", "--numstat", "-z", base, "HEAD"])
+            .await;
+        (out.code == 0).then_some(out.stdout)
+    }
+
     pub async fn own_work(&self, rec: &WorktreeRecord) -> Result<OwnWork, CaptainError> {
         let base = self.own_base(rec).await?;
         if self.unit_base(rec).await?.is_some() {

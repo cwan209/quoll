@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use serde_json::Value;
 
 use super::Scheduler;
+use super::stuck::{clear_start_failure, raise_start_failure};
 use crate::clock::ms_from_iso;
 use crate::domains::git::land::needs_no_pr;
 use crate::domains::git::ship::{is_offline, waits_for_network};
@@ -463,6 +464,30 @@ impl Scheduler {
         Ok(out)
     }
 
+    /// Whether the merged work is here for `task` to start from. Without a word it began on the old
+    /// code when git could not reach GitHub just then (exploratory test, 12/28).
+    async fn brought(&self, task: &str) -> Result<bool, CaptainError> {
+        let Some(trees) = &self.worktrees else {
+            return Ok(true);
+        };
+        if self.leaders.lock().away.waits(task, Instant::now()) {
+            return Ok(false);
+        }
+        let Err(err) = trees.bring_default(task).await else {
+            self.leaders.lock().away.over(task);
+            clear_start_failure(&self.store, task)?;
+            return Ok(true);
+        };
+        tracing::warn!(task, error = %err, "merged, but its work is not here yet");
+        let now = Instant::now();
+        if !self.leaders.lock().away.again(task, &err, now) {
+            self.lock().ask_origin_at = Some(now + ORIGIN_AWAY);
+            let t = self.store.query(|c| c.task_row(task))?;
+            raise_start_failure(&self.store, task, &t.title, &t.updated_at, "", &err)?;
+        }
+        Ok(false)
+    }
+
     /// Lets the tasks go whose PR is merged, and says once which will wait in vain.
     pub(super) async fn settle_merges(&self) -> Result<(), CaptainError> {
         let now = self.rt.clock.now_ms();
@@ -506,6 +531,9 @@ impl Scheduler {
                 } else {
                     Stand::Waits
                 };
+            }
+            if how == Stand::Merged && !self.brought(&dep.blocked_id).await? {
+                continue;
             }
             let note = match how {
                 Stand::Waits | Stand::Late => continue,

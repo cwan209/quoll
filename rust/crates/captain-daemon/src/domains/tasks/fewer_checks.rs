@@ -12,7 +12,7 @@ use crate::domains::workspace_config::checks_every_task;
 
 const fn weight(v: Option<TaskVerify>) -> u8 {
     match v {
-        None | Some(TaskVerify::Key) => 0,
+        None | Some(TaskVerify::Key | TaskVerify::Tests) => 0,
         Some(TaskVerify::Own) => 1,
         Some(TaskVerify::All) => 2,
     }

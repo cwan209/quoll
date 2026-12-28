@@ -24,9 +24,9 @@ afterEach(closeAllWorlds);
 const openAsks = async (w: World) =>
   (await w.capJson<{ items: Ask[] }>`ask list --state open`).items;
 
-const start = (verifier = 'verify-pass', worker = 'gated-commit') =>
+const start = (verifier = 'verify-pass', worker = 'gated-commit', leader = 'idle') =>
   world({
-    agents: { worker, leader: 'idle', verifier },
+    agents: { worker, leader, verifier },
     env: {
       CAPTAIN_AUTO_VERIFY: '1',
       CAPTAIN_SCHEDULER: '1',
@@ -73,6 +73,22 @@ describe.skipIf(!realDaemonAvailable())('a task that stands still', { timeout: 1
       return now.every(Boolean);
     });
     expect(told).toEqual([]);
+  }, 60_000);
+
+  // Every command of a leader was refused, and the person was asked to approve a plan without a word in
+  // it (real Claude, 12/28).
+  test('a leader that wrote nothing: no plan to approve, but a card that it stopped', async () => {
+    const w = await start('verify-pass', 'gated-commit', 'answer');
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Shop'} --phase draft --brief ${'a shop'} --acceptance ${'it sells'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id} --role leader`;
+    await until('a card', async () => (await openAsks(w)).length > 0);
+    await sleep(4000);
+    const cards = await openAsks(w);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ kind: 'stuck', taskId: task.id, runId: run.id });
+    expect(cards[0]?.body).toMatch(/^Nothing is moving "Shop" \(\w+\): its agent stopped/);
   }, 60_000);
 
   test('its worker died: one card, which closes when it is started again', async () => {

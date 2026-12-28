@@ -19,6 +19,7 @@ use captain_protocol::CaptainError;
 
 use super::stalled::Why;
 use super::watchdog::is_ours;
+use crate::domains::plans::nothing_planned;
 use crate::domains::policies::typed_input::TYPED_MARK;
 use crate::domains::runs::service::STOPPED_BY_PERSON;
 use crate::domains::runs::service::early_exit::never_worked;
@@ -406,9 +407,9 @@ impl<'a> Look<'a> {
         self.leaf(n)
     }
 
-    /// A draft is the person's, unless its leader ended by itself while it wrote the plan. A review
-    /// the person closed since is an answer; one they sent back went to Captain, which may be
-    /// working on it.
+    /// A draft is the person's, unless its leader ended by itself while it wrote the plan, or stopped with
+    /// nothing written. A review the person closed since is an answer; one they sent back went to Captain,
+    /// which may be working on it.
     fn not_planned(&self, n: &TaskNode) -> Result<Next, CaptainError> {
         let t = &n.task;
         let theirs = Next::Wait(Wait::Person);
@@ -421,9 +422,16 @@ impl<'a> Look<'a> {
         if !self.tree_is_quiet(n) {
             return Ok(theirs);
         }
-        let Some(run) = last_planner(self.c, &t.id)?
-            .filter(|r| !r.state.is_live() && r.state != RunState::Killed)
-        else {
+        let last = last_planner(self.c, &t.id)?;
+        // Every command it tried was refused and it said so to nobody: the person got an empty plan to
+        // approve (real Claude, 12/28).
+        if let Some(run) = last.as_ref().filter(|r| r.state == RunState::Idle)
+            && !(self.out.background)(&run.id)
+            && nothing_planned(self.c, &t.id)?
+        {
+            return Ok(Next::stuck(Why::Quiet(run.id.clone())));
+        }
+        let Some(run) = last.filter(|r| !r.state.is_live() && r.state != RunState::Killed) else {
             return Ok(theirs);
         };
         let ended = run.ended_at.as_ref().unwrap_or(&run.created_at);

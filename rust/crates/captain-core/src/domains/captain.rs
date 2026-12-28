@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::domains::runs::{is_full_id, load_run, select_runs};
-use crate::error::validation;
+use crate::error::{OrInternal, validation};
 use crate::model::{CaptainMessage, CaptainMessageKind, Checkpoint, Origin, Run, RunRole};
 use crate::sql::{
     camel_row, insert_row, object, parse, query, resolve_id, scalar, select_one, to_columns, to_obj,
@@ -201,6 +201,21 @@ impl Core {
             items: rows,
             next_cursor,
         })
+    }
+
+    /// The tasks Captain made from the same message of the person's as `task_id`, itself among them.
+    pub fn made_together(&self, task_id: &str) -> Result<Vec<String>> {
+        query(
+            &self.conn,
+            "SELECT DISTINCT t.id FROM captain_messages m
+               JOIN tasks t ON m.body = 'task ' || t.id || ' created'
+              WHERE m.kind = 'event' AND m.turn_id IN (
+                SELECT turn_id FROM captain_messages
+                 WHERE kind = 'event' AND body = 'task ' || ?1 || ' created')
+              ORDER BY t.id",
+            &[&task_id],
+            |r| r.get(0).or_internal(),
+        )
     }
 
     /// The newest Captain run, live or not: the one to resume after a restart.

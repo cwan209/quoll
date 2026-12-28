@@ -10,7 +10,7 @@ use captain_core::domains::tasks::{
     AddDepParams, ApproveParams, HistoryParams, LogParams, UpdateParams,
 };
 use captain_core::{
-    AddCommentParams, CommentListParams, Task, TaskCreateParams, TaskIntent, TaskPhase,
+    AddCommentParams, CommentListParams, Task, TaskCreateParams, TaskIntent, TaskPhase, TaskVerify,
 };
 use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::{Deserialize, Serialize};
@@ -211,8 +211,12 @@ impl Tasks {
             self.guard_repo(call, None, repo).await?;
             self.worktrees.resolve_repo(Some(repo)).await?;
         }
-        if p.parent_id.is_none() && p.verify.is_none() && p.no_repo != Some(true) {
-            p.verify = self.verify_in(p.repo.as_deref()).await;
+        // `tests` is Quoll's own idea; that every task is checked is what the person set.
+        if p.parent_id.is_none()
+            && matches!(p.verify, None | Some(TaskVerify::Tests))
+            && p.no_repo != Some(true)
+        {
+            p.verify = self.verify_in(p.repo.as_deref()).await.or(p.verify);
         }
         // What Captain plans is a plan until the person approves it (Luke 12/16): that holds
         // under an approved task too (12/17). Captain asks for `approved` itself when it judges

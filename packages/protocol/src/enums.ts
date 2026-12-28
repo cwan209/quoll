@@ -77,6 +77,12 @@ export const TaskVerifySchema = z.enum([
   'own',
   /** This task and everything below it. */
   'all',
+  /**
+   * A small main task without subtasks passes on the tests it brought, once Quoll saw them pass
+   * (1.94.0). A verifier checks it all the same when it is large, brought no test, or touches what is
+   * dear to get wrong. On a subtask the same as `key`.
+   */
+  'tests',
 ]);
 export type TaskVerify = z.infer<typeof TaskVerifySchema>;
 
