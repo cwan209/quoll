@@ -1,7 +1,6 @@
 //! Which repository a tree works in, and git queries about repositories and branches.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use captain_core::Task;
 use captain_protocol::{CaptainError, ErrorCode};
@@ -21,9 +20,6 @@ use crate::domains::proc;
 
 /// `git` runs at once while listing: a workspace can hold hundreds of repositories.
 const GIT_CHECKS: usize = 8;
-
-/// A new task waits this long for origin at most, then starts from what is here.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What [`Worktrees::default_ref`] says when nothing tells which branch is the default.
 pub const NO_DEFAULT: &str = "HEAD";
@@ -433,8 +429,7 @@ impl Worktrees {
         if !has_no_origin(self, repo).await? {
             let name = self.default_branch(repo).await;
             let onto = self.remote_ref(repo, &name).await;
-            let spec = format!("+refs/heads/{name}:{onto}");
-            let got = self.fetch(repo, &spec, Some(FETCH_TIMEOUT)).await;
+            let got = self.look_at_origin(repo, &name, &onto).await;
             if got.code != 0 {
                 tracing::warn!(
                     repo = %repo.display(),
@@ -470,8 +465,8 @@ impl Worktrees {
             return Ok(());
         }
         let name = self.default_branch(repo).await;
-        let spec = format!("+refs/heads/{name}:{}", self.remote_ref(repo, &name).await);
-        let got = self.fetch(repo, &spec, Some(FETCH_TIMEOUT)).await;
+        let onto = self.remote_ref(repo, &name).await;
+        let got = self.look_at_origin(repo, &name, &onto).await;
         // Origin answered: it has no such branch, now or later.
         if got.code == 0 || got.stderr.contains("couldn't find remote ref") {
             return Ok(());
