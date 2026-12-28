@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use captain_adapters::no_tests::ran_no_tests;
+use captain_adapters::no_tests::{ran_no_tests, runs_tests};
 use captain_core::domains::verdicts::RecordVerdictParams;
 use captain_core::{Task, TaskIntent, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use super::super::shell::OUTPUT_TAIL;
 use super::super::uncommitted::of_the_worker;
 use super::{Flight, TaskPlace, Verify, VerifyOut, proven};
+use crate::domains::git::ship::recheck::LOOK_AFTER;
 use crate::domains::git::worktrees::OwnWork;
 
 /// What was handed over, with the person's own checks that passed on it.
@@ -87,15 +88,15 @@ impl Verify {
         self.saved.done(&task.id, 0);
         self.note(
             &task.id,
-            match proof {
-                _ if task.parent_id.is_none() => {
-                    "Finished on its tests, without a verifier: a small task that brought its own tests."
-                }
+            &match proof {
+                _ if task.parent_id.is_none() => format!(
+                    "Finished on its tests: a small task that brought its own. {LOOK_AFTER}"
+                ),
                 Proof::Subtasks => {
-                    "Finished without a verifier: its subtasks are done, and the main task is checked as a whole at the end."
+                    "Finished without a verifier: its subtasks are done, and the main task is checked as a whole at the end.".into()
                 }
                 Proof::OwnCommands | Proof::Tests(_) => {
-                    "Finished on its tests, without a verifier: the plan does not ask for one here, and the main task is checked as a whole at the end."
+                    "Finished on its tests, without a verifier: the plan does not ask for one here, and the main task is checked as a whole at the end.".into()
                 }
             },
         )?;
@@ -105,8 +106,12 @@ impl Verify {
         }))
     }
 
-    /// One that a verifier sent back is for a verifier to look at again.
+    /// One that a verifier sent back is for a verifier to look at again, and so is a main task that is
+    /// done: this is the check that comes after (`git/ship/recheck.rs`).
     fn needs_verifier(&self, task: &Task) -> Result<bool, CaptainError> {
+        if task.parent_id.is_none() && task.intent == TaskIntent::Done {
+            return Ok(true);
+        }
         self.store.query(|c| {
             let last = c.verdict_list(&task.id)?;
             let last = last.iter().find(|v| v.stage == VerdictStage::Verifier);
@@ -132,7 +137,10 @@ impl Verify {
         if self.worktrees.same_as(dir, &own.base).await {
             return Ok(None);
         }
-        if !work.commands.is_empty() {
+        // Nobody looks at a main task again: a linter that passed is no test of it (exploratory
+        // TQ152, 12/28).
+        let tested = task.parent_id.is_some() || work.commands.iter().any(|c| runs_tests(c));
+        if !work.commands.is_empty() && tested {
             return Ok(Some(Proof::OwnCommands));
         }
         let seen = self.proven.on(dir).await;

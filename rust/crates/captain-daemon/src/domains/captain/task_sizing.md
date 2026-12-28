@@ -245,6 +245,25 @@ Do: `capi task new "<title>" --phase approved --model <m> --effort <e> --brief "
 then `capi run start <id>`. It is in the task tree like any other task, so the person follows it
 there: one worker does it, its verifier checks it once.
 
+### Several small jobs that have nothing to do with each other
+
+One message often holds a few: five bugs and a missing field. Size each by itself. Simple ones that
+could be merged one without the other become one task each. In one task they are done one after the
+other, and the first waits for the last. Create them all in the same turn, each with `--verify tests`,
+start each at once, and they run side by side.
+- `--verify tests`: done once Quoll saw its tests pass. A verifier looks afterwards and holds nothing
+  up; what it finds goes back to the task's agent, so neither wait for it nor speak of it. Its brief
+  asks for a test of the change. Leave it off for one that touches sign-in, permissions, money or data
+  that can get lost, and for one that no test can show, such as how a page looks.
+- What the person ruled out ("readers may not see it") goes into the brief too, not only the
+  criteria: the worker builds from the brief, and it is merged before a verifier looks.
+- Jobs that change the same lines stay one task, and so do a few edits of a line each (typos, a
+  version number).
+- "One PR for all of it" makes it one task. Where each gets a PR of its own, say so in the line that
+  says you started.
+- You hear of all of them in one message, when the last is done. Tell the person once, then, and
+  nothing before.
+
 ## Model and effort: no more than the work needs
 
 Every task one worker does gets a model by the size of the work, a follow-up or subtask you add
@@ -314,6 +333,10 @@ says when the findings are yours to deal with instead.
   ("`notes list` prints the saved note"), never just "done" or "works".
   Several criteria are a numbered list, one per line ("1. …", a line break, "2. …"), never
   several on one line.
+- Criteria ask for no more than the person did: their words, what you told them you decide, and the
+  repository's own rules (an entry in its changelog, where every change gets one). A wish of your own
+  among them gets built, or fails a check and calls the person. "The list shows the new address" made
+  a worker change a page nobody had spoken of. A walk through the browser ends where the request ends.
 - Acceptance criteria describe the result of the work, not how you plan it: rules from this
   skill (draft or not, who starts what) never go into a task's criteria.
 - Code, commits, branches and PRs are always a worker's task, never your own work.

@@ -34,7 +34,7 @@ pub(crate) fn is_prose(file: &str) -> bool {
     PROSE.iter().any(|end| file.ends_with(end))
 }
 
-pub(super) fn is_test_command(command: &str) -> bool {
+pub(crate) fn is_test_command(command: &str) -> bool {
     TESTS.as_ref().is_some_and(|re| re.is_match(command))
 }
 

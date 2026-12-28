@@ -102,7 +102,9 @@ const VERDICT_BASH: &[&str] = &[
 ];
 
 /// A verifier wanted to stop its server with `pkill -f "next-server"`: that ends the person's own
-/// too (Mac mini, 12/25). Auto mode judged it right that time.
+/// too (Mac mini, 12/25). Auto mode judged it right that time, but let a worker's
+/// `pkill -INT -f "^node … server/main.js"` through, which matched processes that were not its own
+/// (12/28): no agent may, by process id they all can.
 const BY_NAME: &[&str] = &["Bash(pkill *)", "Bash(killall *)"];
 
 /// The tools a worker starts with. Claude Code's default set also carries cron, artifacts,
@@ -154,6 +156,7 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
     match role {
         RunRole::Leader => {
             let mut deny = owned(DANGEROUS_BASH);
+            deny.extend(owned(BY_NAME));
             deny.extend(git_writes());
             deny.extend(p.deny_rules.take().unwrap_or_default());
             p.allowed_tools = Some(owned(OPEN_BASH_ALLOW));
@@ -167,6 +170,7 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
             let mut allow = owned(OPEN_BASH_ALLOW);
             allow.extend(p.allow_rules.take().unwrap_or_default());
             let mut deny = owned(DANGEROUS_BASH);
+            deny.extend(owned(BY_NAME));
             deny.extend(owned(STAY_ON_TASK_BRANCH));
             deny.extend(p.deny_rules.take().unwrap_or_default());
             if role == RunRole::Worker && p.allowed_tools.is_none() {
@@ -181,7 +185,6 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
                 // The sandbox holds only Bash. In auto mode (`agent_setup`) the edit tools wrote
                 // outside the worktree without a card (Mac mini, 12/22); a verifier changes nothing.
                 deny.extend(owned(EDIT_TOOLS));
-                deny.extend(owned(BY_NAME));
             }
             p.allow_rules = Some(allow);
             p.deny_rules = Some(deny);
@@ -382,11 +385,21 @@ mod tests {
         assert_eq!(v.permission_mode, Some(PermissionMode::DontAsk));
         let deny = v.deny_rules.unwrap_or_default();
         assert!(EDIT_TOOLS.iter().all(|t| deny.iter().any(|d| d == t)));
-        assert!(BY_NAME.iter().all(|t| deny.iter().any(|d| d == t)));
         assert_eq!(
             with_role_rules(RunRole::Captain, None),
             RunPolicy::default()
         );
+    }
+
+    #[test]
+    fn no_agent_ends_processes_by_their_name() {
+        for role in [RunRole::Leader, RunRole::Worker, RunRole::Verifier] {
+            let deny = with_role_rules(role, None).deny_rules.unwrap_or_default();
+            assert!(
+                BY_NAME.iter().all(|t| deny.iter().any(|d| d == t)),
+                "{role:?}"
+            );
+        }
     }
 
     #[test]
@@ -441,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_without_limits_keeps_only_the_rules_about_landing() {
+    fn a_worker_without_limits_keeps_only_the_rules_about_landing_and_names() {
         assert!(LANDING_BASH.iter().all(|r| DANGEROUS_BASH.contains(r)));
         let mut p = with_role_rules(RunRole::Worker, None);
         p.deny_rules
@@ -452,6 +465,7 @@ mod tests {
         assert_eq!(p.allow_rules, Some(owned(&["Read", "Grep", "Glob"])));
         let mut want = owned(LANDING_BASH);
         want.extend(owned(STAY_ON_TASK_BRANCH));
+        want.extend(owned(BY_NAME));
         want.push("Bash(mine *)".into());
         let (mut got, mut want) = (p.deny_rules.unwrap_or_default(), want);
         got.sort();

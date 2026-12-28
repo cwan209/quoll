@@ -63,12 +63,14 @@ fn is_dear(path: &str) -> bool {
     DEAR.iter().any(|w| lower.contains(w))
 }
 
-/// `files`: what changed, with how many lines each.
-fn is_small(files: &[(String, u64)]) -> bool {
-    let (tests, rest): (Vec<_>, Vec<_>) = files.iter().partition(|(f, _)| is_test(f));
-    !tests.is_empty()
-        && rest.iter().map(|(_, n)| n).sum::<u64>() <= MOST_LINES
-        && !rest.iter().any(|(f, _)| is_dear(f))
+/// `files`: what changed, with the lines added and taken away. Tests that lost lines pass because of
+/// that, maybe: one deleted counted as one brought along (exploratory TQ151, 12/28).
+fn is_small(files: &[(String, u64, u64)]) -> bool {
+    let (tests, rest): (Vec<_>, Vec<_>) = files.iter().partition(|(f, ..)| is_test(f));
+    tests.iter().any(|(_, added, gone)| added > gone)
+        && tests.iter().all(|(_, added, gone)| added >= gone)
+        && rest.iter().map(|(_, a, g)| a + g).sum::<u64>() <= MOST_LINES
+        && !rest.iter().any(|(f, ..)| is_dear(f))
 }
 
 impl Verify {
@@ -88,10 +90,16 @@ impl Verify {
             .worktrees
             .numstat(Path::new(work.place.path()), &own.base)
             .await;
-        let files: Vec<(String, u64)> = parse_numstat(&changed.unwrap_or_default())
+        let files: Vec<(String, u64, u64)> = parse_numstat(&changed.unwrap_or_default())
             .into_iter()
             .map(|(f, (added, gone, binary))| {
-                (f, if binary { MOST_LINES + 1 } else { added + gone })
+                let of_tests = is_test(&f);
+                match binary {
+                    // A recorded picture tests nothing by itself.
+                    true if of_tests => (f, 0, 0),
+                    true => (f, MOST_LINES + 1, 0),
+                    false => (f, added, gone),
+                }
             })
             .collect();
         Ok(is_small(&files))
@@ -106,7 +114,7 @@ mod tests {
         is_small(
             &files
                 .iter()
-                .map(|(f, n)| ((*f).to_owned(), *n))
+                .map(|(f, n)| ((*f).to_owned(), *n, 0))
                 .collect::<Vec<_>>(),
         )
     }
@@ -124,6 +132,22 @@ mod tests {
         assert!(!small(&[]));
         assert!(!small(&[("a.py", 201), ("test_a.py", 1)]));
         assert!(!small(&[("a.py", 150), ("b.py", 60), ("test_a.py", 1)]));
+    }
+
+    #[test]
+    fn tests_that_were_taken_away_bring_none() {
+        let with = |tests: &[(&str, u64, u64)]| {
+            let all = [("a.py", 3, 1)].iter().chain(tests);
+            is_small(
+                &all.map(|(f, a, g)| ((*f).to_owned(), *a, *g))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(with(&[("test_a.py", 9, 2)]));
+        assert!(with(&[("test_a.py", 9, 0), ("test_b.py", 1, 1)]));
+        assert!(!with(&[("test_a.py", 0, 12)]), "deleted");
+        assert!(!with(&[("test_a.py", 1, 1)]), "another expectation only");
+        assert!(!with(&[("test_a.py", 9, 0), ("test_b.py", 0, 12)]));
     }
 
     #[test]

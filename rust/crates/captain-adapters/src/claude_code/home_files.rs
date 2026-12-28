@@ -103,6 +103,17 @@ pub fn not_its_own(home: &Path, own: &Path, named: &[&str]) -> Vec<String> {
             out.insert(worktrees.display().to_string());
         }
     }
+    // The sandbox goes by real paths, and the worktrees may be linked to a place outside the home.
+    if worktrees.is_symlink()
+        && let Ok(real) = worktrees.canonicalize()
+    {
+        let there: Vec<String> = out
+            .iter()
+            .filter_map(|p| p.strip_prefix(&worktrees.display().to_string()))
+            .map(|rest| format!("{}{rest}", real.display()))
+            .collect();
+        out.extend(there);
+    }
     for n in named {
         out.remove(&home.join(n).display().to_string());
     }
@@ -231,5 +242,27 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn linked_worktrees_are_closed_where_they_are() {
+        let d = std::env::temp_dir().join(format!("linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let [home, place] = ["home", "place"].map(|n| d.join(n));
+        std::fs::create_dir_all(&home).unwrap();
+        for t in ["t_a", "t_b"] {
+            std::fs::create_dir_all(place.join(t)).unwrap();
+        }
+        std::os::unix::fs::symlink(&place, home.join("worktrees")).unwrap();
+        let place = place.canonicalize().unwrap();
+        let list = not_its_own(&home, &home.join("worktrees/t_a"), &[]);
+        let closed = |n: &str| {
+            let p = place.join(n).display().to_string();
+            list.iter().any(|l| matches(l, &p))
+        };
+        assert!(closed("t_b") && closed("t_c") && !closed("t_a"));
+        let list = not_its_own(&home, &d.join("elsewhere"), &[]);
+        assert!(list.contains(&place.display().to_string()));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

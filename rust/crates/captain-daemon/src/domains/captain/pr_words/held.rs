@@ -23,7 +23,7 @@ static POINT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 /// "1、2 先别合" names two and begins with no point: #1 was merged with the rest.
-static LISTED: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"(\d)\s*、\s*(\d)"));
+pub(super) static LISTED: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"(\d)\s*、\s*(\d)"));
 
 /// "合不合？" asks whether; the 不 in it is no "not". Nor is the 别 of "#1 和 #2 分别改了什么？", which held
 /// both of them up (5 times of 5, real Claude, 12/27).
