@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use captain_protocol::network_env::network_env;
+use captain_protocol::tools_env::tools_env;
 use serde_json::{Value, json};
 
 use super::sandbox::personal_files;
@@ -13,27 +14,10 @@ use crate::types::{
     Precondition, SetupFile, SpawnSpec,
 };
 
-/// Variables copied from the daemon's environment. Everything else is dropped: a daemon started
+/// Variables copied from the daemon's environment, beside [`network_env`] and [`tools_env`]. Everything else is dropped: a daemon started
 /// from inside another Claude session carries `CLAUDE_CODE_*` variables that change the child's
 /// behaviour, and some (`DISABLE_TELEMETRY`, `DO_NOT_TRACK`…) switch off the inbox socket.
-pub const ENV_ALLOWLIST: &[&str] = &[
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "PATH",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "TMPDIR",
-    // Where Docker listens with Colima, Rancher or Podman: without them tests find no Docker.
-    "DOCKER_HOST",
-    "DOCKER_CONTEXT",
-    "DOCKER_CONFIG",
-    "TESTCONTAINERS_HOST_OVERRIDE",
-    "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
-    "TESTCONTAINERS_RYUK_DISABLED",
-];
+pub const ENV_ALLOWLIST: &[&str] = &["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR"];
 
 /// Copied for Claude itself only, not for the verify shell: where Claude keeps its config
 /// (`.claude.json`, so workspace trust, and `~/.claude`), and a sign-in that does not live there. A
@@ -67,6 +51,7 @@ pub(super) fn host_env(host: &BTreeMap<String, String>) -> BTreeMap<String, Stri
         }
     }
     env.extend(network_env(host));
+    env.extend(tools_env(host));
     env.insert(NO_CRON_ENV.into(), "1".into());
     env
 }

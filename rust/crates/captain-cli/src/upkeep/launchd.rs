@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use captain_protocol::network_env::NETWORK_ENV;
+use captain_protocol::tools_env::TOOLS_ENV;
 
 use super::Env;
 use super::checks::on_path;
@@ -220,7 +221,11 @@ const KEPT_PLIST_KEYS: [&str; 6] = [
 #[must_use]
 pub fn plist_extra_env(env: &Env, before: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    for key in PLIST_ENV_KEYS.into_iter().chain(NETWORK_ENV) {
+    for key in PLIST_ENV_KEYS
+        .into_iter()
+        .chain(NETWORK_ENV)
+        .chain(TOOLS_ENV)
+    {
         if let Some(v) = env.get(key).filter(|v| !v.is_empty())
             && !(key == "CAPTAIN_BUILD_HASH" && v == "dev")
         {
@@ -232,7 +237,7 @@ pub fn plist_extra_env(env: &Env, before: &str) -> BTreeMap<String, String> {
         .into_iter()
         .filter(|_| !NETWORK_ENV.iter().any(|k| out.contains_key(*k)))
         .collect::<Vec<_>>();
-    for key in KEPT_PLIST_KEYS.into_iter().chain(network) {
+    for key in KEPT_PLIST_KEYS.into_iter().chain(TOOLS_ENV).chain(network) {
         if !out.contains_key(key)
             && let Some(old) = plist_env_value(before, key)
         {
@@ -516,9 +521,15 @@ mod tests {
                 ("CAPTAIN_WORKSPACE".into(), "/ws".into()),
                 ("CAPTAIN_BUILD_HASH".into(), "old".into()),
                 ("CLAUDE_CONFIG_DIR".into(), "/u/.claude-work".into()),
+                ("JAVA_HOME".into(), "/jdk17".into()),
+                ("GOPRIVATE".into(), "git.example.com".into()),
             ]),
         });
-        let env = Env::from_pairs([("CAPTAIN_BUILD_HASH", "dev"), ("CAPTAIN_WEB_PORT", "4800")]);
+        let env = Env::from_pairs([
+            ("CAPTAIN_BUILD_HASH", "dev"),
+            ("CAPTAIN_WEB_PORT", "4800"),
+            ("JAVA_HOME", "/jdk21"),
+        ]);
         let out = plist_extra_env(&env, &before);
         assert_eq!(
             out,
@@ -526,6 +537,8 @@ mod tests {
                 ("CAPTAIN_WEB_PORT".into(), "4800".into()),
                 ("CAPTAIN_WORKSPACE".into(), "/ws".into()),
                 ("CLAUDE_CONFIG_DIR".into(), "/u/.claude-work".into()),
+                ("JAVA_HOME".into(), "/jdk21".into()),
+                ("GOPRIVATE".into(), "git.example.com".into()),
             ])
         );
     }
