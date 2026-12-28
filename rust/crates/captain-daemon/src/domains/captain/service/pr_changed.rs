@@ -51,6 +51,26 @@ pub(super) fn standing(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<
     left_to_us(&mine[at..])
 }
 
+/// The PR, which is "§" here, comes first in its clause, and then what is to be done before it goes in.
+static BUT_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?im)(?:^|[，,。；;！!.:：])\s*(?:(?:嗯|好|好的|行|ok|okay|yes|把|合并?|merge|那|pr|#\d+\s*(?:和|跟|与|、|and|,|，))[\s，,]*)*§",
+        r"[^。；;！!\n]*(?:不过|但|只是|就是|前|先\s*[^合并进放别不等\s]|\b(?:but|except|though|first|before|just)\b)",
+    ))
+    .ok()
+});
+
+/// Whether `text` wants something in the PR at `url` before it goes in. "参考 #73 的写法，再做一个库存页" and
+/// "#73 写得真好，库存页也来一个" name it too, and let the new page be pushed into #73 (exploratory TQ153,
+/// 12/28).
+fn wants_it_first(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let it = Regex::new(&format!(r"#{number}\b")).ok();
+    let marked = text.replace(url, "§");
+    let marked = it.map_or(marked.clone(), |r| r.replace_all(&marked, "§").into_owned());
+    BUT_FIRST.as_ref().is_some_and(|r| r.is_match(&marked))
+}
+
 /// The newest message before `until` that names the PR at `url` and asks nothing, as in [`standing`]. "#73 厨房
 /// 那页能进，不过先写短一点" has no word for a change that a pattern knows (2 of 2 cost a card, real Claude,
 /// 12/28); that Quoll made a task of it says so.
@@ -62,7 +82,11 @@ fn named(items: &[CaptainMessage], url: &str, until: &str) -> Option<(i64, Vec<S
             && !m.body.contains(['?', '？'])
             && names(&m.body, url, &known)
     };
-    left_to_us(&mine[mine.iter().rposition(is_it)?..])
+    let at = mine.iter().rposition(is_it)?;
+    if !wants_it_first(&mine[at].body, url) {
+        return None;
+    }
+    left_to_us(&mine[at..])
 }
 
 /// When the first of these messages was, and all of them; None when somebody else is to do it.
@@ -121,6 +145,42 @@ mod tests {
         assert_eq!(found(&["#73 能进，不过先写短一点", "我来改"]), None);
         assert_eq!(found(&["#73 写的是什么？"]), None);
         assert_eq!(found(&["#74 先写短一点"]), None);
+    }
+
+    #[test]
+    fn a_pr_named_beside_other_work_is_not_to_be_changed() {
+        let url = "https://github.com/acme/app/pull/73";
+        for t in [
+            "#73 能进，不过先写短一点",
+            "#73 厨房那页能进，不过先写短一点",
+            "#73 可以进，不过先精简精简",
+            "#73 可以合，但标题太长了",
+            "#73 合之前把门铃那句去掉",
+            "#73 先精简一下再进",
+            "#72 和 #73 都能进，不过先写短一点",
+            "合并 #73，不过先写短一点",
+            "嗯，#73 可以，就是太啰嗦",
+            "https://github.com/acme/app/pull/73 能进，不过先写短一点",
+            "#73 can go in, but make it shorter",
+            "#73: trim it first, then merge",
+        ] {
+            assert!(wants_it_first(t, url), "{t}");
+        }
+        for t in [
+            "参考 #73 的写法，再做一个库存页",
+            "照 #73 的样子给库存也做一个",
+            "#73 写得真好，库存页也来一个",
+            "#73 合了吧，然后做库存页",
+            "#73 我看过了，没问题。不过库存页的标题太长",
+            "等 #73 合了再改首页",
+            "基于 #73 做库存页",
+            "like #73, build a stock page",
+            "#73 looks great, now do the same for stock",
+            "after #73 is in, shorten the start page",
+            "#731 能进，不过先写短一点",
+        ] {
+            assert!(!wants_it_first(t, url), "{t}");
+        }
     }
 
     #[test]

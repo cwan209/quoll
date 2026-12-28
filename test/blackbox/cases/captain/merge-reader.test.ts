@@ -350,6 +350,18 @@ test('a change they wanted in their own PR is pushed there and merged as told', 
   const pr = { repo: 'acme/app', number: 41, title: 'Bus', headRef: 'bus' };
   w.github?.set([{ ...pr, headSha: old }]);
   await w.capJson`source poll gh-mine`;
+
+  // To look at #41 is no leave to push there.
+  await say(w, '参考 #41 的写法，再做一个库存页');
+  const other = await w.capJson<{
+    task: Task;
+  }>`task new Stock --phase approved --brief ${`A stock page like #41`} --acceptance ok`;
+  await w.capJson`run start ${other.task.id}`;
+  const stock = async () => (await w.capJson<{ task: Task }>`task get ${other.task.id}`).task;
+  await until('the stock page', async () => (await stock()).intent === 'verify');
+  const refused = await w.cap`task push-to-pr ${other.task.id} ${url(41)}`;
+  expect(refused.stderr).toContain('nothing the person said for this task names #41');
+
   const words = '#41 小巴那页可以进，不过太长了，先精简精简';
   await say(w, words);
   const { task } = await w.capJson<{

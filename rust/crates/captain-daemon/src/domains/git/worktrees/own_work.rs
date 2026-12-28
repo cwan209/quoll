@@ -23,6 +23,16 @@ pub struct OwnWork {
 /// Read as they are, by a person and by a check.
 const TEXTS: [&str; 5] = ["md", "markdown", "txt", "rst", "adoc"];
 
+/// These end in `.txt` and change what runs: "升级 Django，页面照常打开" changed only `requirements.txt`, and
+/// passed with no look at a page (exploratory TQ154, 12/28).
+const SETTINGS: [&str; 5] = ["require", "constraint", "cmakelists", "packages", "runtime"];
+
+fn is_text(file: &str) -> bool {
+    let file = file.to_lowercase();
+    let end = file.rsplit_once('.').map_or("", |(_, e)| e);
+    TEXTS.contains(&end) && !(end == "txt" && SETTINGS.iter().any(|w| file.contains(w)))
+}
+
 impl Worktrees {
     /// What `dir` changed since `base`, when nothing but text files did.
     pub async fn only_texts(&self, dir: &Path, base: &str) -> Vec<String> {
@@ -36,8 +46,7 @@ impl Worktrees {
         let files: Vec<String> = (files.filter(|f| !f.is_empty() && !super::is_build_junk(f)))
             .map(str::to_owned)
             .collect();
-        let is_text = |f: &String| f.rsplit_once('.').is_some_and(|(_, e)| TEXTS.contains(&e));
-        if files.iter().all(is_text) {
+        if files.iter().all(|f| is_text(f)) {
             files
         } else {
             Vec::new()
