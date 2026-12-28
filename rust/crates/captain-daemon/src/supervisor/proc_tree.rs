@@ -10,6 +10,8 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 
+use super::shared_servers;
+
 /// A process and its start time; the start time guards against pid reuse.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcRef {
@@ -304,7 +306,7 @@ pub async fn end_left(left: &ProcRef) -> bool {
 
 /// Kill recorded processes that are still the same processes (pid and start time match):
 /// SIGTERM, wait up to `grace` for them to go, then SIGKILL whatever is left. Returns the pids that
-/// were still alive.
+/// were still alive. Servers that other builds on the machine use as well are left alone.
 pub async fn kill_recorded<F>(refs: &[ProcRef], grace: Duration, list: F) -> Vec<i32>
 where
     F: Fn() -> std::io::Result<Vec<ProcRow>> + Send + Sync + Clone + 'static,
@@ -324,7 +326,18 @@ where
                 .collect::<Vec<_>>()
         }
     };
-    let first = alive(list.clone()).await;
+    let mut first = alive(list.clone()).await;
+    if first.is_empty() {
+        return first;
+    }
+    let (pids, rows) = (first.clone(), list.clone());
+    let shared = tokio::task::spawn_blocking(move || {
+        let rows = rows().unwrap_or_default();
+        shared_servers::among(&rows, &pids, shared_servers::command_lines)
+    })
+    .await
+    .unwrap_or_default();
+    first.retain(|p| !shared.contains(p));
     if first.is_empty() {
         return first;
     }
@@ -335,9 +348,10 @@ where
     // sleep held every restart with live agents for the whole grace.
     let deadline = tokio::time::Instant::now() + grace;
     let mut left = first.clone();
+    let still = |now: Vec<i32>| now.into_iter().filter(|p| first.contains(p)).collect();
     while !left.is_empty() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(KILL_POLL.min(grace)).await;
-        left = alive(list.clone()).await;
+        left = still(alive(list.clone()).await);
     }
     for pid in left {
         signal(pid, Signal::SIGKILL);

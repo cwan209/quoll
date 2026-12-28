@@ -20,6 +20,10 @@ const LOOKS: usize = 3;
 /// The run and the home a process was started in.
 type Mark = (String, PathBuf);
 
+/// What a command of the daemon's own is started with, in place of a run's id: a value of its own
+/// each time.
+pub const COMMAND_MARK: &str = "CAPTAIN_COMMAND_ID";
+
 /// What [`end`] found still alive.
 #[derive(Debug, Default)]
 pub struct Ended {
@@ -77,19 +81,42 @@ pub async fn end(run_id: &str, home: &Path, known: &[ProcRef], grace: Duration) 
     if !known.is_empty() {
         ended.add(known, grace).await;
     }
+    let mark = (run_id.to_owned(), home.to_owned());
+    end_marked(&mut ended, mark, grace, marks_of).await;
+    ended
+}
+
+/// Ends what the command started with [`COMMAND_MARK`] `id` left, wherever it went: Nx puts a daemon
+/// for each folder into a session of its own, which stays for hours, and a server that detaches keeps
+/// the port, where the next check meets this code.
+pub async fn end_of_command(id: &str, grace: Duration) {
+    let mark = (id.to_owned(), PathBuf::new());
+    end_marked(&mut Ended::default(), mark, grace, |pids| {
+        environments(pids, |var| Some((var(COMMAND_MARK)?, PathBuf::new())))
+    })
+    .await;
+}
+
+async fn end_marked(
+    ended: &mut Ended,
+    mark: Mark,
+    grace: Duration,
+    marks: fn(&[i32]) -> HashMap<i32, Mark>,
+) {
+    let id = mark.0.clone();
     for _ in 0..LOOKS {
-        let mark = (run_id.to_owned(), home.to_owned());
+        let mark = mark.clone();
         let left = tokio::task::spawn_blocking(move || {
             let me = i32::try_from(std::process::id()).unwrap_or(0);
             // Listed before the environments are read: a pid used again in between has another
             // start time than the one `kill_recorded` checks right before each signal.
-            list_processes().map(|rows| marked(&rows, me, &mark, marks_of))
+            list_processes().map(|rows| marked(&rows, me, &mark, marks))
         })
         .await;
         let left = match left {
             Ok(Ok(left)) => left,
             Ok(Err(e)) => {
-                tracing::warn!(run_id, error = %e, "could not look for what the run left running");
+                tracing::warn!(id, error = %e, "could not look for what was left running");
                 break;
             }
             Err(_) => break,
@@ -98,9 +125,12 @@ pub async fn end(run_id: &str, home: &Path, known: &[ProcRef], grace: Duration) 
             break;
         }
         let pids = ended.add(&left, grace).await;
-        tracing::info!(run_id, ?pids, "ended what the run left running");
+        if pids.is_empty() {
+            // Only what is not this run's alone.
+            break;
+        }
+        tracing::info!(id, ?pids, "ended what was left running");
     }
-    ended
 }
 
 /// Whether `pids` were all started by run `run_id` of `home`, by the same proof; none are not.
@@ -156,7 +186,7 @@ fn marked(
 }
 
 /// `me` and its ancestors.
-fn above(rows: &[ProcRow], me: i32) -> HashSet<i32> {
+pub(super) fn above(rows: &[ProcRow], me: i32) -> HashSet<i32> {
     let parent: HashMap<i32, i32> = rows.iter().map(|r| (r.pid, r.ppid)).collect();
     let mut out = HashSet::from([me]);
     let mut up = me;
@@ -192,6 +222,17 @@ fn family(rows: &[ProcRow], me: i32) -> HashSet<i32> {
 /// in its arguments has no mark. Another user's processes, and on macOS Apple's own programs,
 /// do not show theirs.
 fn marks_of(pids: &[i32]) -> HashMap<i32, Mark> {
+    environments(pids, |var| {
+        let home = PathBuf::from(var("CAPTAIN_HOME")?);
+        Some((var("CAPTAIN_RUN_ID")?, home))
+    })
+}
+
+/// The mark that `of` finds with a look into each environment.
+fn environments(
+    pids: &[i32],
+    of: impl Fn(&dyn Fn(&str) -> Option<String>) -> Option<Mark>,
+) -> HashMap<i32, Mark> {
     let pids: Vec<Pid> = pids
         .iter()
         .filter_map(|p| u32::try_from(*p).ok())
@@ -211,12 +252,9 @@ fn marks_of(pids: &[i32]) -> HashMap<i32, Mark> {
                 p.environ()
                     .iter()
                     .find_map(|v| v.to_str()?.strip_prefix(name)?.strip_prefix('='))
+                    .map(str::to_owned)
             };
-            let mark = (
-                var("CAPTAIN_RUN_ID")?.to_owned(),
-                PathBuf::from(var("CAPTAIN_HOME")?),
-            );
-            Some((i32::try_from(pid.as_u32()).ok()?, mark))
+            Some((i32::try_from(pid.as_u32()).ok()?, of(&var)?))
         })
         .collect()
 }
@@ -398,6 +436,32 @@ mod tests {
         for pid in [other_run, other_home, named_only] {
             assert!(!alive(pid));
         }
+    }
+
+    /// Gradle's daemon, by its program and argument: the next build of another task uses it.
+    #[tokio::test]
+    async fn a_server_that_others_use_stays() {
+        let d = tempfile::tempdir().unwrap();
+        let java = d.path().join("java");
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &java).unwrap();
+        let program = format!(
+            "LEFT_BEHIND_WAITS=1 '{}' left_behind::tests::waits org.gradle.launcher.daemon.bootstrap.GradleDaemon",
+            java.display()
+        );
+        let (run, home) = (format!("r_{}", uuid_like()), "/nowhere/home");
+        let gradle = detached(&program, &run, home);
+        let mine = detached(&waiter(), &run, home);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let ended = end(&run, Path::new(home), &[], GRACE).await;
+
+        let stayed = alive(gradle);
+        nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(gradle),
+            nix::sys::signal::SIGKILL,
+        )
+        .unwrap();
+        assert_eq!((ended.pids, stayed), (vec![mine], true));
     }
 
     /// macOS does not show the environment of Apple's own programs, not even to the same user: this

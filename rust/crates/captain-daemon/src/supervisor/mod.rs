@@ -11,6 +11,7 @@ mod launch;
 pub mod left_behind;
 pub mod output;
 pub mod proc_tree;
+mod shared_servers;
 pub mod trust;
 pub mod typed_lines;
 
