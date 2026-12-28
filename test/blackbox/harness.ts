@@ -64,6 +64,8 @@ export interface CapResult {
 }
 
 export interface WorldOptions {
+  /** Quoll's home is `~/.captain` of a Mac (there is a `~/Library`), not a folder of a plain name. */
+  hiddenHome?: boolean;
   /**
    * `real`: spawn captaind (default once it exists). `stub`: the in-process protocol stub, for CLI
    * contract tests that must run before the daemon does.
@@ -150,7 +152,8 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
   // macOS's tmpdir() (/var/folders/…) is long enough to push a run's inbox socket over the 104-byte
   // Unix socket path limit; /tmp is short on both platforms.
   const root = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'capw-'));
-  const home = join(root, 'h');
+  const home = join(root, opts.hiddenHome === true ? '.captain' : 'h');
+  if (opts.hiddenHome === true) mkdirSync(join(root, 'Library'));
   const bin = join(root, 'bin');
   const logs = join(root, 'agent-logs');
   mkdirSync(home, { mode: 0o700 });
