@@ -11,6 +11,7 @@ use captain_protocol::CaptainError;
 use super::super::shell::{CommandResult, Jail, shell_command};
 use super::checks::Live;
 use super::ports::port_holder;
+use super::shell_only::only_in_the_shell;
 use super::{Flight, Verify};
 use crate::domains::git::land::quoted;
 use crate::domains::git::worktrees::{TaskPlace, install_env};
@@ -146,6 +147,7 @@ impl Verify {
                 Some(held) => Some(held),
                 None => self.worktrees.missing_setting(path, repo, &f.output).await,
             };
+            let why = why.or_else(|| only_in_the_shell(&f.output, self.rt.config.vars()));
             hint = why.map(|w| format!("\n\n{w}")).unwrap_or_default();
         }
         let verdict = self.record(&RecordVerdictParams {
