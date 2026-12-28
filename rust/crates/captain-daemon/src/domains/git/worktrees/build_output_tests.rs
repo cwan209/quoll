@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::super::tests::{Fx, fx};
 use super::*;
-use crate::testkit::{commit_file, create, live_run, set_intent};
+use crate::testkit::{commit_file, create, live_run, set_intent, sh_git};
 
 /// A task whose worktree has what a build leaves, and other ignored files.
 async fn built(f: &Fx, title: &str) -> (String, PathBuf) {
@@ -195,4 +195,36 @@ async fn an_installed_python_environment_is_no_build_output() {
     assert!(person.path().join("BUILD_ID").exists());
     assert!(dir.join(".direnv/python-3.14/pyvenv.cfg").exists());
     assert!(dir.join("api/.venv/pyvenv.cfg").exists());
+}
+
+#[tokio::test]
+async fn a_removed_worktree_is_gone_at_once_and_deleted_afterwards() {
+    let f = fx();
+    let repo = f.wt.workspace().to_path_buf();
+    let known = || sh_git(&repo, &["worktree", "list"]).lines().count();
+    let (_, first) = built(&f, "first").await;
+    let (_, locked) = built(&f, "locked").await;
+    let (_, last) = built(&f, "last").await;
+    let before = known();
+
+    f.wt.remove(&first, true).await.unwrap();
+    assert!(!first.exists());
+    assert_eq!(known(), before - 1);
+    for _ in 0..200 {
+        if !f.wt.going().exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!f.wt.going().exists());
+
+    sh_git(&repo, &["worktree", "lock", locked.to_str().unwrap()]);
+    f.wt.remove(&locked, true).await.unwrap_err();
+    assert!(locked.join("notes.md").exists());
+
+    // Nowhere to move it to.
+    std::fs::write(f.wt.going(), "").unwrap();
+    f.wt.remove(&last, true).await.unwrap();
+    assert!(!last.exists());
+    assert_eq!(known(), before - 2);
 }
