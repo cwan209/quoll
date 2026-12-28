@@ -105,6 +105,7 @@ fn pasted_address_completes_the_sign_in() {
     let mut p = Page::default();
     let c = checked(p.act(&Act::Complete("  http://127.0.0.1:7/cb?code=1  ".into())));
     assert_eq!(c.params["url"], "http://127.0.0.1:7/cb?code=1");
+    assert_eq!(p.notice, Some(("正在连接…".into(), false)));
     let r = json!({"connector": item("jira", "connected", &[])});
     assert_eq!(
         p.answer(Act::Complete(String::new()), Ok(r), Instant::now()),

@@ -170,6 +170,8 @@ impl ConnectorsPage {
     /// Runs an action: its call, then the answer, then a fresh list.
     pub fn act(&mut self, act: Act, cx: &mut Context<Self>) {
         let call: Call = self.page.act(&act);
+        // What it says until the answer is there.
+        cx.notify();
         let opts = CallOptions {
             confirmed: call.confirmed,
             ..CallOptions::default()

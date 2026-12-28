@@ -79,6 +79,8 @@ impl<'a> Rollup<'a> {
         match Status::kept(d, n) {
             own @ (Status::Option | Status::Cancelled | Status::Archived) => own,
             _ if self.needs_you.contains(n.id.as_str()) => Status::NeedsYou,
+            // Its own folder is got ready beside the work on its subtasks: that work is the news.
+            Status::Preparing if self.begun.contains(n.id.as_str()) => Status::Running,
             Status::Todo if awaits_word(d, n) => Status::Idle,
             // The daemon keeps a parent "todo" between two subtasks; to the person it is under way,
             // unless what is left waits for someone: its mark turned with nobody at work (12/24).
