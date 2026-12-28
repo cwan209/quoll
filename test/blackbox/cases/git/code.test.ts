@@ -78,7 +78,7 @@ describe.skipIf(!realDaemonAvailable())('code.* (#106)', { timeout: 120_000 }, (
     expect(bin).toMatchObject({ binary: true, content: null });
 
     // Out of the worktree: `..`, an absolute path, a link to /etc, a file not in the diff.
-    expect(await failsWith(w.capJson`code read ../../h/user.key --task ${task.id}`)).toBe(
+    expect(await failsWith(w.capJson`code read ../../user.key --task ${task.id}`)).toBe(
       'validation',
     );
     expect(await failsWith(w.capJson`code read /etc/hosts --task ${task.id}`)).toBe('validation');

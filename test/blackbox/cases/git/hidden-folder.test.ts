@@ -12,7 +12,6 @@ afterEach(closeAllWorlds);
 describe.skipIf(!realDaemonAvailable())('a worktree', { timeout: 120_000 }, () => {
   test('is in no hidden folder, and a tree works there from start to end', async () => {
     const w = await world({
-      hiddenHome: true,
       agents: { worker: 'hand-over-text', verifier: 'verify-pass', leader: 'idle' },
       env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
     });
@@ -42,7 +41,6 @@ describe.skipIf(!realDaemonAvailable())('a worktree', { timeout: 120_000 }, () =
 
   test('that was in one goes on in its new place', async () => {
     const w = await world({
-      hiddenHome: true,
       agents: { worker: 'hand-over-text', verifier: 'verify-pass', leader: 'idle' },
       env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
     });
