@@ -38,6 +38,9 @@ pub enum Tone {
     DiffDelete,
     /// Partly passed, over budget, worth a look but not waiting on the person. Amber.
     Caution,
+    /// The marker behind words that have a comment, or behind a note: a clear yellow, only as a
+    /// tint and never for words. `Caution` is dark in the light theme and made a muddy one.
+    Mark,
     /// Categories in a chart or timeline (LLM / tool / sub-agent / waiting / Captain / idle):
     /// six hues, none red or green, `Series(n % 6)`.
     Series(u8),
@@ -90,6 +93,7 @@ mod paint {
                 Self::Focus => t.ring,
                 Self::DiffAdd => t.success.opacity(0.18),
                 Self::DiffDelete => t.danger.opacity(0.18),
+                Self::Mark => t.warning,
                 Self::Caution if t.is_dark() => t.warning,
                 Self::Caution => rgb(0x0076_5c00).into(),
                 Self::Series(n) => match n % 6 {

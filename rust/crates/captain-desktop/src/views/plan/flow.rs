@@ -112,7 +112,7 @@ impl PlanPage {
         if !self.highlights_stale {
             return;
         }
-        let tint = Tone::Caution.hsla(cx);
+        let tint = Tone::Mark.hsla(cx);
         let mine = self.words_to_mark(cx);
         // Marks may not overlap.
         let free = |r: &Range<usize>| {
