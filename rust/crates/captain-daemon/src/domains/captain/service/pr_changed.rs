@@ -54,7 +54,8 @@ pub(super) fn standing(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<
 /// The PR, which is "§" here, comes first in its clause, and then what is to be done before it goes in.
 static BUT_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?im)(?:^|[，,。；;！!.:：])\s*(?:(?:嗯|好|好的|行|ok|okay|yes|把|合并?|merge|那|pr|#\d+\s*(?:和|跟|与|、|and|,|，))[\s，,]*)*§",
+        // "2 #14 能合，不过 …" is a line of a list.
+        r"(?im)(?:^(?:\s*[(（]?\d{1,2}\s*[.、)）]?\s+)?|[，,。；;！!.:：])\s*(?:(?:嗯|好|好的|行|ok|okay|yes|把|合并?|merge|那|pr|#\d+\s*(?:和|跟|与|、|and|,|，))[\s，,]*)*§",
         r"[^。；;！!\n]*(?:不过|但|只是|就是|前|先\s*[^合并进放别不等\s]|\b(?:but|except|though|first|before|just)\b)",
     ))
     .ok()
@@ -160,6 +161,8 @@ mod tests {
             "#72 和 #73 都能进，不过先写短一点",
             "合并 #73，不过先写短一点",
             "嗯，#73 可以，就是太啰嗦",
+            "几个小的：\n1 #72 可以进，但 full 大写\n2 #73 能合，不过那句太啰嗦，就写 No orders.",
+            "2. #73 能合，不过那句太啰嗦",
             "https://github.com/acme/app/pull/73 能进，不过先写短一点",
             "#73 can go in, but make it shorter",
             "#73: trim it first, then merge",
@@ -176,6 +179,8 @@ mod tests {
             "基于 #73 做库存页",
             "like #73, build a stock page",
             "#73 looks great, now do the same for stock",
+            "1 参考 #73，不过库存页写短一点",
+            "1 #73 合了\n2 库存页太啰嗦，先写短一点",
             "after #73 is in, shorten the start page",
             "#731 能进，不过先写短一点",
         ] {
