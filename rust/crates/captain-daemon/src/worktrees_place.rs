@@ -23,8 +23,9 @@ fn place_for(home: &Path, user_home: &Path) -> Option<PathBuf> {
     ok.then(|| user_home.join(PLACE).join(name).join("worktrees"))
 }
 
-/// Links an empty or missing `worktrees` folder to its place. One with worktrees in it stays: their
-/// agents' conversations are filed under the real path.
+/// Links the `worktrees` folder to its place and takes the worktrees there along. No agent runs yet,
+/// every path Quoll and git keep of them leads through the link, and Claude finds a conversation
+/// from any folder.
 pub fn settle(home: &Path, worktrees: &Path, user_home: &Path) -> io::Result<()> {
     let Some(place) = place_for(home, user_home) else {
         return Ok(());
@@ -37,14 +38,14 @@ pub fn settle(home: &Path, worktrees: &Path, user_home: &Path) -> io::Result<()>
         // The person may have cleaned up in there. A link of their own is left alone.
         return if to == place { make() } else { Ok(()) };
     }
-    match std::fs::remove_dir(worktrees) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => return Ok(()),
-        Err(e) => return Err(e),
-    }
     make()?;
-    symlink(&place, worktrees)
+    if worktrees.is_dir() {
+        // Replaces an empty folder only, and moves nothing to another disk.
+        std::fs::rename(worktrees, &place)?;
+    }
+    symlink(&place, worktrees).inspect_err(|_| {
+        let _ = std::fs::rename(&place, worktrees);
+    })
 }
 
 #[cfg(test)]
@@ -79,16 +80,30 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_folder_becomes_the_link_and_a_used_one_stays() {
+    fn worktrees_that_are_there_come_along() {
         let d = user_home(true);
         let home = d.path().join(".captain");
         let wt = home.join("worktrees");
         std::fs::create_dir_all(wt.join("t_1")).unwrap();
         settle(&home, &wt, d.path()).unwrap();
-        assert!(!wt.is_symlink() && wt.join("t_1").is_dir());
-        std::fs::remove_dir(wt.join("t_1")).unwrap();
-        settle(&home, &wt, d.path()).unwrap();
-        assert!(wt.is_symlink());
+        assert!(wt.is_symlink() && wt.join("t_1").is_dir());
+        assert!(
+            d.path()
+                .join("Library/Quoll/captain/worktrees/t_1")
+                .is_dir()
+        );
+    }
+
+    #[test]
+    fn nothing_is_lost_when_the_place_is_taken() {
+        let d = user_home(true);
+        let home = d.path().join(".captain");
+        let wt = home.join("worktrees");
+        let place = d.path().join("Library/Quoll/captain/worktrees");
+        std::fs::create_dir_all(wt.join("t_1")).unwrap();
+        std::fs::create_dir_all(place.join("t_2")).unwrap();
+        assert!(settle(&home, &wt, d.path()).is_err());
+        assert!(!wt.is_symlink() && wt.join("t_1").is_dir() && place.join("t_2").is_dir());
     }
 
     #[test]

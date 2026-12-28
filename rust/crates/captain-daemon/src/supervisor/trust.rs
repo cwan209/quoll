@@ -87,7 +87,8 @@ pub fn claude_trust(dir: &str, home: &Path) -> TrustState {
     let Some(projects) = projects_of(&config) else {
         return TrustState::Unknown;
     };
-    if candidates(dir).iter().any(|p| is_accepted(projects.get(p))) {
+    // Only the path Claude goes by: a worktree that was moved has an entry at its old one.
+    if (candidates(dir).last()).is_some_and(|p| is_accepted(projects.get(p))) {
         TrustState::Trusted
     } else {
         TrustState::Untrusted
@@ -153,11 +154,11 @@ pub fn grant_claude_trust(dirs: &[String], opts: &GrantOptions) -> GrantResult {
         written.clear();
         let mut next: Option<Map<String, Value>> = None;
         for keys in &wanted {
-            if keys.iter().any(|k| is_accepted(projects.get(k))) {
-                continue;
-            }
             // Claude keys projects by the resolved working directory.
             let Some(key) = keys.last() else { continue };
+            if is_accepted(projects.get(key)) {
+                continue;
+            }
             let n = next.get_or_insert_with(|| projects.clone());
             let mut entry = projects
                 .get(key)
