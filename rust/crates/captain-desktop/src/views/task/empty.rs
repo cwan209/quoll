@@ -12,6 +12,7 @@ use gpui_kit::{AnyElement, App, Hsla, SharedString, TestSupportExt as _, div};
 use serde_json::json;
 
 use super::menu::calls::Call;
+use super::menu::is_live;
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::model::{Data, Node, ago};
@@ -73,19 +74,64 @@ pub fn kind(data: &Data, node: Option<&Node>, queued: bool, asked: Option<Instan
     };
     if queued {
         Empty::Queued
+    } else if let Some(line) = node.and_then(over) {
+        Empty::ByItself(line)
     } else if root.phase != "draft" && node.is_some_and(|n| added(data, n)) {
         Empty::Draft(Draft::Added)
     } else if root.phase == "draft" || node.is_some_and(|n| n.phase == "draft") {
         Empty::Draft(draft(data, root, asked))
     } else {
-        node.and_then(|n| versions(data, n).or_else(|| by_itself(data, n)))
-            .map_or(Empty::Idle, Empty::ByItself)
+        node.and_then(|n| {
+            versions(data, n)
+                .or_else(|| paused(n))
+                .or_else(|| by_itself(data, n))
+        })
+        .map_or(Empty::Idle, Empty::ByItself)
     }
+}
+
+/// A task that is over, with no agent to show. "Right-click → Start run" named an entry its menu
+/// does not have, and a cancelled draft offered to ask for a plan (exploratory, 12/28).
+fn over(n: &Node) -> Option<String> {
+    let line = match n.intent.as_str() {
+        "done" => t!(
+            "已完成。要接着做：右键任务 → 重新打开",
+            "Done. To go on with it, right-click the task → Reopen"
+        ),
+        "cancelled" => t!(
+            "已取消。还要做：右键任务 → 重新打开",
+            "Cancelled. To do it after all, right-click the task → Reopen"
+        ),
+        _ => return None,
+    };
+    Some(line.to_owned())
+}
+
+/// Paused before it had an agent: its menu has Resume instead of Start.
+fn paused(n: &Node) -> Option<String> {
+    (n.intent == "blocked").then(|| {
+        t!(
+            "暂停了，没有 agent 会开始做。右键任务 → 继续",
+            "Paused: no agent starts on it. Right-click the task → Resume"
+        )
+        .to_owned()
+    })
 }
 
 /// Its eval waits for a pick: "start a run" stood right under the card that says nothing goes on
 /// before that (exploratory, 12/25).
 fn versions(data: &Data, n: &Node) -> Option<String> {
+    let at_work = data
+        .runs
+        .values()
+        .any(|r| r.variant.is_some() && r.task_id.as_deref() == Some(n.id.as_str()) && is_live(r));
+    if at_work {
+        let line = t!(
+            "正在评测，几个版本各有自己的 agent：看「结果」页的「评测」。",
+            "An eval is running and each version has its own agent: see Eval on the Result page."
+        );
+        return Some(line.to_owned());
+    }
     data.waits_for_pick(&n.id).then(|| {
         t!(
             "选了版本之后，它的 agent 会在这里接着做。",
@@ -427,6 +473,7 @@ mod tests {
     use crate::store::model::{Ask, Run};
     use crate::store::picks;
     use crate::views::task::fixtures::{dep, node, tree, with_run};
+    use crate::views::task::menu::entries;
     use serde_json::json;
 
     #[test]
@@ -534,6 +581,28 @@ mod tests {
     }
 
     #[test]
+    fn a_task_whose_menu_has_no_start_does_not_name_it() {
+        let mut d = draft_root();
+        for (phase, intent, entry) in [
+            ("approved", "done", "重新打开"),
+            ("approved", "cancelled", "重新打开"),
+            ("approved", "blocked", "继续"),
+            ("draft", "cancelled", "重新打开"),
+        ] {
+            (d.nodes[0].phase, d.nodes[0].intent) = (phase.into(), intent.into());
+            let labels: Vec<_> = entries(&d, &d.nodes[0])
+                .iter()
+                .map(|e| e.item.label())
+                .collect();
+            assert!(labels.contains(&entry), "{phase} {intent}: {labels:?}");
+            let Empty::ByItself(line) = kind(&d, d.node("t_1"), false, None) else {
+                panic!("{phase} {intent}");
+            };
+            assert!(line.contains(&format!("右键任务 → {entry}")), "{line}");
+        }
+    }
+
+    #[test]
     fn a_task_that_starts_by_itself_does_not_ask_to_be_started() {
         let mut d = tree();
         let says = |d: &Data, id: &str| match kind(d, d.node(id), false, None) {
@@ -564,5 +633,11 @@ mod tests {
             ..picks::Row::default()
         })];
         assert_eq!(says(&d, "t_9"), "选了版本之后，它的 agent 会在这里接着做。");
+        with_run(&mut d, "t_9", "r_9", "opus");
+        for r in d.runs.values_mut().filter(|r| r.id == "r_9") {
+            (r.variant, r.ended_at) = (Some(1), None);
+            r.state = "running".into();
+        }
+        assert!(says(&d, "t_9").starts_with("正在评测"));
     }
 }
