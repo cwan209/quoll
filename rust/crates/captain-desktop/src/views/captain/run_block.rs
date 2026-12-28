@@ -1,23 +1,25 @@
 //! Shell code blocks in Captain's messages get a ▶ that runs them, as in Claude Code (Luke 12/21:
-//! "有一个命令，我可以点一个 play，它就可以在里面跑"). The command runs in a terminal pane under the
-//! conversation, in Captain's workspace, in the block's language: the click is their decision,
-//! so there is no confirm. The pane shows it running, then how it ended and its exit code.
+//! "有一个命令，我可以点一个 play，它就可以在里面跑"). The command runs in a terminal pane at its
+//! block, in Captain's workspace, in the block's language: the click is their decision, so there is
+//! no confirm. Once it has ended the block shows how, and the end of its output (`ran.rs`).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use captain_protocol::ran::Ran;
 use gpui_kit::base::MarkdownExtensions;
 use gpui_kit::base::text::{MarkdownNode, markdown_ast::Node};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Entity, EntityId, SharedString, Subscription,
-    TestSupportExt as _, Window, canvas, div,
+    AnyElement, App, ClickEvent, ClipboardItem, Entity, EntityId, MouseButton, SharedString,
+    TestSupportExt as _, Window, canvas, div, rems,
 };
 
+use super::ran::{self, Runs, Told};
 use super::still::{Key, Still};
 use crate::app::strip;
-use crate::term::pane::{Connect, TermPane};
-use crate::term::source::Source;
+use crate::term::pane::TermPane;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -28,8 +30,20 @@ const NAME: &str = "captain-run-block";
 /// Fence languages that are commands for a shell. Others keep gpui-kit's own code block.
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "shell", "console"];
 
-/// What the ▶ of one block does: the owner runs the command (see [`Run::start`]).
-pub type OnRun = Arc<dyn Fn(Command, &mut Window, &mut App) + Send + Sync>;
+/// What the ▶ of one block does: the owner runs the command.
+pub type OnRun = Arc<dyn Fn(ran::Key, Command, &mut Window, &mut App) + Send + Sync>;
+
+/// The message a block stands in, and what its ▶ needs.
+#[derive(Clone)]
+#[allow(missing_debug_implementations)] // holds a closure
+pub struct Place {
+    pub message: EntityId,
+    pub turn: String,
+    pub on_run: OnRun,
+    pub still: Still,
+    /// The commands run before the app was started, from the history.
+    pub past: Arc<HashMap<ran::Key, Ran>>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Block {
@@ -64,14 +78,9 @@ pub fn command(lang: &str, code: &str) -> Option<Command> {
     (!text.is_empty()).then_some(Command { text, shell })
 }
 
-/// `ext` with shell blocks of message `message` drawn with ▶ and a copy button.
+/// `ext` with the shell blocks of one message drawn with ▶ and a copy button.
 #[must_use]
-pub fn extend(
-    ext: MarkdownExtensions,
-    message: EntityId,
-    on_run: OnRun,
-    still: Still,
-) -> MarkdownExtensions {
+pub fn extend(ext: MarkdownExtensions, place: Place) -> MarkdownExtensions {
     ext.block_parser(|node, _| {
         let Node::Code(code) = node else { return None };
         let lang = code.lang.clone().unwrap_or_default();
@@ -84,10 +93,7 @@ pub fn extend(
         Some(MarkdownNode::new(NAME, block).text(text))
     })
     .block_renderer(NAME, move |node, _, cx| match node.data::<Block>() {
-        Some(b) => {
-            let key = (message.as_u64(), block_key(node));
-            render(b, key, &on_run, &still, cx)
-        }
+        Some(b) => render(b, block_key(node), &place, cx),
         None => div().into_any_element(),
     })
 }
@@ -98,12 +104,18 @@ fn block_key(node: &MarkdownNode) -> usize {
     node.source_range().map_or(0, |r| r.start)
 }
 
-fn render(b: &Block, id: Key, on_run: &OnRun, still: &Still, cx: &App) -> AnyElement {
-    let key = id.1;
-    let (place, still) = (still.clone(), still.clone());
+fn render(b: &Block, key: usize, at: &Place, cx: &mut App) -> AnyElement {
     let cmd = command(&b.lang, &b.code).unwrap_or_default();
     let copy = b.code.clone();
-    let on_run = Arc::clone(on_run);
+    let runs = ran::runs(cx);
+    let of = (at.turn.clone(), cmd.text.clone());
+    let out = output(key, &of, &runs, at.past.get(&of), cx);
+    let running = runs.read(cx).get(&of).is_some_and(|r| r.ended.is_none());
+    let press = if running {
+        stop_button(key, of, runs, cx)
+    } else {
+        run_button(key, of, cmd, at, cx)
+    };
     v_flex()
         .id(SharedString::from(format!("run-block-{key}")))
         .test_support()
@@ -137,37 +149,7 @@ fn render(b: &Block, id: Key, on_run: &OnRun, still: &Still, cx: &App) -> AnyEle
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                     }),
                 )
-                .child(
-                    parts::secondary(
-                        SharedString::from(format!("run-block-{key}-run")),
-                        t!("▶ 运行", "▶ Run"),
-                        cx,
-                    )
-                    .on_click(move |_, window, cx| {
-                        if still.takes_press(id, cx.background_executor().now()) {
-                            on_run(cmd.clone(), window, cx);
-                        } else {
-                            strip::say(
-                                t!(
-                                    "对话刚刚动了，没有运行。看清命令再点一次。",
-                                    "The chat just moved, so nothing ran. Check the command and press again."
-                                ),
-                                cx,
-                            );
-                        }
-                    })
-                    .child(
-                        canvas(
-                            move |b, _, cx| {
-                                let now = cx.background_executor().now();
-                                place.drawn(id, f32::from(b.top()), now);
-                            },
-                            |_, (), _, _| {},
-                        )
-                        .absolute()
-                        .size_0(),
-                    ),
-                ),
+                .child(press),
         )
         .child(
             div()
@@ -177,14 +159,186 @@ fn render(b: &Block, id: Key, on_run: &OnRun, still: &Still, cx: &App) -> AnyEle
                 .font_family(crate::ui::mono(cx))
                 .child(b.code.trim_end().to_owned()),
         )
+        .children(out)
         .into_any_element()
 }
 
-/// Goes to the workspace, says what runs, and starts the person's login shell for its PATH, as in
-/// their own terminal. A block written for another shell replaces that one with its own: zsh ran
+fn run_button(key: usize, of: ran::Key, cmd: Command, at: &Place, cx: &App) -> AnyElement {
+    let id: Key = (at.message.as_u64(), key);
+    let (place, still) = (at.still.clone(), at.still.clone());
+    let on_run = Arc::clone(&at.on_run);
+    parts::secondary(
+        SharedString::from(format!("run-block-{key}-run")),
+        t!("▶ 运行", "▶ Run"),
+        cx,
+    )
+    .on_click(move |_, window, cx| {
+        if still.takes_press(id, cx.background_executor().now()) {
+            on_run(of.clone(), cmd.clone(), window, cx);
+        } else {
+            strip::say(
+                t!(
+                    "对话刚刚动了，没有运行。看清命令再点一次。",
+                    "The chat just moved, so nothing ran. Check the command and press again."
+                ),
+                cx,
+            );
+        }
+    })
+    .child(
+        canvas(
+            move |b, _, cx| {
+                let now = cx.background_executor().now();
+                place.drawn(id, f32::from(b.top()), now);
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_0(),
+    )
+    .into_any_element()
+}
+
+fn stop_button(key: usize, of: ran::Key, runs: Entity<Runs>, cx: &App) -> AnyElement {
+    parts::secondary(
+        SharedString::from(format!("run-block-{key}-stop")),
+        t!("■ 停止", "■ Stop"),
+        cx,
+    )
+    .on_click(move |ev: &ClickEvent, _, cx| {
+        // It takes the place of ▶: the second half of a double click there is not for it.
+        if ev.click_count() == 1 {
+            runs.update(cx, |r, cx| r.stop(&of, cx));
+        }
+    })
+    .into_any_element()
+}
+
+/// The lines of an ended command's output that show unasked: its end, where the result is.
+const LAST: usize = 6;
+
+/// How a command's terminal lies in the message, running or opened again.
+fn terminal(pane: Entity<TermPane>) -> AnyElement {
+    div()
+        .h(rems(14.))
+        .w_full()
+        // The message takes no click meant for the terminal: it selected its own words with it.
+        .block_mouse_except_scroll()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(pane)
+        .into_any_element()
+}
+
+fn words(key: usize, text: String, cx: &App) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("run-block-{key}-text")))
+        .test_support()
+        .aria_label(SharedString::from(text.clone()))
+        .px_2()
+        .pb_1()
+        .text_xs()
+        .text_color(Tone::Muted.hsla(cx))
+        .font_family(crate::ui::mono(cx))
+        .child(text)
+        .into_any_element()
+}
+
+/// Under the command: its terminal while it runs, then how it ended and the last of its output.
+fn output(
+    key: usize,
+    of: &ran::Key,
+    runs: &Entity<Runs>,
+    past: Option<&Ran>,
+    cx: &App,
+) -> Option<AnyElement> {
+    let all = runs.read(cx);
+    let run = all.get(of);
+    let ended = match run {
+        Some(run) => run.ended.as_ref().map(|(ran, told)| (ran, *told)),
+        None => Some((past?, Told::Yes)),
+    };
+    let pane = run.and_then(|r| r.pane.clone());
+    let section = |label: String| {
+        v_flex()
+            .id(SharedString::from(format!("run-block-{key}-out")))
+            .test_support()
+            .aria_label(SharedString::from(label))
+            .border_t_1()
+            .border_color(Tone::Border.hsla(cx))
+    };
+    let Some((ran, told)) = ended else {
+        let label = t!("运行中…", "Running…").to_owned();
+        return Some(
+            section(label)
+                .children(pane.map(terminal))
+                .into_any_element(),
+        );
+    };
+    let (state, tone) = match ran.exit_code {
+        Some(0) => (t!("✓ 已完成", "✓ Done").to_owned(), Tone::Muted),
+        Some(code) => (
+            tf!("✗ 失败 · 退出码 {code}", "✗ Failed · exit code {code}"),
+            Tone::Failed,
+        ),
+        None => (t!("■ 已停止", "■ Stopped").to_owned(), Tone::Muted),
+    };
+    let lines: Vec<&str> = ran.output.lines().collect();
+    let more = lines.len() > LAST;
+    let open = more && all.is_open(of);
+    let shown = if open {
+        // The terminal has all of it, with its colours; after a restart there is what Quoll got.
+        pane.map_or_else(|| words(key, ran.output.clone(), cx), terminal)
+    } else {
+        words(
+            key,
+            lines[lines.len().saturating_sub(LAST)..].join("\n"),
+            cx,
+        )
+    };
+    let toggle = more.then(|| {
+        let (runs, of) = (runs.clone(), of.clone());
+        let label = if open {
+            t!("收起", "Show less")
+        } else {
+            t!("全部输出", "Show all")
+        };
+        parts::quiet(SharedString::from(format!("run-block-{key}-all")), label)
+            .on_click(move |_, _, cx| runs.update(cx, |r, cx| r.toggle(&of, cx)))
+    });
+    let again = (told == Told::No).then(|| {
+        let (runs, of) = (runs.clone(), of.clone());
+        parts::secondary(
+            SharedString::from(format!("run-block-{key}-tell")),
+            t!("没告诉到 Quoll，再试一次", "Quoll was not told. Try again"),
+            cx,
+        )
+        .on_click(move |_, _, cx| runs.update(cx, |r, cx| r.tell(&of, cx)))
+    });
+    let head = h_flex()
+        .px_2()
+        .py_1()
+        .gap_2()
+        .text_xs()
+        .child(
+            div()
+                .flex_1()
+                .text_color(tone.hsla(cx))
+                .child(state.clone()),
+        )
+        .children(again)
+        .children(toggle);
+    let has_words = !lines.is_empty();
+    Some(
+        section(state)
+            .child(head)
+            .when(has_words, |d| d.child(shown))
+            .into_any_element(),
+    )
+}
+
+/// Goes to the workspace and starts the person's login shell for its PATH, as in their own terminal. A block written for another shell replaces that one with its own: zsh ran
 /// the rest of a bash script after `read -p` and `shopt` had failed in it (C20, 12/22).
 const SCRIPT: &str = r#"cd "$1" 2>/dev/null || cd
-printf '$ %s\n' "$3"
 [ -n "$4" ] || exec "$2" -lic "$3"
 export CAPTAIN_RUN="$3"
 exec "$2" -lic "exec env -u CAPTAIN_RUN $4 -c \"\$CAPTAIN_RUN\"""#;
@@ -197,117 +351,6 @@ pub fn argv(cmd: &Command, dir: &str, login: &str) -> Vec<String> {
     ["/bin/sh", "-c", SCRIPT, "sh", dir, login, &cmd.text, other]
         .map(str::to_owned)
         .to_vec()
-}
-
-/// One command started from a block, and its pane.
-#[allow(missing_debug_implementations)] // holds entities
-pub struct Run {
-    pub cmd: Command,
-    pub pane: Entity<TermPane>,
-    _sub: Subscription,
-}
-
-impl Run {
-    /// Starts `cmd` in `dir` with the keyboard in its pane: it may ask for something, even a
-    /// password, and typing that into the chat box sent it to Captain (C21, 12/22). Once it has
-    /// ended, `back` takes the keyboard home, unless the person typed in the pane: what they are
-    /// still typing must not land in the chat halfway.
-    ///
-    /// `cx` re-renders its owner when the command ends. Without `real` (a fake store: headless
-    /// tests, whose scheduler refuses a pty's threads) nothing runs.
-    pub fn start<V: 'static>(
-        cmd: Command,
-        dir: &str,
-        real: bool,
-        back: fn(&V, &mut Window, &mut Context<V>),
-        window: &mut Window,
-        cx: &mut Context<V>,
-    ) -> Self {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_owned());
-        let argv = argv(&cmd, dir, &shell);
-        let connect: Connect = if real {
-            Box::new(move |cols, rows| Source::local(&argv, cols, rows))
-        } else {
-            Box::new(|_, _| Ok(Source::fed()))
-        };
-        let pane =
-            cx.new(|cx| TermPane::new(t!("命令", "Command").into(), connect, cx).in_dir(dir));
-        let focus = pane.read(cx).focus_handle().clone();
-        window.focus(&focus, cx);
-        // Output notifies the pane only; its owner redraws when the command starts or ends.
-        let mut seen: Option<Option<String>> = None;
-        let sub = cx.observe_in(&pane, window, move |owner, pane, window, cx| {
-            let (now, typed) = {
-                let sh = pane.read(cx).shared.borrow();
-                (sh.status.clone(), sh.typed)
-            };
-            if seen.as_ref() != Some(&now) {
-                if now.is_some() && !typed && focus.is_focused(window) {
-                    back(owner, window, cx);
-                }
-                seen = Some(now);
-                cx.notify();
-            }
-        });
-        Self {
-            cmd,
-            pane,
-            _sub: sub,
-        }
-    }
-
-    fn state(&self, cx: &App) -> String {
-        self.pane
-            .read(cx)
-            .shared
-            .borrow()
-            .status
-            .clone()
-            .unwrap_or_else(|| t!("运行中…", "Running…").to_owned())
-    }
-
-    /// The pane with a header: the command, running or how it ended, and a close button
-    /// (closing a running command stops it).
-    pub fn render(
-        &self,
-        on_close: impl Fn(&mut Window, &mut App) + 'static,
-        cx: &App,
-    ) -> AnyElement {
-        let state = self.state(cx);
-        let first = self.cmd.text.lines().next().unwrap_or_default().to_owned();
-        v_flex()
-            .id("captain-run")
-            .test_support()
-            .aria_label(SharedString::from(tf!(
-                "{first} · {state}",
-                "{first} · {state}"
-            )))
-            .flex_none()
-            .h(gpui_kit::px(220.))
-            .border_t_1()
-            .border_color(Tone::Border.hsla(cx))
-            .child(
-                h_flex()
-                    .px_3()
-                    .py_1()
-                    .gap_2()
-                    .text_sm()
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .font_family(crate::ui::mono(cx))
-                            .child(first),
-                    )
-                    .child(div().text_color(Tone::Muted.hsla(cx)).child(state))
-                    .child(
-                        parts::quiet("captain-run-close", t!("关闭", "Close"))
-                            .on_click(move |_, window, cx| on_close(window, cx)),
-                    ),
-            )
-            .child(div().flex_1().min_h_0().child(self.pane.clone()))
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
