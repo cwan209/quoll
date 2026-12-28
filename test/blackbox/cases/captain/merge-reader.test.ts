@@ -355,6 +355,8 @@ test('a change they wanted in their own PR is pushed there and merged as told', 
   const { task } = await w.capJson<{
     task: Task;
   }>`task new Shorter --phase approved --brief ${`Shorten the page (PR: #41)`} --acceptance ok`;
+  const promise = await run(w, `capi captain merge-when-done ${task.id} --words '${words}'`);
+  expect(promise).toContain('announce no card');
   await w.capJson`run start ${task.id}`;
   const intent = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
   await until('the work', async () => (await intent()) === 'verify');

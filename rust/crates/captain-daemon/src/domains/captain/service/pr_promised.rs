@@ -152,7 +152,7 @@ impl Captain {
         self.itself(caller, "only Quoll keeps this")?;
         let promised = self.merge_promises.all();
         let (root, kept, said) = (self.store.query(|c| self.kept(c, p, &promised)))
-            .map_err(|e| self.read_later(e, &p.task_id))?;
+            .map_err(|e| self.read_later(e, &p.task_id, p.words.as_deref().unwrap_or_default()))?;
         let on = !kept.off;
         self.merge_promises.keep(&root, kept);
         // Its news came before the words did.
