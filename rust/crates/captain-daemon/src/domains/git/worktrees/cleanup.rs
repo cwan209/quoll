@@ -39,12 +39,20 @@ impl Worktrees {
             return Ok(Vec::new());
         }
         let mut args = self.no_filters(path).await;
+        let filtered = !args.is_empty();
         args.extend(["status", "--porcelain=v1", "-z", "--untracked-files=all"].map(str::to_owned));
         // As git wrote it: the first line can start with a space (` M README.md`), and `-z` keeps
         // names with spaces or Chinese readable instead of quoting them.
         let (args, opts) = (refs(&args), self.git_options(path));
         let out = Box::pin(git_ok_untrimmed(path, &args, &opts)).await?;
-        Ok(status_files(&out))
+        let files = status_files(&out);
+        if !filtered {
+            return Ok(files);
+        }
+        let modified = out.split('\0').filter_map(|e| e.strip_prefix(" M "));
+        let modified: Vec<String> = modified.map(str::to_owned).collect();
+        let same = self.untouched(path, &modified).await;
+        Ok(files.into_iter().filter(|f| !same.contains(f)).collect())
     }
 
     pub async fn inspect(&self, task_ref: &str) -> Result<SubtreeWorktrees, CaptainError> {

@@ -347,8 +347,9 @@ mod tests {
     #[tokio::test]
     async fn a_repository_with_encrypted_files_gets_its_keys() {
         let w = slow_repo();
-        let filter = "test -e \"$(git rev-parse --git-dir)/git-crypt/keys/default\" && cat";
+        let filter = "test -e \"$(git rev-parse --git-dir)/git-crypt/keys/default\" && tr 0-9 a-j";
         sh_git(&w.repo, &["config", "filter.slow.smudge", filter]);
+        sh_git(&w.repo, &["config", "filter.slow.clean", "tr a-j 0-9"]);
         sh_git(&w.repo, &["config", "filter.slow.required", "true"]);
         let keys = w.repo.join(".git/git-crypt/keys");
         std::fs::create_dir_all(&keys).unwrap();
@@ -358,8 +359,8 @@ mod tests {
         let made = wt.ensure(&w.task).await.unwrap();
 
         let path = Path::new(&made.path);
-        assert_eq!(std::fs::read_to_string(path.join("f0.bin")).unwrap(), "0\n");
-        assert_eq!(sh_git(path, &["status", "--porcelain"]), "");
+        assert_eq!(std::fs::read_to_string(path.join("f0.bin")).unwrap(), "a\n");
+        assert_eq!(wt.dirty_files(path).await.unwrap(), Vec::<String>::new());
         wt.remove(path, true).await.unwrap();
         assert!(!path.exists() && keys.join("default").exists());
     }
