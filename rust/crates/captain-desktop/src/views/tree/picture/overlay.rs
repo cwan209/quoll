@@ -66,7 +66,7 @@ impl TreeView {
                 parts::secondary("tree-fit", t!("适配", "Fit"), cx)
                     .small()
                     .tooltip(t!("F，或双击空白处", "F, or double-click beside the cards"))
-                    .on_click(cx.listener(|this, _, _, cx| this.look(None, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
             )
         };
         row.when(nested, |d| {

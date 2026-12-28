@@ -60,6 +60,13 @@ pub fn standing(
             });
             checking(label, since.as_ref())
         }
+        Status::Todo => match queued(d, n) {
+            Some(busy) => tf!(
+                "排队中 · {busy} 个 agent 都在忙",
+                "Queued · all {busy} agents are busy"
+            ),
+            None => label.to_owned(),
+        },
         Status::Verifying => checking(label, d.checking.get(&n.id)),
         // The person has it before them already: they wrote on it, or its check found something.
         Status::Planning if handed_in(d, n) => t!("正在改计划", "Changing the plan").to_owned(),
@@ -170,13 +177,40 @@ pub fn no_one_at_it(d: &Data, n: &Node) -> Option<String> {
 /// waited for other tasks read as if it were stuck (Luke's tree, 12/25).
 #[must_use]
 pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
-    if status == Status::Idle && waits_in(d, n).is_some() {
+    if status == Status::Todo && queued(d, n).is_some() {
+        t!("排队中", "Queued")
+    } else if status == Status::Idle && waits_in(d, n).is_some() {
         Status::Blocked.label()
     } else if status == Status::Idle && goes_on_below(d, n) {
         t!("等着开始", "About to start")
     } else {
         status.label()
     }
+}
+
+/// How many agents are busy, when `n` could start but every place is taken. "Not started" named no
+/// reason for as long as the others took, half an hour in a plan of seven parts (exploratory HS248).
+#[must_use]
+pub fn queued(d: &Data, n: &Node) -> Option<usize> {
+    let max = d.max_workers?;
+    if n.display_state != "ready" || n.child_count > 0 || d.setting_up.contains_key(&n.id) {
+        return None;
+    }
+    let takes_place = |r: &&Run| {
+        let state = r.state.as_str();
+        r.role == "worker"
+            && matches!(
+                state,
+                "queued" | "starting" | "working" | "waiting_permission"
+            )
+    };
+    let on_the_way = |id: &&String| {
+        d.node(id)
+            .is_some_and(|x| x.child_count == 0 && !d.run_of(x).is_some_and(live))
+    };
+    let busy = d.runs.values().filter(takes_place).count()
+        + d.setting_up.keys().filter(on_the_way).count();
+    (busy >= max).then_some(busy)
 }
 
 /// What holds up a task where nobody works: what it waits for, or else the first of its subtasks

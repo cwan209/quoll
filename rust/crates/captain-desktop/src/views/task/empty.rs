@@ -20,7 +20,7 @@ use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::sidebar::rollup::Rollup;
-use crate::views::standing::held_by;
+use crate::views::standing::{held_by, queued};
 use crate::views::status::{Status, goes_on_below};
 use crate::{t, tf};
 
@@ -200,6 +200,12 @@ fn by_itself(data: &Data, n: &Node) -> Option<String> {
         return Some(tf!(
             "{held}。轮到它时会自动开始。",
             "{held}. It starts by itself when its turn comes."
+        ));
+    }
+    if let Some(busy) = queued(data, n) {
+        return Some(tf!(
+            "排队中：{busy} 个 agent 都在忙，有一个做完它就自动开始。",
+            "Queued: all {busy} agents are busy. It starts by itself when one is done."
         ));
     }
     let starts = n.display_state == "ready" || (parent && goes_on_below(data, n));

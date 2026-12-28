@@ -237,7 +237,13 @@ fn keys_work_as_soon_as_it_opens(cx: &mut TestAppContext) {
     app.window(cx, |_, _| {});
     app.window(cx, |w, cx| w.press("f", cx));
     settle(&app, cx);
-    assert!(place(&app, cx, "node-t_fix").size.width >= wide);
+    // "Fit" is all of it, whatever size that takes.
+    let canvas = place(&app, cx, "tree-canvas");
+    for card in ["node-t_root", "node-t_fix", "node-t_a"] {
+        let r = place(&app, cx, card);
+        let inside = canvas.contains(&r.origin) && canvas.contains(&r.bottom_right());
+        assert!(inside, "{card}: {r:?} in {canvas:?}");
+    }
 }
 
 #[gpui_kit::test]

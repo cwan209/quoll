@@ -389,6 +389,8 @@ pub struct Data {
     pub checking: HashMap<String, CheckNow>,
     /// The tasks whose worktree is being set up, and the command under way: no agent is there yet.
     pub setting_up: HashMap<String, CheckNow>,
+    /// How many workers may be busy at once; none when unknown or when nothing starts by itself.
+    pub max_workers: Option<usize>,
     /// Those nobody has been at for only a moment (`views::between`).
     pub between: HashSet<String>,
     /// How often each task was restored from the archive since the app started.

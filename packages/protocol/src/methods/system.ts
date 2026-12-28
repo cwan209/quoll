@@ -40,6 +40,11 @@ export const DaemonStatusSchema = z.object({
   /** 1.28.0: the model a run gets when neither its task nor the request names one. */
   defaultModel: z.string().optional(),
   /**
+   * 1.96.0: how many workers may be busy at once; a task that is ready beyond that waits for one of
+   * them. Absent when the scheduler is off and nothing starts by itself.
+   */
+  maxWorkers: z.int().positive().optional(),
+  /**
    * 1.95.0: tasks whose worktree is being set up (dependencies installed), so no agent of theirs
    * runs yet: the command under way, and when the first one began. Absent when there are none.
    */

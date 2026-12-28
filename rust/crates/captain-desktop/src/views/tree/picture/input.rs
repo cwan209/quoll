@@ -47,7 +47,7 @@ impl TreeView {
                 }
             }
             "escape" if chosen.is_some() => self.choose(None, cx),
-            "f" => self.look(None, cx),
+            "f" => self.fit(cx),
             "+" | "=" => self.zoom(ZOOM, None, cx),
             "-" => self.zoom(1. / ZOOM, None, cx),
             _ => return,
@@ -157,7 +157,7 @@ impl TreeView {
             return;
         }
         if ev.click_count() >= 2 {
-            self.look(None, cx);
+            self.fit(cx);
         } else {
             self.choose(None, cx);
         }

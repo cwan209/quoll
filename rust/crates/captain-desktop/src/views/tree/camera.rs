@@ -41,6 +41,9 @@ impl View {
 pub struct Camera {
     pan: (f32, f32),
     zoom: f32,
+    /// "Fit" was asked for: all of it, however small. "Fit" that left half the tree outside the
+    /// panel did nothing at all (exploratory, HS249).
+    whole: bool,
 }
 
 impl Default for Camera {
@@ -48,6 +51,7 @@ impl Default for Camera {
         Self {
             pan: (0., 0.),
             zoom: 1.,
+            whole: false,
         }
     }
 }
@@ -67,6 +71,15 @@ pub struct Scene {
 }
 
 impl Camera {
+    /// Aims at all there is, also below what it picks by itself.
+    #[must_use]
+    pub fn whole() -> Self {
+        Self {
+            whole: true,
+            ..Self::default()
+        }
+    }
+
     #[must_use]
     pub fn view(&self, s: &Scene) -> View {
         let v = self.unheld(s);
@@ -88,7 +101,12 @@ impl Camera {
     fn unheld(&self, s: &Scene) -> View {
         let eye = s.at.unwrap_or(s.all);
         let room = ((s.area.0 - SIDES) / eye.w.max(1.)).min((s.area.1 - ENDS) / eye.h.max(1.));
-        let fits = room.clamp(s.least * s.text, LARGEST * s.text);
+        let least = if self.whole {
+            MIN_SCALE
+        } else {
+            s.least * s.text
+        };
+        let fits = room.clamp(least, LARGEST * s.text);
         let scale = (fits * self.zoom).clamp(MIN_SCALE, MAX_SCALE);
         let middle = eye.middle();
         let mut x = s.area.0 / 2. - middle.0 * scale;
@@ -157,7 +175,7 @@ impl Camera {
     fn put(&mut self, want: View, s: &Scene) {
         let own = Self {
             pan: (0., 0.),
-            zoom: self.zoom,
+            ..*self
         }
         .unheld(s);
         self.pan = (want.x - own.x, want.y - own.y);
@@ -237,6 +255,28 @@ mod tests {
         assert!(close(v.scale, SMALLEST));
         let r = v.on_screen(s.all);
         assert!(r.x > 0. && r.x < 100. && r.x + r.w > 1000., "{r:?}");
+    }
+
+    #[test]
+    fn fit_shows_all_of_a_tree_that_is_too_large_to_read() {
+        let s = scene(2000., 900.);
+        let inside = |c: &Camera| {
+            let r = c.view(&s).on_screen(s.all);
+            r.x >= 0. && r.y >= 0. && r.x + r.w <= s.area.0 && r.y + r.h <= s.area.1
+        };
+        assert!(!inside(&Camera::default()));
+        let mut c = Camera::whole();
+        assert!(inside(&c));
+        // Moved from there, it stays as small.
+        let before = c.view(&s);
+        c.pan(10., 0., &s);
+        assert_eq!(
+            c.view(&s),
+            View {
+                x: before.x + 10.,
+                ..before
+            }
+        );
     }
 
     #[test]

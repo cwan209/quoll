@@ -13,7 +13,7 @@ use crate::t;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::plan::split::Split;
-use crate::views::standing::{held_by, no_one_at_it};
+use crate::views::standing::{held_by, no_one_at_it, queued};
 use crate::views::status::{Status, done_of};
 use crate::views::status_mark::StatusMark;
 use crate::views::tree::items::Item;
@@ -213,6 +213,7 @@ impl TreeView {
         let held = match item.status {
             Status::Blocked => held_by(&self.data, n),
             Status::Idle => no_one_at_it(&self.data, n),
+            Status::Todo => queued(&self.data, n).map(|_| t!("排队中", "Queued").to_owned()),
             _ => None,
         };
         held.or_else(|| done_of(&self.data, n).map(|(done, of)| format!("{done}/{of}")))

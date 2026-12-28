@@ -62,6 +62,7 @@ pub struct Store {
     texts: HashMap<String, Node>,
     checking: HashMap<String, CheckNow>,
     setting_up: HashMap<String, CheckNow>,
+    max_workers: Option<usize>,
     between: HashSet<String>,
     /// The tasks the person archived here, until the list no longer has them.
     archiving: HashMap<String, Leaving>,
@@ -109,6 +110,7 @@ impl Store {
             texts: HashMap::new(),
             checking: HashMap::new(),
             setting_up: HashMap::new(),
+            max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
             backend: Backend::Live(live),
@@ -129,6 +131,7 @@ impl Store {
             texts: HashMap::new(),
             checking: HashMap::new(),
             setting_up: HashMap::new(),
+            max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
             backend: Backend::Fake(Rc::default()),
@@ -249,9 +252,14 @@ impl Store {
     }
 
     /// The tasks whose worktree is being set up. No event tells of it either.
-    pub fn set_setting_up(&mut self, now: HashMap<String, CheckNow>, cx: &mut Context<Self>) {
-        if now != self.setting_up {
-            self.setting_up = now;
+    pub fn set_setting_up(
+        &mut self,
+        now: HashMap<String, CheckNow>,
+        max_workers: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if now != self.setting_up || max_workers != self.max_workers {
+            (self.setting_up, self.max_workers) = (now, max_workers);
             self.set_data(self.data.clone(), cx);
         }
     }
@@ -302,6 +310,7 @@ impl Store {
         data.fill_texts(&self.texts);
         data.checking.clone_from(&self.checking);
         data.setting_up.clone_from(&self.setting_up);
+        data.max_workers = self.max_workers;
         data.between.clone_from(&self.between);
         self.archiving.retain(|id, l| {
             let restored = data.restored.get(id).copied().unwrap_or(0);
