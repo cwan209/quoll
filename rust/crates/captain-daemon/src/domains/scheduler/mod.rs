@@ -53,6 +53,7 @@ pub use worker_handover::WorkerHandover;
 
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Domain, Registry};
+use crate::domains::git::worktrees::looking_once;
 use crate::domains::lessons::giving;
 use crate::domains::runs::service::overtaken;
 use crate::events::Committed;
@@ -200,11 +201,11 @@ impl Scheduler {
     pub async fn pass(&self) {
         let _one = self.passing.lock().await;
         self.rt.run_control().release_starts();
-        if let Err(err) = self.leaders.pass().await {
+        if let Err(err) = looking_once(Box::pin(self.leaders.pass())).await {
             tracing::error!(error = %err, "leader pass failed");
         }
         self.settle_splits().await;
-        if let Err(err) = self.settle_merges().await {
+        if let Err(err) = looking_once(Box::pin(self.settle_merges())).await {
             tracing::error!(error = %err, "could not look for merges tasks wait for");
         }
         let picked = match self.pick() {
@@ -214,6 +215,10 @@ impl Scheduler {
                 return;
             }
         };
+        looking_once(Box::pin(self.start_all(picked))).await;
+    }
+
+    async fn start_all(&self, picked: Vec<TaskNode>) {
         self.pick_lessons(&picked).await;
         for task in picked {
             // Starts take their turn, seconds each. What the person cancelled, paused or archived
