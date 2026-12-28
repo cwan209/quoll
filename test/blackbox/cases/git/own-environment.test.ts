@@ -21,7 +21,7 @@ function project(w: World, folder: string): void {
   mkdirSync(join(dir, 'src'), { recursive: true });
   writeFileSync(join(dir, 'requirements.txt'), 'shapes\n');
   writeFileSync(join(dir, 'src/ours.py'), 'import os\nprint(os.path.abspath(__file__))\n');
-  writeFileSync(join(w.repo, '.gitignore'), '.venv\n');
+  writeFileSync(join(w.repo, '.gitignore'), '.venv\ninstalled.txt\n');
   const git = (...args: string[]) => execFileSync('git', ['-C', w.repo, ...args]);
   git('add', '-A');
   git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'python');
@@ -33,9 +33,19 @@ function project(w: World, folder: string): void {
   // The same folder by another name, as after a move or through a link.
   const command = `#!${w.repo}/./${join(folder, '.venv')}/bin/python\nimport shapes, sys\nshapes.main()\nprint(sys.prefix)\n`;
   writeFileSync(join(env, 'bin/shapes'), command, { mode: 0o755 });
+  // A pip that notes what it was to install, in the environment it runs in.
+  mkdirSync(join(packages(env), 'pip'));
+  const pip = 'import shutil, sys\nshutil.copy(sys.argv[-1], sys.prefix + "/installed.txt")\n';
+  writeFileSync(join(packages(env), 'pip/__main__.py'), pip);
+  const run = `#!${env}/bin/python\nimport runpy\nrunpy.run_module("pip", run_name="__main__")\n`;
+  writeFileSync(join(env, 'bin/pip'), run, { mode: 0o755 });
 }
 
-async function tree(w: World, commands: string[]): Promise<{ root: string; part: string }> {
+async function tree(
+  w: World,
+  commands: string[],
+  title = 'Part',
+): Promise<{ root: string; part: string }> {
   writeFileSync(join(w.home, 'config.json'), JSON.stringify({ verify: { commands } }));
   const add = async (title: string, ...more: string[]) => {
     const what = ['--phase', 'draft', '--brief', 'go', '--acceptance', 'ok', '--json'];
@@ -43,7 +53,7 @@ async function tree(w: World, commands: string[]): Promise<{ root: string; part:
     return (JSON.parse(out.stdout) as { data: { task: Task } }).data.task.id;
   };
   const root = await add('Root');
-  const part = await add('Part', '--parent', root);
+  const part = await add(title, '--parent', root);
   await w.capJson`plan approve ${root} --expect-version 0`;
   return { root, part };
 }
@@ -77,5 +87,26 @@ describe.skipIf(!realDaemonAvailable())('a Python project', { timeout: 120_000 }
     const env = join(w.home, 'worktrees', part, folder, '.venv');
     appendFileSync(join(packages(env), 'more.py'), '');
     expect(readdirSync(packages(join(w.repo, folder, '.venv')))).not.toContain('more.py');
+  });
+
+  test('has the package a subtask added in the tree too', async () => {
+    const w = await world({
+      agents: { worker: 'add-dependency', verifier: 'verify-pass', leader: 'idle' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
+    });
+    project(w, '');
+    const installed = 'cmp requirements.txt .venv/installed.txt';
+    const { root } = await tree(
+      w,
+      [`! grep -q lib2 requirements.txt || ${installed}`],
+      'Adds a dependency',
+    );
+    await until('the tree', async () => (await node(w, root)).intent === 'done');
+    const { items } = await w.capJson<{ items: { text?: string }[] }>`task history ${root}`;
+    const ran = '`.venv/bin/python -m pip install -r requirements.txt`';
+    const said = `note: The subtasks changed the dependencies: ran ${ran} before the check.`;
+    expect(items.filter((n) => n.text === said)).toHaveLength(1);
+    expect(readdirSync(join(w.repo, '.venv'))).not.toContain('installed.txt');
+    expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
   });
 });
