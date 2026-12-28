@@ -18,6 +18,7 @@ pub mod network_env;
 pub mod product;
 pub mod reads;
 pub mod terminal;
+pub mod tools_env;
 pub mod version;
 
 pub use api::{Api, MethodSpec, Perm, Role};

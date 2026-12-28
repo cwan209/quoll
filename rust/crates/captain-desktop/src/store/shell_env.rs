@@ -1,5 +1,5 @@
 //! What the person's terminal has and an app opened from the Dock does not: the way through a
-//! company's proxy, their PATH, and how Claude and `gh` are signed in. A daemon this app starts
+//! company's proxy, their PATH, where their development tools are, and how Claude and `gh` are signed in. A daemon this app starts
 //! itself (no launchd agent) inherits the app's environment, so its pushes and agents could not reach the
 //! network though the same command worked in a terminal (12/24). So their login shell is asked once
 //! per start, the way editors do it.
@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use captain_client::Env;
 use captain_protocol::network_env::NETWORK_ENV;
+use captain_protocol::tools_env::TOOLS_ENV;
 
 /// A profile that takes longer, or waits for an answer, must not keep Captain from starting.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -59,9 +60,9 @@ fn pick(env: &Env, shell: &BTreeMap<String, String>) -> BTreeMap<String, String>
     let network = NETWORK_ENV
         .into_iter()
         .filter(|_| !NETWORK_ENV.iter().any(|k| set(k)));
-    let sign_in = SIGN_IN.into_iter().filter(|k| !set(k));
+    let own = SIGN_IN.into_iter().chain(TOOLS_ENV).filter(|k| !set(k));
     network
-        .chain(sign_in)
+        .chain(own)
         .chain(["PATH"])
         .filter_map(|k| Some((k.to_owned(), shell.get(k)?.clone())))
         .filter(|(_, v)| !v.is_empty())
@@ -142,7 +143,7 @@ pub mod tests {
         let d = tempfile::tempdir().unwrap();
         let sh = shell(
             &d,
-            "echo HTTPS_PROXY=printed\nexport HTTPS_PROXY=http://u:p@proxy:1 PATH=/mine:$PATH CLAUDE_CONFIG_DIR=/c GH_TOKEN=t SSH_AUTH_SOCK=/new SECRET=x",
+            "echo HTTPS_PROXY=printed\nexport HTTPS_PROXY=http://u:p@proxy:1 PATH=/mine:$PATH CLAUDE_CONFIG_DIR=/c GH_TOKEN=t SSH_AUTH_SOCK=/new JAVA_HOME=/jdk SECRET=x",
         );
         let env = |more: &[(&str, &str)]| {
             let own = [
@@ -157,6 +158,7 @@ pub mod tests {
         assert!(got["PATH"].starts_with("/mine:"));
         assert_eq!(got["CLAUDE_CONFIG_DIR"], "/c");
         assert_eq!(got["GH_TOKEN"], "t");
+        assert_eq!(got["JAVA_HOME"], "/jdk");
         assert!(!got.contains_key("SSH_AUTH_SOCK"), "the app has one");
         assert!(!got.contains_key("SECRET"), "only what is needed");
 

@@ -49,12 +49,14 @@ fn agents_go_through_the_proxy_the_daemon_was_given() {
     let mut spec = worker_spec();
     for (k, v) in [
         ("HTTPS_PROXY", "http://proxy.example:8080"),
+        ("JAVA_HOME", "/jdk"),
         ("NODE_EXTRA_CA_CERTS", "/corp.pem"),
     ] {
         spec.host_env.insert(k.into(), v.into());
     }
     let env = ClaudeCode::new().plan(&spec).unwrap().env;
     assert_eq!(env["HTTPS_PROXY"], "http://proxy.example:8080");
+    assert_eq!(env["JAVA_HOME"], "/jdk");
     assert_eq!(env["NODE_EXTRA_CA_CERTS"], "/corp.pem");
     // Connectors answer on this machine.
     assert_eq!(env["NO_PROXY"], "127.0.0.1,localhost");
