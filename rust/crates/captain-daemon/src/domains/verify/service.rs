@@ -53,6 +53,7 @@ mod rework;
 mod seen;
 mod settings_fixed;
 mod settle;
+mod shell_only;
 mod shown;
 mod small;
 pub(crate) mod told;

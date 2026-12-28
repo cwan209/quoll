@@ -53,4 +53,12 @@ describe.skipIf(!realDaemonAvailable())('settings git ignores', { timeout: 90_00
     expect(card?.body).toContain('`.worktreeinclude`');
     expect(card?.body).not.toContain('s3cret');
   });
+
+  test('a check that wants a variable of the shell says why it has none', async () => {
+    const { w } = await start({ '.gitignore': '.env\n' });
+    const failed = async () =>
+      (await w.capJson<{ items: Ask[] }>`ask list`).items.find((a) => a.kind === 'verify_fail');
+    await until('a failed check', async () => (await failed()) !== undefined);
+    expect((await failed())?.body).toContain("`DATABASE_URL` is set in the person's terminal");
+  });
 });
