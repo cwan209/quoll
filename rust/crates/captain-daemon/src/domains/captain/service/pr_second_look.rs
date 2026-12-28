@@ -45,6 +45,9 @@ const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
 /// Shorter words are a yes only as the whole message: "要" is in half of all sentences.
 const SHORT: usize = 4;
+const CLAUSE_ENDS: [char; 13] = [
+    '。', '，', '、', '；', '！', '？', ',', '.', ';', '!', '?', ':', '\n',
+];
 
 const SYSTEM: &str = "You check whether a person ordered a merge. You answer with JSON only.";
 /// On 419 made-up chats (12/27), 65 of them written after the prompt: haiku read 8 as an order that were
@@ -215,11 +218,23 @@ fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
     let mine = || (chat.iter().enumerate().rev()).filter(|(_, l)| l.source.is_some());
     let whole = mine().find(|(_, l)| bare(&l.text) == quote);
     let long = quote.chars().count() >= SHORT;
-    whole.or_else(|| {
-        mine()
-            .filter(|_| long)
-            .find(|(_, l)| bare(&l.text).contains(&quote))
-    })
+    // "43 进。本地珠子店加客户报错了 …": as short as that, it is an order when it stands by itself and has the
+    // number in it (2 of 2 cost a card, real Claude, 12/28).
+    let numbered = quote.contains(|c: char| c.is_ascii_digit());
+    let says_it = |l: &Line| {
+        long && bare(&l.text).contains(&quote)
+            || numbered && l.text.split(CLAUSE_ENDS).any(|c| bare(c) == quote)
+    };
+    whole.or_else(|| mine().find(|(_, l)| says_it(l)))
+}
+
+/// Whether so short a `quote` names the PR at `url` by its bare number; `None` when it has no number.
+fn is_by_number(quote: &str, url: &str) -> Option<bool> {
+    let this = url.rsplit('/').next().unwrap_or_default();
+    let short = bare(quote).chars().count() < SHORT;
+    let mut numbers = quote.split(|c: char| !c.is_ascii_digit());
+    let first = numbers.find(|n| !n.is_empty()).filter(|_| short);
+    first.map(|n| n == this)
 }
 
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
@@ -233,7 +248,8 @@ fn stands<'a>(
     (url, own, words): (&str, bool, &str),
     known: &BTreeSet<String>,
 ) -> Option<(&'a Line, &'a str)> {
-    if v.say == Say::No {
+    let by_number = is_by_number(&v.quote, url);
+    if v.say == Say::No || by_number == Some(false) {
         return None;
     }
     let (at, line) = quoted(chat, &v.quote)?;
@@ -244,7 +260,7 @@ fn stands<'a>(
     let click = line.source.as_ref().is_some_and(|s| s.starts_with("a_"));
     let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
     let asked = asked.filter(|q| click || alone(q));
-    let named = names(&line.text, url, known) || asked.is_some();
+    let named = by_number.is_some() || names(&line.text, url, known) || asked.is_some();
     let mine = |l: &&Line| l.source.is_some() && is_plain_hold(&l.text, url);
     let since = chat[at..].iter().any(|l| mine(&l));
     // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，

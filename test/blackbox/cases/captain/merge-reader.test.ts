@@ -174,6 +174,24 @@ test('what waits for the checks waits, and words the patterns know ask no model'
   expect(questions()).toHaveLength(before);
 });
 
+// Real Claude, 12/28: both cost a second click.
+test('a short order beside other talk counts, and one click closes the two PRs of a card', async () => {
+  const w = await start();
+  const words = '41 进。本地的店加客户报错了，咋回事';
+  await say(w, words);
+  reads({ 41: 'merge' }, '41 进');
+  expect(await merge(w, 41, words)).toContain('已合并');
+  expect(questions()).toHaveLength(1);
+
+  const question = `关闭 #42 和 #43，不合并？ ${url(42)} ${url(43)}`;
+  const card = `ask create '${question}' --route-to user --options 两个都关闭 --options 先留着`;
+  const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
+  await w.capJson`ask answer ${id} --text 两个都关闭`;
+  for (const n of [42, 43]) {
+    expect(await run(w, `capi captain pr close ${url(n)} --words 两个都关闭`)).toContain('已关闭');
+  }
+});
+
 // Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
   const w = await start();

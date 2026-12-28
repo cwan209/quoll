@@ -497,6 +497,13 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     which(said, &words, (repo_named, how_many), action, url)
 }
 
+/// What closing means anyway, beside no PR of its own: "不合并 #21" is about that one.
+static UNMERGED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)(?:[，,、（(]\s*)?(?:而?(?:都|先)?不(?:要|再|用)?合(?:并|进去)?|\bwithout merging(?: (?:it|them))?)[）)]?\s*([？?。，,\n]|吗|$)",
+    )
+});
+
 const UNCLEAR: &str = "their answer to the card does not plainly say so";
 
 /// Why the person's `answer` to the card `question` is no order to do `action` on the PR at `url`.
@@ -508,6 +515,12 @@ pub fn card_refusal(
     url: &str,
     text: Option<&str>,
 ) -> Option<String> {
+    // "关闭 #20 和 #21，不合并？" asks for no merge (real Claude, 12/28).
+    let plainly = |t: &str| match action {
+        Action::Close => replaced(&UNMERGED, t, " $1"),
+        _ => t.to_owned(),
+    };
+    let (question, answer) = (&*plainly(question), &*plainly(answer));
     let about = match text {
         Some(text) => match around_text(question, text) {
             Some(about) => about,

@@ -250,3 +250,14 @@ fn an_older_line_that_names_no_pr_is_shown_too() {
         .collect();
     assert_eq!(texts[..3], ["#41 等 Carla", "Carla 挑不出毛病", "x"]);
 }
+
+#[test]
+fn a_short_order_with_the_number_counts_beside_other_talk() {
+    let said = "41 进。本地珠子店加客户报错了，Unknown column 'phone' 咋回事";
+    assert!(counts(&[("p", said)], "41 进", true));
+    assert!(counts(&[("p", "今天先到这，41 进")], "41 进", true));
+    // Not the whole of what they say there, or for another one.
+    assert!(!counts(&[("p", "今天先别让 41 进")], "41 进", true));
+    assert!(!counts(&[("p", "42 进。41 还早")], "42 进", true));
+    assert!(!counts(&[("p", "行。42 的先留着")], "行", true));
+}
