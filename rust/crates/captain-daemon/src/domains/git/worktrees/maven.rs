@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use super::Worktrees;
 use super::compose::COMPOSE_PROJECT;
 use super::node_version::{PATH, path_with_node};
+use super::tmux::TMUX;
 
 const ARGS: &str = "MAVEN_ARGS";
 const REPO: &str = "maven.repo.local";
@@ -82,7 +83,13 @@ impl Worktrees {
         let compose = self.compose_project(path);
         let maven = self.own_maven(path, env).await;
         let node = path_with_node(path, env);
-        let named = [(COMPOSE_PROJECT, compose), (ARGS, maven), (PATH, node)];
+        let tmux = self.own_tmux(path);
+        let named = [
+            (COMPOSE_PROJECT, compose),
+            (ARGS, maven),
+            (PATH, node),
+            (TMUX, tmux),
+        ];
         let set = |(k, v): (&str, Option<String>)| Some((k.to_owned(), v?));
         named.into_iter().filter_map(set).collect()
     }
