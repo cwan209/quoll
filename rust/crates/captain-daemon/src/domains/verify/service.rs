@@ -74,7 +74,7 @@ use crate::domains::asks::Asks;
 use crate::domains::git::Worktrees;
 use crate::domains::git::ship::late::CheckAgain;
 use crate::domains::git::ship::recheck::MergedIn;
-use crate::domains::git::worktrees::{OwnWork, TaskPlace, Undo};
+use crate::domains::git::worktrees::{OwnWork, TaskPlace, Undo, put_places};
 use crate::domains::runs::agent_setup::AgentConfig;
 use crate::domains::tasks::input::check_models;
 use crate::domains::tasks::role_models::chosen;
@@ -711,7 +711,7 @@ pub(crate) async fn worker_jail(
         jail.env.insert("PYTHONPATH".into(), dirs);
     }
     let own = worktrees.own_places(cwd, &jail.env).await;
-    jail.env.extend(own);
+    put_places(&mut jail.env, own);
     jail
 }
 
