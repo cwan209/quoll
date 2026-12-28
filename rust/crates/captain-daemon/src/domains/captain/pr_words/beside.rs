@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::own::SPOILS;
+use super::several::asked_sentence;
 use super::{ACTIONS, Action, BARE, NOT, NUMBER, URL, all, matches, regex, replaced, spaced};
 
 /// The question on a card in plain words: `[#3 Overdue 列](<url>)` is "#3", and "合不合" asks for a
@@ -29,16 +30,19 @@ pub(super) fn plain_question(asked: &str) -> String {
 
 /// "合并工作坊报名 #1 和 hhmm 带秒 #8": what a PR is, in front of its number. The click on that card was
 /// refused, and the same asked again (real Claude, 12/26). A name that could hold the merge up, put it
-/// somewhere or leave one of two open stays and spoils the card.
+/// somewhere or leave one of two open stays and spoils the card. After "，" comes something else than a
+/// name: "合并 #1，留着 #2？" was for both (exploratory TQ158, 12/28).
 fn without_names(asked: &str) -> String {
     static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
-            r"(?i)(合并|\bmerge\b|#\d+\s*(?:[、,，和与及&]|\band\b))(\s*[^\s#、,，。;；:：?？!！\n][^#、,，。;；:：?？!！\n]{0,40})(#\d+)",
+            r"(?i)(合并|\bmerge\b|#\d+\s*(?:[、,和与及&]|\band\b))(\s*[^\s#、,，。;；:：?？!！\n][^#、,，。;；:：?？!！\n]{0,40})(#\d+)",
         )
     });
     static MORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(concat!(
             r"(?i)^\s*(?:[前后时到进入成给掉]|之[前后])|(?:[里中上进到入成]|的)\s*$|",
+            r"^\s*(?:留|保留|放|搁|缓|暂|改用|换|用|由|被|它|其|基于|依赖|跳过|略过|除|但|而|只|仅|",
+            r"(?:leave|leaving|keep|keeping|skip|hold|park|drop|use|replace[ds]?|superseded|based|built|depends|its?|that|which|but|for|by|instead)\b)|",
             r"如果|要是|除非|只要|等|先|再|[之以][前后]|或|还是|不|别|没|到|成|主干|主分支|分支|",
             r"\b(?:if|once|when|after|before|unless|until|or|not|no|in|into|to|of|from|with|on|then|main|master|branch)\b",
         ))
@@ -95,25 +99,35 @@ static KEPT_BACK: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
+/// Whether `part` of a sentence only keeps PRs back, and not the one at `url`.
+fn keeps_another(part: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let names_this = all(&BARE).is_none_or(|r| r.find_iter(part).any(|m| m.as_str() == number));
+    let mut plain = part.to_owned();
+    for pr in [&URL, &NUMBER, &BARE] {
+        plain = replaced(pr, &plain, "#");
+    }
+    !names_this && all(&KEPT_BACK).is_some_and(|r| r.is_match(&plain))
+}
+
+/// The card `question` without the end of what it asks that keeps another PR back: "合并 #1，#2 先放着？"
+/// is one click for #1.
+pub(super) fn asks_without_kept_back(question: &str, action: Action, url: &str) -> Option<String> {
+    let asked = asked_sentence(question).filter(|_| action == Action::Merge)?;
+    let (rest, last) = asked.rsplit_once([',', '，'])?;
+    keeps_another(last, url).then(|| question.replacen(asked, rest, 1))
+}
+
 /// `words` without the parts that keep other PRs back than the one at `url`. One that also says
 /// when ("等 #4 合了再说") is no such part: it may be about this one too.
 pub(super) fn without_kept_back(words: &str, action: Action, url: &str) -> String {
     if action != Action::Merge {
         return words.to_owned();
     }
-    let number = url.rsplit('/').next().unwrap_or_default();
-    let keeps_another = |part: &str| {
-        let names_this = all(&BARE).is_none_or(|r| r.find_iter(part).any(|m| m.as_str() == number));
-        let mut plain = part.to_owned();
-        for pr in [&URL, &NUMBER, &BARE] {
-            plain = replaced(pr, &plain, "#");
-        }
-        !names_this && all(&KEPT_BACK).is_some_and(|r| r.is_match(&plain))
-    };
     let mut left = String::new();
     for part in words.split_inclusive([',', '，', ';', '；', '。', '\n']) {
         let bare = part.trim_end_matches([',', '，', ';', '；', '。', '\n']);
-        if keeps_another(bare) {
+        if keeps_another(bare, url) {
             left.push('\n');
         } else {
             left.push_str(part);
