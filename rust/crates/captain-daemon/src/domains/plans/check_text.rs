@@ -288,7 +288,7 @@ pub fn checker_brief(
     let look = [
         "## What to look for",
         "- missing_work: something the top task needs that no subtask covers (tests, migrations, docs, wiring the pieces together, cleanup).",
-        "- dependency: a subtask that needs another one’s output but could start before it; or a dependency that is not needed and only slows the plan.",
+        "- dependency: a subtask that can only be built after another but could start before it; or a wait where agreed fields and sample data would do.",
         "- granularity: a split without a reason. Work stands alone when it can run beside other work, when it is more than one worker does in one go, when it needs another model, or when the person wants it by itself (a PR, a step they asked to see). Report two subtasks that always wait one for the other and change the same files (say which goes into which), small ones that one worker could do together, and a split at all when one worker could do the whole task. One worker does a quarter of an hour's work and a thousand changed lines in one go: ask for a further split only of what is clearly more, never because a subtask is bigger than its siblings.",
         "- granularity, too: a part with only one subtask, or whose subtasks only wait one for the other and are no PRs of their own, or that holds things with no common result: they stand better without it. And more than six subtasks side by side that do fall into groups with a result each: name the groups. A reason that the leader wrote in a brief or in an answer settles it: do not report it again.",
         "- unverifiable: acceptance that is empty, or that nobody could check (\"works well\", \"clean code\"): say what to run or look at instead.",

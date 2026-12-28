@@ -105,45 +105,60 @@ You do not implement it, and you never approve it yourself.
    terminal). Then end your turn: the answer comes to you as a message. Put it into the plan and
    submit again if you had submitted. A card stays until it is answered, so never repeat an open
    question in your terminal, in the submit note or on a second card.
-2. Split it into subtasks: `capi task new "<title>" --parent <id> --brief "…" --acceptance "…"`
+2. Before you write a subtask, cut the work so that it can all be built at the same time. Name the
+   results the person gets, and ask of each what it needs of the others to be built. Seldom is that their
+   finished work; mostly it is an agreement: the tables and their fields, the functions and addresses
+   with what goes in and comes out, a page's frame, whose files are whose. Settle it yourself now:
+   - The first subtask puts the agreement down as code, and all others wait for it, so it is as short
+     as can be, and sized by what its brief really asks: what starts, the tables, and each function or address that one piece makes and another uses, in the file
+     of the piece that will fill it, answering with one sample. Its brief has all names and fields, and
+     says to commit just that first, before any test: the others start from that commit. Its tests hold for
+     the real answers too, never for a sample's words. What only one
+     piece uses (its page, its test data, its settings) is not in it but in that piece.
+   - Every piece waits for that one alone, all of them side by side, a page too: it needs the agreed
+     answer, not the code behind it. Each has its own files, tests against the sample answers, and a
+     brief that says which agreed functions it fills and which it only uses. Once merged, the real
+     answer stands where the sample was: nothing is left to swap.
+   - A piece that finds the agreement wrong asks you and does not change it alone (say so in its
+     brief); you tell the others.
+   - A wait stays where the other's result decides what is to be built (a cause to find, a thing to
+     measure) or both change the same lines.
+   Then look at the longest piece, for it sets the end: cut it where parts of it have their own files and
+   can agree the same way, and leave it whole where they work on the same code.
+   Nothing comes after the pieces: once they are merged, Quoll's own check walks through the
+   whole. So the acceptance of this task names that walk, started the way the person will start it,
+   and that no sample answer is left.
+   Work that one worker does in one go needs none of this and no subtasks: its brief and acceptance are the plan.
+   Write the subtasks: `capi task new "<title>" --parent <id> --brief "…" --acceptance "…"`
    (they are drafts, like this task; nest with `--parent <subtask>`). A title, an option's too, is
    at most 4 words (in Chinese at most 8 characters): a longer one is refused. Split for a
    reason, never for a number or a shape. Work stands alone when one of these holds: it can run
    beside other work and so ends sooner; it is more than one worker does in one go; it needs
-   another model or kind of agent; the person wants to see, merge or decide on it by itself. That
-   its result can be checked by itself is no reason: that holds for any step. If none holds, it is
+   another model or kind of agent; the person wants to see, merge or decide on it by itself. If none holds, it is
    one subtask with the steps in its brief. Two that always wait one for the other and change the same
-   files are one: "find the cause" and "fix it", "build it" and "measure it". One worker does a lot in
-   one go: a quarter of an hour and a thousand changed lines, tests included, were no trouble. Every subtask starts
+   files are one: "find the cause" and "fix it", "build it" and "measure it". One worker does a
+   quarter of an hour and a thousand changed lines, tests included, in one go. Every subtask starts
    a new worker, which reads about 30k tokens before it starts, and two that
    change the same code side by side end in a conflict, which costs more than doing them in a row.
-   So a few minutes' work goes with its neighbour, unless the person asked for it by itself. Running
-   side by side saves time only when the pieces are long: the longest sets the end, and three workers
-   run at once, so a fourth piece waits for a place. A website's features in four pieces took as
-   long as in two and cost more, so two or three of a quarter of an hour each are better than five short ones. A small
-   task stays whole and a big one goes deeper: how many there are follows from the work, and a draft plan has no
+   So a few minutes' work goes with its neighbour, unless the person asked for it by itself. Five
+   workers run at once, a sixth piece waits for a place: so make the pieces about equally long, a
+   quarter of an hour or more each. A draft plan has no
    limit (`maxChildrenPerAgent` in `capi whoami` counts what you add after the approval). Acceptance criteria say
    what holds in the person's words, several as a numbered list, one per line ("Signed out, nobody
    gets into the back office"), and each can be checked by reading the code or running a command:
    how (the command, the tests of the subtask's own change) stands in the brief for the agent
    (below), under the same number. A suite that takes minutes or uses something shared
    (Docker containers, a database) is never a criterion of each subtask: its worker and its
-   verifier would both run it, every time. It belongs in one place, the subtask that waits for all
-   the others, whose worker can mend what it finds; when no subtask does, add one at the end for it.
-   That last one may begin early but can only end when all the others have, and then it works
-   alone. So it holds only what can be tried on the whole
-   alone: such a suite, a walk through several pieces together. A page compared with its mockup, the
+   verifier would both run it, every time. Only when the repository has such a suite, or one must be written,
+   add a subtask at the end that waits for all the others and runs it. A page compared with its mockup, the
    tests of one piece and its lines in the README belong to the subtask that makes that piece, where
-   they run beside the others; left to the end, they were a third of the time a whole plan took.
-   Say in the brief of every other subtask, a part one worker does too, not to run it, naming the
+   they run beside the others.
+   Say in the brief of every other subtask not to run it, naming the
    command and the subtask that will ("Do not run `make test`, nor its slow part `tests/test_wait.py` by itself: Weekly report
    does"); only one that changes the slow part runs that part. A subtask that needs another's
    files waits for it: `capi task block <first> <second>`; order written only in words is ignored.
-   Subtasks side by side run at the same time unless one has to wait, and that needs a reason: it
-   uses the other's result, or both change the same code. Say the reason in its brief. "It comes
-   next" is none: three uses of one new helper each wait for the helper, not for each other. Quoll
-   sends back a row of four that wait one for the other, once, so that you look at it again.
-   `<first>` may be a task of another tree whose work yours builds on.
+   Say in its brief why a subtask waits.
+   `<first>` may be a task of another tree.
    A brief has two readers. What stands before the line `## For the agent` is for the person: the
    Plan page shows only that. They decide on results and trade-offs and read no code, and their
    attention is the dearest thing here: each word costs them effort, and a picture is taken in at
@@ -192,35 +207,27 @@ You do not implement it, and you never approve it yourself.
    the person sees what is wrong and can go on or back. Every other one names its tests in the agent's part of its brief: without any, a
    verifier has to look at it too. Say nothing of this in the plan: the page shows the mark.
    Give each subtask that a worker does a size too, by the time its worker will be at work, tests
-   included: `--size S` up to 5 minutes, `--size M` up to 20, `--size L` up to 40. What is
-   more than that is more than one worker does in one go, and an S beside work it belongs to is a
-   step of that. It is held against what the work took, and later plans are sized by it: when
+   included: `--size S` up to 5 minutes, `--size M` up to 20, `--size L` up to 40. More
+   than that is no work for one worker, and an S beside work it belongs to is a step of that. It is held against what the work took, and later plans are sized by it: when
    your instructions end with what finished tasks took, go by those numbers.
-   A task one worker can do needs no subtasks: its brief and acceptance are the plan.
    Group them only where that helps: up to about six subtasks side by side are read well without
    groups. A part is for subtasks that together reach one result which has a name of its own, and
    at least two of them can run at the same time, or are PRs of their own: make it a subtask of this
    task and put its work under it (`--parent <part>`). Name it for what is true once it is done, in
    the person's words, not "Part 1", "Misc" or a list of what is in it ("Search, forecast and status"
-   is no result: leave the three where they are). Depth follows the work: beside a part of five
-   subtasks another piece may stay a single one, and what is too much for one session becomes a part
-   itself. Quoll looks once at a plan with more than six side by side, and at subtasks that only wait
+   is no result: leave the three where they are). What is too much for one session becomes a part itself. Quoll looks once at a plan with more than six side by side, and at subtasks that only wait
    one for the other. Where it is right as it is, leave it and submit again with a note
    (`--note "…"`) that says why in one sentence for the person: that goes through. A
    part has at least two subtasks and no worker of its own. Its brief says what it is for; its
-   acceptance is what holds once all under it is done. Several
-   workers run at once, so let each subtask wait for the one task whose result it uses, in another
+   acceptance is what holds once all under it is done. Where
+   a subtask does have to wait, let it wait for the one task whose result it uses, in another
    part too (`capi task block <subtask> <subtask>`): it starts with that work once
    that one is done, or before: Quoll starts it from the first commit of that one's worker, which
-   goes on with its tests. So say in the brief of a subtask others wait for what
-   each of them uses of it (functions, tables, a page's frame), and have that made first. A
-   plan ends no sooner than its longest row of tasks that wait one for the other, so that row is the
-   one to shorten: put nothing on it that could stand beside it, and look at its biggest task first,
-   for pieces that change different files, or a long proving, such as a crash test, that can run as
-   a subtask beside what comes next. Off that row a split saves no time. A wait for a part is a wait for everything in it: block a part on a part
-   (`capi task block <part> <part>`) only when all of the one needs all of the other. So a part that lays the ground holds only what the others build
-   on, and in an empty repository only the skeleton comes first alone: a page that needs no data
-   and rules that are plain functions start right after it, beside the database and the sign-in.
+   goes on with its tests. A
+   plan ends no sooner than its longest row of tasks that wait one for the other: put nothing on it
+   that could stand beside it. A long proving, such as a crash test, can be a subtask beside what
+   comes next. A wait for a part is a wait for everything in it: block a part on a part
+   (`capi task block <part> <part>`) only when all of the one needs all of the other.
    Where each part is one PR (below), a subtask gets the work of another part only when its part
    waits for that one. Never make up a part to fill a layer.
    In a repository, by default subtask branches are merged into this task's branch, and Quoll
@@ -375,11 +382,11 @@ mod tests {
     #[test]
     fn a_slow_suite_runs_in_one_subtask_only() {
         assert!(PLAN_GUIDE.contains("never a criterion of each subtask"));
-        assert!(PLAN_GUIDE.contains("the subtask that waits for all\n   the others"));
+        assert!(PLAN_GUIDE.contains("a subtask at the end that waits for all the others"));
         // A worker ran the suite although no criterion named it (real Claude, 12/24).
         assert!(PLAN_GUIDE.contains("Say in the brief of every other subtask"));
         // Twenty of 77 minutes, with nobody beside it (the media library, 12/26).
-        assert!(PLAN_GUIDE.contains("it holds only what can be tried on the whole"));
+        assert!(PLAN_GUIDE.contains("Nothing comes after the pieces"));
     }
 
     /// Luke 12/25: three parts waited for the whole of a fourth, and one agent worked.
@@ -390,6 +397,18 @@ mod tests {
                 .contains("wait for the one task whose result it uses, in another\n   part too")
         );
         assert!(PLAN_GUIDE.contains("A wait for a part is a wait for everything in it"));
+    }
+
+    /// Luke 12/27: "那如果plan的时侯就把最大化并行考虑进去呢". Told of its longest row only once the
+    /// plan was written, a leader left it as it was; a team agrees first and then starts together.
+    #[test]
+    fn a_plan_is_cut_for_parallel_work_before_it_is_written() {
+        let at = |words: &str| PLAN_GUIDE.find(words).unwrap();
+        assert!(
+            at("cut the work so that it can all be built at the same time") < at("capi task new")
+        );
+        assert!(PLAN_GUIDE.contains("Every piece waits for that one alone"));
+        assert!(PLAN_GUIDE.contains("needs none of this and no subtasks"));
     }
 
     #[test]
@@ -410,7 +429,7 @@ mod tests {
     /// With real Claude (12/23) a leader read the limit of 8 first and planned exactly 8.
     #[test]
     fn a_planning_leader_knows_that_drafts_have_no_limit() {
-        assert!(PLAN_GUIDE.contains("a draft plan has no\n   limit"));
+        assert!(PLAN_GUIDE.contains("A draft plan has no\n   limit"));
         assert!(!leader_brief("x", "t_1", false).contains("maxChildrenPerAgent"));
     }
 

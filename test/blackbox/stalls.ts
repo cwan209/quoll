@@ -40,7 +40,7 @@ async function look(w: World): Promise<string[]> {
           (a.runId !== null && above(n).some((t) => t.id === a.taskId))),
     );
 
-  const max = Number(w.daemonEnv['CAPTAIN_MAX_WORKERS'] ?? 3);
+  const max = Number(w.daemonEnv['CAPTAIN_MAX_WORKERS'] ?? 5);
   const room = runs.filter((r) => live(r) && r.role === 'worker').length < max;
   // Off: the person verifies by hand.
   const checks = w.daemonEnv['CAPTAIN_AUTO_VERIFY'] === '1';
