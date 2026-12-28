@@ -224,11 +224,25 @@ impl Worktrees {
         if let Some((own, _)) = own
             && !self.is_ancestor(repo, own, &old).await
         {
-            let tree = format!("{old}^{{tree}}");
+            let whole = match self.with_main_of(repo, &old, own).await? {
+                Ok(sha) => sha,
+                Err(files) => return Ok(Theirs::Conflicts(files)),
+            };
+            let tree = format!("{whole}^{{tree}}");
             let message = format!("Replace the earlier version of {branch}");
             let mut args = self.ident(repo).await;
             args.extend(
-                ["commit-tree", &tree, "-p", &old, "-p", own, "-m", &message].map(str::to_owned),
+                [
+                    "commit-tree",
+                    &tree,
+                    "-p",
+                    &whole,
+                    "-p",
+                    own,
+                    "-m",
+                    &message,
+                ]
+                .map(str::to_owned),
             );
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let new = self.g(repo, &args).await?;
@@ -241,6 +255,26 @@ impl Worktrees {
             }
         }
         self.merge_in(repo, unit, &old, &branch, &theirs).await
+    }
+
+    /// `new` with the commits of the default branch that its `earlier` version has. An agent pushed its work on
+    /// today's main and then made it again on an older commit: with the earlier one as a parent, git took
+    /// the pages main had got meanwhile for deleted, and the merge of the PR would have deleted them
+    /// (real Claude, 12/28).
+    async fn with_main_of(
+        &self,
+        repo: &Path,
+        new: &str,
+        earlier: &str,
+    ) -> Result<Result<String, Vec<String>>, CaptainError> {
+        let (default, onto) = self.fetch_default(repo).await?;
+        let shared = self.raw(repo, &["merge-base", earlier, &onto]).await;
+        let main = shared.stdout.trim();
+        if main.is_empty() || self.is_ancestor(repo, main, new).await {
+            return Ok(Ok(new.to_owned()));
+        }
+        self.merged_commit(repo, new, main, None, &format!("Merge {default}"))
+            .await
     }
 
     /// Brings what is new on `branch`, as it was fetched last, into `unit`'s own: the branch of the
@@ -539,6 +573,29 @@ mod tests {
             &["diff", "--name-only", "origin/main", "HEAD"],
         );
         assert_eq!(changed, "notes.txt\nupper.txt");
+    }
+
+    #[tokio::test]
+    async fn a_version_made_again_on_an_older_main_deletes_nothing_of_it() {
+        let s = stack().await;
+        let start = sh_git(&s.repo, &["rev-parse", "main"]);
+        commit_file(&s.hub, "hall.txt", "sweep\n");
+        sh_git(&s.hub, &["push", "-q", "origin", "main"]);
+        // Pushed on the newest main, then made again on the old one.
+        let low = s.worktrees.ensure(&s.lower.id).await.unwrap();
+        let (dir, branch) = (Path::new(&low.path), s.worktrees.branch_of(&s.lower.id));
+        sh_git(dir, &["fetch", "-q", "origin", "main"]);
+        sh_git(dir, &["merge", "-q", "--no-edit", "origin/main"]);
+        sh_git(dir, &["push", "-q", "origin", &branch]);
+        sh_git(dir, &["reset", "-q", "--hard", &start]);
+        commit_file(dir, "mine.txt", "x\n");
+        let theirs = s.worktrees.take_theirs(&s.repo, &s.lower).await.unwrap();
+        assert_eq!(theirs, Theirs::Own);
+        let changed = sh_git(dir, &["diff", "--name-status", "origin/main", "HEAD"]);
+        assert_eq!(changed, "A\tmine.txt");
+        // What the agent took out of its own work stays out.
+        assert!(!sh_git(dir, &["show", "HEAD:notes.txt"]).contains("ONE"));
+        sh_git(dir, &["push", "-q", "origin", &branch]);
     }
 
     #[tokio::test]
