@@ -202,6 +202,19 @@ describe.skipIf(!realDaemonAvailable())('a task that stands still', { timeout: 1
     );
   });
 
+  // Real Claude, 12/28: a script without a time limit waited for a server that had not started, and
+  // the task stood still for the hour an agent's word about its command is taken.
+  test('an agent waits for a command that hangs: it hears of it, the person does not', async () => {
+    const w = await start('verify-pass', 'waits-for-hung', 'answer');
+    const { root, kids } = await approvedTree(w, ['A']);
+    const a = kids['A']?.id ?? '';
+    await approve(w, root);
+    await until('A to wait', async () => (await workers(w, a)).some((r) => r.state === 'idle'));
+    await until('A to be finished', async () => (await node(w, a)).intent === 'done');
+    expect((await workers(w, a)).length).toBe(1);
+    expect(await openAsks(w)).toEqual([]);
+  });
+
   test('paused, or stopped by the person: no card', async () => {
     const w = await start();
     const paused = await startedTask(w);

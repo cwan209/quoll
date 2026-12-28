@@ -1,6 +1,9 @@
 //! The runs as the rest of the daemon sees them: start, stop and speak to one, know its token, watch
 //! its terminal.
 
+use std::collections::HashMap;
+use std::time::Duration;
+
 use captain_adapters::Origin;
 use captain_core::{Run, RunRole};
 use captain_protocol::{CaptainError, Role};
@@ -95,6 +98,13 @@ impl RunControl for RunsDomain {
 
     fn waits_in_background(&self, run_id: &str) -> bool {
         self.runs.waits_in_background(run_id)
+    }
+
+    fn own_commands<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Option<HashMap<i32, Duration>>> {
+        Box::pin(self.runs.own_commands(run_id))
     }
 
     fn is_preparing(&self, task_id: &str) -> bool {

@@ -4,6 +4,9 @@
 //! Bus messages the runs domain emits for them are defined here too: [`RunChanged`] whenever a
 //! run's row changes, [`AgentEventMsg`] for every neutral agent event.
 
+use std::collections::HashMap;
+use std::time::Duration;
+
 use captain_adapters::{AgentEvent, Origin, RunPolicy};
 use captain_core::{Run, RunPurpose, RunRole};
 use captain_protocol::{CaptainError, ErrorCode};
@@ -192,6 +195,14 @@ pub trait RunControl: Send + Sync {
     /// Whether it waits for such work, for as long as nobody needs to look: a command that hangs for good never ends.
     fn waits_in_background(&self, _run_id: &str) -> bool {
         false
+    }
+
+    /// The processor time of each process the run's agent started, by pid. Default: not known.
+    fn own_commands<'a>(
+        &'a self,
+        _run_id: &'a str,
+    ) -> BoxFuture<'a, Option<HashMap<i32, Duration>>> {
+        Box::pin(async { None })
     }
 
     /// Whether a start of an agent on the task is under way but has no run yet: checking out its

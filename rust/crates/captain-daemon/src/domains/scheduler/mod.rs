@@ -9,6 +9,7 @@
 
 pub mod after_merge;
 mod away;
+mod dead_wait;
 pub mod finished;
 pub(super) mod go_on;
 pub mod handover_told;

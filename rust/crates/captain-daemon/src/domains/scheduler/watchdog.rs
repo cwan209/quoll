@@ -173,6 +173,8 @@ pub(super) struct State {
     checked_again: HashSet<String>,
     /// Why an ended agent, by its run, could not go on when the person asked for it.
     pub(super) not_resumed: HashMap<String, String>,
+    /// The commands agents wait for, by run (`dead_wait.rs`).
+    pub(super) waits: HashMap<String, super::dead_wait::Wait>,
     timer: Option<tokio::task::JoinHandle<()>>,
     subs: Vec<Subscription>,
 }
@@ -484,6 +486,9 @@ impl Domain for Watchdog {
                     tokio::time::sleep(every).await;
                     if let Err(e) = me.pass() {
                         tracing::warn!(error = %e, "could not look for tasks that stand still");
+                    }
+                    if let Err(e) = me.wake_from_dead_waits().await {
+                        tracing::warn!(error = %e, "could not look for commands that hang");
                     }
                 }
             });

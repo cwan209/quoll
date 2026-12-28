@@ -1,10 +1,14 @@
 //! An agent whose turn ended while its own command runs on: a test suite it started in the background
 //! wakes it when it is through. Until then it is at work, but a command may also hang for good.
 
+use std::collections::HashMap;
+use std::time::Duration;
+
 use serde_json::Value;
 
-use super::Runs;
+use super::{Runs, lock};
 use crate::clock::ms_from_iso;
+use crate::supervisor::cpu_time;
 
 /// How long after its turn nobody needs to look.
 const LONGEST_MS: i64 = 60 * 60 * 1000;
@@ -19,6 +23,14 @@ impl Runs {
     pub fn waits_in_background(&self, run_id: &str) -> bool {
         let turn = self.last_turn(run_id);
         turn.is_some_and(|t| waits(&t, self.rt.clock.now_ms()))
+    }
+
+    /// The processor time of each process under the run's Claude, by pid. `None` until a hook named
+    /// that Claude, as after a restart of the daemon.
+    pub async fn own_commands(&self, run_id: &str) -> Option<HashMap<i32, Duration>> {
+        let claude = lock(&self.st).claude_pids.get(run_id).copied()?;
+        let read = tokio::task::spawn_blocking(move || cpu_time::below(claude));
+        read.await.ok()?.ok()
     }
 }
 

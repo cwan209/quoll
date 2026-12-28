@@ -3,6 +3,7 @@
 
 mod attach;
 pub mod backend;
+pub mod cpu_time;
 mod follow;
 pub mod inbox;
 pub mod keyframes;
