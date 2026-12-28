@@ -452,6 +452,34 @@ impl Worktrees {
         }
     }
 
+    /// Fetches what `task_id` would start from. [`Self::fresh_default_sha`] goes on without it: for
+    /// a task that waited for a merge that is the old code.
+    pub async fn bring_default(&self, task_id: &str) -> Result<(), CaptainError> {
+        if self.is_plain(task_id)? {
+            return Ok(());
+        }
+        // What is wrong with the repository itself is said by the start.
+        let Ok(repo) = self.repo_for(Some(task_id)).await else {
+            return Ok(());
+        };
+        let repo = Path::new(&repo);
+        if has_no_origin(self, repo).await? || self.local_origin_dir(repo).await.is_some() {
+            return Ok(());
+        }
+        let name = self.default_branch(repo).await;
+        let spec = format!("+refs/heads/{name}:{}", self.remote_ref(repo, &name).await);
+        let got = self.fetch(repo, &spec, Some(FETCH_TIMEOUT)).await;
+        // Origin answered: it has no such branch, now or later.
+        if got.code == 0 || got.stderr.contains("couldn't find remote ref") {
+            return Ok(());
+        }
+        Err(super::internal(format!(
+            "the work it waited for is merged, but git could not fetch it: {}",
+            got.stderr.trim().trim_end_matches('.')
+        ))
+        .with_hint("set git's access to the remote right, `git fetch` in the repository shows whether it works"))
+    }
+
     pub(super) async fn default_sha(&self, repo: &Path) -> Result<String, CaptainError> {
         let r#ref = self.default_ref(repo).await;
         let r = self
