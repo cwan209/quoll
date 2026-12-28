@@ -15,8 +15,8 @@ impl Scheduler {
         self.config.enabled
     }
 
-    /// Whether it is starting agents right now. It does so one after another, and a checkout or an
-    /// install takes minutes: the others wait their turn.
+    /// Whether it is starting agents right now. It does so one after another, and a checkout can take
+    /// long: the others wait their turn.
     pub(super) fn is_starting(&self) -> bool {
         self.passing.try_lock().is_err()
     }
@@ -27,7 +27,9 @@ impl Scheduler {
             .iter()
             .filter(|r| r.run.role == RunRole::Worker && busy(r.run.state))
             .count();
-        self.config.max_workers.saturating_sub(workers)
+        self.config
+            .max_workers
+            .saturating_sub(workers + self.installing())
     }
 
     /// Every task a pass would start, had it room for all of them.

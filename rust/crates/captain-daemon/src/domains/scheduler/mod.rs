@@ -12,6 +12,7 @@ mod away;
 pub mod finished;
 pub(super) mod go_on;
 pub mod handover_told;
+mod installs;
 pub mod leader_guide;
 pub mod leader_questions;
 pub mod leaderless;
@@ -114,6 +115,8 @@ pub struct Scheduler {
     config: SchedulerConfig,
     /// Bumped by every poke: only the newest timer runs a pass.
     pokes: AtomicU64,
+    /// The poke whose pass ran last.
+    passed: AtomicU64,
     /// Passes never overlap: a poke during one runs another right after.
     passing: tokio::sync::Mutex<()>,
     state: Mutex<State>,
@@ -144,6 +147,7 @@ impl Scheduler {
             worktrees,
             config,
             pokes: AtomicU64::new(0),
+            passed: AtomicU64::new(0),
             passing: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
         })
@@ -160,28 +164,35 @@ impl Scheduler {
         tokio::spawn(async move {
             tokio::time::sleep(me.config.settle).await;
             if me.pokes.load(Ordering::Relaxed) == n {
-                me.pass().await;
-                // No event says that a merge which brought no card is through.
-                let joining = me.leaders.lock().joining.take();
-                if let Some(id) = joining {
-                    me.rt.joining.over(&id).await;
-                    me.poke();
-                }
-                // Nor that the network is back.
-                let ask_origin = me.lock().ask_origin_at.filter(|t| *t > Instant::now());
-                if let Some(at) = ask_origin {
-                    tokio::time::sleep_until(at.into()).await;
-                    me.poke();
-                }
-                // No event says that a pause is over.
-                let away = me.leaders.lock().away.next(Instant::now());
-                let paused = me.rt.run_control().next_start();
-                if let Some(at) = away.into_iter().chain(paused).min() {
-                    tokio::time::sleep_until(at.into()).await;
-                    me.poke();
-                }
+                me.passed.store(n, Ordering::Relaxed);
+                me.turn().await;
             }
         });
+    }
+
+    /// A pass, and another one when something is over that no event tells of.
+    async fn turn(self: &Arc<Self>) {
+        self.pass().await;
+        self.follow_installs();
+        // No event says that a merge which brought no card is through.
+        let joining = self.leaders.lock().joining.take();
+        if let Some(id) = joining {
+            self.rt.joining.over(&id).await;
+            self.poke();
+        }
+        // Nor that the network is back.
+        let ask_origin = self.lock().ask_origin_at.filter(|t| *t > Instant::now());
+        if let Some(at) = ask_origin {
+            tokio::time::sleep_until(at.into()).await;
+            self.poke();
+        }
+        // No event says that a pause is over.
+        let away = self.leaders.lock().away.next(Instant::now());
+        let paused = self.rt.run_control().next_start();
+        if let Some(at) = away.into_iter().chain(paused).min() {
+            tokio::time::sleep_until(at.into()).await;
+            self.poke();
+        }
     }
 
     /// One dispatch pass.
@@ -207,6 +218,7 @@ impl Scheduler {
             // Starts take their turn, seconds each. What the person cancelled, paused or archived
             // since the pick, the task or one above it, starts no more (exploratory D23).
             match self.still_startable(&task) {
+                Ok(true) if self.leaders.installs_first(&task.task.id, true).await => {}
                 Ok(true) => self.dispatch(&task).await,
                 Ok(false) => tracing::info!(task = task.task.id, "not started: no longer ready"),
                 Err(err) => tracing::error!(error = %err, "scheduler could not check a task"),
@@ -244,7 +256,10 @@ impl Scheduler {
             };
             Ok::<_, CaptainError>((ready, free))
         })?;
-        ready.retain(|n| !rc.start_waits(Some(&n.task.id)) && !self.waits_for_network(&n.task.id));
+        ready.retain(|n| {
+            let id = &n.task.id;
+            !rc.start_waits(Some(id)) && !self.waits_for_network(id) && !rc.is_preparing(id)
+        });
         self.store.query(|c| order::sort(c, &mut ready))?;
         ready.truncate(free.min(most));
         Ok(ready)

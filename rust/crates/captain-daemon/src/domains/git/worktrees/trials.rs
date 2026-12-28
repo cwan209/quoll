@@ -262,6 +262,8 @@ impl Worktrees {
     ) -> Result<EnsuredWorktree, CaptainError> {
         let lock = lock_for(&self.ensuring, task_id);
         let _held = lock.lock().await;
+        let lock = lock_for(&self.setting_up, task_id);
+        let _set_up = lock.lock().await;
         if !is_trial_branch(from_branch) {
             return Err(validation(format!("{from_branch} is not a trial branch")));
         }
@@ -452,6 +454,8 @@ impl Worktrees {
     ) -> Result<(), CaptainError> {
         let lock = lock_for(&self.ensuring, task_id);
         let _held = lock.lock().await;
+        let lock = lock_for(&self.setting_up, task_id);
+        let _set_up = lock.lock().await;
         if !is_trial_branch(to_branch) {
             return Err(validation(format!("{to_branch} is not a trial branch")));
         }

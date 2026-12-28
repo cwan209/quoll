@@ -4,6 +4,7 @@
 use captain_adapters::Origin;
 use captain_core::{Run, RunRole};
 use captain_protocol::{CaptainError, Role};
+use tokio::task::JoinHandle;
 
 use super::RunsDomain;
 use crate::caller::{CallerRun, RunTokens};
@@ -98,6 +99,11 @@ impl RunControl for RunsDomain {
 
     fn is_preparing(&self, task_id: &str) -> bool {
         self.runs.is_preparing(task_id)
+    }
+
+    fn install_first(&self, task_id: &str) -> BoxFuture<'_, Option<JoinHandle<()>>> {
+        let id = task_id.to_owned();
+        Box::pin(async move { self.runs.install_first(id).await })
     }
 
     fn release_starts(&self) {

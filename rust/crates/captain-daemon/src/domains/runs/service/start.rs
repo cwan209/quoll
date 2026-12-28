@@ -12,6 +12,7 @@ use captain_adapters::{
 use captain_core::{Confidence, CreateRunParams, Run, RunRole, RunState, StartedParams};
 use captain_protocol::{CaptainError, ErrorCode, Id, IdKind};
 use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 
 use super::super::policy::{
     with_follow_up_rules, with_looser_verifier, with_open_reads, with_role_rules, with_trial_rules,
@@ -64,6 +65,24 @@ impl Drop for Preparing<'_> {
 impl Runs {
     pub fn is_preparing(&self, task_id: &str) -> bool {
         lock(&self.st).preparing.iter().any(|t| t == task_id)
+    }
+
+    pub(in crate::domains::runs) async fn install_first(
+        self: &Arc<Self>,
+        task: String,
+    ) -> Option<JoinHandle<()>> {
+        let worktrees = self.worktrees.clone()?;
+        if !worktrees.installs_first(&task).await {
+            return None;
+        }
+        lock(&self.st).preparing.push(task.clone());
+        let runs = Arc::clone(self);
+        Some(tokio::spawn(async move {
+            let on = Preparing { runs: &runs, task };
+            if let Err(e) = worktrees.place(&on.task).await {
+                tracing::warn!(task = on.task, error = %e, "nothing installed; the start will say why");
+            }
+        }))
     }
 
     // ---- start -------------------------------------------------------------------------------

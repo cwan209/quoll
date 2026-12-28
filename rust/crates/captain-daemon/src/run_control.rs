@@ -8,6 +8,7 @@ use captain_adapters::{AgentEvent, Origin, RunPolicy};
 use captain_core::{Run, RunPurpose, RunRole};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinHandle;
 
 use crate::domain::BoxFuture;
 
@@ -197,6 +198,12 @@ pub trait RunControl: Send + Sync {
     /// worktree and installing the dependencies can take minutes. Default: none.
     fn is_preparing(&self, _task_id: &str) -> bool {
         false
+    }
+
+    /// Where dependencies are to be installed before an agent of the task can start: begins that, and
+    /// answers what ends with it. The task is preparing meanwhile. Default: nothing to install.
+    fn install_first(&self, _task_id: &str) -> BoxFuture<'_, Option<JoinHandle<()>>> {
+        Box::pin(async { None })
     }
 
     /// Whether the run was stopped by an error that passes and will be told to go on. Default: no.
