@@ -487,3 +487,37 @@ fn closing_several_may_say_that_they_are_not_merged() {
     let q = card("关闭 #41 和 #42，不合并？");
     assert!(card_refusal(&q, "两个都关闭", Action::Merge, PR, None).is_some());
 }
+
+#[test]
+fn a_click_is_not_for_the_one_that_the_card_leaves_open() {
+    let card = |q: &str| format!("{q}\n{PR} （Kettle）\n{} （Table）", site(42));
+    let ok = |q: &str, a: &str, action| {
+        [PR, &site(42)].map(|u| card_refusal(&card(q), a, action, u, None).is_none())
+    };
+    for (q, a) in [
+        ("关闭 #41，#42 先不合并？", "两个都关闭"),
+        ("关闭 #41，保留 #42？", "关闭"),
+        ("关闭 #41，改用 #42？", "关闭"),
+        ("关闭 #41 和 #42？", "关闭 #41，#42 先不合并"),
+        ("Close #41 and leave #42?", "Close"),
+        ("Close #41, superseded by #42?", "Close"),
+    ] {
+        assert!(!ok(q, a, Action::Close)[1], "{q} {a}");
+    }
+    for (q, a) in [
+        ("合并 #41，留着 #42？", "合并"),
+        ("合并 #41，#42 先放着？", "合并"),
+        ("Merge #41, leave #42?", "Merge"),
+    ] {
+        assert_eq!(ok(q, a, Action::Merge), [true, false], "{q} {a}");
+    }
+    for q in ["合并 #41，它基于 #42？", "Merge #41 and keep #42?"] {
+        assert!(!ok(q, "合并", Action::Merge)[1], "{q}");
+    }
+    for (q, a) in [
+        ("合并登录 #41 和导出 #42？", "合并"),
+        ("Merge beads #41, prices #42?", "Merge both"),
+    ] {
+        assert_eq!(ok(q, a, Action::Merge), [true, true], "{q}");
+    }
+}

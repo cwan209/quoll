@@ -11,7 +11,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use all_told::is_told_of;
-use beside::without_kept_back;
+use beside::{asks_without_kept_back, without_kept_back};
 use either_or::chosen;
 use except::without_left_out;
 use given::is_given_to;
@@ -497,10 +497,11 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     which(said, &words, (repo_named, how_many), action, url)
 }
 
-/// What closing means anyway, beside no PR of its own: "不合并 #21" is about that one.
+/// What closing means anyway, beside no PR of its own: "不合并 #21" and "关闭 #20，#21 先不合并" are about
+/// that one (exploratory TQ157, 12/28).
 static UNMERGED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)(?:[，,、（(]\s*)?(?:而?(?:都|先)?不(?:要|再|用)?合(?:并|进去)?|\bwithout merging(?: (?:it|them))?)[）)]?\s*([？?。，,\n]|吗|$)",
+        r"(?i)(?:(?:^|[，,、（(])\s*而?(?:都|先)?不(?:要|再|用)?合(?:并|进去)?|[,(]?\s*\bwithout merging(?: (?:it|them))?)[）)]?\s*([？?。，,\n]|吗|$)",
     )
 });
 
@@ -545,6 +546,11 @@ pub fn card_refusal(
         .flatten();
     let who = told.as_ref().map(|(who, _)| who.as_str());
     let answer = told.as_ref().map_or(answer, |(_, rest)| rest.as_str());
+    let one_kept = text
+        .is_none()
+        .then(|| asks_without_kept_back(question, action, url));
+    let one_kept = one_kept.flatten();
+    let question = one_kept.as_deref().unwrap_or(question);
     let of_it = is_card_of(&about, url)
         || (text.is_none() && is_named(question, url) && is_list(question, action))
         || (merges && asks_for_these(question, answer, who, url));
