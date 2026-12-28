@@ -1,0 +1,14 @@
+# A main task's worker that adds its entry at the top of CHANGELOG.md, where every other one adds
+# its own. Sent back over that it does nothing, so a test waits in vain.
+- sh: |
+    set -e
+    J="node $FAKE_AGENT_DIR/jget.ts"
+    TASK=$(capi whoami --json | $J data.taskId)
+    if capi task history "$TASK" --json | grep -q 'landing: '; then exit 0; fi
+    { printf '# Changelog\n\n- %s\n' "$TASK"; tail -n +3 CHANGELOG.md; } > entry.tmp
+    mv entry.tmp CHANGELOG.md
+    git add -A
+    git -c user.name=fake -c user.email=fake@example.com commit -q -m "work on $TASK"
+    VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+    capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+- stop: 'Handed over.'

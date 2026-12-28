@@ -204,6 +204,31 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items).toEqual([]);
     });
 
+    // Timed run with real Claude (12/28): five small tasks were sent back six times over this.
+    test('main tasks that each add a changelog entry all land, none sent back', async () => {
+      const w = await world({
+        ...opts,
+        agents: { worker: 'changelog-entry', verifier: 'verify-pass' },
+      });
+      writeFileSync(join(w.repo, 'CHANGELOG.md'), '# Changelog\n\n- first\n');
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+          cwd: w.repo,
+          encoding: 'utf8',
+        });
+      git('add', 'CHANGELOG.md');
+      git('commit', '-q', '-m', 'changelog');
+      git('push', '-q', 'origin', 'main');
+      const tasks = await Promise.all(['One', 'Two', 'Three'].map((t) => begin(w, t)));
+      for (const t of tasks) {
+        await until(`${t.title} to land`, async () => (await landings(w, t.id)).length === 1);
+      }
+      const entries = git('show', 'main:CHANGELOG.md').split('\n').slice(2, -1);
+      expect(entries.toSorted()).toEqual([...tasks.map((t) => `- ${t.id}`), '- first'].toSorted());
+      const all = (await Promise.all(tasks.map((t) => notes(w, t.id)))).flat();
+      expect(all.filter((t) => t.startsWith('note: landing: '))).toEqual([]);
+    });
+
     test('uncommitted changes in the main checkout: main untouched, the person is asked', async () => {
       const w = await world(opts);
       const before = sha(w.repo, 'main');

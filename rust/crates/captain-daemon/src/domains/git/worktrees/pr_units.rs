@@ -11,6 +11,7 @@ use std::path::Path;
 use captain_core::{Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 
+use super::both_added::attributes;
 use super::pin::refs;
 use super::{MergeProblem, Worktrees, internal};
 use crate::domains::git::land::has_no_origin;
@@ -263,7 +264,16 @@ impl Worktrees {
             &sides[0],
             &sides[1],
         ];
-        let r = self.raw(repo, &merge).await;
+        let mut r = self.raw(repo, &merge).await;
+        // With a base of the caller's own the question is often whether a change is in already.
+        if r.code == 1 && base.is_none() {
+            let files: Vec<String> = r.stdout.lines().skip(1).map(str::to_owned).collect();
+            if let Some(both) = self.keeps_both(repo, sha, other, &files).await {
+                let file = attributes(&both);
+                let again = [&["-c", file.as_str()][..], &merge].concat();
+                r = self.raw(repo, &again).await;
+            }
+        }
         let mut lines = r.stdout.lines();
         let tree = lines.next().unwrap_or_default();
         match r.code {
