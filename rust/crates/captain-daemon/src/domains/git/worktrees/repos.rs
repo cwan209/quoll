@@ -348,18 +348,21 @@ impl Worktrees {
         let origin_head = origin_head
             .strip_prefix("refs/remotes/")
             .unwrap_or(origin_head);
-        let mut names = Vec::new();
-        if head.code == 0 {
-            names.push(
-                origin_head
-                    .strip_prefix(remote.as_str())
-                    .unwrap_or(origin_head)
-                    .to_owned(),
-            );
+        let named = origin_head
+            .strip_prefix(remote.as_str())
+            .filter(|_| head.code == 0);
+        if let Some(name) = named {
+            if self.branch_exists(repo, name).await {
+                return format!("refs/heads/{name}");
+            }
+            // The remote says `develop`: a `main` that is here is where releases go, and work
+            // started from it and went there (12/28).
+            if self.on_origin(repo, name).await {
+                return self.remote_ref(repo, name).await;
+            }
         }
-        names.extend(["main".to_owned(), "master".to_owned()]);
-        for name in names {
-            if self.branch_exists(repo, &name).await {
+        for name in ["main", "master"] {
+            if self.branch_exists(repo, name).await {
                 return format!("refs/heads/{name}");
             }
         }

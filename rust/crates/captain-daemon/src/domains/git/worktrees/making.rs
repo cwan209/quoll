@@ -53,16 +53,27 @@ impl Worktrees {
             mkdir_private(dir)?;
         }
         std::fs::write(&note, "").map_err(|e| internal(format!("{}: {e}", note.display())))?;
+        let keys = git_crypt_keys(repo);
         let mut all = vec!["worktree", "add", "--quiet"];
+        if keys.is_some() {
+            all.push("--no-checkout");
+        }
         all.extend(args);
         let opts = GitOptions {
             pid_file: Some(note),
             ..self.git_options(repo)
         };
-        let added = {
+        let mut added = {
             let _held = self.admin_turn(repo, &all).await;
             Box::pin(git_ok(repo, &all, &opts)).await
         };
+        if let (Ok(_), Some(keys)) = (&added, keys) {
+            let opts = GitOptions {
+                pin: Some(lend_keys(&keys, repo, path)?),
+                ..opts
+            };
+            added = Box::pin(git_ok(path, &["reset", "--hard", "--quiet"], &opts)).await;
+        }
         let Err(e) = added else {
             return Ok(());
         };
@@ -178,6 +189,32 @@ impl Worktrees {
         tracing::info!(path = %path.display(), "removed a worktree that was never finished");
         Ok(())
     }
+}
+
+/// git-crypt's folder in the repository, once the person has unlocked it.
+fn git_crypt_keys(repo: &Path) -> Option<PathBuf> {
+    let Ok(GitPin::At { common_dir, .. }) = pin_repo(repo) else {
+        return None;
+    };
+    let dir = common_dir.join("git-crypt");
+    dir.join("keys").is_dir().then_some(dir)
+}
+
+/// git-crypt looks for its keys in the worktree's own git folder and not in the repository's, so git
+/// could fill no worktree ("Unable to open key file", exploratory test with the real program, 12/28)
+/// and no task ever started. A link there, before the first file is written, is all it needs. Where
+/// git finds the worktree, which has no record yet.
+fn lend_keys(keys: &Path, repo: &Path, path: &Path) -> Result<GitPin, CaptainError> {
+    let git_dir = admin_dir(repo, path)
+        .ok_or_else(|| internal(format!("{}: git has no worktree there", path.display())))?;
+    let at = git_dir.join("git-crypt");
+    std::os::unix::fs::symlink(keys, &at)
+        .map_err(|e| internal(format!("{}: {e}", at.display())))?;
+    Ok(GitPin::At {
+        git_dir,
+        work_tree: Some(path.to_path_buf()),
+        common_dir: keys.parent().unwrap_or(keys).to_path_buf(),
+    })
 }
 
 /// Git keeps a branch as a file, so `quoll` leaves no room for `quoll/<task>`. Its own words
@@ -304,6 +341,27 @@ mod tests {
         assert!(!path.exists());
         assert!(!w.repo.join(".git/worktrees").join(&w.task).exists());
         w.starts().await;
+    }
+
+    /// A filter that finds its key where git-crypt looks for it.
+    #[tokio::test]
+    async fn a_repository_with_encrypted_files_gets_its_keys() {
+        let w = slow_repo();
+        let filter = "test -e \"$(git rev-parse --git-dir)/git-crypt/keys/default\" && cat";
+        sh_git(&w.repo, &["config", "filter.slow.smudge", filter]);
+        sh_git(&w.repo, &["config", "filter.slow.required", "true"]);
+        let keys = w.repo.join(".git/git-crypt/keys");
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::write(keys.join("default"), "key").unwrap();
+        let wt = w.worktrees("60");
+
+        let made = wt.ensure(&w.task).await.unwrap();
+
+        let path = Path::new(&made.path);
+        assert_eq!(std::fs::read_to_string(path.join("f0.bin")).unwrap(), "0\n");
+        assert_eq!(sh_git(path, &["status", "--porcelain"]), "");
+        wt.remove(path, true).await.unwrap();
+        assert!(!path.exists() && keys.join("default").exists());
     }
 
     #[tokio::test]
