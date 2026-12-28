@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use captain_adapters::SandboxSpec;
@@ -19,6 +20,7 @@ use tokio::sync::watch;
 
 use super::plain::plain;
 use crate::domains::proc::{self, Said, Spec};
+use crate::supervisor::left_behind::{COMMAND_MARK, end_of_command};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandResult {
@@ -171,6 +173,12 @@ fn invocation(script: String, jail: &Jail) -> Result<(&'static str, Vec<String>)
 /// was waited for until the timeout, and passed tests counted as failed (LD75, 12/24).
 const LINGER: Duration = Duration::from_secs(2);
 
+/// How long what a command left running elsewhere may take to end once asked.
+const END_WAIT: Duration = Duration::from_secs(2);
+
+/// Tells the commands of this daemon apart.
+static COMMANDS: AtomicU64 = AtomicU64::new(0);
+
 pub async fn shell_command(
     command: &str,
     cwd: &Path,
@@ -200,11 +208,15 @@ pub async fn heard_command(
             };
         }
     };
+    let nth = COMMANDS.fetch_add(1, Ordering::Relaxed);
+    let id = format!("{}-{nth}", std::process::id());
+    let mut env = jail.env.clone();
+    env.insert(COMMAND_MARK.into(), id.clone());
     let out = proc::run(Spec {
         program,
         args,
         cwd: Some(cwd),
-        env: jail.env.clone(),
+        env,
         stdin: None,
         timeout,
         tail: OUTPUT_TAIL,
@@ -216,6 +228,7 @@ pub async fn heard_command(
         ..Spec::default()
     })
     .await;
+    end_of_command(&id, END_WAIT).await;
     // A silent failure (`test -f x`) would otherwise reach the person as an empty body.
     let why = if out.timed_out {
         format!("\n(timed out after {} s)", timeout.as_secs())
@@ -280,6 +293,22 @@ mod tests {
         let slow = shell_command("sleep 10", d.path(), Duration::from_millis(200), &jail).await;
         assert!(!slow.ok);
         assert!(slow.output.contains("timed out"));
+    }
+
+    /// Not on macOS, which hides the environment of its own Python.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_server_in_a_session_of_its_own_ends_with_the_command() {
+        let d = tempfile::tempdir().unwrap();
+        let jail = Jail::new(&host(d.path()), None);
+        let start = "import os, time\nif os.fork() == 0:\n    os.setsid()\n    open('pid', 'w').write(str(os.getpid()))\n    os.dup2(os.open('/dev/null', os.O_RDWR), 1)\n    os.dup2(1, 2)\n    time.sleep(60)\ntime.sleep(0.5)\n";
+        std::fs::write(d.path().join("start.py"), start).unwrap();
+        let limit = Duration::from_secs(20);
+        let ran = shell_command("python3 start.py", d.path(), limit, &jail).await;
+        assert!(ran.ok, "{}", ran.output);
+        let pid = std::fs::read_to_string(d.path().join("pid")).unwrap();
+        let pid = nix::unistd::Pid::from_raw(pid.parse().unwrap());
+        assert!(nix::sys::signal::kill(pid, None).is_err(), "it lives on");
     }
 
     #[test]
