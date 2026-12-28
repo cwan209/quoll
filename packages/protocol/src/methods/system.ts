@@ -39,6 +39,19 @@ export const DaemonStatusSchema = z.object({
   liveRuns: z.int().nonnegative(),
   /** 1.28.0: the model a run gets when neither its task nor the request names one. */
   defaultModel: z.string().optional(),
+  /**
+   * 1.95.0: tasks whose worktree is being set up (dependencies installed), so no agent of theirs
+   * runs yet: the command under way, and when the first one began. Absent when there are none.
+   */
+  settingUp: z
+    .array(
+      z.object({
+        taskId: TaskIdSchema,
+        command: z.string(),
+        since: z.iso.datetime({ offset: false }),
+      }),
+    )
+    .optional(),
 });
 export type DaemonStatus = z.infer<typeof DaemonStatusSchema>;
 

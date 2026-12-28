@@ -195,7 +195,7 @@ impl Worktrees {
             notes.push(n);
         }
         let plan = self.setup_plan(repo);
-        if let Some(n) = self.install(path, repo, base_sha, &plan).await {
+        if let Some(n) = self.install(task_id, path, repo, base_sha, &plan).await {
             notes.push(n);
         }
         self.setup_done(path);
@@ -286,6 +286,7 @@ impl Worktrees {
 
     async fn install(
         &self,
+        task_id: &str,
         path: &Path,
         repo: &Path,
         base: &str,
@@ -312,8 +313,11 @@ impl Worktrees {
         };
         // Yarn 1 breaks when another one fills the same cache: of three at once, all failed.
         let alone = plan.commands.is_none() && commands.iter().any(|c| c.contains(YARN_1));
+        let first = commands.first().map_or("", String::as_str);
+        let shown = self.store().sets_up(task_id, path, first);
         let mut done = Vec::new();
         for c in commands {
+            shown.at(&c);
             let started = Instant::now();
             let run = || self.set_up(path, &c);
             // Nobody waits ten minutes twice.

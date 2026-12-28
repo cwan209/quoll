@@ -74,6 +74,8 @@ pub fn kind(data: &Data, node: Option<&Node>, queued: bool, asked: Option<Instan
     };
     if queued {
         Empty::Queued
+    } else if let Some(line) = node.and_then(|n| preparing(data, n)) {
+        Empty::ByItself(line)
     } else if let Some(line) = node.and_then(over) {
         Empty::ByItself(line)
     } else if root.phase != "draft" && node.is_some_and(|n| added(data, n)) {
@@ -88,6 +90,38 @@ pub fn kind(data: &Data, node: Option<&Node>, queued: bool, asked: Option<Instan
         })
         .map_or(Empty::Idle, Empty::ByItself)
     }
+}
+
+/// No agent for minutes, and nothing said why (exploratory HS246).
+fn preparing(data: &Data, n: &Node) -> Option<String> {
+    if Status::of(data, n) != Status::Preparing {
+        return None;
+    }
+    let now = data.setting_up.get(&n.id)?;
+    let command = now.at.as_ref().map_or("", |(c, _)| c.as_str());
+    let command = crate::views::asks::verdict::clip(command, 80).0;
+    let line = match now.minutes {
+        0 => tf!(
+            "正在准备它的文件夹：{command}。",
+            "Getting its folder ready: {command}."
+        ),
+        n => tf!(
+            "正在准备它的文件夹，已经 {n} 分钟：{command}。",
+            "Getting its folder ready for {n} min: {command}."
+        ),
+    };
+    let next = if n.child_count > 0 {
+        t!(
+            "好了之后，子任务会自动开始。",
+            " The subtasks start by themselves after that."
+        )
+    } else {
+        t!(
+            "好了之后，agent 会自动开始。",
+            " The agent starts by itself after that."
+        )
+    };
+    Some(line + next)
 }
 
 /// A task that is over, with no agent to show. "Right-click → Start run" named an entry its menu
@@ -485,6 +519,30 @@ mod tests {
         let call = plan_request(&root);
         assert_eq!(call.method, "run.start");
         assert_eq!(call.params, json!({"taskId": "t_1", "role": "leader"}));
+    }
+
+    #[test]
+    fn a_folder_being_got_ready_says_so_until_an_agent_is_there() {
+        use crate::store::model::CheckNow;
+        let mut d = Data {
+            nodes: vec![node("t_1", None)],
+            ..Data::default()
+        };
+        let says = |d: &Data| match kind(d, d.node("t_1"), false, None) {
+            Empty::ByItself(line) => line,
+            other => format!("{other:?}"),
+        };
+        assert!(!says(&d).contains("npm ci"));
+        let at = Some(("npm ci".to_owned(), 0));
+        d.setting_up
+            .insert("t_1".into(), CheckNow { minutes: 3, at });
+        assert_eq!(
+            says(&d),
+            "正在准备它的文件夹，已经 3 分钟：npm ci。好了之后，agent 会自动开始。"
+        );
+        with_run(&mut d, "t_1", "r_1", "opus");
+        d.nodes[0].display_state = "running".into();
+        assert!(!says(&d).contains("npm ci"), "its agent is at work");
     }
 
     fn draft_root() -> Data {

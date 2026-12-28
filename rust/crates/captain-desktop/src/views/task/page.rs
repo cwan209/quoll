@@ -26,6 +26,7 @@ use super::menu::calls::Call;
 use super::prs_view::PrStrip;
 use super::replay;
 use super::run::run;
+use super::sequence::waiting;
 use super::shells;
 use super::shipped;
 use super::side_width;
@@ -457,6 +458,10 @@ impl TaskPage {
 
     /// Sends `calls` one after another; the notice line says how it ended.
     pub fn run_calls(&mut self, calls: Vec<Call>, cx: &mut Context<Self>) {
+        if let Some(line) = waiting(&calls) {
+            self.notice = Some((line.into(), Tone::Muted));
+            cx.notify();
+        }
         let task = run(&self.store, calls, cx);
         cx.spawn(async move |this, cx| {
             let notice = task.await;

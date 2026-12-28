@@ -39,3 +39,17 @@ fn a_stale_write_says_to_look_again() {
         Step::Failed("改不了：刚被别处改过，看一眼最新内容再试".into())
     );
 }
+
+#[test]
+fn what_takes_long_says_so_at_once_and_the_line_stays() {
+    use crate::views::settings::browser::is_pending;
+    let d = tree();
+    let calls = |item| match action(&d, get(&d, "t_4"), item) {
+        Action::Calls(calls) => calls,
+        _ => unreachable!(),
+    };
+    let start = waiting(&calls(Item::Start));
+    assert_eq!(start, Some("正在启动…"));
+    assert!(start.is_some_and(is_pending));
+    assert_eq!(waiting(&calls(Item::Done)), None);
+}

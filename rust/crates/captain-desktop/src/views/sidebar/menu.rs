@@ -27,6 +27,7 @@ use crate::views::task::menu::Item;
 use crate::views::task::menu::calls::{Action, Call, Form, action, ui_menu};
 use crate::views::task::repo_view::open_repo;
 use crate::views::task::run::{Outcome, outcome};
+use crate::views::task::sequence::waiting;
 use crate::views::task::still_ships_view;
 
 /// Where a pick's outcome goes: the text, and whether it failed.
@@ -152,9 +153,8 @@ fn run(
             s.archiving(id, cx);
         }
     });
-    // Claude gets a few seconds to close by itself, and nothing moved meanwhile (Mac mini 12/22).
-    if calls.iter().any(|c| c.method == "run.stop") {
-        say(t!("正在停止…", "Stopping…").to_owned(), false, cx);
+    if let Some(line) = waiting(&calls) {
+        say(line.to_owned(), false, cx);
     } else if !archived.is_empty() {
         // Why the last try failed is no longer true.
         say(String::new(), false, cx);

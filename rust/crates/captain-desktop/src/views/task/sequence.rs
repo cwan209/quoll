@@ -70,6 +70,23 @@ impl Sequence {
     }
 }
 
+/// What to show until `calls` are answered, when that takes more than a moment: with nothing said
+/// the click looked lost. A line that ends in `…` stays until the outcome replaces it.
+#[must_use]
+pub fn waiting(calls: &[Call]) -> Option<&'static str> {
+    calls.iter().find_map(|c| {
+        Some(match c.method {
+            // Claude gets a few seconds to close by itself (Mac mini 12/22).
+            "run.stop" => t!("正在停止…", "Stopping…"),
+            // Installs the dependencies first (exploratory HS246).
+            "run.start" => t!("正在启动…", "Starting…"),
+            "task.mergePr" => t!("正在合并 PR…", "Merging the PR…"),
+            "task.readyPr" => t!("正在标成可以 review…", "Marking it ready for review…"),
+            _ => return None,
+        })
+    })
+}
+
 /// The failure in the person's words: what was being done, then the reason.
 fn failure(call: &Call, why: &str) -> String {
     let what = match call.method {

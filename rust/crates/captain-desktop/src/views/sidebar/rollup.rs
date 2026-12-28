@@ -46,6 +46,9 @@ impl<'a> Rollup<'a> {
         for n in d.nodes.iter().filter(begun) {
             mark(&parents, &n.id, &mut out.begun);
         }
+        for id in d.setting_up.keys() {
+            mark(&parents, id, &mut out.begun);
+        }
         for r in d.runs.values() {
             let does = activity(r).and_then(|a| ORDER.iter().position(|o| *o == a));
             let (Some(at), Some(task)) = (does, r.task_id.as_deref()) else {

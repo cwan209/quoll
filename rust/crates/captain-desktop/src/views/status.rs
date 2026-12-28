@@ -22,6 +22,8 @@ pub enum Status {
     Paused,
     Draft,
     Todo,
+    /// Its worktree is being set up: an install can take minutes before an agent is there.
+    Preparing,
     Done,
     Cancelled,
     Option,
@@ -56,6 +58,11 @@ impl Status {
     #[must_use]
     pub fn work(d: &Data, n: &Node) -> Self {
         match Self::now(d, n) {
+            Self::Idle | Self::Todo | Self::Blocked | Self::Draft
+                if d.setting_up.contains_key(&n.id) =>
+            {
+                Self::Preparing
+            }
             Self::Idle | Self::Todo if d.between.contains(&n.id) => Self::Running,
             status => status,
         }
@@ -136,7 +143,11 @@ impl Status {
             Self::NeedsYou => Tone::Waiting,
             Self::Done => Tone::Success,
             Self::Failed => Tone::Failed,
-            Self::Running | Self::Verifying | Self::PlanCheck | Self::Planning => Tone::Running,
+            Self::Running
+            | Self::Preparing
+            | Self::Verifying
+            | Self::PlanCheck
+            | Self::Planning => Tone::Running,
             _ => Tone::Text,
         }
     }
@@ -147,7 +158,11 @@ impl Status {
     pub fn shape(self) -> &'static str {
         match self {
             Self::NeedsYou => "?",
-            Self::Running | Self::Verifying | Self::PlanCheck | Self::Planning => "●",
+            Self::Running
+            | Self::Preparing
+            | Self::Verifying
+            | Self::PlanCheck
+            | Self::Planning => "●",
             Self::Idle | Self::Blocked | Self::Draft | Self::Todo => "○",
             Self::Failed => "✕",
             Self::Paused => "‖",
@@ -174,6 +189,7 @@ impl Status {
             Self::Paused => t!("已暂停", "Paused"),
             Self::Draft => t!("草稿", "Draft"),
             Self::Todo => t!("还没开始", "Not started"),
+            Self::Preparing => t!("正在准备", "Getting ready"),
             Self::Done => t!("完成", "Done"),
             Self::Cancelled => t!("已取消", "Cancelled"),
             Self::Option => t!("备选方案", "Option"),

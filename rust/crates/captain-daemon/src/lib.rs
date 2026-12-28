@@ -22,6 +22,7 @@ pub mod permissions;
 pub mod run_control;
 pub mod runtime;
 pub mod server;
+pub mod setting_up;
 pub mod store;
 pub mod supervisor;
 pub mod terminal;

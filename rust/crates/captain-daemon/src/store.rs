@@ -25,6 +25,7 @@ use crate::own_lock;
 use crate::permissions::{CAPTAIN, ScopeLookup, TaskRef};
 use crate::run_control::stopping;
 use crate::runtime::Runtime;
+use crate::setting_up::{Setup, Under};
 
 pub struct Store {
     /// `None` once closed.
@@ -68,6 +69,23 @@ impl Store {
         own_lock::check_not_held();
         // A panic inside a core call left no half-written transaction (SQLite rolled it back).
         self.core.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Those that [`Self::sets_up`] shows now.
+    #[must_use]
+    pub fn setups(&self) -> Vec<Setup> {
+        self.rt.setting_up.all()
+    }
+
+    /// Shows the setup of task `id`'s worktree at `path` for as long as the answer is kept.
+    #[must_use]
+    pub fn sets_up(&self, id: &str, path: &Path, command: &str) -> Under {
+        let setup = Setup {
+            task_id: id.to_owned(),
+            command: command.to_owned(),
+            since: self.rt.clock.now_iso(),
+        };
+        self.rt.setting_up.begin(path, setup)
     }
 
     /// A read.

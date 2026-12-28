@@ -53,6 +53,13 @@ pub fn standing(
         Status::Blocked => held_by(d, n).unwrap_or_else(|| label.to_owned()),
         // An agent was at it and was stopped: it did start.
         Status::Todo if d.run_of(n).is_some_and(|r| !only_planned(n, r)) => nobody(d, n).to_owned(),
+        Status::Preparing => {
+            let since = d.setting_up.get(&n.id).map(|s| CheckNow {
+                minutes: s.minutes,
+                at: None,
+            });
+            checking(label, since.as_ref())
+        }
         Status::Verifying => checking(label, d.checking.get(&n.id)),
         // The person has it before them already: they wrote on it, or its check found something.
         Status::Planning if handed_in(d, n) => t!("正在改计划", "Changing the plan").to_owned(),
