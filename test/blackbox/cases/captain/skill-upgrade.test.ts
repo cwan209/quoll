@@ -18,12 +18,19 @@ const CURRENT = readFileSync(
   join(REPO_ROOT, 'rust/crates/captain-daemon/src/domains/captain/task_sizing.md'),
   'utf8',
 );
+/** Added 12/28 (criteria ask for no more than the person did); skills.rs takes it out the same way. */
+const WITHOUT_NO_MORE = (() => {
+  const start = CURRENT.indexOf('- Criteria ask for no more than');
+  const end = CURRENT.indexOf('- Acceptance criteria describe the result', start);
+  if (start < 0 || end < 0) throw new Error('task_sizing.md lost the rule for criteria');
+  return `${CURRENT.slice(0, start)}${CURRENT.slice(end)}`;
+})();
 /** Added 12/24 (one command on a PR needs no task); skills.rs takes it out the same way. */
 const WITHOUT_PR_ORDERS = (() => {
-  const start = CURRENT.indexOf('## No task: one thing on a PR');
-  const end = CURRENT.indexOf('## Simple: one task, run it now', start);
+  const start = WITHOUT_NO_MORE.indexOf('## No task: one thing on a PR');
+  const end = WITHOUT_NO_MORE.indexOf('## Simple: one task, run it now', start);
   if (start < 0 || end < 0) throw new Error('task_sizing.md lost the rule for one thing on a PR');
-  return `${CURRENT.slice(0, start)}${CURRENT.slice(end)}`;
+  return `${WITHOUT_NO_MORE.slice(0, start)}${WITHOUT_NO_MORE.slice(end)}`;
 })();
 /** Added 12/24 (model and effort by the size of the work); skills.rs takes it out the same way. */
 const WITHOUT_MODELS = (() => {
