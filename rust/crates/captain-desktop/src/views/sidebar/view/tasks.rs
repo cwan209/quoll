@@ -13,8 +13,9 @@ use gpui_kit::{
     Window, div, point, px, radians,
 };
 
+use super::super::order::{Heading, told_by_headings};
 use super::super::rollup::Rollup;
-use super::super::rows::{Line, Row};
+use super::super::rows::{HEADING, Line, Row};
 use super::{Sidebar, TASKS, sized, text_scale};
 use crate::app::nav;
 use crate::app::palette::none_yet;
@@ -148,6 +149,8 @@ struct Shown {
     depth: usize,
     has_children: bool,
     open: bool,
+    heading: Option<Heading>,
+    in_steps: bool,
     place: Place,
     /// How much of its height is out from under a moving edge.
     visible: f32,
@@ -209,12 +212,14 @@ impl Sidebar {
         }
         let top = top.min(height - view).max(0.);
         let shown: Vec<Shown> = (lines.iter())
-            .filter(|l| l.bottom() > top && l.y < top + view)
+            .filter(|l| l.bottom() > top && l.y - over(l.row.heading) < top + view)
             .map(|l| Shown {
                 id: l.row.node.id.clone(),
                 depth: l.row.depth,
                 has_children: l.row.has_children,
                 open: l.row.open,
+                heading: l.row.heading,
+                in_steps: l.row.in_steps,
                 place: Place::new(l.y, l.height),
                 visible: l.shown,
             })
@@ -265,7 +270,7 @@ impl Sidebar {
     }
 
     fn height(&self, d: &Data, r: &Row, below: &Rollup, width: f32, window: &Window) -> f32 {
-        let words = self.under(d, r.node, r.depth, below);
+        let words = self.under(d, r.node, (r.depth, r.in_steps), below);
         if r.depth > 0 {
             return SUBTASK + words.map_or(0., |_| UNDER);
         }
@@ -282,8 +287,8 @@ impl Sidebar {
 
     /// The words under a main task's title; none under a finished one that has been seen. A subtask
     /// has its word at the right, too narrow for the name of what it waits for.
-    fn under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
-        let words = self.kept_under(d, n, depth, below);
+    fn under(&self, d: &Data, n: &Node, at: (usize, bool), below: &Rollup) -> Option<String> {
+        let words = self.kept_under(d, n, at, below);
         let place = self.places.get(&n.id);
         // Two of the same name: only the repository tells which is which.
         let words = match place.filter(|_| self.namesakes.contains(&n.id)) {
@@ -298,9 +303,17 @@ impl Sidebar {
         })
     }
 
-    fn kept_under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
+    fn kept_under(
+        &self,
+        d: &Data,
+        n: &Node,
+        (depth, in_steps): (usize, bool),
+        below: &Rollup,
+    ) -> Option<String> {
         if depth > 0 {
             let waits = below.kept(d, n) == Status::Blocked;
+            // Under a heading, six rows would say the same thing one after the other.
+            let waits = waits && !(in_steps && told_by_headings(d, n));
             return waits.then(|| held_by(d, n)).flatten();
         }
         if self.unseen.is_new(&n.id) {
@@ -367,7 +380,7 @@ impl Sidebar {
         let open_id = id.clone();
         let label = word(d, n, status);
         let (word, cost) = self.right(n, row, (status, label), width, window);
-        let under = self.under(d, n, row.depth, below);
+        let under = self.under(d, n, (row.depth, row.in_steps), below);
         // What a screen reader says is what stands there.
         let read = match &under {
             Some(words) if self.namesakes.contains(&id) && status == Status::Done => {
@@ -452,9 +465,10 @@ impl Sidebar {
                 .absolute()
                 .left_0()
                 .w_full()
-                .top(sized(row.place.y))
-                .h(sized(row.visible))
+                .top(sized(row.place.y - over(row.heading)))
+                .h(sized(row.visible + over(row.heading)))
                 .overflow_hidden()
+                .children(row.heading.map(|h| heading(&id, h, row.depth, cx)))
                 .child(line)
                 .into_any_element(),
         )
@@ -577,6 +591,26 @@ fn small(
         .text_size(sized(META))
         .text_color(tone.hsla(cx))
         .child(text)
+}
+
+/// The room a heading takes over its row.
+fn over(heading: Option<Heading>) -> f32 {
+    heading.map_or(0., |_| HEADING)
+}
+
+/// The words over the first row of a step, in line with the marks under them.
+fn heading(id: &str, heading: Heading, depth: usize, cx: &App) -> impl IntoElement + use<> {
+    small(
+        format!("step-{id}"),
+        heading.label().into(),
+        Tone::Muted,
+        cx,
+    )
+    .h(sized(HEADING))
+    .pt(sized(HEADING - LINE))
+    .pl(sized(indent(depth)))
+    .line_height(sized(LINE))
+    .truncate()
 }
 
 /// A row's mark. A main task's stands in the middle of its first two lines, `text` high in all.

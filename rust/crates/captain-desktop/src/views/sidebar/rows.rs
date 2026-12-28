@@ -5,7 +5,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::order::{Heading, headings};
 use crate::store::model::{Data, Node};
+
+/// How tall the heading over the first row of a step is.
+pub const HEADING: f32 = 24.;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Row<'a> {
@@ -14,6 +18,10 @@ pub struct Row<'a> {
     /// It has subtasks: the view draws a disclosure triangle.
     pub has_children: bool,
     pub open: bool,
+    /// It is the first of a step: these words stand over its row, outside its height.
+    pub heading: Option<Heading>,
+    /// The headings between it and its neighbours say what it waits for.
+    pub in_steps: bool,
 }
 
 /// A row's place in the list, from the top. While its tree opens or closes, `shown` is how much of
@@ -62,6 +70,7 @@ impl Rows {
             kids.entry(n.parent_id.as_deref()).or_default().push(n);
         }
         let mut walk = Walk {
+            d,
             kids: &kids,
             open: self.open(d),
             height,
@@ -70,7 +79,7 @@ impl Rows {
             out: Vec::new(),
         };
         for n in kids.get(&None).into_iter().flatten() {
-            walk.task(n, 0);
+            walk.task(n, 0, None, false);
         }
         walk.out
     }
@@ -178,6 +187,7 @@ impl Rows {
 type Kids<'a> = HashMap<Option<&'a str>, Vec<&'a Node>>;
 
 struct Walk<'a, 'f> {
+    d: &'a Data,
     kids: &'f Kids<'a>,
     open: HashSet<String>,
     height: Height<'f>,
@@ -188,7 +198,7 @@ struct Walk<'a, 'f> {
 }
 
 impl<'a> Walk<'a, '_> {
-    fn task(&mut self, node: &'a Node, depth: usize) {
+    fn task(&mut self, node: &'a Node, depth: usize, heading: Option<Heading>, in_steps: bool) {
         let all = self.kids;
         let kids = all
             .get(&Some(node.id.as_str()))
@@ -198,7 +208,10 @@ impl<'a> Walk<'a, '_> {
             depth,
             has_children: !kids.is_empty(),
             open: self.open.contains(&node.id),
+            heading,
+            in_steps,
         };
+        self.y += heading.map_or(0., |_| HEADING);
         let height = (self.height)(&row);
         self.out.push(Line {
             row,
@@ -215,8 +228,14 @@ impl<'a> Walk<'a, '_> {
             return;
         }
         let (top, first) = (self.y, self.out.len());
+        let over = headings(self.d, kids);
         for c in kids {
-            self.task(c, depth + 1);
+            self.task(
+                c,
+                depth + 1,
+                over.get(c.id.as_str()).copied(),
+                !over.is_empty(),
+            );
         }
         if share < 1. {
             let edge = top + (self.y - top) * share;
