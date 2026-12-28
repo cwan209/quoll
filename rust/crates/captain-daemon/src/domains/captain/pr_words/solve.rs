@@ -59,6 +59,12 @@ pub fn says_to_solve(words: &str) -> bool {
     all(&SOLVE).is_some_and(|r| r.is_match(&own_lines(words)))
 }
 
+/// Whether `text` has a word about conflicts at all, whatever it says of them.
+#[must_use]
+pub fn speaks_of_conflicts(text: &str) -> bool {
+    text.contains("冲突") || text.to_lowercase().contains("conflict")
+}
+
 /// Whether the person tells Quoll in `words` to solve the conflicts of the PR at `url`, and names no
 /// other one there.
 #[must_use]

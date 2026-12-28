@@ -35,7 +35,10 @@ use several::prs_by_number;
 pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
-pub use solve::{keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only};
+pub use solve::{
+    keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
+    speaks_of_conflicts,
+};
 pub use theirs::NOT_YOURS;
 use these::{asks_for_these, without_their_yes};
 pub use to_mend::{ToMend, to_mend};

@@ -4,18 +4,31 @@
 
 use std::path::Path;
 
-use captain_core::Core;
+use captain_core::domains::wiki::ArtifactListParams;
+use captain_core::{Ask, Core, TaskIntent, VerdictResult};
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
-use super::pr::{Given, PrOrder, Seen, merge, spoken};
+use super::pr::{Given, PrOrder, Seen, conflict, merge, spoken};
 use super::pr_green::{Green, Kept, said_after, since, unopposed};
-use crate::domains::captain::pr_words::{keeps_off, solves_only, urls};
+use super::pr_grew::grew;
+use crate::domains::captain::pr_words::{keeps_off, solves_only, speaks_of_conflicts, urls};
+use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::sees_only;
 
 /// What the chat agent does while the order is kept.
 const HOLDS: &str = "The person's words hold until this PR is merged: no card, neither for the commits nor for the merge. Have the conflict solved in a task whose commits go to this PR (`capi task push-to-pr`), and once they are there and the checks have passed run this again with the same --words";
+
+/// The same for a PR of Quoll's own, about whose conflicts they said nothing.
+const UNTIL: &str = "The person's words hold until this PR is merged: ask nothing about the conflict, on no card. Quoll sees to it in the PR's own task. Once that task is done and the checks have passed, run this again with the same --words";
+
+/// Whether neither the person's words nor the card they answered say what to do about conflicts. On a
+/// PR that Quoll opened "都合了吧" then covers the solution too (Luke, 12/28: "直接合"), but only one that
+/// was checked, with green checks, and with nothing else in it.
+pub(super) fn says_nothing(said: Option<&str>, card: Option<&Ask>) -> bool {
+    !said.is_some_and(speaks_of_conflicts) && !card.is_some_and(|a| speaks_of_conflicts(&a.body))
+}
 
 /// Whether GitHub refused a merge because of a conflict.
 fn is_conflict(e: &CaptainError) -> bool {
@@ -41,14 +54,97 @@ impl Captain {
         own: bool,
     ) -> Result<bool, CaptainError> {
         let e = match merge(&p.url, seen, own).await {
-            Err(e) if given.solves && is_conflict(&e) => e,
+            Err(e) if (given.solves || given.unsaid) && is_conflict(&e) => e,
             done => return done,
         };
         if self.merge_green.keep(&p.url, given, &p.words) {
             self.rt.bus.emit(&PrMoved);
         }
-        Err(e.with_hint(HOLDS))
+        Err(e.with_hint(if given.unsaid { UNTIL } else { HOLDS }))
     }
+
+    /// Whether all that came into the PR after an order that says nothing about conflicts is their
+    /// solution. An error while that is not checked and green.
+    pub(super) async fn only_solved(
+        &self,
+        p: &PrOrder,
+        given: &Given,
+        seen: &Seen,
+    ) -> Result<bool, CaptainError> {
+        if !given.unsaid || grew(&self.opts.home, &p.url, seen, (given.at, true)).await? {
+            return Ok(false);
+        }
+        let of_it = self.store.query(|c| checked_task(c, &p.url))?;
+        let Some((task, repo, state)) = of_it else {
+            return Ok(false);
+        };
+        let why = match state {
+            Checked::Failed => return Ok(false),
+            Checked::NotYet => Some("its task is not done and checked"),
+            Checked::Passed => {
+                self.as_checked(&p.url, &seen.head_ref_oid, (&task, &repo))
+                    .await?
+            }
+        };
+        let Some(why) = why else {
+            return Ok(true);
+        };
+        if self.merge_green.keep(&p.url, given, &p.words) {
+            self.rt.bus.emit(&PrMoved);
+        }
+        Err(conflict(format!("not merged yet: {why}")).with_hint(UNTIL))
+    }
+
+    /// What the news that a task is done says of its open PRs at `urls` when an order for one waits.
+    pub(super) fn solved_to_merge(&self, urls: &[String]) -> Result<String, CaptainError> {
+        let now = self.rt.clock.now_ms();
+        let mut runs = Vec::new();
+        for url in urls.iter().rev() {
+            let Some((kept, words)) = self.merge_green.held_up(url, now) else {
+                continue;
+            };
+            if self.store.query(|c| unopposed(c, &kept, url))? {
+                let words = words.replace('\'', "'\\''");
+                runs.push(format!("capi captain pr merge {url} --words '{words}'"));
+            }
+        }
+        if runs.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "\nThe person ordered this merge before the conflict was found, and their words hold. So do not ask and do not list it as waiting for them, whatever else stands here. Once its checks have passed, run:\n{}",
+            runs.join("\n")
+        ))
+    }
+}
+
+enum Checked {
+    NotYet,
+    Failed,
+    Passed,
+}
+
+/// The task whose PR Quoll opened at `url`, its repository, and how its own check stands.
+fn checked_task(c: &Core, url: &str) -> Result<Option<(String, String, Checked)>, CaptainError> {
+    let prs = c.artifact_list(&ArtifactListParams {
+        kind: Some("pr".into()),
+        ..ArtifactListParams::default()
+    })?;
+    let Some(pr) = (prs.into_iter()).find(|a| a.created_by == "system" && a.ref_ == url) else {
+        return Ok(None);
+    };
+    let Some(tree) = c.worktree_for_task(&pr.task_id)? else {
+        return Ok(None);
+    };
+    let last = c.verdict_list(&pr.task_id)?.first().map(|v| v.result);
+    let state = if c.task_row(&pr.task_id)?.intent != TaskIntent::Done || pending(c, &pr.task_id)? {
+        Checked::NotYet
+    } else if last.is_some_and(|r| r != VerdictResult::Pass) {
+        Checked::Failed
+    } else {
+        Checked::Passed
+    };
+    Ok(Some((pr.task_id, tree.repo, state)))
 }
 
 /// Whether the person ordered the merge of the PR at `url` with its conflicts solved, or told Quoll to
@@ -59,7 +155,10 @@ pub(in crate::domains) fn is_to_be_solved(
     url: &str,
     now_ms: i64,
 ) -> Result<bool, CaptainError> {
-    match Green::new(home).kept(url, now_ms).filter(|k| k.solves) {
+    match Green::new(home)
+        .kept(url, now_ms)
+        .filter(|k| k.solves || k.unsaid)
+    {
         Some(kept) => still_ours(c, &kept, url),
         None => says_to_solve_it(c, url, now_ms),
     }

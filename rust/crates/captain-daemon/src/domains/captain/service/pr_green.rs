@@ -29,6 +29,9 @@ pub(super) struct Kept {
     source: String,
     at_ms: i64,
     pub(super) solves: bool,
+    /// They said nothing about conflicts, and the PR is Quoll's own.
+    #[serde(default)]
+    pub(super) unsaid: bool,
     /// It did not wait for the checks: a conflict was in the way (`pr_solved.rs`).
     #[serde(default)]
     at_once: bool,
@@ -43,6 +46,7 @@ impl Kept {
             source: m.id.clone(),
             at_ms,
             solves: true,
+            unsaid: false,
             at_once: true,
         })
     }
@@ -69,6 +73,7 @@ impl Green {
                 source: given.source.clone(),
                 at_ms: given.at,
                 solves: given.solves,
+                unsaid: given.unsaid,
                 at_once: given.condition.is_none(),
             };
             m.insert(url.to_owned(), kept);
@@ -87,6 +92,13 @@ impl Green {
 
     pub(super) fn source_of_url(&self, url: &str, now_ms: i64) -> Option<String> {
         self.kept(url, now_ms).map(|k| k.source)
+    }
+
+    /// The words of an order that only a conflict held up, or what it took to solve it.
+    pub(super) fn held_up(&self, url: &str, now_ms: i64) -> Option<(Kept, String)> {
+        let kept = self.kept(url, now_ms).filter(|k| k.at_once)?;
+        let words = kept.words.clone();
+        Some((kept, words))
     }
 
     /// Whether an order for the PR `key` waits.
@@ -205,6 +217,7 @@ impl Captain {
             source: kept.source,
             at: kept.at_ms,
             solves: kept.solves,
+            unsaid: kept.unsaid,
             condition: (!kept.at_once).then_some(kept.words),
             wish: None,
         }))
@@ -250,6 +263,7 @@ mod tests {
             source: "m_0".into(),
             at_ms: NOW,
             solves: false,
+            unsaid: false,
             at_once: false,
         }
     }
@@ -286,6 +300,7 @@ mod tests {
             source: "m_0".into(),
             at: NOW,
             solves: false,
+            unsaid: false,
             condition: Some("#2 绿了就合".into()),
             wish: None,
         };

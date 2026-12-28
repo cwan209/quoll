@@ -17,6 +17,7 @@ use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
 use super::pr_green::since;
 use super::pr_mended::wish;
+use super::pr_solved::says_nothing;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
@@ -342,6 +343,7 @@ impl Captain {
         Ok(Some(Given {
             wish: wish(&items, &id, &p.url, (&open, &titles)),
             solves: says_to_solve(&line.text) || card.is_some_and(|a| promises_to_solve(&a.body)),
+            unsaid: says_nothing(Some(&line.text), card),
             condition: (verdict.say == Say::AfterChecks).then(|| line.text.clone()),
             source: id,
             at,

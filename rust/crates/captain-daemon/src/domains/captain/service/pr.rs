@@ -21,6 +21,7 @@ use super::pr_agreed::agreed;
 use super::pr_begun::went_through;
 use super::pr_grew::grew;
 use super::pr_mended::{Wish, met, wish};
+use super::pr_solved::says_nothing;
 use super::pr_stacked::pointed_at_main;
 use super::pr_told::told;
 use super::pr_waits::{is_free, typed, waits};
@@ -113,6 +114,8 @@ pub(super) struct Given {
     pub at: i64,
     /// Whether it says to solve conflicts first.
     pub solves: bool,
+    /// Nothing is said about conflicts, neither by them nor on the card (`pr_solved.rs`).
+    pub unsaid: bool,
     /// Their words, when they ask for it once the checks have passed.
     pub condition: Option<String>,
     /// The change they wanted in it before.
@@ -466,10 +469,12 @@ impl Captain {
         }
         let begun = self.pr_orders.lock().await;
         // An order given now goes first: those words are newer.
-        let (given, standing) = match self.known_order(p).await {
+        let (mut given, standing) = match self.known_order(p).await {
             Ok(found) => found,
             Err(no) => (self.second_look(p, no).await?, None),
         };
+        let own = self.opened(&p.url)?;
+        given.unsaid &= own && p.action == Action::Merge;
         let source = given.source.as_str();
         let seen = look(&p.url).await?;
         let (action, url) = (p.action.name(), p.url.as_str());
@@ -498,7 +503,6 @@ impl Captain {
             }
             self.passed_as_asked(url, &seen)?;
         }
-        let own = self.opened(url)?;
         if let (Some(s), false) = (&standing, done) {
             self.ready_for(s, url, &seen.head_ref_oid).await?;
         }
@@ -513,7 +517,10 @@ impl Captain {
         }
         let judged =
             !done && standing.is_none() && matches!(p.action, Action::Merge | Action::Approve);
-        if judged && self.grew_since(url, &seen, (&given, own)).await? {
+        if judged
+            && self.grew_since(url, &seen, (&given, own)).await?
+            && !self.only_solved(p, &given, &seen).await?
+        {
             let why = "Not done: the PR has a commit from after the person's words.";
             return Err(conflict(why.to_owned()).with_hint(card_hint(p)));
         }
@@ -721,6 +728,7 @@ impl Captain {
         let at = at.and_then(ms_from_iso).unwrap_or_default();
         let solves = said.is_some_and(says_to_solve)
             || (message.is_none() && card.is_some_and(|a| promises_to_solve(&a.body)));
+        let unsaid = says_nothing(said, card);
         let wish = wish(&page.items, &id, &p.url, (&names.0, &names.1));
         // Only what they said later without one is free of it.
         let condition = (after
@@ -732,6 +740,7 @@ impl Captain {
             source: id,
             at,
             solves,
+            unsaid,
             condition,
         })
     }
