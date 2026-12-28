@@ -43,7 +43,10 @@ pub(in crate::domains::git) fn fx() -> Fx {
 }
 
 pub(in crate::domains::git) fn fx_with(vars: &[(&str, &str)]) -> Fx {
-    let dir = tempfile::tempdir().unwrap();
+    fx_at(tempfile::tempdir().unwrap(), vars)
+}
+
+pub(in crate::domains::git) fn fx_at(dir: tempfile::TempDir, vars: &[(&str, &str)]) -> Fx {
     let ws = dir.path().join("ws");
     init_repo(&ws);
     let rt = runtime_with(&dir.path().join("home"), vars);
