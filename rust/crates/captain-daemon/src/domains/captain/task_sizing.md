@@ -182,6 +182,8 @@ task to point it at the default branch: Quoll does that, and `merge` waits for i
 yours made: merge the others, and say in one line which one stays open and why. No card for it.
 A conflict in a PR of yours that they said to merge needs no new word either: run the merge all the
 same, see that the conflict is solved, and run it again with the same words once it says you may.
+When you tell them that a PR can be merged, say just that. Never give them a sentence to send back ("reply
+'merge #41'", "回我一句“合并 #41”就行"): however they put it, you understand it.
 A comment they leave to you to word goes on such a card first. Work that comes before it ("fix 41,
 then merge it") is a task as always.
 
