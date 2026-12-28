@@ -23,11 +23,16 @@ afterAll(() => {
 
 const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
 const [answer, asked] = [join(dir, 'answer.json'), join(dir, 'asked')];
+/** As long as it is there, the model thinks. */
+const thinks = join(dir, 'thinks');
 
 /** A `claude` that says what `reads` wrote last, and keeps every question. */
 function model(): string {
   const file = join(dir, 'claude');
-  writeFileSync(file, `#!/bin/sh\ncat >> ${asked}\necho '=== end' >> ${asked}\ncat ${answer}\n`);
+  writeFileSync(
+    file,
+    `#!/bin/sh\ncat >> ${asked}\necho '=== end' >> ${asked}\nwhile [ -e ${thinks} ]; do sleep 0.1; done\ncat ${answer}\n`,
+  );
   chmodSync(file, 0o755);
   return file;
 }
@@ -109,6 +114,25 @@ test('words no pattern knows are read once, and merge what the person named', as
   expect(questions()).toHaveLength(1);
   expect(questions()[0]).toContain('acme/app#43 Fonts (opened by mara)');
   expect(questions()[0]).toContain(`PERSON: ${words}`);
+});
+
+test('what they write while the model reads counts too', async () => {
+  const w = await start();
+  /** What the merge of `n` says when they write `meanwhile` as the model reads. */
+  const during = async (n: number, meanwhile: string) => {
+    const words = `#${n} 送走吧`;
+    await say(w, words);
+    reads({ [n]: 'merge' }, words);
+    const before = questions().length;
+    writeFileSync(thinks, '');
+    const said = merge(w, n, words);
+    await until('the model', () => questions().length > before);
+    await say(w, meanwhile);
+    rmSync(thinks);
+    return said;
+  };
+  expect(await during(42, '辛苦了，我去吃饭')).toContain('已合并');
+  expect(await during(41, '等等，先别合')).toContain('Not done');
 });
 
 test('a yes of the model alone merges nothing', async () => {

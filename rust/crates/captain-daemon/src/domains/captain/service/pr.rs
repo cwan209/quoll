@@ -459,7 +459,11 @@ impl Captain {
         }
     }
 
-    async fn carry_out(&self, caller: Option<&str>, p: &PrOrder) -> Result<Value, CaptainError> {
+    pub(super) async fn look_and_do(
+        &self,
+        caller: Option<&str>,
+        p: &PrOrder,
+    ) -> Result<Value, CaptainError> {
         let run = self.itself(caller, "only Quoll may pass on an order")?;
         if !is_pr(&p.url) {
             return Err(invalid("give the PR's full URL, https://…/pull/<number>"));
@@ -472,6 +476,7 @@ impl Captain {
             ));
         }
         let begun = self.pr_orders.lock().await;
+        let heard = self.newest_said()?;
         // An order given now goes first: those words are newer.
         let (mut given, standing) = self.any_order(p).await?;
         let own = self.opened(&p.url)?;
@@ -527,6 +532,9 @@ impl Captain {
         {
             let why = "Not done: the PR has a commit from after the person's words.";
             return Err(conflict(why.to_owned()).with_hint(card_hint(p)));
+        }
+        if !done {
+            self.nothing_new(heard.as_ref())?;
         }
         begun.begin(&row, self.rt.clock.now_ms());
         let mut merged = done;
