@@ -165,6 +165,7 @@ pub struct Captain {
     done_news: done_news::Waiting,
     ended_prs: pr_list::Ended,
     merge_refused: pr_when_ready::Refused,
+    unsaid: together::Unsaid,
     merge_promises: pr_promised::Promises,
     merge_green: pr_green::Green,
     remarks_shown: pr_mended::Shown,
@@ -214,6 +215,7 @@ impl Captain {
         let unrecorded = unrecorded::Rows::new(&opts.home);
         let ended_prs = pr_list::Ended::new(&opts.home);
         let merge_refused = pr_when_ready::Refused::new(&opts.home);
+        let unsaid = together::Unsaid::new(&opts.home);
         let merge_promises = pr_promised::Promises::new(&opts.home);
         let merge_green = pr_green::Green::new(&opts.home);
         Arc::new_cyclic(|me| Self {
@@ -252,6 +254,7 @@ impl Captain {
             done_news: done_news::Waiting::default(),
             ended_prs,
             merge_refused,
+            unsaid,
             merge_promises,
             merge_green,
             remarks_shown: pr_mended::Shown::default(),

@@ -257,9 +257,15 @@ test.each([
     await w.capJson`source add gh-mine --kind github-pr`;
     const isDone = async (id: string) =>
       (await w.capJson<{ task: Task }>`task get ${id}`).task.intent === 'done';
-    const { task } = await w.capJson<{
-      task: Task;
-    }>`task new Backup --phase approved --brief hi --acceptance ok`;
+    // Of the same message as one that is not done until the end: the summary of both waits, the merge
+    // does not (seven minutes, real Claude, 12/28).
+    const make = (t: string) =>
+      `capi task new ${t} --phase approved --brief hi --acceptance ok --verify tests`;
+    await say(w, `RUN ${make('Backup')}; ${make('Slow')}`);
+    const nodes = async () => (await w.capJson<{ nodes: Task[] }>`task tree`).nodes;
+    await until('both tasks', async () => (await nodes()).length === 2);
+    const task = (await nodes()).find((t) => t.title === 'Backup');
+    if (task === undefined) throw new Error('no task');
     await w.capJson`run start ${task.id}`;
     await until('the task', () => isDone(task.id));
     const prs = async () =>
@@ -298,9 +304,20 @@ test.each([
         (m) => m.body.includes('is now done') && m.body.includes(`"${wish}"`),
       );
     await until('the news with their words', told);
+    expect((await nodes()).find((t) => t.title === 'Slow')?.intent).toBe('todo');
     reads({ 1: 'merge' }, words);
     expect(await merge(w, 1, words)).toContain('已合并');
     expect(questions().at(-1)).toContain('backup.md, now:\n@@\n+Kept for fourteen days.');
+    // The one summary has them both.
+    const slow = (await nodes()).find((t) => t.title === 'Slow');
+    await w.capJson`task set ${slow?.id ?? ''} --intent done --expect-version ${String(slow?.version ?? 0)}`;
+    await until('the summary', async () =>
+      (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some((m) =>
+        /"Slow"[\s\S]*to be told in the same message: "Backup"[\s\S]*one single message/.test(
+          m.body,
+        ),
+      ),
+    );
   },
 );
 
