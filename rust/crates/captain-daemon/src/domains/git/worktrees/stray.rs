@@ -43,6 +43,8 @@ impl Worktrees {
     ) -> Result<OnBranch, CaptainError> {
         let (dir, repo) = (Path::new(&rec.path), Path::new(&rec.repo));
         self.mind_checkout(repo, false).await;
+        self.mend_links(dir, &crate::domains::proc::host_env())
+            .await;
         self.tie_to_base(rec).await?;
         let out = self.settle(dir, repo, &rec.branch, &rec.base_sha).await?;
         if let OnBranch::Moved(from) = &out {
