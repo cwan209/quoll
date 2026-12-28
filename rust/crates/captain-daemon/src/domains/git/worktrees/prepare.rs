@@ -350,6 +350,15 @@ impl Worktrees {
     }
 
     async fn set_up(&self, path: &Path, command: &str) -> Output {
+        if self.is_going(path) {
+            return Output {
+                code: 1,
+                stderr: "the worktree is being removed".to_owned(),
+                stdout: String::new(),
+                timed_out: false,
+                left_running: false,
+            };
+        }
         let (tell, pid) = tokio::sync::watch::channel(0);
         let mut env = env();
         env.extend(self.own_places(path, &env).await);

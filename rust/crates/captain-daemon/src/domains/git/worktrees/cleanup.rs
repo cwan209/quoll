@@ -224,6 +224,12 @@ impl Worktrees {
     /// Remove one worktree directory (archive or a delete's cleanup). The branch stays.
     pub async fn remove(&self, path: &Path, force: bool) -> Result<(), CaptainError> {
         self.require_owned(path)?;
+        self.call_off_setup(path, self.remove_quiet(path, force))
+            .await
+    }
+
+    /// Once nothing is installed there any more.
+    async fn remove_quiet(&self, path: &Path, force: bool) -> Result<(), CaptainError> {
         let Some(repo) = self.repo_of_worktree(path).await? else {
             // Neither a row nor git knows it: only a directory is left.
             remove_all(path)?;

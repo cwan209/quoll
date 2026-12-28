@@ -10,13 +10,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use captain_core::{RecordWorktreeParams, Task, TaskIntent, TaskTreeParams, WorktreeRecord};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Serialize;
 
-use super::checkout_state::is_half_way;
 use super::cmd::{GitOptions, GitPin, git, git_ok};
 use crate::domain::BoxFuture;
 use crate::domains::beside::Beside;
@@ -179,6 +178,12 @@ pub struct Worktrees {
     d: WorktreeDeps,
     /// One ensure per task at a time: two runs started together must not both `worktree add`.
     ensuring: Locks,
+    /// One set-up per task at a time.
+    setting_up: Locks,
+    /// Worktrees that are being removed: nothing more is installed there.
+    going: Mutex<HashSet<PathBuf>>,
+    /// For work that goes on beside the caller's.
+    me: Weak<Self>,
     /// Tasks whose trial is being got ready.
     trying: Locks,
     /// Merges into one parent branch run one at a time.
@@ -249,7 +254,10 @@ fn mkdir_private(path: &Path) -> Result<(), CaptainError> {
 impl Worktrees {
     #[must_use]
     pub fn new(deps: WorktreeDeps) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: Weak::clone(me),
+            setting_up: Mutex::default(),
+            going: Mutex::default(),
             brought_in: brought_in::record(&deps.worktrees_dir),
             d: deps,
             ensuring: Mutex::default(),
@@ -523,10 +531,17 @@ impl Worktrees {
                     "task {task_id}'s tree works in no repository"
                 )));
             }
-            let lock = lock_for(&self.ensuring, task_id);
-            let _held = lock.lock().await;
-            self.do_ensure(task_id).await
+            let made = self.make(task_id).await?;
+            self.finish_setup(task_id, &made).await;
+            Ok(made)
         })
+    }
+
+    /// The worktree with its files, not set up yet where it is new.
+    async fn make(&self, task_id: &str) -> Result<EnsuredWorktree, CaptainError> {
+        let lock = lock_for(&self.ensuring, task_id);
+        let _held = lock.lock().await;
+        self.do_ensure(task_id).await
     }
 
     async fn do_ensure(&self, task_id: &str) -> Result<EnsuredWorktree, CaptainError> {
@@ -539,8 +554,6 @@ impl Worktrees {
             && gone::still_there(Path::new(&r.repo), Path::new(&r.path))?
             && self.stands(Path::new(&r.path)).await?
         {
-            self.finish_setup(task_id, &r.path, &r.repo, &r.base_sha)
-                .await;
             return Ok(EnsuredWorktree {
                 path: r.path.clone(),
                 branch: r.branch.clone(),
@@ -595,9 +608,7 @@ impl Worktrees {
             .command_as("system", |c, ctx| c.worktree_record(ctx, &p))?;
         self.note_setup(path_p, None);
         self.bring_back(task_id, path_p, repo_p).await?;
-        self.prepare(task_id, Path::new(&path), repo_p, &base_sha)
-            .await;
-        tracing::info!(task_id, path, branch, base_sha, "worktree ready");
+        tracing::info!(task_id, path, branch, base_sha, "worktree made");
         Ok(EnsuredWorktree {
             path,
             branch,
@@ -611,38 +622,6 @@ impl Worktrees {
             .integration
             .as_ref()
             .map_or(IntegrationMode::Tree, |f| f())
-    }
-
-    /// Where a new task branch starts: its parent's branch with finished siblings merged in, or
-    /// where its own PR starts (`pr_units.rs`).
-    async fn cut_point(&self, repo: &str, task_id: &str) -> Result<String, CaptainError> {
-        let task = self.task(task_id)?;
-        if let Some(cut) = self.unit_cut(Path::new(repo), &task).await? {
-            return Ok(cut);
-        }
-        let Some(parent_id) = task.parent_id.clone() else {
-            return self.fresh_default_sha(Path::new(repo)).await;
-        };
-        let parent = self.ensure(&parent_id).await?;
-        // The agent there, or the person, solves a merge: this one starts from what is committed, and
-        // `work_not_here` names what it lacks. Refused, it was not started when that merge was done
-        // either (exploratory TQ109, 12/25).
-        let brought = async {
-            self.integrate(&parent_id).await?;
-            self.bring_waited(Path::new(repo), &task, &parent_id, Path::new(&parent.path))
-                .await
-        };
-        match brought.await {
-            Err(e) if is_half_way(&e.body.message) => {
-                tracing::info!(task_id, parent_id, "starts beside an unfinished merge");
-            }
-            other => other?,
-        }
-        self.g(
-            Path::new(repo),
-            &["rev-parse", &format!("refs/heads/{}", parent.branch)],
-        )
-        .await
     }
 }
 
@@ -700,6 +679,7 @@ mod cleanup;
 mod closed;
 mod compose;
 mod compose_left;
+mod cut;
 mod databases;
 mod dead_locks;
 mod direct;
