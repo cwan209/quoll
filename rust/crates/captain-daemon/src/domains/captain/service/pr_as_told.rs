@@ -29,6 +29,9 @@ const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 /// More than this is no sentence that was put right, and theirs to look at.
 const MOST: usize = 6000;
 
+/// GitHub names no more files than this in a comparison, and does not say that there are others.
+const LISTED: usize = 300;
+
 /// GitHub says nothing of a commit's checks until the first one has begun.
 const THEY_COME_MS: i64 = 90_000;
 
@@ -66,6 +69,9 @@ fn unnumbered(patch: &str) -> String {
 /// What differs between two states of a PR, each a list of its files. None when nothing does, when some
 /// of it cannot be shown, or when it is too much.
 fn differs(before: Vec<File>, now: Vec<File>) -> Option<String> {
+    if before.len().max(now.len()) >= LISTED {
+        return None;
+    }
     let by_name = |all: Vec<File>| -> BTreeMap<String, Option<String>> {
         let one = |f: File| (f.filename, f.patch.as_deref().map(unnumbered));
         all.into_iter().map(one).collect()
@@ -346,6 +352,9 @@ mod tests {
             patch: None,
         };
         assert_eq!(differs(vec![], vec![picture]), None);
+        // Beyond these there may be a change that nobody would see.
+        let many = |t: &str| (0..LISTED).map(|_| file("a.md", t)).collect();
+        assert_eq!(differs(many("a"), many("b")), None);
         assert_eq!(differs(vec![], vec![bell(1, &"x".repeat(MOST))]), None);
     }
 
