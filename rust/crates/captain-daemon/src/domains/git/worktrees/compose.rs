@@ -34,7 +34,7 @@ impl Worktrees {
             return None;
         }
         Some(format!(
-            "Docker is shared with the person and other tasks. {COMPOSE_PROJECT} is set to `{project}`, so that Compose keeps this task's containers and volumes apart from theirs: leave it set. For a second project beside it use `docker compose -p {project}-<name>`. Never stop, replace or remove containers, volumes or networks of other projects. If a port is taken, use another one. When you no longer need yours, run `docker compose down -v`."
+            "Docker is shared with the person and other tasks. {COMPOSE_PROJECT} is set to `{project}`, so that Compose keeps this task's containers and volumes apart from theirs: leave it set. For a second project beside it use `docker compose -p {project}-<name>`. Never stop, replace or remove containers, volumes or networks of other projects. If a port is taken, use another one. When you no longer need yours, run `docker compose down`, without `-v` where the file gives a volume a fixed `name:`, since that one is the person's too."
         ))
     }
 }
