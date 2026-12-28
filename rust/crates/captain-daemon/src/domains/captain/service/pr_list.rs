@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::Captain;
 use super::pr_awaited::{asked_for, is_awaited};
+use super::pr_list_spare::{Worth, worth};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::chat::ChatRow;
 use crate::domains::sources::pr_checks::last_seen;
@@ -250,12 +251,16 @@ fn moved_on(
     if news.is_empty() {
         return Ok(beside);
     }
+    let mut others = prs_named(c, list)?;
+    others.retain(|key| !gone.contains(&key.as_str()));
+    let is_due = match worth(c, &gone, &others)? {
+        Worth::Nothing if approved.is_empty() => return Ok(beside),
+        Worth::Nothing | Worth::Perhaps => false,
+        Worth::Due => true,
+    };
     news.extend(beside);
     let mut left = Vec::new();
-    for key in prs_named(c, list)? {
-        if gone.contains(&key.as_str()) {
-            continue;
-        }
+    for key in others {
         // No source read it yet, or GitHub did not answer: that is not "closed".
         let Some(pr) = last_seen(c, &key)? else {
             left.push(format!(
@@ -278,10 +283,10 @@ fn moved_on(
     };
     // They had just said that #4 stays open, and got the list again for its checks and once more for
     // its approval (real Claude, 12/26). One that names a merged PR as open is wrong, so it goes.
-    let quiet = if gone.is_empty() {
-        "Would the person now read or do something else than after your last list? If it says the same, or they have put off or refused what is possible now, write nothing at all: no list and no line. Otherwise bring"
-    } else {
+    let quiet = if is_due {
         "Bring"
+    } else {
+        "Would the person now read or do something else than after your last list? If it says the same, or they have put off or refused what is possible now, write nothing at all: no list and no line. Otherwise bring"
     };
     Ok(Some(format!(
         "{}\n{left}\n{quiet} the list up to date now (`capi captain say --pr-list`), with what holds now and without what is merged or closed. No other step.",
@@ -310,6 +315,8 @@ struct News {
     told: HashMap<String, (String, &'static str)>,
     /// The same for who wrote on it.
     wrote: HashMap<String, (String, String)>,
+    /// The message of the person that a list was refused for last.
+    heard: Option<String>,
 }
 
 /// When the turn began that a list is written in.
@@ -323,6 +330,12 @@ fn began(c: &Core, turn: &str) -> Result<Option<i64>, CaptainError> {
 }
 
 impl Ended {
+    /// Whether no list was refused for the message `id` of the person yet.
+    pub(super) fn is_new(&self, id: &str) -> bool {
+        let mut news = own_lock::lock(&self.news);
+        news.heard.replace(id.to_owned()).as_deref() != Some(id)
+    }
+
     pub(super) fn new(home: &Path) -> Self {
         let keys = InFlightFile::named(home, "captain-ended-prs.json");
         keys.load();
@@ -520,6 +533,7 @@ impl Captain {
             return Ok(json!({ "message": same }));
         }
         let mut moved = self.moved_meanwhile(text).await?;
+        self.nothing_ordered_since()?;
         moved.extend(self.left_out(text)?);
         if !moved.is_empty() {
             return Err(CaptainError::new(
