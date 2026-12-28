@@ -1,12 +1,12 @@
-//! What an agent is told of the person's things that its worktree uses: their Python, their Docker,
-//! folders beside their checkout.
+//! What an agent is told of the person's things that its worktree uses: their Python, Docker, Maven
+//! and databases, folders beside their checkout.
 
 use std::path::Path;
 
 use captain_adapters::SpawnSpec;
 
 use super::Runs;
-use crate::domains::git::worktrees::{COMPOSE_PROJECT, SHARED_PYTHON, about_neighbours};
+use crate::domains::git::worktrees::{SHARED_PYTHON, about_neighbours};
 
 impl Runs {
     pub(super) async fn tell_surroundings(&self, spec: &mut SpawnSpec, task_id: Option<&str>) {
@@ -19,10 +19,9 @@ impl Runs {
             spec.captain_env.insert("PYTHONPATH".into(), dirs);
             told.push(SHARED_PYTHON.to_owned());
         }
-        if let Some(project) = w.compose_project(&cwd) {
-            spec.captain_env.insert(COMPOSE_PROJECT.into(), project);
-            told.extend(w.about_compose(&cwd).await);
-        }
+        let places = w.own_places(&cwd, &spec.host_env).await;
+        told.extend(w.about_places(&cwd, &places).await);
+        spec.captain_env.extend(places);
         if let Ok(repo) = w.repo_for(task_id).await {
             let names = w.neighbours(&cwd, Path::new(&repo)).await;
             told.extend(about_neighbours(&names));
