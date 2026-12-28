@@ -17,10 +17,12 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
+use super::own_server::stranger;
 use super::ports::port_taken;
 use crate::clock::Clock;
 use crate::domain::{Call, Registry};
 use crate::domains::beside::Beside;
+use crate::domains::git::worktrees::Worktrees;
 use crate::domains::proc::{Said, said};
 use crate::files::write_private_json;
 use crate::own_lock::lock;
@@ -191,7 +193,13 @@ impl Live<'_> {
     }
 
     /// Runs them in order, up to the first that fails. Again from the start when called again.
-    pub async fn run(&self, cwd: &Path, timeout: Duration, jail: &Jail) -> Vec<CommandResult> {
+    pub async fn run(
+        &self,
+        cwd: &Path,
+        timeout: Duration,
+        jail: &Jail,
+        worktrees: &Worktrees,
+    ) -> Vec<CommandResult> {
         let count = {
             let mut checks = lock(&self.shown.checks);
             for c in checks.iter_mut() {
@@ -201,7 +209,7 @@ impl Live<'_> {
         };
         let mut results = Vec::with_capacity(count);
         for n in 0..count {
-            let run = || self.run_one(n, cwd, timeout, jail);
+            let run = || self.run_one(n, cwd, timeout, jail, worktrees);
             // It may have passed on the other one's server.
             let ok = |r: &CommandResult| r.ok && !port_taken(&r.output);
             let r = self.all.beside.or_alone(run, ok).await;
@@ -214,7 +222,14 @@ impl Live<'_> {
         results
     }
 
-    async fn run_one(&self, n: usize, cwd: &Path, timeout: Duration, jail: &Jail) -> CommandResult {
+    async fn run_one(
+        &self,
+        n: usize,
+        cwd: &Path,
+        timeout: Duration,
+        jail: &Jail,
+        worktrees: &Worktrees,
+    ) -> CommandResult {
         let heard = Arc::new(Said::default());
         *lock(&self.shown.now) = Arc::clone(&heard);
         let command = self
@@ -224,6 +239,7 @@ impl Live<'_> {
                 c.command.clone()
             })
             .unwrap_or_default();
+        let before = stranger(worktrees, &command, cwd).await;
         let (tell, pid) = watch::channel(0);
         let mut runs = pin!(heard_command(
             &command,
@@ -233,7 +249,7 @@ impl Live<'_> {
             Some(&heard),
             Some(&tell)
         ));
-        let r = tokio::select! {
+        let mut r = tokio::select! {
             r = &mut runs => r,
             noted = self.all.note(&self.task_id, pid) => {
                 let r = runs.await;
@@ -243,6 +259,16 @@ impl Live<'_> {
                 r
             }
         };
+        if let Some(s) = before.filter(|_| r.ok)
+            && stranger(worktrees, &command, cwd).await.as_ref() == Some(&s)
+        {
+            r.ok = false;
+            let said = format!(
+                "\n\nThis passed, but port {0} is already used by a server of another checkout, so the tests may have run on that code and not on this task's (http://localhost:{0}).",
+                s.port
+            );
+            r.output.push_str(&said);
+        }
         self.change(n, |c| {
             c.state = if r.ok { State::Passed } else { State::Failed };
             c.ended_at = Some(self.clock.now_iso());

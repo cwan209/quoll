@@ -68,6 +68,26 @@ async function setUp(w: World, port: number): Promise<void> {
     .toBe(true);
 }
 
+/** What `wait-on` does, and with it `start-server-and-test`. */
+const WAIT_ON = `#!/usr/bin/env node
+const get = () => fetch(process.argv[2]).then((r) => r.ok, () => false);
+void (async () => {
+  while (!(await get())) await new Promise((r) => setTimeout(r, 50));
+})();
+`;
+
+async function firstVerdict(w: World): Promise<Verdict | undefined> {
+  const { task } = await w.capJson<{
+    task: Task;
+  }>`task new Page --phase approved --brief go --acceptance ok`;
+  await w.capJson`run start ${task.id}`;
+
+  const verdicts = async () =>
+    (await w.capJson<{ items: Verdict[] }>`verdict list ${task.id}`).items;
+  await expect.poll(async () => (await verdicts()).length, { timeout: 60_000 }).toBeGreaterThan(0);
+  return (await verdicts())[0];
+}
+
 describe.skipIf(!realDaemonAvailable())('a check with a server', { timeout: 120_000 }, () => {
   test("does not take the person's for its own, and says who has the port", async () => {
     const w = await world({
@@ -76,21 +96,41 @@ describe.skipIf(!realDaemonAvailable())('a check with a server', { timeout: 120_
     });
     const port = await freePort();
     await setUp(w, port);
-    const { task } = await w.capJson<{
-      task: Task;
-    }>`task new Page --phase approved --brief go --acceptance ok`;
-    await w.capJson`run start ${task.id}`;
-
-    const verdicts = async () =>
-      (await w.capJson<{ items: Verdict[] }>`verdict list ${task.id}`).items;
-    await expect
-      .poll(async () => (await verdicts()).length, { timeout: 60_000 })
-      .toBeGreaterThan(0);
-    const [first] = await verdicts();
+    const first = await firstVerdict(w);
     expect(first?.result).toBe('fail');
     expect(first?.summary).toContain('is already used');
     if (!['/usr/sbin/lsof', '/usr/bin/lsof'].some((p) => existsSync(p))) return;
     expect(first?.summary).toContain(`Port ${port} is held by \`node\``);
     expect(first?.summary).toContain("not this task's");
   });
+
+  test.each([true, false])(
+    "waits for its own, not for the person's (theirs up: %s)",
+    async (up) => {
+      const w = await world({
+        agents: { worker: 'hand-over-text', verifier: 'verify-pass' },
+        env: { CAPTAIN_AUTO_VERIFY: '1' },
+      });
+      const port = await freePort();
+      const url = `http://127.0.0.1:${port}`;
+      writeFileSync(join(w.repo, 'wait-on'), WAIT_ON, { mode: 0o755 });
+      const e2e = `(sleep 1; exec node server.cjs) & PATH=.:$PATH wait-on ${url} && curl -s ${url}`;
+      writeFileSync(join(w.repo, 'package.json'), JSON.stringify({ scripts: { e2e } }));
+      await setUp(w, port);
+      if (!up) for (const s of stop.splice(0)) s();
+      const verify = { commands: ['npm run e2e'] };
+      writeFileSync(
+        join(w.home, 'config.json'),
+        JSON.stringify({ verify, setup: { auto: false } }),
+      );
+
+      const first = await firstVerdict(w);
+      if (!['/usr/sbin/lsof', '/usr/bin/lsof'].some((p) => existsSync(p))) return;
+      expect(first?.result, first?.summary).toBe(up ? 'fail' : 'pass');
+      if (up) {
+        expect(first?.summary).toContain('may have run on that code');
+        expect(first?.summary).toContain(`Port ${port} is held by \`node\``);
+      }
+    },
+  );
 });
