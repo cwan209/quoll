@@ -532,6 +532,7 @@ impl Worktrees {
     async fn do_ensure(&self, task_id: &str) -> Result<EnsuredWorktree, CaptainError> {
         let rec = self.record_of(task_id)?;
         let path = self.path_for(task_id);
+        self.clear_dead_locks(Path::new(&path)).await;
         if let Some(r) = &rec
             && r.removed_at.is_none()
             && !self.unfinished(Path::new(&r.path))
@@ -696,6 +697,7 @@ mod checked;
 pub use checked::Since;
 mod cleanup;
 mod closed;
+mod dead_locks;
 mod direct;
 mod exclude;
 mod first_commit;

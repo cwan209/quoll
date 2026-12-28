@@ -51,6 +51,7 @@ impl Standing {
             source: self.message.clone(),
             at: 0,
             solves: false,
+            unsaid: false,
             condition: None,
             wish: None,
             as_told: None,
@@ -325,17 +326,31 @@ impl Captain {
                 "Not done: the task did not pass its check, and the person's words are for one that did. Ask them on a card",
             ));
         };
+        match self.as_checked(url, head, (&s.task, &repo)).await? {
+            Some(why) => wait(why),
+            None => Ok(()),
+        }
+    }
+
+    /// Why the PR at `url`, of a finished `task` in `repo`, is not to be merged yet. An error when it
+    /// is not at the commit that was checked.
+    pub(super) async fn as_checked(
+        &self,
+        url: &str,
+        head: &str,
+        (task, repo): (&str, &str),
+    ) -> Result<Option<&'static str>, CaptainError> {
         let fields = "headRefOid,mergeable,reviewDecision,statusCheckRollup";
         let out = gh(&["pr", "view", url, "--json", fields]).await?;
         let now: Now = serde_json::from_str(&out.stdout).map_err(|_| {
             CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read")
         })?;
-        if let Some(why) = not_yet(&now, has_checks(Path::new(&repo))) {
-            return wait(why);
+        if let Some(why) = not_yet(&now, has_checks(Path::new(repo))) {
+            return Ok(Some(why));
         }
         let worktrees = self.done_news.worktrees();
         let ours = match worktrees {
-            Some(w) => w.is_tip(Path::new(&repo), &s.task, &now.head_ref_oid).await,
+            Some(w) => w.is_tip(Path::new(repo), task, &now.head_ref_oid).await,
             None => false,
         };
         if !ours || now.head_ref_oid != head {
@@ -344,12 +359,13 @@ impl Captain {
                 "Not done: the PR is at another commit than the one that was checked. Ask the person on a card",
             ));
         }
-        Ok(())
+        Ok(None)
     }
 
     /// What the news that a finished task is done also says, when its PRs are to be merged now.
     pub(super) fn to_merge(&self, task_id: &str) -> Result<String, CaptainError> {
         let promised = self.merge_promises.all();
+        let mut left = Vec::new();
         let found = self.store.query(|c| {
             if c.task_get(task_id)?.task.task.parent_id.is_some() {
                 return Ok(Vec::new());
@@ -366,12 +382,13 @@ impl Captain {
                 if is_over(c, &a.ref_)? {
                     continue;
                 }
+                left.push(a.ref_.clone());
                 found.extend(standing(c, &a.ref_, &promised)?.map(|s| (a.ref_.clone(), s)));
             }
             Ok(found)
         })?;
         let Some((_, said)) = found.first() else {
-            return Ok(String::new());
+            return self.solved_to_merge(&left);
         };
         if let Some(later) = said.against.first() {
             return Ok(format!(
