@@ -9,6 +9,7 @@ use captain_core::{Core, Event, ReadEventsParams, RunRole};
 use captain_protocol::CaptainError;
 use serde_json::Value;
 
+use super::findings::listed;
 use super::{Flight, Seen, Verify};
 
 /// Whether the `after` of a `task.updated` event has a new text for the verifier to judge by.
@@ -19,17 +20,78 @@ fn rewords(after: Option<&Value>) -> bool {
 /// Whether `task_id`'s criteria or brief changed after event `worded`, or a decision of a plan it
 /// is part of, which it is held against too.
 pub(crate) fn reworded_since(c: &Core, task_id: &str, worded: i64) -> Result<bool, CaptainError> {
-    let events = c.read_events(&ReadEventsParams {
+    Ok(!own_words_since(c, task_id, worded)?.is_empty() || redecided_since(c, task_id, worded)?)
+}
+
+/// The changes of its own criteria or brief after event `worded`.
+fn own_words_since(c: &Core, task_id: &str, worded: i64) -> Result<Vec<Event>, CaptainError> {
+    let mut events = c.read_events(&ReadEventsParams {
         since: worded,
         limit: Some(10_000),
         entity: Some("task".into()),
         entity_id: Some(task_id.to_owned()),
         ..ReadEventsParams::default()
     })?;
-    let own = |e: &Event| e.kind == "task.updated" && rewords(e.payload.get("after"));
-    if events.iter().any(own) {
-        return Ok(true);
+    events.retain(|e| e.kind == "task.updated" && rewords(e.payload.get("after")));
+    Ok(events)
+}
+
+/// The lines of `now` that read otherwise in `before`, where both list the same number of criteria
+/// and at least one is as it was. `None`: nobody can tell here what changed.
+fn new_lines(before: &str, now: &str) -> Option<Vec<String>> {
+    let count = listed(before)?;
+    let lines = |s: &str| -> Vec<String> {
+        let lines = s.lines().map(|l| l.trim_end().to_owned());
+        lines.filter(|l| !l.is_empty()).collect()
+    };
+    let (old, new) = (lines(before), lines(now));
+    if listed(now) != Some(count) || old.len() != new.len() {
+        return None;
     }
+    let changed = old.iter().zip(&new).filter(|(o, n)| o != n);
+    let changed: Vec<String> = changed.map(|(_, n)| n.trim().to_owned()).collect();
+    (changed.len() < count).then_some(changed)
+}
+
+/// The criteria that have new words since event `worded`, none if all is as it was. `None`: more
+/// changed than that, and the task is to be checked whole.
+///
+/// The person accepted that one thing is slow, the leader wrote so into its criterion, and all six
+/// were checked again on the same code (real Claude, 12/28).
+pub(super) fn new_criteria_since(
+    c: &Core,
+    task_id: &str,
+    worded: i64,
+) -> Result<Option<Vec<String>>, CaptainError> {
+    if redecided_since(c, task_id, worded)? {
+        return Ok(None);
+    }
+    let changes = own_words_since(c, task_id, worded)?;
+    let Some(first) = changes.first() else {
+        return Ok(Some(Vec::new()));
+    };
+    let brief = |e: &Event| {
+        e.payload
+            .get("after")
+            .is_some_and(|a| a.get("brief").is_some())
+    };
+    let before = first
+        .payload
+        .get("before")
+        .and_then(|b| b.get("acceptance"));
+    let Some(before) = before.and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    if changes.iter().any(brief) {
+        return Ok(None);
+    }
+    Ok(new_lines(
+        before,
+        &c.task_get(task_id)?.task.task.acceptance,
+    ))
+}
+
+fn redecided_since(c: &Core, task_id: &str, worded: i64) -> Result<bool, CaptainError> {
     let mut at = Some(task_id.to_owned());
     while let Some(id) = at {
         let (gone, new) = c.plan_redecided(&id, worded)?;

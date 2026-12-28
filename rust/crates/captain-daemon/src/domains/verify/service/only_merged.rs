@@ -12,7 +12,7 @@ use captain_protocol::CaptainError;
 
 use super::Verify;
 use super::person::{answered, asks_something, logged};
-use super::reworded::reworded_since;
+use super::reworded::{new_criteria_since, reworded_since};
 use crate::domains::git::worktrees::{OwnWork, Since};
 use crate::domains::policies::typed_input::{RELAY_MARK, TYPED_MARK};
 
@@ -53,14 +53,18 @@ pub(super) fn answered_since(
     Ok(all)
 }
 
-/// Whether the criteria, the brief, the decisions and the person's requests are those `last` was
-/// judged by. Their answers are not looked at (`answered_since`).
-pub(super) fn same_words_since(
+/// The criteria with new words since `last` (`new_criteria_since`), where the brief, the decisions
+/// and the person's requests are those it was judged by. Their answers are not looked at
+/// (`answered_since`).
+pub(super) fn new_criteria(
     c: &Core,
     task_id: &str,
     last: &Verdict,
-) -> Result<bool, CaptainError> {
-    unchanged_since(c, task_id, last, |_| true)
+) -> Result<Option<Vec<String>>, CaptainError> {
+    match events_since(c, task_id, last)?.first() {
+        Some(e) if !asked_since(c, task_id, e.seq)? => new_criteria_since(c, task_id, e.seq),
+        _ => Ok(None),
+    }
 }
 
 /// `also`: what else must be true of the task's events from the verdict on.
@@ -70,7 +74,16 @@ fn unchanged_since(
     last: &Verdict,
     also: impl Fn(&[Event]) -> bool,
 ) -> Result<bool, CaptainError> {
-    let events = c.read_events(&ReadEventsParams {
+    let later = events_since(c, task_id, last)?;
+    let Some(seq) = later.first().map(|e| e.seq) else {
+        return Ok(false);
+    };
+    Ok(also(&later) && !reworded_since(c, task_id, seq)? && !asked_since(c, task_id, seq)?)
+}
+
+/// The task's events from the one that recorded `last` on; none when that is not found.
+fn events_since(c: &Core, task_id: &str, last: &Verdict) -> Result<Vec<Event>, CaptainError> {
+    let mut events = c.read_events(&ReadEventsParams {
         since: 0,
         limit: Some(10_000),
         entity: Some("task".into()),
@@ -81,20 +94,20 @@ fn unchanged_since(
         let id = e.payload.get("verdict").and_then(|v| v.get("id"));
         e.kind == VERDICT && id.is_some_and(|i| *i == last.id)
     }) else {
-        return Ok(false);
+        return Ok(Vec::new());
     };
-    let (seq, later) = (events[at].seq, &events[at..]);
-    if !also(later) || reworded_since(c, task_id, seq)? {
-        return Ok(false);
-    }
-    let told = logged(c, task_id)?.iter().any(|i| {
+    Ok(events.split_off(at))
+}
+
+/// Whether the person asked something of the task after event `seq`.
+fn asked_since(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> {
+    Ok(logged(c, task_id)?.iter().any(|i| {
         i.seq > seq
             && i.text.strip_prefix("note: ").is_some_and(|n| {
                 let n = captain_protocol::renamed(n);
                 (n.starts_with(TYPED_MARK) || n.starts_with(RELAY_MARK)) && asks_something(&n)
             })
-    });
-    Ok(!told)
+    }))
 }
 
 fn section(since: &Since, v: &Verdict) -> String {

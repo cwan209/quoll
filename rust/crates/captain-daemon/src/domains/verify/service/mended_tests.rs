@@ -118,25 +118,54 @@ async fn an_answer_since_is_told_and_the_rest_is_not_checked_again() {
     );
 }
 
+async fn reword(h: &Harness, id: &str, patch: Value) {
+    let v = h.store.query(|c| c.task_get(id)).unwrap().task.task.version;
+    let p = json!({"id": id, "expectVersion": v, "patch": patch});
+    h.ok("task.update", p).await;
+}
+
+/// The person accepted a fault, and its criterion says so now.
 #[tokio::test]
-async fn new_words_and_no_new_commit_are_checked_whole() {
+async fn one_reworded_criterion_is_checked_and_the_rest_is_not() {
     let h = Harness::new(true).await;
-    let (id, at) = made(&h).await;
+    let (id, _) = made(&h).await;
     let (run, _) = check(&h, &id).await;
     failed(&h, &id, &run, fault()).await;
+    let new = "2. the page fits, but for the old phones";
+    reword(
+        &h,
+        &id,
+        json!({"acceptance": format!("1. the list\n{new}")}),
+    )
+    .await;
     let (run, again) = check(&h, &id).await;
-    assert!(!again.contains("## Checked before the repair"), "{again}");
+    let since = again.split("## Checked before the repair").nth(1);
+    let since = since.unwrap_or_else(|| panic!("{again}"));
+    assert!(since.contains("Nothing was committed since then."));
+    assert!(since.contains(&format!(
+        "whatever the earlier check said of it:\n- {new}\n"
+    )));
+    assert!(!since.contains("- 1. the list"), "{since}");
+    // Another number of criteria, all of them new, or a new brief: whole.
     failed(&h, &id, &run, fault()).await;
-    commit_file(&at, "a.txt", "two\n");
-    let v = h
-        .store
-        .query(|c| c.task_get(&id))
-        .unwrap()
-        .task
-        .task
-        .version;
-    let p = json!({"id": id, "expectVersion": v, "patch": {"acceptance": "1. the list\n2. x"}});
-    h.ok("task.update", p).await;
+    for patch in [
+        json!({"acceptance": format!("1. the list\n{new}\n3. offline")}),
+        json!({"acceptance": "1. a\n2. b"}),
+        json!({"acceptance": format!("1. the list\n{new}"), "brief": "other"}),
+    ] {
+        reword(&h, &id, patch).await;
+        let (run, again) = check(&h, &id).await;
+        assert!(!again.contains("## Checked before the repair"), "{again}");
+        failed(&h, &id, &run, fault()).await;
+    }
+}
+
+#[tokio::test]
+async fn the_same_work_by_the_same_words_is_checked_whole() {
+    let h = Harness::new(true).await;
+    let (id, _) = made(&h).await;
+    let (run, _) = check(&h, &id).await;
+    failed(&h, &id, &run, fault()).await;
     let (_, again) = check(&h, &id).await;
     assert!(!again.contains("## Checked before the repair"), "{again}");
 }
