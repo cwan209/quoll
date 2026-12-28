@@ -35,6 +35,8 @@ impl Domain for Slow {
             "run.send",
             "code.diff",
             "code.tree",
+            "browser.open",
+            "trial.diff",
         ] {
             let gate = Arc::clone(&self.0);
             reg.method(method, move |_: Value, _: Call| {
@@ -123,6 +125,12 @@ async fn a_long_call_holds_up_no_other_and_words_keep_their_order() {
         // Each version of an eval gets its dependencies installed first (HS188).
         ("trial.start", json!({"taskId": "t_abcd"})),
         ("task.archive", json!({"id": "t_abcd"})),
+        // Chrome starts, then the page loads or runs into its time limit (HS244).
+        (
+            "browser.open",
+            json!({"taskId": "t_abcd", "url": "http://localhost:1"}),
+        ),
+        ("trial.diff", json!({"trialId": "tr_abcd", "a": 1})),
     ] {
         c.ask(1, method, &params).await;
         c.ask(2, "task.brief", &brief).await;

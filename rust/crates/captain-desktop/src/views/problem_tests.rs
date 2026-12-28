@@ -264,3 +264,18 @@ fn a_reason_that_stands_alone_starts_like_a_sentence() {
     assert_eq!(say("/w/odd is new"), "/w/odd is new");
     assert_eq!(say(""), "");
 }
+
+/// Chrome's own log lines filled the sidebar from top to bottom.
+#[test]
+fn an_internal_error_never_fills_the_page() {
+    let internal = |m: &str| reason(&CaptainError::new(ErrorCode::Internal, m));
+    let log = "[1:1:ERROR:env.cc(262)] The platform failed to initialize. | ".repeat(20);
+    let chrome = internal(&format!(
+        "starting the browser: internal: the browser has exited ({log})"
+    ));
+    assert!(chrome.starts_with("Chrome 没启动起来"), "{chrome}");
+    assert!(!chrome.contains("ERROR"), "{chrome}");
+    let other = internal(&format!("something else: {log}"));
+    assert!(other.contains("something else"), "{other}");
+    assert!(other.chars().count() < 230, "{other}");
+}

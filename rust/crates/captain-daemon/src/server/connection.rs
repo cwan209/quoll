@@ -32,10 +32,11 @@ use super::credit::{Flow, snapshot_screen_len};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Calls that run the repository's checks, install its dependencies, remove whole worktrees or wait
-/// for a server or a model, minutes sometimes. The next request does not wait for them. Not for one
+/// for a server, a web page or a model, minutes sometimes. The next request does not wait for them. Not for one
 /// that carries words: those must arrive in order.
 const LONG: &[&str] = &[
     "agents.list",
+    "browser.open",
     "captain.pr",
     "connector.complete",
     "connector.login",
@@ -60,7 +61,13 @@ const LONG: &[&str] = &[
 /// What the code pages read: a finished tree's changes take a git run or more for every subtask,
 /// seconds in a large repository, and no other page loaded meanwhile. They wait for each other, so
 /// an older list never comes after a newer one, and nothing else waits for them.
-const CODE: &[&str] = &["code.diff", "code.read", "code.search", "code.tree"];
+const CODE: &[&str] = &[
+    "code.diff",
+    "code.read",
+    "code.search",
+    "code.tree",
+    "trial.diff",
+];
 /// A client this far behind is dropped (`lagged`) and resubscribes or re-attaches (§9.1).
 pub const MAX_BACKLOG: usize = 1024 * 1024;
 
