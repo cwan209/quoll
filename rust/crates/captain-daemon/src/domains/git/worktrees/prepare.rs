@@ -38,6 +38,8 @@ pub struct SetupPlan {
 pub type SetupOf = Arc<dyn Fn(&Path) -> SetupPlan + Send + Sync>;
 
 const TIMEOUT: Duration = Duration::from_secs(600);
+/// For the same packages once more without their scripts: what was fetched is in the cache.
+const TIMEOUT_WITHOUT: Duration = Duration::from_secs(180);
 const TAIL: usize = 1500;
 const YARN_1: &str = "yarn install --frozen-lockfile";
 /// How long what a command left running may keep its output open.
@@ -179,6 +181,12 @@ pub fn install_env() -> [(String, String); 4] {
     .map(|(k, v)| (k.into(), v.into()))
 }
 
+fn limit() -> Duration {
+    let s = std::env::var("CAPTAIN_SETUP_TIMEOUT_S").ok();
+    s.and_then(|s| s.parse().ok())
+        .map_or(TIMEOUT, Duration::from_secs)
+}
+
 impl Worktrees {
     /// Called once for each worktree the daemon creates; never fails the worktree, it reports.
     pub(super) async fn prepare(&self, task_id: &str, path: &Path, repo: &Path, base_sha: &str) {
@@ -306,13 +314,14 @@ impl Worktrees {
         base: &str,
         plan: &SetupPlan,
     ) -> Option<String> {
+        let scripts = plan.free && !self.endless.in_repo(repo);
         let commands: Vec<String> = if let Some(cmds) = &plan.commands {
             cmds.clone()
         } else {
             if !plan.auto {
                 return None;
             }
-            let all = self.auto_installs(path, plan.free).await.into_iter();
+            let all = self.auto_installs(path, scripts).await.into_iter();
             let cmds: Vec<String> = all.map(|i| i.command).collect();
             if cmds.is_empty() {
                 return None;
@@ -332,17 +341,26 @@ impl Worktrees {
         let first = commands.first().map_or("", String::as_str);
         let shown = self.store().sets_up(task_id, path, first);
         let mut done = Vec::new();
-        for c in commands {
+        for (i, c) in commands.into_iter().enumerate() {
             shown.at(&c);
             let started = Instant::now();
-            let run = || self.set_up(path, &c);
-            // Nobody waits ten minutes twice.
-            let ok = |o: &Output| o.code == 0 || o.timed_out;
-            let out = if alone {
-                self.installing.alone(run()).await
-            } else {
-                self.installing.or_alone(run, ok).await
-            };
+            let mut out = self.run_setup(path, &c, limit(), alone).await;
+            if out.timed_out && scripts && plan.commands.is_none() {
+                // Scripts that never end took their own fallback with them.
+                let without = self.auto_installs(path, false).await.into_iter().nth(i);
+                if let Some(Install { command, .. }) = without {
+                    shown.at(&command);
+                    out = self.run_setup(path, &command, TIMEOUT_WITHOUT, alone).await;
+                    if out.code == 0 && !out.timed_out {
+                        self.endless.note(repo);
+                        done.push(format!(
+                            "`{command}`, because `{c}` did not end within {} s: what install scripts make (a generated client, a compiled package) is missing",
+                            limit().as_secs()
+                        ));
+                        continue;
+                    }
+                }
+            }
             if out.code != 0 || out.timed_out {
                 let why = if out.timed_out {
                     "timed out".to_owned()
@@ -365,7 +383,18 @@ impl Worktrees {
         Some(format!("ran {}.", done.join(", ")))
     }
 
-    async fn set_up(&self, path: &Path, command: &str) -> Output {
+    async fn run_setup(&self, path: &Path, c: &str, limit: Duration, alone: bool) -> Output {
+        let run = || self.set_up(path, c, limit);
+        // Nobody waits ten minutes twice.
+        let ok = |o: &Output| o.code == 0 || o.timed_out;
+        if alone {
+            self.installing.alone(run()).await
+        } else {
+            self.installing.or_alone(run, ok).await
+        }
+    }
+
+    async fn set_up(&self, path: &Path, command: &str, timeout: Duration) -> Output {
         if self.is_going(path) {
             return Output {
                 code: 1,
@@ -384,7 +413,7 @@ impl Worktrees {
             cwd: Some(path),
             env,
             stdin: None,
-            timeout: TIMEOUT,
+            timeout,
             tail: TAIL,
             // A server among them (`redis-server &`) kept the task from starting for all of it.
             linger: Some(LINGER),
