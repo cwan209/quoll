@@ -124,6 +124,11 @@ impl Verify {
         let Some(first) = verdicts.first() else {
             return Ok(());
         };
+        if let [one] = verdicts.as_slice()
+            && self.passed_but_one(&task, flight, one).await?
+        {
+            return Ok(());
+        }
         if first.result != VerdictResult::Pass {
             // Agreeing on a non-pass: report the lowest score, and every verifier's reasons.
             let lowest = verdicts.iter().fold(first, |a, b| {
