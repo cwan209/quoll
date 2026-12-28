@@ -50,7 +50,7 @@ fn is_name(word: &str) -> bool {
 pub(super) fn only_in_the_shell(output: &str, host: &BTreeMap<String, String>) -> Option<String> {
     let name = wanted(output, host)?;
     Some(format!(
-        "If `{name}` is set in the person's terminal: Quoll does not hand the variables of their shell to agents and checks, since they can be secrets. Tests get it from a settings file that they read and git ignores, such as `.env`, once the repository lists that file in `.worktreeinclude`."
+        "If `{name}` is set in the person's terminal: Quoll does not hand the variables of their shell to agents and checks, since they can be secrets. Tests get it from a settings file that they read and git ignores, such as `.env`, once the repository lists that file in `.worktreeinclude`; Quoll then checks again by itself."
     ))
 }
 

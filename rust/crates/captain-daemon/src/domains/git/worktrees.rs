@@ -681,6 +681,7 @@ mod cleanup;
 mod closed;
 mod compose;
 mod compose_left;
+mod copied;
 mod cut;
 mod databases;
 mod dead_locks;
@@ -749,6 +750,7 @@ mod stray;
 mod submodules;
 
 pub use artifacts::ARTIFACTS;
+pub use include::LIST as INCLUDE_LIST;
 pub use language::{CHINESE_DOCS_REPO, NOT_CHINESE_REPO, RepoWrites, has_han};
 pub use left_out::describe as describe_left_out;
 pub use looked::looking_once;
