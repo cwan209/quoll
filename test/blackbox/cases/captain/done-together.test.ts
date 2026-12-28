@@ -6,7 +6,7 @@ import { until } from '../m3/live-tree.ts';
 
 afterEach(closeAllWorlds);
 
-/** Three tasks that Quoll made from one message; the third is no small one. */
+/** Three tasks that Quoll made from one message; the third is verified before it is done. */
 async function three() {
   const w = await world({ agents: { captain: 'captain-exec' } });
   const make = (title: string, more: string) =>
@@ -38,15 +38,26 @@ describe.skipIf(!realDaemonAvailable())(
     test('comes once, for all of them', async () => {
       const { done, news } = await three();
       await done('Slug');
-      await done('Shop');
-      await until('the other task', async () => (await news()).length === 1);
-      expect((await news())[0]).toContain('"Shop"');
+      await done('Date');
       // Longer than the news takes to come.
       await new Promise((r) => setTimeout(r, 7000));
-      expect(await news()).toHaveLength(1);
+      expect(await news()).toEqual([]);
+      await done('Shop');
+      await until('the news of all', async () => (await news()).length === 1);
+      expect((await news())[0]).toMatch(
+        /"Slug"[\s\S]*"Date"[\s\S]*"Shop"[\s\S]*one single message/,
+      );
+    });
+
+    test('leaves out one that was split into subtasks', async () => {
+      const { w, done, news } = await three();
+      const { nodes } = await w.capJson<{ nodes: TaskNode[] }>`task tree`;
+      const shop = nodes.find((n) => n.title === 'Shop')?.id ?? '';
+      await w.capJson`task new Part --parent ${shop} --brief b --acceptance a`;
+      await done('Slug');
       await done('Date');
-      await until('the news of both', async () => (await news()).length === 2);
-      expect((await news())[1]).toMatch(/"Slug"[\s\S]*"Date"[\s\S]*one single message/);
+      await until('the news of the two', async () => (await news()).length === 1);
+      expect((await news())[0]).not.toContain('Shop');
     });
 
     test('does not wait for one that takes far longer', async () => {
@@ -54,8 +65,11 @@ describe.skipIf(!realDaemonAvailable())(
       await done('Slug');
       await w.clock.advance('11m');
       await until('the news', async () => (await news()).length === 1);
-      expect((await news())[0]).toContain('Still being worked on, you hear of it apart: "Date"');
+      expect((await news())[0]).toContain(
+        'Still being worked on, you hear of it apart: "Date", "Shop"',
+      );
       await done('Date');
+      await done('Shop');
       await until('the rest', async () => (await news()).length === 2);
       expect((await news())[1]).not.toContain('Slug');
     });

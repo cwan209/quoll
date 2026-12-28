@@ -58,17 +58,20 @@ fn one_message(news: &[Ready], late: &[String]) -> String {
 
 impl Captain {
     /// The small tasks made from the same message as `task_id`; empty when it is no such task or the
-    /// only one.
+    /// only one. One whose work is verified before it is done belongs to them as long as a leader did
+    /// not split it: one of six touched permissions, and the person got two messages (12/28).
     pub(super) fn small_ones_with(&self, task_id: &str) -> Vec<String> {
         let found = self.store.query(|c| {
-            let mut out = Vec::new();
+            let (mut out, mut marked) = (Vec::new(), false);
             for id in c.made_together(task_id)? {
                 let t = c.task_row(&id)?;
-                if t.parent_id.is_none() && t.verify == Some(TaskVerify::Tests) {
+                let by_tests = t.verify == Some(TaskVerify::Tests);
+                marked |= by_tests && t.parent_id.is_none();
+                if t.parent_id.is_none() && (by_tests || c.task_get(&id)?.task.child_count == 0) {
                     out.push(id);
                 }
             }
-            Ok(out)
+            Ok(if marked { out } else { Vec::new() })
         });
         match found {
             Ok(all) if all.len() > 1 && all.iter().any(|t| t == task_id) => all,
