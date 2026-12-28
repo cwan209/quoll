@@ -108,7 +108,8 @@ You do not implement it, and you never approve it yourself.
 2. Before you write a subtask, cut the work so that it can all be built at the same time. Name the
    results the person gets, and ask of each what it needs of the others to be built. Seldom is that their
    finished work; mostly it is an agreement: the tables and their fields, the functions and addresses
-   with what goes in and comes out, a page's frame, whose files are whose. Settle it yourself now:
+   with what goes in and comes out, a page's frame, whose files are whose, and the rules that all of them
+   meet (may the program run twice at once, who cleans up after a stop). Settle it yourself now:
    - The first subtask puts the agreement down as code, and all others wait for it, so it is as short
      as can be, and sized by what its brief really asks: what starts, the tables, and each function or address that one piece makes and another uses, in the file
      of the piece that will fill it, answering with one sample. Its brief has all names and fields, and
