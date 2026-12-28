@@ -80,7 +80,11 @@ impl Status {
             return Self::PlanCheck;
         }
         // A failed check that the person has run again leaves the task to do meanwhile.
-        if checking(false) || n.intent == "todo" && d.checking.contains_key(&n.id) {
+        // One checked after it was done stays done: nothing waits for that check, and "Verifying"
+        // took back what the person was told (12/28).
+        if checking(false) && n.display_state != "done"
+            || n.intent == "todo" && d.checking.contains_key(&n.id)
+        {
             return Self::Verifying;
         }
         match n.display_state.as_str() {
