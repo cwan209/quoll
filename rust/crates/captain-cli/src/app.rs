@@ -14,7 +14,8 @@ use crate::invalid::{did_you_mean, validate_params};
 use crate::local::LOCAL_COMMANDS;
 use crate::meta::TEST_ONLY_METHODS;
 use crate::output::{
-    check_fields, exit_code_for_result, next_step, print_error, print_result, printable,
+    check_fields, exit_code_for_result, for_terminal, next_step, print_error, print_result,
+    printable,
 };
 use crate::steps::instead_of;
 
@@ -206,7 +207,7 @@ fn run(ctx: &mut Ctx<'_>, globals: &GlobalOpts, words: &[String]) -> Result<i32,
             return unknown_command(ctx, &table, globals, words);
         };
         if globals.help {
-            let _ = writeln!(ctx.out, "{}", command_help(hit.command)?);
+            let _ = writeln!(ctx.out, "{}", for_terminal(&command_help(hit.command)?));
             return Ok(0);
         }
         Target::Known(hit.command, hit.rest)
@@ -250,9 +251,13 @@ fn help(
     if globals.json {
         print_result(ctx.out, &help_index(table, &local), true, None);
     } else if let Some(hit) = one {
-        let _ = writeln!(ctx.out, "{}", command_help(hit.command)?);
+        let _ = writeln!(ctx.out, "{}", for_terminal(&command_help(hit.command)?));
     } else {
-        let _ = writeln!(ctx.out, "{}", help_text(table, &local, words));
+        let _ = writeln!(
+            ctx.out,
+            "{}",
+            for_terminal(&help_text(table, &local, words))
+        );
     }
     Ok(0)
 }
@@ -265,7 +270,11 @@ fn unknown_command(
 ) -> Result<i32, CaptainError> {
     let near = table.under(&words[..1]);
     if !near.is_empty() && globals.help {
-        let _ = writeln!(ctx.out, "{}", help_text(table, &local_infos(), &words[..1]));
+        let _ = writeln!(
+            ctx.out,
+            "{}",
+            for_terminal(&help_text(table, &local_infos(), &words[..1]))
+        );
         return Ok(0);
     }
     let shown: Vec<&str> = words

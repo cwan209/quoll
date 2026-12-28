@@ -24,10 +24,10 @@ pub use captain_client::Env;
 
 use crate::app::Ctx;
 use crate::args::{GlobalOpts, usage};
-use crate::output::print_result;
+use crate::output::{for_terminal, print_result};
 
 fn say(out: &mut dyn Write, line: &str) {
-    let _ = writeln!(out, "{line}");
+    let _ = writeln!(out, "{}", for_terminal(line));
 }
 
 /// Is a daemon answering on this home's socket? Any welcome or reject to a hello means yes. One that

@@ -19,7 +19,7 @@ pub fn offline(error: Option<&str>) -> (String, Option<String>) {
     };
     let short = if e.starts_with(STARTING) || e.starts_with("Starting the Quoll daemon") {
         return (e.to_owned(), None);
-    } else if e.starts_with("capi daemon") || e.starts_with(CANNOT) || e.starts_with("Cannot") {
+    } else if e.starts_with("quoll daemon") || e.starts_with(CANNOT) || e.starts_with("Cannot") {
         t!(
             "未连接：Quoll 后台启动失败",
             "Offline: the Quoll daemon failed to start"
@@ -127,7 +127,7 @@ mod tests {
         );
         assert_eq!(
             offline(Some(
-                "capi daemon start 失败：Bootstrap failed（captaind is not running …）"
+                "quoll daemon start 失败：Bootstrap failed（captaind is not running …）"
             ))
             .0,
             "未连接：Quoll 后台启动失败"

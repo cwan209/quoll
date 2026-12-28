@@ -94,7 +94,12 @@ pub fn authorize(
     lookup: &dyn ScopeLookup,
 ) -> Result<(), CaptainError> {
     let Some(scope) = spec.perm.get(&caller.kind).copied() else {
-        let err = forbidden(format!("{} may not call {method}", role_name(caller.kind)));
+        // Told on to the person word for word: "captain" there read as another program (Luke 12/28).
+        let who = match caller.kind {
+            Role::Captain => "Quoll's chat agent",
+            other => role_name(other),
+        };
+        let err = forbidden(format!("{who} may not call {method}"));
         // One with an empty part in its own plan tried both, and had to find the way (12/24).
         let drops = matches!(method, "task.archive" | "task.delete");
         return Err(if drops && caller.kind == Role::Leader {

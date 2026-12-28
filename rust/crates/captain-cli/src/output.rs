@@ -1,9 +1,10 @@
 //! What `capi` prints (TECH_DESIGN §10.3): the JSON envelope for agents, a plain YAML-like form for
 //! people.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::io::Write;
+use std::io::{IsTerminal as _, Write};
 
 use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::{Map, Value, json};
@@ -72,6 +73,26 @@ pub fn print_result(out: &mut dyn Write, data: &Value, as_json: bool, fields: Op
     let _ = writeln!(out, "{text}");
 }
 
+/// Quoll's own words with its commands as the person knows them (`quoll doctor`), when they read them
+/// in a terminal. Agents and scripts, which read a pipe, go on getting `capi`.
+#[must_use]
+pub fn for_terminal(text: &str) -> Cow<'_, str> {
+    if std::io::stdout().is_terminal() {
+        Cow::Owned(for_person(text))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+fn for_person(text: &str) -> String {
+    let shown = captain_protocol::with_command(text);
+    // The program's own name in front, which is no command.
+    match shown.strip_prefix("capi: ") {
+        Some(rest) => format!("quoll: {rest}"),
+        None => shown.into_owned(),
+    }
+}
+
 /// Errors go to stdout under `--json` (an agent parses one stream and always finds the envelope
 /// there), to stderr otherwise.
 pub fn print_error(out: &mut dyn Write, err: &mut dyn Write, e: &CaptainError, as_json: bool) {
@@ -90,7 +111,7 @@ pub fn print_error(out: &mut dyn Write, err: &mut dyn Write, e: &CaptainError, a
         }
         let _ = writeln!(text, "  - {i}");
     }
-    let _ = err.write_all(clean(&text).as_bytes());
+    let _ = err.write_all(for_terminal(&clean(&text)).as_bytes());
 }
 
 /// Text a task, an agent or a web page wrote can hold terminal codes, and printing them would run
@@ -364,6 +385,14 @@ pub fn human(value: &Value, indent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_person_reads_quoll_in_front_and_in_the_commands() {
+        assert_eq!(
+            for_person("capi: no such task [not_found]\n  hint: capi task list"),
+            "quoll: no such task [not_found]\n  hint: quoll task list"
+        );
+    }
 
     #[test]
     fn float_noise_is_rounded_away() {
