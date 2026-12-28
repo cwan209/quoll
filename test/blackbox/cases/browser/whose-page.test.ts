@@ -55,8 +55,7 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('browser: whose page'
     const other = await started(w, 'Other');
     writeFileSync(join(mine.run.cwd, 'shop.html'), 'shop');
     execFileSync('git', ['add', '-A'], { cwd: mine.run.cwd });
-    const me = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-    execFileSync('git', [...me, 'commit', '-qm', 'shop'], { cwd: mine.run.cwd });
+    execFileSync('git', ['commit', '-qm', 'shop'], { cwd: mine.run.cwd });
     const pages = [
       await serve(other.run.cwd, 'other task'),
       await serve(w.repo, 'person'),
