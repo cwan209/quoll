@@ -1,3 +1,5 @@
+use captain_core::{CaptainMessageKind, Origin};
+
 use super::*;
 
 const PR: &str = "https://github.com/acme/site/pull/41";

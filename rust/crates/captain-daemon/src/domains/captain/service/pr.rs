@@ -8,8 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use captain_adapters::ReplyLanguage;
 use captain_core::domains::wiki::ArtifactListParams;
 use captain_core::{
-    Ask, AskListParams, AskState, CaptainHistoryParams, CaptainMessage, CaptainMessageKind, Origin,
-    Run, RunRole,
+    Ask, AskListParams, AskState, CaptainHistoryParams, CaptainMessage, Run, RunRole,
 };
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
@@ -20,39 +19,34 @@ use super::pr_after::{after_checks, as_corrected, waits_for_checks};
 use super::pr_agreed::agreed;
 use super::pr_begun::went_through;
 use super::pr_changed::standing;
+use super::pr_github::open_prs;
+pub(super) use super::pr_github::{Seen, conflict, gh, invalid, look, merge};
 use super::pr_green::since;
 use super::pr_grew::grew;
 use super::pr_meanwhile::GREW;
 use super::pr_mended::{Wish, met, wish};
+use super::pr_order::{Names, order};
+pub(super) use super::pr_order::{is_used, row_of, spoken};
 use super::pr_solved::says_nothing;
 use super::pr_stacked::pointed_at_main;
-use super::pr_told::told;
-use super::pr_waits::{is_free, typed, waits};
 use super::pr_when_done::Standing;
-use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
 use crate::domains::app_language::answer_in;
 use crate::domains::captain::pr_words::{
-    Action, NOT_YOURS, Said, card_refusal, holds_up, is_named, is_of_others, is_pr, is_the_yes,
-    promises_to_solve, refusal, says_to_solve, speaks_of_merging, takes_back, undoes,
+    Action, NOT_YOURS, is_pr, promises_to_solve, says_to_solve,
 };
-use crate::domains::git::cmd::{GhOptions, run_gh};
 use crate::domains::git::ship::is_offline;
-use crate::domains::git::ship::pr_buttons::{How, failed, repo_of};
+use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
-use crate::domains::proc::Output;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::{is_over, sees_only};
 use crate::domains::subscriptions::answered::close_answered;
 use crate::domains::subscriptions::own_words::remember;
-use crate::run_control::short_id;
 
 /// Starts the history row that says an order was carried out: `pr order <action> <url> <source>`.
 pub(super) const DONE: &str = "pr order ";
 /// An older order may have been overtaken by what happened since.
 pub(super) const FRESH_MS: i64 = 2 * 60 * 60 * 1000;
-/// How many of the person's newest messages can hold the order.
-const NEWEST: usize = 5;
 
 #[derive(Debug, Deserialize)]
 pub struct PrOrder {
@@ -62,52 +56,6 @@ pub struct PrOrder {
     pub words: String,
     /// The comment or the label.
     pub text: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Seen {
-    state: String,
-    title: String,
-    is_draft: bool,
-    pub(super) head_ref_oid: String,
-    pub(super) base_ref_name: String,
-    #[serde(default)]
-    pub(super) head_ref_name: String,
-    /// Of the repository it comes from, a fork maybe. None once that is deleted.
-    #[serde(default)]
-    pub(super) head_repository: Option<Named>,
-    #[serde(default)]
-    pub(super) head_repository_owner: Option<Login>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct Named {
-    pub(super) name: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct Login {
-    pub(super) login: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Repo {
-    default_branch_ref: Branch,
-}
-
-#[derive(Debug, Deserialize)]
-struct Branch {
-    name: String,
-}
-
-pub(super) fn invalid(msg: &str) -> CaptainError {
-    CaptainError::new(ErrorCode::Validation, msg)
-}
-
-pub(super) fn conflict(msg: String) -> CaptainError {
-    CaptainError::new(ErrorCode::Conflict, msg)
 }
 
 /// What an order rests on.
@@ -130,180 +78,6 @@ pub(super) struct Given {
 /// `text` with runs of white space as one space: a shell argument loses the line breaks.
 pub(super) fn squeezed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-pub(super) fn spoken(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
-    m.origin == Origin::User && m.kind == CaptainMessageKind::UserText && !is_recalled(items, &m.id)
-}
-
-fn is_choice(card: &Ask, answer: &str) -> bool {
-    card.options.iter().any(|o| o.trim() == answer.trim())
-}
-
-/// How the row of an answer to the card with the id `card` begins in the chat.
-pub(super) fn row_of(card: &str) -> String {
-    format!("Answer to your question {}:", short_id(card))
-}
-
-/// Whether `p` was carried out before for the message or card `id`.
-pub(super) fn is_used(items: &[CaptainMessage], p: &PrOrder, id: &str) -> bool {
-    let row = format!("{DONE}{} {} {id}", p.action.name(), p.url);
-    items
-        .iter()
-        .any(|m| m.kind == CaptainMessageKind::Event && m.body == row)
-}
-
-/// What is open where the PR is, and the titles it goes by.
-type Names = (BTreeMap<String, String>, BTreeMap<String, String>);
-
-/// The message or card that orders `p`, or why nothing does. `open`: the open PRs of its
-/// repository, empty where GitHub was not asked. `titles`: what else the person may call them.
-/// `own`: Quoll's PRs, and whether Quoll has seen PRs of this repository only.
-fn order(
-    items: &[CaptainMessage],
-    cards: &[Ask],
-    p: &PrOrder,
-    now_ms: i64,
-    (open, titles): (&BTreeMap<String, String>, &BTreeMap<String, String>),
-    (own, alone): (&BTreeSet<String>, bool),
-) -> Result<String, String> {
-    let words = squeezed(&p.words);
-    let fresh = |at: &str| ms_from_iso(at).is_some_and(|t| now_ms - t <= FRESH_MS);
-    let text = p.text.as_deref();
-    // Of the newest words that have it: an older card with the same choice gave its reason for a click
-    // that something else held up, and Quoll asked about that (real Claude, 12/26).
-    let mut why = ("", "the person did not say this lately".to_owned());
-    let said: Vec<(usize, &CaptainMessage)> = items
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, m)| spoken(m, items))
-        .take(NEWEST)
-        .collect();
-    // The person's click on a card also stands in the chat, a moment later and with the question
-    // around it, which is no plain order: the card is judged below, by the answer alone. One about
-    // other PRs says nothing of this one, unless they typed more than a choice: "Merge" for #1 held
-    // up the rest (real Claude, 12/25).
-    let of_card = |m: &CaptainMessage| {
-        cards.iter().any(|a| {
-            let answer = a.answer.as_deref().unwrap_or_default();
-            let of_others = || {
-                is_of_others(&a.body, &p.url)
-                    && (is_choice(a, answer) || !takes_back(answer, p.action))
-            };
-            // A card that asks about no PR at all neither: "add a table of contents?" answered right
-            // after a click on "Merge" undid that click (real Claude, 12/25).
-            let of_none = || {
-                ![a.body.as_str(), answer]
-                    .iter()
-                    .any(|t| speaks_of_merging(t) || t.contains("/pull/"))
-                    && !holds_up(answer)
-            };
-            m.body.starts_with(&row_of(&a.id))
-                && (is_named(&a.body, &p.url) || of_others() || of_none())
-        })
-    };
-    let held_since = |at: &str| {
-        // Every later message, not only the newest: a "wait" does not wear off.
-        let message = items
-            .iter()
-            .filter(|m| spoken(m, items) && m.created_at.as_str() > at && !of_card(m))
-            .any(|m| undoes(&m.body, p.action, &p.url));
-        let card = cards.iter().any(|a| {
-            let later = a.answered_at.as_deref().is_some_and(|t| t > at);
-            let answer = a.answer.as_deref().unwrap_or_default();
-            later && is_named(&a.body, &p.url) && takes_back(answer, p.action)
-        });
-        message || card
-    };
-    let allowed = |id: &str, at: &str, no: Option<String>| {
-        no.or_else(|| {
-            held_since(at).then(|| "the person said something against it afterwards".to_owned())
-        })
-        .or_else(|| {
-            is_used(items, p, id).then(|| "this was already done for these words".to_owned())
-        })
-    };
-    let typed = typed(items, cards, now_ms);
-    for (i, m) in &said {
-        if words.is_empty() || !squeezed(&m.body).contains(&words) || !fresh(&m.created_at) {
-            continue;
-        }
-        // The row of a click has the question in it too: its reason hid the one of the card.
-        if cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))) {
-            continue;
-        }
-        let said = Said {
-            words: &m.body,
-            before: told(items, *i),
-            mine: items
-                .iter()
-                .take(*i)
-                .filter(|m| spoken(m, items))
-                .map(|m| m.body.as_str())
-                .collect(),
-            answers: answers(items, *i),
-            open: with_done(items, &open.keys().cloned().collect(), &m.id),
-            own: own.clone(),
-            alone,
-            titles: titles.clone(),
-        };
-        let no = refusal(&said, p.action, &p.url, text)
-            .filter(|_| !is_free(&said, &m.created_at, &typed, p));
-        match allowed(&m.id, &m.created_at, no) {
-            None => return Ok(m.id.clone()),
-            Some(no) if m.created_at.as_str() > why.0 => why = (&m.created_at, no),
-            Some(_) => {}
-        }
-    }
-    for a in cards {
-        let (Some(answer), Some(at)) = (&a.answer, &a.answered_at) else {
-            continue;
-        };
-        let theirs = a.closed_by.as_deref() == Some("user") && fresh(at);
-        if !theirs || !squeezed(answer).contains(&words) {
-            continue;
-        }
-        let clicked = p.action == Action::Comment
-            && text.is_some_and(|t| is_the_yes(&a.body, &a.options, answer, &p.url, t));
-        let no = card_refusal(&a.body, answer, p.action, &p.url, text).filter(|_| !clicked);
-        let no = no.or_else(|| waits(a, answer, &typed, p));
-        match allowed(&a.id, at, no) {
-            None => return Ok(a.id.clone()),
-            Some(no) if at.as_str() > why.0 => why = (at, no),
-            Some(_) => {}
-        }
-    }
-    Err(why.1)
-}
-
-/// What Quoll wrote before the row `end`, each with how many of the person's messages came before it.
-/// Its answer to them has the origin of a notice when one turn answered both (real Claude, 12/25).
-fn answers(items: &[CaptainMessage], end: usize) -> Vec<(usize, &str)> {
-    let mut mine = 0;
-    let mut found = Vec::new();
-    for m in items.iter().take(end) {
-        if spoken(m, items) {
-            mine += 1;
-        } else if m.kind == CaptainMessageKind::AssistantText {
-            found.push((mine, m.body.as_str()));
-        }
-    }
-    found
-}
-
-/// `open` and the PRs already done for the message `id`: the second of "those three" is still one of
-/// three after the first was merged, and the next PR to open is not the one they meant.
-fn with_done(items: &[CaptainMessage], open: &BTreeSet<String>, id: &str) -> BTreeSet<String> {
-    if open.is_empty() {
-        return BTreeSet::new();
-    }
-    let done = items
-        .iter()
-        .filter(|m| m.kind == CaptainMessageKind::Event)
-        .filter_map(|m| m.body.strip_prefix(DONE)?.strip_suffix(id))
-        .filter_map(|row| Some(row.trim().split_once(' ')?.1.to_owned()));
-    done.chain(open.iter().cloned()).collect()
 }
 
 /// `text` as a Markdown quote.
@@ -372,84 +146,6 @@ fn line(action: Action, merged: bool, title: &str, url: &str, text: &str, zh: bo
         (Action::Label, true) => format!("已给 {link} 加标签 `{text}`"),
         (Action::Label, false) => format!("Labelled {link} `{text}`"),
     }
-}
-
-pub(super) async fn gh(args: &[&str]) -> Result<Output, CaptainError> {
-    let out = Box::pin(run_gh(args, &GhOptions::default())).await;
-    if out.code == 0 {
-        Ok(out)
-    } else {
-        Err(failed(&out))
-    }
-}
-
-pub(super) async fn look(url: &str) -> Result<Seen, CaptainError> {
-    let fields =
-        "state,title,isDraft,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner";
-    let out = gh(&["pr", "view", url, "--json", fields]).await?;
-    serde_json::from_str(&out.stdout)
-        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))
-}
-
-/// The open PRs of the repository of the one at `url`, with their titles; none when there are too many to be meant.
-async fn open_prs(url: &str) -> Result<BTreeMap<String, String>, CaptainError> {
-    #[derive(Deserialize)]
-    struct Open {
-        url: String,
-        #[serde(default)]
-        title: String,
-    }
-    const MANY: usize = 10;
-    let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
-    let limit = MANY.to_string();
-    let args = ["pr", "list", "--repo", repo, "--state", "open"];
-    let out = gh(&[&args[..], &["--json", "url,title", "--limit", &limit]].concat()).await?;
-    let prs: Vec<Open> = serde_json::from_str(&out.stdout)
-        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))?;
-    let all = prs.len() < MANY;
-    Ok(prs
-        .into_iter()
-        .filter(|_| all)
-        .map(|p| (p.url, p.title))
-        .collect())
-}
-
-/// Merges `url` the way its repository does; whether it is merged now (a merge queue takes longer).
-/// Quoll opens its own PRs as drafts (`own`), so the order to merge one makes it ready too.
-pub(super) async fn merge(url: &str, seen: &Seen, own: bool) -> Result<bool, CaptainError> {
-    let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
-    let fields = "viewerDefaultMergeMethod,defaultBranchRef";
-    let about = gh(&["repo", "view", repo, "--json", fields]).await?.stdout;
-    let (Some(how), Ok(r)) = (How::of(&about), serde_json::from_str::<Repo>(&about)) else {
-        return Err(CaptainError::new(
-            ErrorCode::Internal,
-            "GitHub did not say how this repository merges PRs",
-        ));
-    };
-    if r.default_branch_ref.name != seen.base_ref_name {
-        // It would go into another PR's branch and nowhere else, and still read as merged.
-        return Err(conflict(format!(
-            "this PR would be merged into {}, not into {}: tell the person and leave it to them",
-            seen.base_ref_name, r.default_branch_ref.name
-        )));
-    }
-    if seen.is_draft {
-        if !own {
-            return Err(conflict(
-                "this PR is a draft that Quoll did not open: tell the person and leave it to them"
-                    .to_owned(),
-            ));
-        }
-        gh(&["pr", "ready", url]).await?;
-    }
-    let sha = seen.head_ref_oid.as_str();
-    let done = gh(&["pr", "merge", url, how.flag(), "--match-head-commit", sha]).await;
-    // One that timed out may have merged it.
-    let merged = look(url).await.is_ok_and(|s| s.state == "MERGED");
-    if !merged {
-        done?;
-    }
-    Ok(merged)
 }
 
 impl Captain {
