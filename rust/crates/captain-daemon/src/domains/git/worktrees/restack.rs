@@ -187,6 +187,14 @@ impl Worktrees {
             tokio::time::sleep(FETCH_PAUSE).await;
             out = Box::pin(git(repo, &args, &opts)).await;
         }
+        // Still: a fetch that was killed.
+        if out.code != 0
+            && out.stderr.contains(".lock': File exists")
+            && let Some((_, into)) = spec.split_once(':')
+            && self.clear_remote_lock(repo, into).await
+        {
+            out = Box::pin(git(repo, &args, &opts)).await;
+        }
         out
     }
 
