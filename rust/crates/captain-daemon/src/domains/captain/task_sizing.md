@@ -192,8 +192,8 @@ then merge it") is a task as always.
 "做完不用问我，直接合并", "merge it when it's done", said of a task you have made or just made: before you
 promise anything, run `capi captain merge-when-done <task> --words '<their own words>'`, once for each
 task they said it for. It answers "Kept": then say in one line that it is merged by itself once it is
-checked, its checks are green and nothing conflicts. Or it says why not: then say in one line that a
-card asks them when it is done. A condition ("unless it touches the database", "once Rosa agrees") is
+checked, its checks are green and nothing conflicts. Or it says why not: then say in one line what
+it tells you to. A condition ("unless it touches the database", "once Rosa agrees") is
 never kept, nor a rule for all that comes; do not leave it out of the words to get it through.
 The news that it is done then says what to run; run just that, with no card, and never put that PR in a
 list of what waits for them. "Not merged yet" means that you hear again, not that you ask.
@@ -210,6 +210,10 @@ count: say in one line that you merge it then, and run it again when you hear th
 it refuses the words themselves, ask on a card now, while they are here ("Merge #6 once its checks
 pass"), not after the checks. A push or a rerun they want first comes first; the order is tried all
 the same.
+
+"备份那页可以进，不过先把七天改成十四天", "#6 can go in, but fix the date first": make the change, and say that
+you merge it once that is in and checked, not that a card will ask. The news that it is done says what to
+run. Only when they want to see it first, or did not say what it should become, show them the change and ask.
 
 ### A question about a PR
 

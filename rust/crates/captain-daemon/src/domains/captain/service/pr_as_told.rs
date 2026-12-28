@@ -6,13 +6,14 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use captain_core::CaptainMessage;
+use captain_core::domains::tasks::TaskTreeParams;
 use captain_core::domains::wiki::ArtifactListParams;
-use captain_protocol::CaptainError;
+use captain_core::{CaptainMessage, Core};
+use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
 use super::Captain;
-use super::pr::{Seen, gh, invalid, look, squeezed};
+use super::pr::{Seen, gh, invalid, look, spoken, squeezed};
 use super::pr_changed::standing;
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
@@ -29,6 +30,10 @@ const MOST: usize = 6000;
 
 /// GitHub says nothing of a commit's checks until the first one has begun.
 const THEY_COME_MS: i64 = 90_000;
+
+/// How `pr_promised.rs` ends when it knows no promise in the words.
+pub(super) const ASKS_THEN: &str = "tell them in a few words that a card asks them when it is done";
+const READ_THEN: &str = "Not kept, and announce no card: these words are read again once the change is in. If they said that this PR may be merged with it, say in one line that you merge it once it is changed and checked. The news that it is done says what to run. When they want to see it first, or did not say what it should become, say that you show it to them";
 
 /// What Quoll put into a PR since they asked for a change in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +147,28 @@ async fn changed(url: &str, seen: &Seen, since_ms: i64) -> Result<Option<Change>
     }))
 }
 
+/// When Quoll began to add to its own open PR at `url`: the first task put below that PR's own since it was
+/// opened, of a day. "备份那页可以进，不过先改成十四天" names no PR, and no pattern knows it (3 of 3, real
+/// Claude, 12/28); Quoll read it, and that task says of which PR it is.
+fn added_to(c: &Core, url: &str, now_ms: i64) -> Result<Option<String>, CaptainError> {
+    let prs = c.artifact_list(&ArtifactListParams {
+        kind: Some("pr".into()),
+        ..ArtifactListParams::default()
+    })?;
+    let Some(pr) = (prs.into_iter()).find(|a| a.created_by == "system" && a.ref_ == url) else {
+        return Ok(None);
+    };
+    let tree = c.task_tree(&TaskTreeParams {
+        root_id: Some(pr.task_id.clone()),
+        include_archived: Some(true),
+        ..TaskTreeParams::default()
+    })?;
+    let recent = |at: &str| ms_from_iso(at).is_some_and(|t| now_ms - t <= RECENT_MS);
+    let begun = tree.nodes.into_iter().map(|n| n.task);
+    let begun = begun.filter(|t| t.id != pr.task_id && t.created_at > pr.created_at);
+    Ok(begun.map(|t| t.created_at).filter(|at| recent(at)).min())
+}
+
 impl Captain {
     /// What Quoll changed in the PR at `url` since the person asked for a change in it, when that is the
     /// last thing that came into it.
@@ -151,12 +178,17 @@ impl Captain {
         items: &[CaptainMessage],
         own: bool,
     ) -> Result<Option<Change>, CaptainError> {
-        let Some((asked, _)) = standing(items, url) else {
+        let now = self.rt.clock.now_ms();
+        let named = standing(items, url).map(|(at, _)| at);
+        let named = named.filter(|at| now - at <= RECENT_MS);
+        let added = self.store.query(|c| added_to(c, url, now))?;
+        // Of both the older one: then no change goes unseen.
+        let Some(asked) = (named.into_iter())
+            .chain(added.as_deref().and_then(ms_from_iso))
+            .min()
+        else {
             return Ok(None);
         };
-        if self.rt.clock.now_ms() - asked > RECENT_MS {
-            return Ok(None);
-        }
         let seen = look(url).await?;
         if !own && !went_by_us(&self.opts.home, &seen.head_ref_oid) {
             return Ok(None);
@@ -170,6 +202,7 @@ impl Captain {
         if !self.rt.config.flag("CAPTAIN_MERGE_READER") {
             return Ok(String::new());
         }
+        let now = self.rt.clock.now_ms();
         let found = self.store.query(|c| {
             let prs = c.artifact_list(&ArtifactListParams {
                 root_id: Some(task_id.to_owned()),
@@ -178,20 +211,56 @@ impl Captain {
             })?;
             let (items, _) = since(c)?;
             for a in prs {
-                if let Some((_, words)) = standing(&items, &a.ref_)
-                    && !is_over(c, &a.ref_)?
-                {
-                    return Ok(words.into_iter().next().map(|w| (a.ref_, w)));
+                if is_over(c, &a.ref_)? {
+                    continue;
+                }
+                let named = standing(&items, &a.ref_).and_then(|(_, w)| w.into_iter().next());
+                let words = match (named, added_to(c, &a.ref_, now)?) {
+                    (None, Some(at)) => items
+                        .iter()
+                        .filter(|m| m.created_at <= at && spoken(m, &items))
+                        .max_by(|a, b| a.created_at.cmp(&b.created_at))
+                        .map(|m| m.body.clone()),
+                    (named, _) => named,
+                };
+                if let Some(words) = words {
+                    return Ok(Some((a.ref_, words)));
                 }
             }
             Ok(None)
         })?;
         Ok(found.map_or(String::new(), |(url, words)| {
             format!(
-                "\nThe person wanted this change in {url}: \"{}\". If they also told you to merge it, before that or with it, put up no card: once its checks have passed run `capi captain pr merge {url} --words '<the words that said to merge>'`. It reads the change beside what they asked for. Ask on a card only when it refuses.",
+                "\nThe person wrote before this change in {url}: \"{}\". If they also told you to merge it, before that or with it, put up no card: once its checks have passed run `capi captain pr merge {url} --words '<the words that said to merge>'`. It reads the change beside what they asked for. Ask on a card only when it refuses.",
                 clip(&squeezed(&words), 200)
             )
         }))
+    }
+
+    /// `no`, said to words that no pattern knows as a promise to merge the task's PR. A model reads them
+    /// once the change is in, so a card announced now asks what they have said (8 of 9, real Claude, 12/28).
+    pub(super) fn read_later(&self, no: CaptainError, task_id: &str) -> CaptainError {
+        let unknown = no.body.message.ends_with(ASKS_THEN);
+        if !unknown || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
+            return no;
+        }
+        let open = self.store.query(|c| {
+            let prs = c.artifact_list(&ArtifactListParams {
+                root_id: Some(task_id.to_owned()),
+                kind: Some("pr".into()),
+                ..ArtifactListParams::default()
+            })?;
+            for a in prs {
+                if a.created_by == "system" && !is_over(c, &a.ref_)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        });
+        if !open.unwrap_or_default() {
+            return no;
+        }
+        CaptainError::new(ErrorCode::Forbidden, READ_THEN)
     }
 
     /// Whether the checks of `change` are to be waited for: a repository without any never reports one.

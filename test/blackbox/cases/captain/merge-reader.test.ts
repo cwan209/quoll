@@ -1,6 +1,6 @@
 // Luke 12/27: a small model reads what the fixed patterns for a merge do not know. The daemon checks
 // that the words it goes by are the person's, and lets it overrule no outright "not yet".
-import type { CaptainMessage } from '@captain/protocol';
+import type { CaptainMessage, Task } from '@captain/protocol';
 import {
   chmodSync,
   existsSync,
@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, expect, test } from 'vitest';
-import { closeAllWorlds, world, type World } from '../../harness.ts';
+import { branchOf, closeAllWorlds, world, type World } from '../../harness.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'merge-reader-'));
 afterEach(closeAllWorlds);
@@ -79,6 +79,16 @@ async function run(w: World, command: string): Promise<string> {
 const merge = (w: World, n: number, words: string) =>
   run(w, `capi captain pr merge ${url(n)} --words '${words}'`);
 
+/** Quoll runs what `run` gives it from here on. */
+async function listens(w: World): Promise<void> {
+  const [loop, script] = [join(w.home, 'loop.sh'), join(w.home, 'order.sh')];
+  writeFileSync(
+    loop,
+    `while [ -e ${loop} ]; do\n  if [ -e ${script} ]; then mv ${script} ${script}.now; sh ${script}.now; fi\n  sleep 0.1\ndone\n`,
+  );
+  await say(w, `RUN nohup sh ${loop} >/dev/null 2>&1 &`);
+}
+
 async function start(): Promise<World> {
   rmSync(asked, { force: true });
   const w = await world({
@@ -86,12 +96,7 @@ async function start(): Promise<World> {
     agents: { captain: 'captain-exec' },
     env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model() },
   });
-  const [loop, script] = [join(w.home, 'loop.sh'), join(w.home, 'order.sh')];
-  writeFileSync(
-    loop,
-    `while [ -e ${loop} ]; do\n  if [ -e ${script} ]; then mv ${script} ${script}.now; sh ${script}.now; fi\n  sleep 0.1\ndone\n`,
-  );
-  await say(w, `RUN nohup sh ${loop} >/dev/null 2>&1 &`);
+  await listens(w);
   // All open, one of them a colleague's, so that nothing but the words says which is meant.
   w.github?.set([
     { repo: 'acme/app', number: 41, title: 'Spacing' },
@@ -222,3 +227,78 @@ test('a change they wanted first is read beside their words, and then the order 
   await w.capJson`source poll gh-mine`;
   expect(await merge(w, 41, words)).toContain('已合并');
 });
+
+test.each([
+  ['in the order', ['备份那页可以进，不过保留天数先从七天改成十四天']],
+  // Known without a model, and older than the change.
+  ['after the order', ['#1 合吧', '啊，保留天数先从七天改成十四天']],
+])(
+  "a change wanted %s, with no number, is known by the task put below that PR's",
+  { timeout: 90_000 },
+  async (_, said) => {
+    rmSync(asked, { force: true });
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: {
+        captain: 'captain-exec',
+        worker: 'commit-task',
+        leader: 'complete-task',
+        verifier: 'verify-pass',
+      },
+      env: {
+        CAPTAIN_MERGE_READER: '1',
+        CAPTAIN_CLAUDE_PATH: model(),
+        CAPTAIN_AUTO_VERIFY: '1',
+        CAPTAIN_AUTO_PR: '1',
+      },
+    });
+    await listens(w);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const isDone = async (id: string) =>
+      (await w.capJson<{ task: Task }>`task get ${id}`).task.intent === 'done';
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new Backup --phase approved --brief hi --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    await until('the task', () => isDone(task.id));
+    const prs = async () =>
+      (await w.capJson<{ items: { ref: string }[] }>`artifact list --task-id ${task.id}`).items;
+    await until('its PR', async () => (await prs()).some((a) => a.ref === url(1)));
+    const [words = '', wish = words] = said;
+    for (const m of said) await say(w, m);
+    const promise = await run(w, `capi captain merge-when-done ${task.id} --words '${wish}'`);
+    expect(promise).toContain('announce no card');
+    const { task: below } = await w.capJson<{
+      task: Task;
+    }>`task new Fourteen --parent ${task.id} --phase approved --brief hi --acceptance ok`;
+    await w.capJson`run start ${below.id}`;
+    await until('the change', () => isDone(below.id));
+    await w.capJson`run start ${task.id}`;
+    const file = (t: string) => [{ filename: 'backup.md', patch: `@@ -0,0 +1 @@\n+${t}` }];
+    const [old, now] = ['1111111aaaa', '2222222bbbb'];
+    const at = new Date(Date.now() + 1000).toISOString();
+    w.github?.set([
+      {
+        repo: 'acme/app',
+        number: 1,
+        headRef: branchOf(task),
+        headSha: now,
+        headAt: at,
+        pushedAt: at,
+        checks: 'SUCCESS',
+        earlier: [{ sha: old, at: '2026-01-01T00:00:00Z' }],
+        files: { [old]: file('Kept for seven days.'), [now]: file('Kept for fourteen days.') },
+      },
+    ]);
+    await w.capJson`source poll gh-mine`;
+    // Quoll is told, so that it tries.
+    const told = async () =>
+      (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some(
+        (m) => m.body.includes('is now done') && m.body.includes(`"${wish}"`),
+      );
+    await until('the news with their words', told);
+    reads({ 1: 'merge' }, words);
+    expect(await merge(w, 1, words)).toContain('已合并');
+    expect(questions().at(-1)).toContain('backup.md, now:\n@@\n+Kept for fourteen days.');
+  },
+);

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::Captain;
 use super::pr::{spoken, squeezed};
+use super::pr_as_told::ASKS_THEN;
 use super::pr_when_done::{against, answered, root_of};
 use crate::clock::iso_from_ms;
 use crate::domains::captain::pr_words::{WANTS_FIRST, merges_and_solves, names_no_task, no_leave};
@@ -130,14 +131,14 @@ fn said(
     match no_leave(&whole, &words, &aside) {
         None => Ok(found),
         Some(why) if aside.is_empty() && why == WANTS_FIRST => Err(no(&format!(
-            "Not kept: {why}. Only when that part is plainly about another task, run this again and add --not-about '<that part, copied>'. Otherwise do not promise it: tell them in a few words that a card asks them when it is done"
+            "Not kept: {why}. Only when that part is plainly about another task, run this again and add --not-about '<that part, copied>'. Otherwise do not promise it: {ASKS_THEN}"
         ))),
         // "都合了吧，有冲突就解掉" was refused here, and a card asked for it again (real Claude, 12/26).
         Some(_) if merges_and_solves(&words) => Err(no(
             "Not kept, and not needed: this is an order to merge now, conflicts solved on the way. It holds until that is done, so promise nothing and ask nothing. Have the conflict solved, then run `capi captain pr merge <url>` with the same --words",
         )),
         Some(why) => Err(no(&format!(
-            "Not kept: {why}. Do not promise it: tell them in a few words that a card asks them when it is done"
+            "Not kept: {why}. Do not promise it: {ASKS_THEN}"
         ))),
     }
 }
@@ -150,7 +151,8 @@ impl Captain {
     ) -> Result<Value, CaptainError> {
         self.itself(caller, "only Quoll keeps this")?;
         let promised = self.merge_promises.all();
-        let (root, kept, said) = self.store.query(|c| self.kept(c, p, &promised))?;
+        let (root, kept, said) = (self.store.query(|c| self.kept(c, p, &promised)))
+            .map_err(|e| self.read_later(e, &p.task_id))?;
         let on = !kept.off;
         self.merge_promises.keep(&root, kept);
         // Its news came before the words did.

@@ -47,6 +47,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "d70b98e68dcea16efa61c282165b0e01c6d500db26956adb2a32095ee5cecfe6",
     "fdd96fe30dd08f1fd730331b785890253874b76f014c0bb54d1e6c8afa5e5828",
     "0f3aaa2217e56fc2bae385fd5ecde04ee524e782f8c8fa111767fb8bcf958713",
+    "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -193,7 +194,14 @@ mod tests {
 
     /// The default before Quoll said what it decides where the person left something open (12/27).
     fn old_without_decided() -> String {
-        let now = TASK_SIZING_SKILL;
+        // A promise to merge that no pattern knows, told as a card to come.
+        let now = TASK_SIZING_SKILL.replace(
+            "then say in one line what\nit tells you to.",
+            "then say in one line that a\ncard asks them when it is done.",
+        );
+        let start = now.find("\"备份那页可以进").unwrap();
+        let end = now.find("### A question about a PR").unwrap();
+        let now = format!("{}{}", &now[..start], &now[end..]);
         // "Merge them all" without one that waits is newer still.
         let start = now.find("\"Merge them all\" with one").unwrap();
         let end = now.find("A comment they leave to you to word").unwrap();
@@ -421,7 +429,7 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
+            "513ceaa8d6c024201e555cccbb8e2a3662d4f83bca1e07a842f54fe27b44778b",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [

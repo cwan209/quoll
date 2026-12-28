@@ -22,6 +22,7 @@ use super::pr_begun::went_through;
 use super::pr_changed::standing;
 use super::pr_green::since;
 use super::pr_grew::grew;
+use super::pr_meanwhile::GREW;
 use super::pr_mended::{Wish, met, wish};
 use super::pr_solved::says_nothing;
 use super::pr_stacked::pointed_at_main;
@@ -463,6 +464,7 @@ impl Captain {
         &self,
         caller: Option<&str>,
         p: &PrOrder,
+        anew: bool,
     ) -> Result<Value, CaptainError> {
         let run = self.itself(caller, "only Quoll may pass on an order")?;
         if !is_pr(&p.url) {
@@ -478,7 +480,7 @@ impl Captain {
         let begun = self.pr_orders.lock().await;
         let heard = self.newest_said()?;
         // An order given now goes first: those words are newer.
-        let (mut given, standing) = self.any_order(p).await?;
+        let (mut given, standing) = self.any_order(p, anew).await?;
         let own = self.opened(&p.url)?;
         given.unsaid &= own && p.action == Action::Merge;
         let source = given.source.as_str();
@@ -530,8 +532,7 @@ impl Captain {
             && self.grew_since(url, &seen, (&given, own)).await?
             && !self.only_solved(p, &given, &seen).await?
         {
-            let why = "Not done: the PR has a commit from after the person's words.";
-            return Err(conflict(why.to_owned()).with_hint(card_hint(p)));
+            return Err(conflict(GREW.to_owned()).with_hint(card_hint(p)));
         }
         if !done {
             self.nothing_new(heard.as_ref())?;
@@ -570,8 +571,13 @@ impl Captain {
 
     /// The order for `p`, also one that only the small model finds. That one reads as well what was changed
     /// in the PR since, when they asked for a change after the order.
-    async fn any_order(&self, p: &PrOrder) -> Result<(Given, Option<Standing>), CaptainError> {
+    async fn any_order(
+        &self,
+        p: &PrOrder,
+        anew: bool,
+    ) -> Result<(Given, Option<Standing>), CaptainError> {
         let no = match self.known_order(p).await {
+            Ok(_) if anew => CaptainError::new(ErrorCode::Forbidden, GREW),
             Ok((given, None)) => {
                 let (items, _) = self.store.query(since)?;
                 let later = p.action == Action::Merge
