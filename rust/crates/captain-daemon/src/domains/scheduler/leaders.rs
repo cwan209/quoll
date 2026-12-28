@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::away::Away;
 use super::finished::last_words;
+use super::installs::Begun;
 use super::shadow::{Step, acting};
 use super::stuck::{clear_start_failure, raise_start_failure, start_blocked};
 use super::took::sized_brief;
@@ -76,6 +77,9 @@ pub(super) struct State {
     ending: HashMap<String, Instant>,
     /// A subtask still being merged, which kept its tree from its check in this pass.
     pub(super) joining: Option<String>,
+    /// Tasks whose worker starts once their dependencies are there.
+    pub(super) installing: HashSet<String>,
+    pub(super) begun: Vec<Begun>,
 }
 
 #[derive(Debug)]
@@ -673,6 +677,9 @@ impl Leaders {
         // A model takes seconds for it, so before the last look at whether a leader may still start
         // (exploratory HS160, 12/24).
         let id = &root.task.id;
+        if self.installs_first(id, false).await {
+            return false;
+        }
         if let Err(err) = giving::prepare(&self.rt, &self.store, id, RunRole::Leader).await {
             tracing::error!(task = id, error = %err, "could not pick the lessons of a tree");
         }

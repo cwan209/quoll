@@ -6,10 +6,11 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::sync::PoisonError;
 
 use tokio::sync::watch;
 
-use super::Worktrees;
+use super::{EnsuredWorktree, Worktrees, lock_for};
 use crate::domains::proc::Output;
 use crate::files::{keep, keep_json};
 use crate::supervisor::proc_tree::{ProcRef, end_left, listed};
@@ -67,13 +68,73 @@ impl Worktrees {
         }
     }
 
-    /// Sets the worktree up from the start when an earlier daemon did not get to the end of it.
-    pub(super) async fn finish_setup(&self, task_id: &str, path: &str, repo: &str, base: &str) {
-        let path = Path::new(path);
-        if !self.setup_file(path).exists() {
+    /// `remove` for the worktree at `path`, where an install may be under way: it would write on while
+    /// it is deleted, and one that failed beside another is tried again.
+    pub(super) async fn call_off_setup<T>(
+        &self,
+        path: &Path,
+        remove: impl Future<Output = T>,
+    ) -> T {
+        let going = || self.going.lock().unwrap_or_else(PoisonError::into_inner);
+        going().insert(path.to_path_buf());
+        self.end_setup(path).await;
+        let out = remove.await;
+        // One that was just being started then.
+        self.end_setup(path).await;
+        going().remove(path);
+        out
+    }
+
+    pub(super) fn is_going(&self, path: &Path) -> bool {
+        let going = self.going.lock().unwrap_or_else(PoisonError::into_inner);
+        going.contains(path) || !path.exists()
+    }
+
+    pub(super) fn is_set_up(&self, path: &Path) -> bool {
+        !self.setup_file(path).exists()
+    }
+
+    /// Makes the task's worktree. Whether dependencies are still to be installed there, which can take
+    /// minutes: [`Self::place`] does it, or waits for it. What goes wrong is for that to say.
+    pub async fn installs_first(&self, task_id: &str) -> bool {
+        if self.is_plain(task_id).unwrap_or(true) {
+            return false;
+        }
+        let Ok(made) = self.make(task_id).await else {
+            return false;
+        };
+        let path = Path::new(&made.path);
+        if self.is_set_up(path) {
+            return false;
+        }
+        let Ok(Some(rec)) = self.record_of(task_id) else {
+            return false;
+        };
+        let plan = self.setup_plan(Path::new(&rec.repo));
+        match plan.commands {
+            Some(own) => !own.is_empty(),
+            None => plan.auto && !self.auto_installs(path).await.is_empty(),
+        }
+    }
+
+    /// Sets a worktree up that is new, or that an earlier daemon did not get to the end of. Who comes
+    /// second waits.
+    pub(super) async fn finish_setup(&self, task_id: &str, w: &EnsuredWorktree) {
+        let path = Path::new(&w.path);
+        if self.is_set_up(path) {
             return;
         }
+        let lock = lock_for(&self.setting_up, task_id);
+        let _held = lock.lock().await;
+        // Done meanwhile, or the task was archived.
+        if self.is_set_up(path) || self.is_going(path) {
+            return;
+        }
+        let Ok(Some(rec)) = self.record_of(task_id) else {
+            return;
+        };
         self.end_setup(path).await;
-        self.prepare(task_id, path, Path::new(repo), base).await;
+        self.prepare(task_id, path, Path::new(&rec.repo), &w.base_sha)
+            .await;
     }
 }
