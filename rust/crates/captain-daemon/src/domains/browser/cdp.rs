@@ -233,7 +233,7 @@ impl Cdp {
     }
 
     fn dispatch(&self, msg: &[u8]) {
-        let Ok(Value::Object(mut m)) = serde_json::from_slice::<Value>(msg) else {
+        let Some(Value::Object(mut m)) = read(msg) else {
             tracing::warn!("browser sent a message that is not JSON");
             return;
         };
@@ -289,6 +289,44 @@ impl Cdp {
     }
 }
 
+/// One message of Chrome. Its strings are JavaScript's, which may hold half a character: a photo a
+/// page uploads (`postData` is its bytes as text), or a text a page cut through an emoji. serde
+/// refuses those, and a message left out is a request held for ever.
+fn read(msg: &[u8]) -> Option<Value> {
+    serde_json::from_slice(msg)
+        .or_else(|_| serde_json::from_slice(&mend_halves(msg)))
+        .ok()
+}
+
+/// Every `\uD800`-`\uDFFF` without its other half becomes `\uFFFD`.
+fn mend_halves(msg: &[u8]) -> Vec<u8> {
+    let unit = |at: usize| {
+        let hex = msg.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut out = Vec::with_capacity(msg.len());
+    let mut at = 0;
+    while at < msg.len() {
+        let low = |u: Option<u16>| u.is_some_and(|u| (0xDC00..0xE000).contains(&u));
+        let len = match unit(at) {
+            Some(0xD800..0xDC00) if low(unit(at + 6)) => 12,
+            Some(0xD800..0xE000) => {
+                out.extend_from_slice(b"\\uFFFD");
+                at += 6;
+                continue;
+            }
+            Some(_) => 6,
+            // `\\u` is a backslash and the letter u.
+            None if msg[at] == b'\\' => 2,
+            None => 1,
+        };
+        let end = (at + len).min(msg.len());
+        out.extend_from_slice(&msg[at..end]);
+        at = end;
+    }
+    out
+}
+
 async fn write_loop(mut w: pipe::Sender, mut rx: mpsc::UnboundedReceiver<Vec<u8>>) {
     while let Some(bytes) = rx.recv().await {
         if w.write_all(&bytes).await.is_err() {
@@ -318,5 +356,31 @@ async fn read_loop(me: std::sync::Weak<Cdp>, mut r: pipe::Receiver) {
     }
     if let Some(cdp) = me.upgrade() {
         cdp.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_with_half_a_character_is_still_read() {
+        let text = |msg: &str| {
+            read(msg.as_bytes()).unwrap()["a"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(text(r#"{"a":"x\ud83dy\udc00"}"#), "x\u{fffd}y\u{fffd}");
+        assert_eq!(
+            text(r#"{"a":"\ud83d\ud83d\ude00\ud83d"}"#),
+            "\u{fffd}😀\u{fffd}"
+        );
+        assert_eq!(
+            text(r#"{"a":"\\ud83d \"\ud83d\\"}"#),
+            "\\ud83d \"\u{fffd}\\"
+        );
+        assert_eq!(text(r#"{"a":"é\ud83d\u00e9"}"#), "é\u{fffd}é");
+        assert!(read(br#"{"a":"\ud8"#).is_none());
     }
 }
