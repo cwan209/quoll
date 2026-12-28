@@ -5,10 +5,10 @@
 //! The daemon runs outside the sandbox and agents can write every worktree, so what it runs here
 //! must not execute anything an agent wrote (§22.5):
 //! - commands the person put in config.json (`setup.repos`) run as written, like verify.commands;
-//! - otherwise, only when the files that steer an install are the same as on the default branch
-//!   (so they are the person's), the lockfile's package manager installs with lifecycle scripts
-//!   off, at the top or, with nothing there, in each folder that has a lockfile of its own. Any
-//!   change there and the worker installs inside its sandbox instead;
+//! - otherwise the lockfile's package manager installs, at the top or, with nothing there, in each
+//!   folder that has a lockfile of its own. Where agents work in a sandbox: with lifecycle scripts off,
+//!   and only when the files that steer an install are the same as on the default branch (so they are
+//!   the person's). Any change there and the worker installs inside its sandbox instead;
 //! - a gitignored hooks directory (husky's `.husky/_`, made by an install script) is copied from
 //!   the person's own checkout, which runs nothing.
 
@@ -31,6 +31,8 @@ pub struct SetupPlan {
     pub commands: Option<Vec<String>>,
     /// `setup.auto: false` turns the automatic install off.
     pub auto: bool,
+    /// What agents wrote may run outside a sandbox: their own commands and the checks do too.
+    pub free: bool,
 }
 
 pub type SetupOf = Arc<dyn Fn(&Path) -> SetupPlan + Send + Sync>;
@@ -68,46 +70,44 @@ pub(super) const LOCKFILES: [&str; 6] = [
     "bun.lockb",
 ];
 
-/// The install for the lockfile in `dir`, scripts off; `None` for no JS project.
+/// The install for the lockfile in `dir`; `None` for no JS project. With `scripts` those of the
+/// packages and the project run: without them Prisma had no client, better-sqlite3 and bcrypt no
+/// binary, and a tree's own worktree, which has no agent, failed its check for good (exploratory test
+/// with the real ones, 12/28). One that fails is no reason to have no packages at all.
 #[must_use]
-pub fn auto_install(dir: &Path) -> Option<Vec<&'static str>> {
+pub fn auto_install(dir: &Path, scripts: bool) -> Option<String> {
     let has = |f: &str| dir.join(f).exists();
     if !has("package.json") {
         return None;
     }
-    let cmd: &[&str] = if has("pnpm-lock.yaml") {
-        &[
-            "pnpm",
-            "install",
-            "--frozen-lockfile",
-            "--prefer-offline",
+    let (install, off) = if has("pnpm-lock.yaml") {
+        (
+            "pnpm install --frozen-lockfile --prefer-offline",
             "--ignore-scripts",
-        ]
+        )
     } else if has("package-lock.json") || has("npm-shrinkwrap.json") {
-        &[
-            "npm",
-            "ci",
+        (
+            "npm ci --prefer-offline --no-audit --no-fund",
             "--ignore-scripts",
-            "--prefer-offline",
-            "--no-audit",
-            "--no-fund",
-        ]
+        )
     } else if has("yarn.lock") && has(".yarnrc.yml") {
-        &["yarn", "install", "--immutable", "--mode=skip-build"]
+        ("yarn install --immutable", "--mode=skip-build")
     } else if has("yarn.lock") {
-        &[
-            "yarn",
-            "install",
-            "--frozen-lockfile",
+        (
+            "yarn install --frozen-lockfile --prefer-offline",
             "--ignore-scripts",
-            "--prefer-offline",
-        ]
+        )
     } else if has("bun.lock") || has("bun.lockb") {
-        &["bun", "install", "--frozen-lockfile", "--ignore-scripts"]
+        ("bun install --frozen-lockfile", "--ignore-scripts")
     } else {
         return None;
     };
-    Some(cmd.to_vec())
+    let without = format!("{install} {off}");
+    Some(if scripts {
+        format!("{install} || {without}")
+    } else {
+        without
+    })
 }
 
 /// An install in one folder of a worktree.
@@ -162,14 +162,21 @@ fn env() -> BTreeMap<String, String> {
         .into_iter()
         .filter(|(k, _)| !k.starts_with("GIT_"))
         .collect();
-    env.extend(no_prompts());
+    env.extend(install_env());
     env
 }
 
-/// No prompt can be answered here: corepack's download question, pnpm's TTY checks.
+/// No prompt can be answered here: corepack's download question, pnpm's TTY checks. And the git hooks
+/// are the person's to set up: a project's scripts would do it for their checkout too.
 #[must_use]
-pub fn no_prompts() -> [(String, String); 2] {
-    [("CI", "1"), ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")].map(|(k, v)| (k.into(), v.into()))
+pub fn install_env() -> [(String, String); 4] {
+    [
+        ("CI", "1"),
+        ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0"),
+        ("HUSKY", "0"),
+        ("SKIP_INSTALL_SIMPLE_GIT_HOOKS", "1"),
+    ]
+    .map(|(k, v)| (k.into(), v.into()))
 }
 
 impl Worktrees {
@@ -254,6 +261,7 @@ impl Worktrees {
             SetupPlan {
                 commands: None,
                 auto: true,
+                free: false,
             },
             |f| f(repo),
         )
@@ -262,11 +270,11 @@ impl Worktrees {
     /// The installs of a worktree: at its top, or else in its folders. A tree's own worktree has no
     /// worker that would do it: with the web part in a folder, the finished tree failed its check
     /// with "vitest: not found" (exploratory test 12/27).
-    pub(super) async fn auto_installs(&self, path: &Path) -> Vec<Install> {
-        if let Some(cmd) = auto_install(path) {
+    pub(super) async fn auto_installs(&self, path: &Path, scripts: bool) -> Vec<Install> {
+        if let Some(command) = auto_install(path, scripts) {
             return vec![Install {
                 folder: String::new(),
-                command: cmd.join(" "),
+                command,
             }];
         }
         let mut args = vec!["ls-files", "-z", "--"];
@@ -281,10 +289,10 @@ impl Worktrees {
             return Vec::new();
         }
         let install = |d: &str| {
-            let cmd = auto_install(&path.join(d))?;
+            let cmd = auto_install(&path.join(d), scripts)?;
             Some(Install {
                 folder: d.to_owned(),
-                command: format!("cd {} && {}", quoted(Path::new(d)), cmd.join(" ")),
+                command: format!("cd {} && {{ {cmd}; }}", quoted(Path::new(d))),
             })
         };
         folders.into_iter().filter_map(install).collect()
@@ -304,12 +312,14 @@ impl Worktrees {
             if !plan.auto {
                 return None;
             }
-            let all = self.auto_installs(path).await.into_iter();
+            let all = self.auto_installs(path, plan.free).await.into_iter();
             let cmds: Vec<String> = all.map(|i| i.command).collect();
             if cmds.is_empty() {
                 return None;
             }
-            if let Some(f) = self.steered_by_tree(repo, base).await.ok()? {
+            if !plan.free
+                && let Some(f) = self.steered_by_tree(repo, base).await.ok()?
+            {
                 return Some(format!(
                     "dependencies not installed: {f} differs from the default branch (this task tree changed it), and Quoll installs only what the person's own branch sets up; the worker installs them itself (`{}`).",
                     cmds.join("`, `")
@@ -448,17 +458,19 @@ mod tests {
     #[test]
     fn the_lockfile_picks_the_installer() {
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(auto_install(d.path()), None);
+        assert_eq!(auto_install(d.path(), true), None);
         std::fs::write(d.path().join("package.json"), "{}").unwrap();
         assert_eq!(
-            auto_install(d.path()),
+            auto_install(d.path(), true),
             None,
             "no lockfile, nothing frozen to install"
         );
         std::fs::write(d.path().join("pnpm-lock.yaml"), "").unwrap();
-        let pnpm = auto_install(d.path()).unwrap();
-        assert_eq!(pnpm[0], "pnpm");
-        assert!(pnpm.contains(&"--ignore-scripts"));
+        let off = "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts";
+        assert_eq!(auto_install(d.path(), false).unwrap(), off);
+        let on = "pnpm install --frozen-lockfile --prefer-offline";
+        let either = format!("{on} || {off}");
+        assert_eq!(auto_install(d.path(), true).unwrap(), either);
     }
 
     #[test]

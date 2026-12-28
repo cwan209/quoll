@@ -13,7 +13,7 @@ use super::checks::Live;
 use super::ports::port_holder;
 use super::{Flight, Verify};
 use crate::domains::git::land::quoted;
-use crate::domains::git::worktrees::{TaskPlace, no_prompts};
+use crate::domains::git::worktrees::{TaskPlace, install_env};
 
 /// How often they run when commits keep coming under them.
 const ROUNDS: usize = 3;
@@ -83,7 +83,7 @@ impl Verify {
             return;
         };
         let mut jail = jail.clone();
-        jail.env.extend(no_prompts());
+        jail.env.extend(install_env());
         let subs = self.worktrees.stale_submodules(cwd, Path::new(&repo)).await;
         let mut todo: Vec<String> = subs
             .iter()

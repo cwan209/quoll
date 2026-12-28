@@ -36,7 +36,8 @@ impl Worktrees {
         if !plan.auto {
             return Vec::new();
         }
-        let all = self.auto_installs(path).await;
+        // These run in the jail of the check.
+        let all = self.auto_installs(path, true).await;
         let mut stale: Vec<String> = all
             .into_iter()
             .filter(|i| is_stale(&path.join(&i.folder)))

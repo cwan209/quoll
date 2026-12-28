@@ -29,7 +29,7 @@ pub struct VerifyConfig {
 }
 
 /// How a new worktree is prepared (dogfood #346): a repository's own commands, else the lockfile's
-/// install with scripts off unless `auto` is false.
+/// install unless `auto` is false.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupConfig {
@@ -208,10 +208,11 @@ pub fn verify_commands_for(cfg: &VerifyConfig, workspace: &Path, repo: &Path) ->
 
 /// How to prepare a new worktree of `repo`.
 #[must_use]
-pub fn setup_for(cfg: &SetupConfig, workspace: &Path, repo: &Path) -> SetupPlan {
+pub fn setup_for(cfg: &SetupConfig, workspace: &Path, repo: &Path, free: bool) -> SetupPlan {
     SetupPlan {
         commands: repo_entry(&cfg.repos, workspace, repo),
         auto: cfg.auto.unwrap_or(true),
+        free,
     }
 }
 
@@ -318,11 +319,11 @@ mod tests {
         )
         .unwrap();
         let s = load(d.path()).setup;
-        let app = setup_for(&s, d.path(), &d.path().join("app"));
+        let app = setup_for(&s, d.path(), &d.path().join("app"), false);
         assert_eq!(app.commands.as_deref(), Some(&["make deps".to_owned()][..]));
         assert!(!app.auto);
         assert_eq!(
-            setup_for(&s, d.path(), &d.path().join("other")).commands,
+            setup_for(&s, d.path(), &d.path().join("other"), false).commands,
             None
         );
     }

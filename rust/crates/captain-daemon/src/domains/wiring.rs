@@ -25,6 +25,7 @@ use super::tasks::Tasks;
 use super::trials::TrialPicks;
 use super::trials::Trials;
 use super::verify::Verify;
+use super::verify::service::checks_are_free;
 use super::wiki::Wiki;
 use super::workspace_config::{self, PullRequestMode};
 use crate::domain::Domain;
@@ -236,10 +237,11 @@ fn build_worktrees(rt: &Arc<Runtime>, store: &Arc<Store>) -> Arc<Worktrees> {
         })),
     });
     {
-        let home = rt.config.home.clone();
-        let ws = workspace_config::workspace(&rt.config);
+        let cfg = rt.config.clone();
+        let ws = workspace_config::workspace(&cfg);
         worktrees.set_setup(Arc::new(move |repo| {
-            workspace_config::setup_for(&workspace_config::load(&home).setup, &ws, repo)
+            let setup = workspace_config::load(&cfg.home).setup;
+            workspace_config::setup_for(&setup, &ws, repo, checks_are_free(&cfg))
         }));
     }
     worktrees

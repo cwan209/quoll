@@ -3,7 +3,7 @@
 //! 14 GB, on a disk that was almost full, 12/25).
 //!
 //! They are not deleted, as build output is: a task that is opened again would need them back, and
-//! an install by the daemon runs no install scripts, so it is not what the agent had. Instead a file
+//! an install by the daemon is not what the agent had. Instead a file
 //! that another finished task of the repository has too becomes a clone of it: the disk holds the
 //! content once, and both stay files of their own, to be changed or deleted alone. APFS can do that,
 //! and btrfs and xfs; elsewhere nothing happens.

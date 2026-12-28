@@ -2254,7 +2254,9 @@ Luke 的 workspace（`~/repos`）是一个装着多个仓库的目录，本身�
 - 新 worktree 的准备（12/19，dogfood #346：JS worktree 没有 node_modules 和 husky hooks，worker 到沙箱外装依赖，pre-commit 没跑）：
   daemon 建好 worktree 后，(1) `core.hooksPath` 是相对路径、目录在人自己的 checkout 里有而 worktree 里没有（husky 的 `.husky/_`）时，
   拷过去（只拷普通文件，拷完若出现在 git status 里就删掉）；(2) `setup.repos` 有这个仓库的命令就照跑（人写的，同 verify）；
-  否则按顶层 lockfile（顶层没有时，各子目录自己的 lockfile，最多 4 个）跑包管理器安装，**关掉生命周期脚本**，并且只在决定安装行为的文件（package.json、各 lockfile、.npmrc、
+  否则按顶层 lockfile（顶层没有时，各子目录自己的 lockfile，最多 4 个）跑包管理器安装。agent 没有沙箱时（`agents.workerLimits: "auto"`，默认）连生命周期脚本一起跑，失败就关掉脚本再装一次
+  （12/28：关着脚本，Prisma、better-sqlite3、bcrypt 在 worktree 里都不能用），`HUSKY=0` 不让它动人的 git hooks；
+  agent 有沙箱时**关掉生命周期脚本**，并且只在决定安装行为的文件（package.json、各 lockfile、.npmrc、
   .pnpmfile.cjs、.yarnrc*、.yarn/ 等，任意深度）和默认分支一样时才跑：daemon 在沙箱外，树的分支是 agent 写的（§22.5）。
   改过就不装，记一条 task note 让 worker 自己装。拆开的任务自己的 worktree 没有 worker：
   检查命令之前，lockfile 比装好的依赖新就在检查的沙箱里再装一次。写了 `setup.repos` 的仓库，依赖清单

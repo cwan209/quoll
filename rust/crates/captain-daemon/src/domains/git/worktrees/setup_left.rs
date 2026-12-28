@@ -113,7 +113,7 @@ impl Worktrees {
         let plan = self.setup_plan(Path::new(&rec.repo));
         match plan.commands {
             Some(own) => !own.is_empty(),
-            None => plan.auto && !self.auto_installs(path).await.is_empty(),
+            None => plan.auto && !self.auto_installs(path, plan.free).await.is_empty(),
         }
     }
 

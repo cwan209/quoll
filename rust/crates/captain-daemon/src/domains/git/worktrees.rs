@@ -748,7 +748,7 @@ pub use language::{CHINESE_DOCS_REPO, NOT_CHINESE_REPO, RepoWrites, has_han};
 pub use left_out::describe as describe_left_out;
 pub use looked::looking_once;
 pub use pin::filter_overrides;
-pub use prepare::{SetupOf, SetupPlan, no_prompts};
+pub use prepare::{SetupOf, SetupPlan, install_env};
 pub use repos::{NO_DEFAULT, RepoOf};
 pub use saved::FilesNow;
 pub use state::is_build_junk;
