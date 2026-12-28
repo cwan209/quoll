@@ -9,7 +9,7 @@ use captain_core::{Core, RunRole, Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
 use super::Verify;
-use super::only_merged::{answered_since, same_words_since};
+use super::only_merged::{answered_since, new_criteria};
 use super::person;
 use crate::domains::git::worktrees::OwnWork;
 
@@ -26,7 +26,11 @@ pub(super) struct Mended {
     /// What the person answered since. A leader often asks them what to do about a fault, and one
     /// such answer had the whole program checked again (real Claude, 12/27).
     answers: Vec<String>,
+    /// The criteria that read otherwise since.
+    reworded: Vec<String>,
     checked: String,
+    /// Whether a commit came since. A repair may be in the words alone.
+    committed: bool,
 }
 
 fn marked(summary: &str, mark: &str) -> Vec<String> {
@@ -74,8 +78,9 @@ fn stands_alone(
     )
 }
 
-/// The last check, when it failed with a line for each criterion and what it judged by still holds.
-fn failed_before(c: &Core, task_id: &str) -> Result<Option<Verdict>, CaptainError> {
+/// The last check, when it failed with a line for each criterion and what it judged by still holds,
+/// but for the criteria named with it.
+fn failed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Vec<String>)>, CaptainError> {
     let mut all = c
         .verdict_list(task_id)?
         .into_iter()
@@ -92,15 +97,25 @@ fn failed_before(c: &Core, task_id: &str) -> Result<Option<Verdict>, CaptainErro
     if !stands_alone(c, task_id, &last, older.as_ref())? {
         return Ok(None);
     }
-    Ok(same_words_since(c, task_id, &last)?.then_some(last))
+    Ok(new_criteria(c, task_id, &last)?.map(|new| (last, new)))
 }
 
 impl Mended {
     fn since(&self) -> String {
-        let repair = format!(
-            "Since then came the repair: `git log --oneline {0}..HEAD`, `git diff {0}..HEAD`.",
-            self.checked
-        );
+        let mut repair = if self.committed {
+            format!(
+                "Since then came the repair: `git log --oneline {0}..HEAD`, `git diff {0}..HEAD`.",
+                self.checked
+            )
+        } else {
+            "Nothing was committed since then.".to_owned()
+        };
+        if !self.reworded.is_empty() {
+            repair = format!(
+                "{repair} These criteria have new words since then. They count as part of the change: check each by its new words, whatever the earlier check said of it:\n- {}\n\n",
+                self.reworded.join("\n- ")
+            );
+        }
         if self.answers.is_empty() {
             return repair;
         }
@@ -113,8 +128,13 @@ impl Mended {
     /// For the verifier that goes through the criteria.
     pub(super) fn to_judge(&self) -> String {
         format!(
-            "## Checked before the repair\n\nAn earlier check went through all of this at commit {}, by the same criteria as now. It said:\n{}\n\n{} The size of this check follows the size of that change. See first that each thing that did not hold is mended, the way the person meets it, and also wherever else the program does the same. Then read the diff, decide which criteria it could have changed, and check those, with the repository's own tests once where no record below shows them passed. Every other criterion is [pass] with \"{HELD}\" on its line: run no command for it and open no page. What you find wrong on the way counts as ever.",
+            "## Checked before the repair\n\nAn earlier check went through all of this at commit {}, by the same criteria as now{}. It said:\n{}\n\n{} The size of this check follows the size of that change. See first that each thing that did not hold is mended, the way the person meets it, and also wherever else the program does the same. Then read the diff, decide which criteria it could have changed, and check those, with the repository's own tests once where no record below shows them passed. Every other criterion is [pass] with \"{HELD}\" on its line: run no command for it and open no page. What you find wrong on the way counts as ever.",
             self.checked,
+            if self.reworded.is_empty() {
+                ""
+            } else {
+                ", but for those named below"
+            },
             self.lines.join("\n"),
             self.since()
         )
@@ -142,7 +162,7 @@ impl Verify {
         let (last, rec) = self
             .store
             .query(|c| Ok((failed_before(c, &task.id)?, c.worktree_for_task(&task.id)?)))?;
-        let (Some(last), Some(rec)) = (last, rec) else {
+        let (Some((last, reworded)), Some(rec)) = (last, rec) else {
             return Ok(None);
         };
         let asks = self.store.query(|c| answered_since(c, &task.id, &last))?;
@@ -166,11 +186,15 @@ impl Verify {
         if marked(&last.summary, "- [pass]").is_empty() {
             lines.push("Every other criterion held.".to_owned());
         }
-        Ok(since.await.map(|checked| Mended {
+        // The same work by the same words: somebody wants it looked at afresh.
+        let since = since.await.filter(|s| s.1 || !reworded.is_empty());
+        Ok(since.map(|(checked, committed)| Mended {
             faults: faults(&last),
             lines,
             answers,
+            reworded,
             checked,
+            committed,
         }))
     }
 }

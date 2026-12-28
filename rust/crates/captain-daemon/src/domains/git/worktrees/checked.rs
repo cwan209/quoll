@@ -64,8 +64,13 @@ impl Worktrees {
     }
 
     /// The commit that was looked at, when only the task's own work came after it: no other work was
-    /// taken in from the branch it starts at (`base`, see `since_checked`).
-    pub async fn went_on_from(&self, repo: &Path, task_id: &str, base: &str) -> Option<String> {
+    /// taken in from the branch it starts at (`base`, see `since_checked`). And whether any came.
+    pub async fn went_on_from(
+        &self,
+        repo: &Path,
+        task_id: &str,
+        base: &str,
+    ) -> Option<(String, bool)> {
         let checked = self.checked_commit(repo, task_id).await?;
         let known = ["merge-base", "--is-ancestor", base, &checked];
         if self.raw(repo, &known).await.code != 0 {
@@ -73,7 +78,8 @@ impl Worktrees {
         }
         let tip = format!("refs/heads/{}", self.branch_of(task_id));
         let tip = self.g(repo, &["rev-parse", &tip]).await.ok()?;
-        (tip.trim() != checked).then_some(checked)
+        let went_on = tip.trim() != checked;
+        Some((checked, went_on))
     }
 
     /// The work of `task_id` was looked at as its branch stands now.
