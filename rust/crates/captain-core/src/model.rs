@@ -45,7 +45,7 @@ string_enum!(
     }
 );
 string_enum!(Size { S = "S", M = "M", L = "L" });
-string_enum!(TaskVerify { Key = "key", Own = "own", All = "all" });
+string_enum!(TaskVerify { Key = "key", Own = "own", All = "all", Tests = "tests" });
 string_enum!(
     /// Role of an agent run.
     RunRole { Captain = "captain", Leader = "leader", Worker = "worker", Verifier = "verifier" }

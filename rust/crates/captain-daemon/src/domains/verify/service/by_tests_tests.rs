@@ -185,3 +185,33 @@ async fn a_subtask_whose_own_subtasks_were_all_cancelled_shows_its_own_tests() {
     hands_over(&s, || done(&s) || !started(&s.h).is_empty()).await;
     assert!(!done(&s), "nobody looked at its work");
 }
+
+/// A main task marked `verify tests`, with `files` committed and its tests seen to pass.
+async fn small_main(files: &[&str]) -> Seen {
+    let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
+    let new =
+        json!({"title": "s", "brief": "do it", "acceptance": "1. it works", "verify": "tests"});
+    let id = h.ok("task.create", new).await["task"]["id"].clone();
+    let s = seen(h, id.as_str().unwrap().to_owned()).await;
+    for f in files {
+        let dir = Path::new(&s.worker.cwd).join(f);
+        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        commit_file(Path::new(&s.worker.cwd), f, "new\n");
+    }
+    s.runs("true # test", true, true, |_| ()).await;
+    s
+}
+
+#[tokio::test]
+async fn a_small_main_task_marked_for_it_is_done_on_the_tests_it_brought() {
+    let s = small_main(&["a.py", "tests/test_a.py"]).await;
+    hands_over(&s, || done(&s)).await;
+    assert!(started(&s.h).is_empty(), "no verifier");
+    assert_eq!(verdicts(&s).len(), 1);
+
+    for files in [&["a.py"][..], &["login.py", "tests/test_a.py"]] {
+        let s = small_main(files).await;
+        hands_over(&s, || !started(&s.h).is_empty()).await;
+        assert!(!done(&s), "{files:?}");
+    }
+}

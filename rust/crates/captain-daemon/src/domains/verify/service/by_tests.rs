@@ -41,7 +41,7 @@ impl Verify {
         work: &Work<'_>,
     ) -> Result<Option<VerifyOut>, CaptainError> {
         let (task, since) = (work.task, work.since);
-        if self.needs_verifier(task)? {
+        if self.needs_verifier(task)? || !self.small_enough(work).await? {
             return Ok(None);
         }
         let worded = self.log_head();
@@ -88,6 +88,9 @@ impl Verify {
         self.note(
             &task.id,
             match proof {
+                _ if task.parent_id.is_none() => {
+                    "Finished on its tests, without a verifier: a small task that brought its own tests."
+                }
                 Proof::Subtasks => {
                     "Finished without a verifier: its subtasks are done, and the main task is checked as a whole at the end."
                 }

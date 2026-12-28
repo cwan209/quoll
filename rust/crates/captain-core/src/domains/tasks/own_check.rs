@@ -5,11 +5,14 @@ use crate::model::{Task, TaskVerify};
 use crate::{Core, Result};
 
 impl Core {
-    /// Whether a verifier checks `task` by itself. What leaves the tree always is: the main task,
-    /// and one with a PR of its own, which is out before the main task's check. `every`: the
+    /// Whether a verifier checks `task` by itself. What leaves the tree always is: the main task
+    /// (unless it is marked `tests`: the daemon looks at what it changed), and one with a PR of its own, which is out before the main task's check. `every`: the
     /// repository's default, for a tree where nobody chose.
     pub fn has_own_check(&self, task: &Task, every: bool) -> Result<bool> {
-        if task.parent_id.is_none() || task.verify == Some(TaskVerify::Own) {
+        if task.parent_id.is_none() {
+            return Ok(task.verify != Some(TaskVerify::Tests));
+        }
+        if task.verify == Some(TaskVerify::Own) {
             return Ok(true);
         }
         let mut at = task.clone();
