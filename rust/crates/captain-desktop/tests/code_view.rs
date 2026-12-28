@@ -317,6 +317,32 @@ fn again(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// A part that changed nothing yet was a row too, over "pick a file" with no file there (12/28).
+#[gpui_kit::test]
+fn a_task_without_files_says_what_there_is_to_open(cx: &mut TestAppContext) {
+    let mut none = diff("tree", None);
+    none["files"] = json!([]);
+    let idle = json!({"taskId": "t_c", "title": "付款", "files": []});
+    let busy = none["pending"][0].clone();
+    none["pending"] = json!([idle, busy]);
+    let (now, h) = open_live(cx, none);
+    again(cx);
+    with(cx, h, |w, _| {
+        assert_eq!(w.find(("code-row", 0usize)).label(), Some("⏳ 写测试"));
+        assert!(w.try_find(("code-row", 1usize)).is_none());
+        assert_eq!(
+            w.find("code-nothing").label(),
+            Some("子任务的改动还没有合并过来，点一个子任务看它的改动")
+        );
+    });
+    now.borrow_mut()["pending"] = json!([idle]);
+    again(cx);
+    with(cx, h, |w, _| {
+        assert!(w.try_find(("code-row", 0usize)).is_none());
+        assert_eq!(w.find("code-nothing").label(), Some("还没有改动"));
+    });
+}
+
 /// P51: the open diff used to stay as it was when it was clicked.
 #[gpui_kit::test]
 fn the_open_diff_follows_the_file(cx: &mut TestAppContext) {

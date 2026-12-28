@@ -212,7 +212,10 @@ pub fn rows(d: &DiffResult) -> Vec<Row> {
         counts: counts(f),
         overlap: overlap.contains(f.path.as_str()),
     });
-    let pending = d.pending.iter().map(|p| Row::Pending {
+    // One that changed nothing yet has nothing to merge: seven parts at once were seven rows of
+    // "not merged, 0 files", counted as changes (12/28).
+    let changed = d.pending.iter().filter(|p| !p.files.is_empty());
+    let pending = changed.map(|p| Row::Pending {
         task_id: p.task_id.clone(),
         title: p.title.clone(),
         files: p.files.len(),

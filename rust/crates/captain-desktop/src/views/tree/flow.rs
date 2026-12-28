@@ -31,6 +31,8 @@ const INDENT: f32 = 44.;
 const OUT: f32 = 20.;
 const OUT_MORE: f32 = 16.;
 const OUT_MOST: f32 = 60.;
+/// Between such a wait and the next column.
+const CLEAR: f32 = 12.;
 /// Clear of the parts of a card it passes in a narrow window, and of their own waits.
 const PAST: f32 = INDENT + 24.;
 
@@ -178,6 +180,9 @@ pub fn around(boxes: &[Rect]) -> Rect {
     all
 }
 
+/// The rows a wait passes, and its two tasks.
+type Taken = ((usize, usize), (usize, usize));
+
 struct Plan {
     /// The parts of each item, in the order they are drawn.
     kids: Vec<Vec<usize>>,
@@ -234,7 +239,7 @@ impl Plan {
                 tie: Tie::Part,
             }));
             // The rows each way beside the cards is taken for, and to whom.
-            let mut ways: Vec<Vec<((usize, usize), usize)>> = Vec::new();
+            let mut ways: Vec<Vec<Taken>> = Vec::new();
             for &(from, to) in waits {
                 let at = |i: usize| kids.iter().position(|k| *k == i);
                 let (Some(a), Some(b)) = (at(from), at(to)) else {
@@ -245,21 +250,26 @@ impl Plan {
                     Tie::Next
                 } else {
                     let span = (a.min(b), a.max(b));
-                    // Waits for the same task run together.
-                    let clear = |w: &[((usize, usize), usize)]| {
+                    // Waits for the same task run together, and so do those that wait for the same
+                    // one: seven parts after one base took seven ways, out to under the next
+                    // column (12/28).
+                    let joins = |of: (usize, usize)| of.0 == from || of.1 == to;
+                    let clear = |w: &[Taken]| {
                         let apart = |t: (usize, usize)| t.1 <= span.0 || span.1 <= t.0;
-                        w.iter().all(|(t, of)| *of == to || apart(*t))
+                        w.iter().all(|(t, of)| joins(*of) || apart(*t))
                     };
-                    let same = |w: &Vec<_>| clear(w) && w.iter().any(|(_, of)| *of == to);
+                    let same = |w: &Vec<_>| clear(w) && w.iter().any(|(_, of)| joins(*of));
                     let way = (ways.iter().position(same))
                         .or_else(|| ways.iter().position(|w| clear(w)))
                         .unwrap_or_else(|| {
                             ways.push(Vec::new());
                             ways.len() - 1
                         });
-                    ways[way].push((span, to));
+                    ways[way].push((span, (from, to)));
                     #[allow(clippy::cast_precision_loss)] // a handful.
                     let out = (OUT + OUT_MORE * way as f32).min(OUT_MOST);
+                    // Not under the cards of the next column.
+                    let out = out.min(self.gap - CLEAR);
                     // In a narrow window the parts of those it passes stick out.
                     let past = kids[span.0..span.1].iter().map(|k| self.levels(*k));
                     Tie::Around(match self.flow {

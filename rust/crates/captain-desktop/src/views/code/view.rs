@@ -497,6 +497,13 @@ impl CodeView {
                 "改动的文件都是测试，现在隐藏着",
                 "Every changed file is a test, and tests are hidden"
             )
+        } else if self.changes() == Some(0) && !self.is_plain() {
+            t!("还没有改动", "No changes yet")
+        } else if !self.is_plain() && !self.has_files() {
+            t!(
+                "子任务的改动还没有合并过来，点一个子任务看它的改动",
+                "The subtasks' changes are not merged here yet. Click a subtask to see its own"
+            )
         } else if self.stacked {
             t!("在上面选一个文件", "Pick a file above")
         } else {
@@ -511,6 +518,9 @@ impl CodeView {
             _ if self.as_page() => self.page_body(cx),
             _ if let Some(inner) = self.inner() => self.inner_body(inner, cx),
             Shown::Nothing => div()
+                .id("code-nothing")
+                .test_support()
+                .aria_label(self.nothing_open(cx))
                 .p_6()
                 .text_color(Tone::Muted.hsla(cx))
                 .child(self.nothing_open(cx))
