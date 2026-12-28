@@ -507,8 +507,10 @@ impl Subscriptions {
                 }
                 let planned = plan(sub, o, storm);
                 let mut done: Vec<String> = Vec::new();
+                let paused = self.rests(sub.task_id.as_deref(), o)?;
                 for p in &planned {
                     match (p, &sub.task_id) {
+                        (Planned::WakeRun | Planned::WakeLeader, Some(_)) if paused => {}
                         (Planned::AskUser, _) => {
                             if storm && sub.task_id.is_some() {
                                 if !stormed.contains(&o.source_id.as_str()) {
