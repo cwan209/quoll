@@ -70,6 +70,7 @@ mod signing;
 mod start;
 mod start_again;
 mod started_over;
+mod surroundings;
 mod trust;
 mod unanswered;
 mod unchecked;
