@@ -288,7 +288,12 @@ pub fn detail(d: &Data, n: &Node) -> Detail {
     // stops the check, which is no news about the task.
     let archiving = d.is_archiving(&n.id);
     let evidence = if !archiving && checking(d, n, false) {
-        Some((Evidence::Checking, t!("验收中…", "Verifying…").to_owned()))
+        let says = if n.display_state == "done" {
+            t!("做完了，正在补一次验收", "Done, being checked once more")
+        } else {
+            t!("验收中…", "Verifying…")
+        };
+        Some((Evidence::Checking, says.to_owned()))
     } else if !archiving && checking(d, n, true) {
         Some((
             Evidence::Checking,
