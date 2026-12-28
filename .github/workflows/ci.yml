@@ -31,8 +31,8 @@ concurrency:
 # What runs where (Luke 12/20: PRs queued behind ~900 jobs an hour; only the CLI and the desktop app
 # are maintained, so the TS daemon's black-box run stopped):
 # - PR: the required checks `checks` (TS lint/types/unit/protocol snapshots; skipped when the change
-#   cannot affect them) and `rust` (the gate over the Linux job). captain-desktop's UI tests are
-#   desktop.yml's, on Linux too.
+#   cannot affect them) and `rust` (the gate over the Linux job and the black-box files the PR itself
+#   changed). captain-desktop's UI tests are desktop.yml's, on Linux too.
 # - macOS: nowhere here. Luke 12/22: GitHub had no macOS runner for hours, so macOS builds and tests
 #   run on the Mac mini (scripts/mac/check.ts). A PR that needs it (captain-desktop, a
 #   `target_os = "macos"` file, a Cargo manifest or the lockfile) gets the commit status `mac-mini`,
@@ -55,6 +55,7 @@ jobs:
     #   docs/ or design/ (.prettierignore, eslint.config.js). Unreadable file list: true.
     # - heavy: the hourly set (see the top of this file).
     # - rust: whether `rust` runs.
+    # - blackbox: the black-box files a PR adds or changes, for blackbox-changed.
     # - last_green: head of the last green heavy run, for the range a red run reports.
     runs-on: ubuntu-latest
     permissions:
@@ -66,6 +67,7 @@ jobs:
       ts: ${{ steps.filter.outputs.ts }}
       heavy: ${{ steps.filter.outputs.heavy }}
       rust: ${{ steps.filter.outputs.rust }}
+      blackbox: ${{ steps.filter.outputs.blackbox }}
       last_green: ${{ steps.filter.outputs.last_green }}
     steps:
       - if: github.event_name == 'pull_request'
@@ -106,6 +108,14 @@ jobs:
             echo "$count changed files, $other outside rust/ docs/ design/"
             # The files API stops at 3000; past that, assume everything is affected.
             if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ "$other" -gt 0 ]; then out ts true; else out ts false; fi
+            # The name pattern keeps anything a shell could read as more than a path out of the list.
+            blackbox=$(printf '%s\n' "$files" | grep -E '^test/blackbox/cases/[A-Za-z0-9_][A-Za-z0-9_./-]*\.test\.ts$' \
+              | while IFS= read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done || true)
+            # More than this is a sweep over the suite, too long for one job; the hourly run has it.
+            if [ "$(printf '%s\n' "$blackbox" | grep -c . || true)" -gt 40 ]; then
+              echo "::notice::more than 40 black-box files changed: left to the hourly run"; blackbox=
+            fi
+            out blackbox "$(printf '%s' "$blackbox" | tr '\n' ' ')"
             mac=false
             while IFS= read -r f; do
               case "$f" in
@@ -298,6 +308,37 @@ jobs:
         }
         if (!ok) process.exit(1);
 
+  blackbox-changed:
+    # The black-box files the PR adds or changes, on GitHub's machine before it merges. Otherwise their
+    # first run there was the hourly one on main, and a case that only passes on its author's machine
+    # (a git identity, a faster disk) turned main red (#2391, #2447).
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.blackbox != ''
+    runs-on: ubuntu-latest
+    env:
+      CAPTAIN_BLACKBOX_REAL: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: blackbox-rust-cli
+          save-if: false
+      - run: cargo build --locked -p captain-cli
+        working-directory: rust
+      - run: pnpm install --frozen-lockfile
+      - env:
+          FILES: ${{ needs.changes.outputs.blackbox }}
+        # shellcheck disable=SC2086 # one word per file
+        run: pnpm test:blackbox $FILES
+
   rust:
     # Captain v2 (docs/proposals/V2-RUST.md): the Rust workspace under rust/, on every PR and on main's
     # heavy runs, which `changes` finds by this job's name.
@@ -376,9 +417,9 @@ jobs:
           TMPDIR: /tmp/link
 
   rust-gate:
-    # The required check `rust`: the `rust` job above passed.
+    # The required check `rust`: the `rust` job above passed, and the PR's own black-box files did.
     name: rust
-    needs: [changes, rust]
+    needs: [changes, rust, blackbox-changed]
     if: always() && (github.event_name == 'pull_request' || needs.changes.outputs.heavy == 'true')
     runs-on: ubuntu-latest
     steps:

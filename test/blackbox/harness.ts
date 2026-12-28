@@ -111,6 +111,8 @@ export interface World {
   readonly clock: { advance(duration: string): Promise<void> };
   /** Everything every fake agent in this world logged, in order. */
   agentLog(): AgentLogEntry[];
+  /** Pids of every living agent of this world and of what they started. */
+  processes(): number[];
   /** Removes what the fake agent keeps of session `ref`, as if Claude no longer had it. */
   forgetSession(ref: string): void;
   /** Present when the world was built with `github`. */
@@ -281,6 +283,7 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
       },
     },
     agentLog: () => readAgentLogs(logs),
+    processes: () => worldProcesses(logMark(logs)),
     forgetSession: (ref) => {
       rmSync(join(logs, 'transcripts', `${ref}.jsonl`));
     },
@@ -528,7 +531,7 @@ function readAgentLogs(dir: string): AgentLogEntry[] {
  * left the hook running, and it spooled into the world being deleted (ENOTEMPTY in CI after #319).
  */
 async function killAgents(logDir: string): Promise<void> {
-  const mark = `FAKE_AGENT_LOG_DIR=${logDir}`;
+  const mark = logMark(logDir);
   const end = Date.now() + 5_000;
   for (;;) {
     const left = worldProcesses(mark).filter((pid) => pid !== process.pid);
@@ -543,6 +546,8 @@ async function killAgents(logDir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+const logMark = (logDir: string): string => `FAKE_AGENT_LOG_DIR=${logDir}`;
 
 /** Pids of every process whose environment contains `mark` (this user's, as far as readable). */
 function worldProcesses(mark: string): number[] {

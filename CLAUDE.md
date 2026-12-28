@@ -67,7 +67,7 @@ code landed on main since a PR's check, however short ago, it first repeats that
 the PRs other re-tests are about to land, about 4 min. If your permission checks refuse the script, that stands: do not merge another way. `clean`
 counts check runs and commit statuses, and `mac-mini` is a status, so a list of check runs misses it. Screenshot baselines are the
 Mac mini's render (`--bless`). Pushes to main test nothing again: the Rust black-box suite
-and `rust` run on main at most once an hour when it moved, and before every release; a red run
+and `rust` run on main at most once an hour when it moved, and before every release (a PR runs only the black-box files it changes itself); a red run
 opens an issue labelled `ci-hourly` with the newly failing tests and the PRs landed since the run before. So a PR that changes the daemon, mux or `capi` runs the
 black-box files it affects locally (`CAPTAIN_BLACKBOX_REAL=1 pnpm
 test:blackbox <files>`) before merging, and whoever broke main fixes it first.

@@ -1,7 +1,6 @@
 // Invariants every black-box and chaos run must end with (docs/TECH_DESIGN.md §17.5). Checked only
 // through the capi CLI and the fake agents' own logs: the test never opens the database.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import {
   canTransition,
   isLive,
@@ -68,7 +67,10 @@ export async function checkInvariants(w: World): Promise<InvariantReport> {
     runOfPid.set(e.pid, runOfPid.get(e.pid) ?? null);
   }
   // A run is recorded as over just before its process is gone; an orphan stays.
+  // Only this world's own processes count: the system gives a number out again, and a run that had ended
+  // long before was called an orphan for a thread (12/27) and for another test's process (12/28).
   const end = Date.now() + GONE_MS;
+  const alive = (pid: number) => w.processes().includes(pid);
   for (const [pid, runId] of runOfPid) {
     if (runId !== null && live.has(runId as Run['id'])) continue;
     while (alive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
@@ -150,23 +152,4 @@ function runIdOf(log: readonly AgentLogEntry[], pid: number): string | null {
 
 function isState(v: unknown): v is RunState {
   return RunStateSchema.safeParse(v).success;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  return !isThread(pid);
-}
-
-/** Linux gives the number of a process that is gone to a thread of another one, and a signal finds
- * that too: a run that had ended long before was called an orphan (12/27). */
-function isThread(pid: number): boolean {
-  try {
-    return !readFileSync(`/proc/${pid}/status`, 'utf8').includes(`\nTgid:\t${pid}\n`);
-  } catch {
-    return false; // macOS has no /proc, and its thread ids are not process ids
-  }
 }
