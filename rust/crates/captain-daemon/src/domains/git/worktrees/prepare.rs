@@ -195,6 +195,12 @@ impl Worktrees {
             notes.push(n);
         }
         let plan = self.setup_plan(repo);
+        if plan.commands.is_none()
+            && plan.auto
+            && let Some(n) = self.environments(path, repo).await
+        {
+            notes.push(n);
+        }
         if let Some(n) = self.install(task_id, path, repo, base_sha, &plan).await {
             notes.push(n);
         }
