@@ -72,6 +72,14 @@ fn a_task_whose_folder_is_got_ready_is_not_called_not_started() {
         (Status::Preparing, "正在准备 · 2 分钟".into())
     );
     assert_eq!(says(&d, "top").0, Status::Running);
+    // Both at once: a parent is set up beside its subtask.
+    let own = d.setting_up["part"].clone();
+    d.setting_up.insert("top".into(), own);
+    assert_eq!(says(&d, "top").0, Status::Running);
+    d.setting_up.remove("part");
+    assert_eq!(says(&d, "top").0, Status::Preparing);
+    d.nodes[1].display_state = "running".into();
+    assert_eq!(says(&d, "top").0, Status::Running);
     // An agent that works beside it, as after a new install, says more.
     d.nodes[1].display_state = "running".into();
     d.runs.extend([run("r_part", "part", "worker", "working")]);

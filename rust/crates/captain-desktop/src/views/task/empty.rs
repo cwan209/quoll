@@ -19,6 +19,7 @@ use crate::store::model::{Data, Node, ago};
 use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::views::sidebar::rollup::Rollup;
 use crate::views::standing::held_by;
 use crate::views::status::{Status, goes_on_below};
 use crate::{t, tf};
@@ -94,7 +95,7 @@ pub fn kind(data: &Data, node: Option<&Node>, queued: bool, asked: Option<Instan
 
 /// No agent for minutes, and nothing said why (exploratory HS246).
 fn preparing(data: &Data, n: &Node) -> Option<String> {
-    if Status::of(data, n) != Status::Preparing {
+    if Rollup::new(data).status(data, n) != Status::Preparing {
         return None;
     }
     let now = data.setting_up.get(&n.id)?;
