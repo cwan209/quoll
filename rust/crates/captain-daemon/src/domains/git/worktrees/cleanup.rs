@@ -224,6 +224,7 @@ impl Worktrees {
         // While it still counts as an agent's.
         self.mind_checkout(repo_p, false).await;
         self.mend_python(path, &proc::host_env()).await;
+        self.clear_compose(path).await;
         if force && !exists(&path.join(".git")) {
             // git was deleting it when it was cut off, and refuses what is left.
             remove_all(path)?;
