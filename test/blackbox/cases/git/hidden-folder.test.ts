@@ -1,0 +1,42 @@
+// Exploratory round 186 (12/28): Express answers 404 for every file it is asked to send by a path
+// with a hidden folder in it, so correct code failed in each task's worktree under `~/.captain`.
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Run } from '@captain/protocol';
+import { afterEach, describe, expect, test } from 'vitest';
+import { closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
+import { child, node, until } from '../m3/live-tree.ts';
+
+afterEach(closeAllWorlds);
+
+describe.skipIf(!realDaemonAvailable())('a worktree', { timeout: 120_000 }, () => {
+  test('is in no hidden folder, and a tree works there from start to end', async () => {
+    const w = await world({
+      hiddenHome: true,
+      agents: { worker: 'hand-over-text', verifier: 'verify-pass', leader: 'idle' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
+    });
+    const made = await w.capArgv([
+      ...['task', 'new', 'Tree', '--brief', 'go'],
+      ...['--acceptance', 'ok', '--json'],
+    ]);
+    const root = (JSON.parse(made.stdout) as { data: { task: { id: string } } }).data.task.id;
+    const { id: part } = await child(w, root, 'A');
+    await child(w, root, 'B');
+    await w.capJson`plan approve ${root} --expect-version 0`;
+    await until('the tree is done', async () => (await node(w, root)).intent === 'done');
+
+    const { items } = await w.capJson<{ items: Run[] }>`run list`;
+    const cwd = items.find((r) => r.taskId === part)?.cwd;
+    expect(cwd).toBe(join(w.home, 'worktrees', part));
+    const place = join(realpathSync(dirname(w.home)), 'Library/Quoll/captain/worktrees');
+    expect(realpathSync(join(w.home, 'worktrees'))).toBe(place);
+    expect(existsSync(join(place, root))).toBe(true);
+
+    await w.daemon.stop();
+    await w.daemon.start();
+    expect(realpathSync(join(w.home, 'worktrees'))).toBe(place);
+    await w.capJson`task archive ${root} --yes`;
+    expect(readdirSync(place)).toEqual([]);
+  });
+});

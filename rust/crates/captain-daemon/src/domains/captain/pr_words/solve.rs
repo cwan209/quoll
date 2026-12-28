@@ -65,6 +65,40 @@ pub fn speaks_of_conflicts(text: &str) -> bool {
     text.contains("冲突") || text.to_lowercase().contains("conflict")
 }
 
+/// They want to hear of a conflict, or leave it to somebody.
+static A_SAY: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)(?:问|告诉|给|找|[跟和]|叫|通知|喊|提醒|等|让)\s*(?:一下)?我|我\s*(?:自己|来|去|要|想|先|会|看|处理|解决)|别|不要|不许|不准|不能|停|放着|放一|留着|留给|等一|交给|让\s*\S{1,10}\s*(?:看|来|处理|解决|弄)|",
+        r"\b(?:ask|tell|show|ping|let|check with)\s+me\b|\b(?:i['’]ll|i['’]d|i will|i want|myself)\b|\b(?:don['’]?t|do not|stop|wait|leave|skip|never|let)\b",
+    ))
+});
+
+/// Whether the person wants a say when the PR at `url` has a conflict, by the newest of `mine`, their
+/// messages with the newest first, that tells what to do then. "有冲突先问我" stood in the message before
+/// "都合了吧", which says nothing of conflicts, and the solution was merged unasked (exploratory TQ149,
+/// 12/28).
+#[must_use]
+pub fn wants_a_say<'a>(mine: impl IntoIterator<Item = &'a str>, url: &str) -> bool {
+    let ours = url.rsplit('/').next().unwrap_or_default();
+    let said = mine.into_iter().find_map(|m| {
+        let own = own_lines(m);
+        let named = prs_by_number(&own);
+        if !named.is_empty() && !named.contains(ours) {
+            return None;
+        }
+        let mut about = own
+            .split(['。', '；', ';', '！', '!', '\n'])
+            .filter(|s| speaks_of_conflicts(s))
+            .peekable();
+        about.peek()?;
+        if about.any(|s| matches(&A_SAY, &without_solving(s, Action::Merge))) {
+            return Some(true);
+        }
+        says_to_solve(m).then_some(false)
+    });
+    said.unwrap_or(false)
+}
+
 /// Whether the person tells Quoll in `words` to solve the conflicts of the PR at `url`, and names no
 /// other one there.
 #[must_use]
@@ -177,7 +211,44 @@ mod tests {
     use super::super::tests::{PR, ok};
     use super::{
         Action, keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
+        wants_a_say,
     };
+
+    #[test]
+    fn who_wants_a_say_about_conflicts() {
+        for words in [
+            "有冲突先问我",
+            "遇到冲突就停一下",
+            "要是有冲突就跟我说一声，我不确定保留哪边",
+            "有冲突的先放着",
+            "冲突让 Rosa 看",
+            "冲突我自己来",
+            "#41 有冲突的话告诉我",
+            "有冲突你先解决，解完给我看一眼",
+            "if there are conflicts, ask me",
+            "Tell me if there's a conflict",
+            "leave conflicts to Rosa",
+        ] {
+            assert!(wants_a_say([words], PR), "{words}");
+            assert!(wants_a_say(["都合了吧", words], PR), "{words}");
+            let newer = ["冲突你来解决", words];
+            assert!(!wants_a_say(newer, PR), "{words}");
+        }
+        for words in [
+            "都合了吧",
+            "先别动首页，给我看看",
+            "#42 有冲突先问我",
+            "有冲突你直接解决，别再问我",
+            "合了吧，有冲突就解掉，不用再问我",
+            "#41 有冲突吗？",
+            "日历里两个冲突的活动标成红色",
+            "别改首页。日历里标出冲突的活动",
+            "> 有冲突先问我\n好",
+            "resolve any conflicts",
+        ] {
+            assert!(!wants_a_say([words], PR), "{words}");
+        }
+    }
 
     #[test]
     fn the_conflicts_of_one_pr() {

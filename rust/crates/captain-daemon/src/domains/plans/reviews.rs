@@ -39,7 +39,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::comments::CommentRouting;
-use super::{PLAN_REVIEW_SEND_BACK, is_live_node, planner, top_of};
+use super::{PLAN_REVIEW_SEND_BACK, is_live_node, nothing_planned, planner, top_of};
 use captain_adapters::Origin;
 
 use crate::bus::Subscription;
@@ -83,6 +83,9 @@ pub struct PlanReviews {
     subs: Mutex<Vec<Subscription>>,
     /// Draft trees Captain was reminded to submit, with the tree's change time then and how often.
     reminded: Mutex<HashMap<String, (String, u32)>>,
+    /// Planners that ended a turn and began no other: what it cost comes in after its end, and a second
+    /// "idle" was taken for a second turn (real Claude, 12/28).
+    idle: Mutex<HashSet<String>>,
     /// Times the person sent each tree's plan back: a resubmit after one is checked again.
     sent_back: Mutex<HashMap<String, u32>>,
     /// Times each tree's leader was told what its plan lacks.
@@ -114,6 +117,7 @@ impl PlanReviews {
             untold,
             subs: Mutex::new(Vec::new()),
             reminded: Mutex::new(HashMap::new()),
+            idle: Mutex::new(HashSet::new()),
             sent_back: Mutex::new(HashMap::new()),
             told_gaps: Mutex::new(HashMap::new()),
         })
@@ -215,7 +219,7 @@ impl PlanReviews {
     /// plan): a changed, unsubmitted draft of its own gets a reminder the first time and its
     /// review the next. Returns the reminders to send.
     fn file_missing(&self, leader: Option<&str>) -> Result<Vec<String>, CaptainError> {
-        let (due, rested): (Vec<(DraftTree, Gaps)>, Vec<String>) = self.store.query(|c| {
+        let (due, rested): (Vec<(DraftTree, Gaps, bool)>, Vec<String>) = self.store.query(|c| {
             let mut due = Vec::new();
             let mut rested = Vec::new();
             let asked = asked_trees(c)?;
@@ -255,7 +259,10 @@ impl PlanReviews {
                     Some(_) => gaps::find(c, &tree.root.task.id)?,
                     None => Gaps::default(),
                 };
-                due.push((tree, gaps));
+                // A leader that wrote nothing has nothing to approve; the watchdog tells the person that it
+                // stopped. A single task of the chat agent's is a plan as it is.
+                let empty = leader.is_some() && nothing_planned(c, &tree.root.task.id)?;
+                due.push((tree, gaps, empty));
             }
             Ok((due, rested))
         })?;
@@ -267,16 +274,19 @@ impl PlanReviews {
             for id in &rested {
                 reminded.remove(id);
             }
-            for (tree, gaps) in due {
+            for (tree, gaps, empty) in due {
                 let times = match reminded.remove(&tree.root.task.id) {
                     Some((at, _)) if at == tree.changed_at => MOST_REMINDERS,
                     Some((_, n)) => n,
                     None => 0,
                 };
-                if times >= MOST_REMINDERS {
+                if times >= MOST_REMINDERS && empty {
+                    // Not a word more until it changes something.
+                    reminded.insert(tree.root.task.id.clone(), (tree.changed_at, 1));
+                } else if times >= MOST_REMINDERS {
                     files.push((tree.root, gaps));
                 } else {
-                    reminders.push(reminder(&tree.root, &gaps.all()));
+                    reminders.push(reminder(&tree.root, &gaps.all(), empty));
                     let now = (tree.changed_at, times.saturating_add(1));
                     reminded.insert(tree.root.task.id.clone(), now);
                 }
@@ -299,6 +309,15 @@ impl PlanReviews {
             });
         }
         Ok(reminders)
+    }
+
+    fn ends_turn(&self, run: &captain_core::Run) -> bool {
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        if run.state == RunState::Idle {
+            return idle.insert(run.id.clone());
+        }
+        idle.remove(&run.id);
+        false
     }
 
     /// Reviews whose plan is no longer a live draft: approved → answered, otherwise dismissed.
@@ -485,8 +504,14 @@ fn was_sent_back(review: &Ask) -> bool {
     review.state == AskState::Answered && review.answer.as_deref() != Some(APPROVED)
 }
 
-fn reminder(root: &TaskNode, gaps: &[String]) -> String {
+fn reminder(root: &TaskNode, gaps: &[String], empty: bool) -> String {
     let id = short_id(&root.task.id);
+    if empty {
+        return format!(
+            "[plan not submitted] Your draft plan \"{}\" ({id}) has no subtasks and no prose yet, and the person has not been asked anything. Write it and submit it (`capi plan submit {id}`). If something keeps you from writing it, ask the person about that (`capi ask create \"<question>\" --task-id {id} --route-to user`), with what you tried and what was refused. If you wait for something, reply \"ok\".",
+            root.task.title
+        );
+    }
     let mut text = format!(
         "[plan not submitted] Your draft plan \"{}\" ({id}) changed or was sent back, but you did not submit it: the person has not been asked to review it and no plan check ran. If the tree is complete, write its prose unless it has some (`capi plan write {id} --parts-file <JSON file> --expect-version <v from capi plan show {id} --json, 0 at first>`: goal, decisions, risks), then run `capi plan submit {id} --note \"<what to look at>\"` and act on the plan check as usual. If you are still building it or waiting for the person, reply \"ok\": it goes to their Needs you as it is when your next turn ends.",
         root.task.title
@@ -554,7 +579,7 @@ impl Domain for PlanReviews {
                 RunRole::Leader if run.task_id.is_some() => Some(run.id.clone()),
                 _ => return,
             };
-            if run.state != RunState::Idle {
+            if !me.ends_turn(run) {
                 return;
             }
             let me = Arc::clone(&me);

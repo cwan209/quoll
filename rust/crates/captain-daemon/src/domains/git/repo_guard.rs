@@ -38,7 +38,10 @@ pub fn outside_workspace(workspace: &Path, captain_home: &Path, dir: &Path) -> O
 /// Whether `real` (symlinks resolved) is in Captain's home: never a repository to work in.
 #[must_use]
 pub fn in_home(captain_home: &Path, real: &Path) -> bool {
-    real.starts_with(canonical(captain_home))
+    // Its worktrees may be linked to a place outside it.
+    [captain_home, &captain_home.join("worktrees")]
+        .iter()
+        .any(|d| real.starts_with(canonical(d)))
 }
 
 /// Who last set a task's `repo`, and with which event: `None` when the log does not say (an older

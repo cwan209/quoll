@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::Captain;
 use super::pr_list::LOOK_BACK;
 use super::reviewed::no_answer_yet;
+use super::together::Ready;
 use crate::clock::ms_from_iso;
 use crate::domains::asks::goes_on::still_asked;
 use crate::domains::git::Worktrees;
@@ -36,7 +37,7 @@ const FORGET_MS: i64 = 24 * 3_600_000;
 
 /// Kept on disk: the news must outlive a restart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Held {
+pub(super) struct Held {
     /// The plain news.
     text: String,
     since_ms: i64,
@@ -46,6 +47,22 @@ struct Held {
     /// (`git/ship/recheck.rs`).
     #[serde(default)]
     no_ci: bool,
+    /// Nothing about its PR is waited for.
+    #[serde(default)]
+    plain: bool,
+    /// The small tasks of one message, whose news comes together (`together.rs`).
+    #[serde(default)]
+    with: Vec<String>,
+}
+
+impl Held {
+    pub(super) const fn since_ms(&self) -> i64 {
+        self.since_ms
+    }
+
+    pub(super) fn with(&self) -> &[String] {
+        &self.with
+    }
 }
 
 /// How the task's PR stands.
@@ -158,7 +175,7 @@ impl Captain {
         let _ = self.done_news.worktrees.set(Arc::clone(worktrees));
     }
 
-    fn with_waiting<T>(&self, f: impl FnOnce(&mut BTreeMap<String, Held>) -> T) -> T {
+    pub(super) fn with_waiting<T>(&self, f: impl FnOnce(&mut BTreeMap<String, Held>) -> T) -> T {
         let file = self.opts.home.join("captain-done-news.json");
         let mut kept = self.done_news.lock();
         let map = kept.get_or_insert_with(|| {
@@ -173,6 +190,10 @@ impl Captain {
             tracing::warn!(error = %e, "could not keep Quoll's waiting news");
         }
         out
+    }
+
+    pub(super) fn waits_untold(&self, task_id: &str) -> bool {
+        self.with_waiting(|w| w.get(task_id).is_some_and(|h| !h.told))
     }
 
     /// Whether such news about the task waits.
@@ -194,10 +215,30 @@ impl Captain {
             + &self.was_to_change(task_id).unwrap_or_default()
     }
 
-    /// Whether the news that a task is done waits for the checks of its PR.
+    /// Whether the news that a task is done waits: for the checks of its PR, or for the other small
+    /// tasks of the same message.
     pub(super) fn hold_done(&self, task_id: &str, text: &str) -> bool {
-        if self.opts.done_wait_ms == 0 || auto_pr(&self.rt.config) == PullRequestMode::Off {
+        let no_ci = self.waits_for_checks(task_id);
+        let with = self.small_ones_with(task_id);
+        if no_ci.is_none() && with.is_empty() {
             return false;
+        }
+        let held = Held {
+            text: text.to_owned(),
+            since_ms: self.rt.clock.now_ms(),
+            told: false,
+            no_ci: no_ci.unwrap_or(false),
+            plain: no_ci.is_none(),
+            with,
+        };
+        self.with_waiting(|w| w.insert(task_id.to_owned(), held));
+        true
+    }
+
+    /// `None`: it does not. Whether no CI looks at its PR.
+    fn waits_for_checks(&self, task_id: &str) -> Option<bool> {
+        if self.opts.done_wait_ms == 0 || auto_pr(&self.rt.config) == PullRequestMode::Off {
+            return None;
         }
         let found = self.store.query(|c| {
             let task = c.task_get(task_id)?.task.task;
@@ -209,22 +250,15 @@ impl Captain {
             Ok((task.id, task.parent_id, worked_in.or(task.repo), at))
         });
         let Ok((id, None, Some(repo), at)) = found else {
-            return false;
+            return None;
         };
         // The person's own checkout can be days behind origin; the task's began at the newest.
         let theirs = repo_dir(Path::new(&self.opts.workspace), &repo);
         let no_ci = !has_checks(&theirs) && !at.is_some_and(|p| has_checks(Path::new(&p)));
         if no_ci && !self.store.query(|c| pending(c, &id)).unwrap_or(false) {
-            return false;
+            return None;
         }
-        let held = Held {
-            text: text.to_owned(),
-            since_ms: self.rt.clock.now_ms(),
-            told: false,
-            no_ci,
-        };
-        self.with_waiting(|w| w.insert(id, held));
-        true
+        Some(no_ci)
     }
 
     pub(super) fn start_done_news(self: &Arc<Self>) {
@@ -255,6 +289,7 @@ impl Captain {
             return;
         }
         let now = self.rt.clock.now_ms();
+        let mut together = Vec::new();
         for (id, h) in held {
             let open_too = self.left_open(&id);
             let look = self.store.query(|c| {
@@ -268,6 +303,7 @@ impl Captain {
                 })
             });
             let step = match look {
+                Ok(Some(_)) if h.plain => Next::Say(h.text.clone()),
                 Ok(Some((_, _, open))) if h.no_ci => {
                     next_unchecked(&h, now - h.since_ms, self.opts.done_wait_ms, open)
                 }
@@ -299,21 +335,41 @@ impl Captain {
                     (Some(text), Some(told))
                 }
             };
+            let merges = !self.to_merge(&id).unwrap_or_default().is_empty();
+            if let Some(text) = &text
+                && !merges
+                && !h.told
+                && !h.with.is_empty()
+            {
+                together.push(Ready {
+                    text: format!("{text}{open_too}"),
+                    id,
+                    held: h,
+                    then,
+                });
+                continue;
+            }
+            let more = open_too + &self.beside_the_merge(&id, &h);
             if let Some(text) = text
-                && !self.tell_kept(&text, &open_too, h.since_ms).await
+                && !self.tell_kept(&text, &more, h.since_ms).await
             {
                 continue;
             }
-            // Not one that came while Captain was told.
-            self.with_waiting(|w| {
-                if w.get(&id) == Some(&h) {
-                    match then {
-                        Some(told) => w.insert(id, told),
-                        None => w.remove(&id),
-                    };
-                }
-            });
+            self.was_told(id, &h, then);
         }
+        self.tell_together(together, now).await;
+    }
+
+    /// Not one that came while Captain was told.
+    pub(super) fn was_told(&self, id: String, held: &Held, then: Option<Held>) {
+        self.with_waiting(|w| {
+            if w.get(&id) == Some(held) {
+                match then {
+                    Some(told) => w.insert(id, told),
+                    None => w.remove(&id),
+                };
+            }
+        });
     }
 
     /// Tells news that is kept on disk since `since_ms`; the caller forgets it only on true. Forgotten
@@ -348,6 +404,8 @@ mod tests {
             since_ms: 0,
             told,
             no_ci: false,
+            plain: false,
+            with: Vec::new(),
         }
     }
 

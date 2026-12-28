@@ -81,6 +81,17 @@ async fn submit(
         .clone()
 }
 
+/// One turn, from its begin to its end.
+fn turn_of(h: &Harness, idle: &captain_core::Run) {
+    for state in [RunState::Working, RunState::Idle] {
+        let run = captain_core::Run {
+            state,
+            ..idle.clone()
+        };
+        h.rt.bus.emit(&RunChanged(run));
+    }
+}
+
 #[tokio::test]
 async fn submit_files_one_review_and_a_new_note_replaces_it() {
     let h = Harness::new(true).await;
@@ -283,7 +294,7 @@ async fn the_net_files_a_review_when_captain_goes_idle() {
         state: RunState::Idle,
         ..run
     };
-    h.rt.bus.emit(&RunChanged(idle.clone()));
+    turn_of(&h, &idle);
     settle().await;
     let asks = h.ok("ask.list", json!({"taskId": root})).await;
     assert!(
@@ -297,11 +308,11 @@ async fn the_net_files_a_review_when_captain_goes_idle() {
             .any(|t| t.starts_with("[plan not submitted]") && t.contains("capi plan write")),
         "{notes:?}"
     );
-    h.rt.bus.emit(&RunChanged(idle.clone()));
+    turn_of(&h, &idle);
     settle().await;
     let asks = h.ok("ask.list", json!({"taskId": root})).await;
     assert_eq!(asks["items"].as_array().unwrap().len(), 1);
-    h.rt.bus.emit(&RunChanged(idle));
+    turn_of(&h, &idle);
     settle().await;
     let asks = h.ok("ask.list", json!({"taskId": root})).await;
     assert_eq!(
@@ -341,7 +352,7 @@ async fn a_planner_that_changes_the_tree_every_turn_is_not_reminded_for_good() {
             json!({"title": format!("Part {turn}"), "brief": "b", "acceptance": "a", "parentId": root}),
         )
         .await;
-        h.rt.bus.emit(&RunChanged(idle.clone()));
+        turn_of(&h, &idle);
         settle().await;
     }
     assert_eq!(reminded(&h), super::MOST_REMINDERS as usize);
@@ -366,7 +377,7 @@ async fn the_net_waits_while_the_planner_has_a_question_open() {
         ..run
     };
     let turn_ends = async || {
-        h.rt.bus.emit(&RunChanged(idle.clone()));
+        turn_of(&h, &idle);
         settle().await;
         let asks = h.ok("ask.list", json!({"taskId": root})).await;
         let reviews = asks["items"]
@@ -417,6 +428,7 @@ async fn a_plan_sent_back_to_a_leader_comes_again() {
         state: RunState::Idle,
         ..run
     };
+    write_prose(&h, &leader, &root).await;
     let submit = json!({"id": root});
     h.call_as(&leader, "plan.submit", submit, CallOptions::default())
         .await
@@ -429,7 +441,7 @@ async fn a_plan_sent_back_to_a_leader_comes_again() {
     };
     let turn_ends = async || {
         h.rt.clock.advance(1000);
-        h.rt.bus.emit(&RunChanged(idle.clone()));
+        turn_of(&h, &idle);
         settle().await;
         open().await.len()
     };
@@ -439,6 +451,60 @@ async fn a_plan_sent_back_to_a_leader_comes_again() {
         .await;
     assert_eq!(turn_ends().await, 0, "a reminder first");
     assert_eq!(turn_ends().await, 1, "then as it is");
+}
+
+/// Every command of a leader was refused: the person was asked to approve a plan without a word in it,
+/// in the same second as the leader was reminded of it (real Claude, 12/28).
+#[tokio::test]
+async fn a_plan_with_nothing_in_it_is_not_for_approval() {
+    let h = Harness::new(true).await;
+    let v = h
+        .ok(
+            "task.create",
+            json!({"title": "T", "brief": "b", "acceptance": "a", "phase": "draft"}),
+        )
+        .await;
+    let root = v["task"]["id"].as_str().unwrap().to_owned();
+    let leader = h.agent(RunRole::Leader, Some(&root));
+    let run = h.store.query(captain_core::Core::runs_active).unwrap();
+    let idle = captain_core::Run {
+        state: RunState::Idle,
+        ..run[0].run.clone()
+    };
+    let told = async || {
+        settle().await;
+        let calls = h.runs.calls().into_iter();
+        let sent: Vec<String> = calls
+            .filter_map(|c| match c {
+                RunCall::Send(_, t) if t.starts_with("[plan not submitted]") => Some(t),
+                _ => None,
+            })
+            .collect();
+        let asks = h
+            .ok("ask.list", json!({"taskId": root, "state": "open"}))
+            .await;
+        (sent, asks["items"].as_array().unwrap().len())
+    };
+    turn_of(&h, &idle);
+    // What the turn cost comes in after its end.
+    h.rt.bus.emit(&RunChanged(idle.clone()));
+    let (sent, cards) = told().await;
+    assert_eq!((sent.len(), cards), (1, 0));
+    assert!(sent[0].contains("no subtasks and no prose"), "{sent:?}");
+    for _ in 0..3 {
+        turn_of(&h, &idle);
+        let (sent, cards) = told().await;
+        assert_eq!((sent.len(), cards), (1, 0), "said once, and no card");
+    }
+    h.rt.clock.advance(1000);
+    let part = json!({"title": "Part", "brief": "b", "acceptance": "a", "parentId": root});
+    h.call_as(&leader, "task.create", part, CallOptions::default())
+        .await
+        .unwrap();
+    turn_of(&h, &idle);
+    assert_eq!(told().await.0.len(), 2, "a plan again");
+    turn_of(&h, &idle);
+    assert_eq!(told().await.1, 1, "for the person as it is");
 }
 
 /// After a restart Captain is idle before the leader it waits for has started again: the net filed
@@ -465,7 +531,7 @@ async fn a_leader_that_waits_to_start_is_still_the_planner() {
         ..captain
     };
     for _ in 0..3 {
-        h.rt.bus.emit(&RunChanged(idle.clone()));
+        turn_of(&h, &idle);
         settle().await;
     }
     let asks = h.ok("ask.list", json!({"taskId": root})).await;
@@ -495,7 +561,7 @@ async fn the_net_leaves_a_paused_tree_alone_until_it_is_resumed() {
         ..run
     };
     let turn_ends = async || {
-        h.rt.bus.emit(&RunChanged(idle.clone()));
+        turn_of(&h, &idle);
         settle().await;
         let asks = h.ok("ask.list", json!({"taskId": root})).await;
         let reviews = asks["items"]

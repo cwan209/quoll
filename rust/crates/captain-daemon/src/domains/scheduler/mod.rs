@@ -18,6 +18,7 @@ pub mod leaderless;
 mod leaders;
 mod next_step;
 mod not_joined;
+mod order;
 mod queue;
 pub mod shadow;
 mod split;
@@ -75,7 +76,7 @@ impl SchedulerConfig {
     pub fn from(cfg: &crate::config::DaemonConfig) -> Self {
         let test = cfg.test;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let max_workers = cfg.seconds("CAPTAIN_MAX_WORKERS", 3.0).max(1.0) as usize;
+        let max_workers = cfg.seconds("CAPTAIN_MAX_WORKERS", 5.0).max(1.0) as usize;
         let settle_ms = cfg.seconds(
             "CAPTAIN_SCHEDULER_SETTLE_MS",
             if test { 300.0 } else { 3000.0 },
@@ -125,15 +126,6 @@ fn busy(s: RunState) -> bool {
         s,
         RunState::Queued | RunState::Starting | RunState::Working | RunState::WaitingPermission
     )
-}
-
-/// Critical path first, then earlier batch, then tree order (§13).
-fn priority(a: &TaskNode, b: &TaskNode) -> std::cmp::Ordering {
-    b.on_critical_path
-        .cmp(&a.on_critical_path)
-        .then_with(|| a.wave.unwrap_or(i64::MAX).cmp(&b.wave.unwrap_or(i64::MAX)))
-        .then_with(|| a.task.ord.total_cmp(&b.task.ord))
-        .then_with(|| a.task.id.cmp(&b.task.id))
 }
 
 impl Scheduler {
@@ -253,7 +245,7 @@ impl Scheduler {
             Ok::<_, CaptainError>((ready, free))
         })?;
         ready.retain(|n| !rc.start_waits(Some(&n.task.id)) && !self.waits_for_network(&n.task.id));
-        ready.sort_by(priority);
+        self.store.query(|c| order::sort(c, &mut ready))?;
         ready.truncate(free.min(most));
         Ok(ready)
     }

@@ -8,7 +8,7 @@ use captain_desktop::app::routes::Route;
 use captain_desktop::ui::open_path::OpenWith;
 use captain_desktop::ui::tone::Tone;
 use gpui_kit::base::test_support::texts;
-use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{MouseButton, TestAppContext, point, px};
 use serde_json::{Value, json};
 
@@ -467,4 +467,23 @@ fn a_file_written_again_is_read_again(cx: &mut TestAppContext) {
     std::fs::write(&there, "").unwrap();
     app.go(cx, Route::Artifacts);
     assert_eq!(note(cx).as_deref(), Some("文件是空的。"));
+}
+
+/// Two tasks of one name in two repositories made files nobody could tell apart (12/28).
+#[gpui_kit::test]
+fn an_output_names_its_repository_when_there_are_several(cx: &mut TestAppContext) {
+    let app = open(cx, vec![art(1, "t_a", "report", "/w/web/a.md", "周报")]);
+    app.window(cx, |w, _| {
+        assert!(w.try_find_by_label("web · 加重试").is_none());
+    });
+    let mut data = support::sample();
+    let mut other = data.nodes[0].clone();
+    other.id = "t_other".into();
+    data.nodes[0].repo = Some("/w/web".into());
+    other.repo = Some("/w/api".into());
+    data.nodes.push(other);
+    app.set_data(cx, data);
+    app.window(cx, |w, _| {
+        assert!(w.find_by_label("web · 加重试").visible());
+    });
 }

@@ -64,6 +64,14 @@ pub fn plan_uninstall(env: &Env, purge: bool, macos: bool) -> UninstallPlan {
         .unwrap_or_default();
     worktrees.sort();
     if purge {
+        // Of a link the daemon made, only the link is in the home (`worktrees_place.rs`).
+        if let Ok(place) = std::fs::read_link(&wt)
+            && place.ends_with("worktrees")
+            && let Some(ours) = place.parent()
+            && ours.parent().is_some_and(|p| p.ends_with("Library/Quoll"))
+        {
+            remove.push(ours.to_path_buf());
+        }
         if l.home.exists() {
             remove.push(l.home.clone());
         }
@@ -273,6 +281,24 @@ mod tests {
         let lines = describe(&p, true);
         assert_eq!(lines[0], "would stop the daemon and remove its LaunchAgent");
         assert!(lines.last().unwrap().starts_with("WARNING: 1 worktree(s)"));
+    }
+
+    #[test]
+    fn purge_takes_the_linked_worktrees_too() {
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path();
+        let place = h.join("Library/Quoll/captain/worktrees");
+        std::fs::create_dir_all(place.join("t1")).unwrap();
+        std::fs::create_dir_all(h.join(".captain")).unwrap();
+        std::os::unix::fs::symlink(&place, h.join(".captain/worktrees")).unwrap();
+        let p = plan_uninstall(&env(h), true, false);
+        assert_eq!(p.worktrees, vec![h.join(".captain/worktrees/t1")]);
+        let gone = [h.join("Library/Quoll/captain"), h.join(".captain")];
+        assert_eq!(p.remove, gone);
+        // A link of the person's own: what it leads to is theirs.
+        std::fs::remove_file(h.join(".captain/worktrees")).unwrap();
+        std::os::unix::fs::symlink(h.join("Library"), h.join(".captain/worktrees")).unwrap();
+        assert_eq!(plan_uninstall(&env(h), true, false).remove, gone[1..]);
     }
 
     #[test]

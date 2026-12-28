@@ -48,6 +48,8 @@ await import(${JSON.stringify(FAKE_AGENT)});
       CAPTAIN_TEST_FAKE_AGENT: entry,
       CAPTAIN_TEST_LIMIT_MS: String(firstPauseMs),
       CAPTAIN_SCHEDULER: '1',
+      // Fewer than there are tasks: some have to wait for a place while the limit holds.
+      CAPTAIN_MAX_WORKERS: '3',
       CAPTAIN_AUTO_VERIFY: '1',
       CAPTAIN_STALL_WATCH: '1',
       CAPTAIN_STALL_SECONDS: '2',

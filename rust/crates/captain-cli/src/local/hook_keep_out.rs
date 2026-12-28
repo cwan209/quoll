@@ -33,6 +33,8 @@ pub fn output(
     let (home, own) = (Path::new(home), Path::new(own));
     let target = resolved(&own.join(path)).filter(|p| {
         allowed(p, home, own)
+            // They may be linked to a place outside it.
+            && allowed(p, &home.join("worktrees"), own)
             && tmp
                 .map(Path::new)
                 .and_then(|t| Some((t.parent()?, t)))
@@ -254,5 +256,26 @@ mod tests {
             assert!(ok(&other.join(p)), "{p}");
         }
         assert!(ok(&dir.path().join("out/x")));
+    }
+
+    #[test]
+    fn worktrees_linked_to_another_place_are_kept_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let [home, place] = ["home", "place"].map(|d| dir.path().join(d));
+        std::fs::create_dir_all(&home).unwrap();
+        for t in ["a", "b"] {
+            std::fs::create_dir_all(place.join(t)).unwrap();
+        }
+        std::os::unix::fs::symlink(&place, home.join("worktrees")).unwrap();
+        let refused = |p: &Path| {
+            let payload = json!({"tool_input": {"file_path": p}});
+            let [home, own] = [&home, &home.join("worktrees/a")].map(|p| p.display().to_string());
+            output(&payload, &home, &own, None, &[]).is_some()
+        };
+        for at in [place.clone(), home.join("worktrees")] {
+            assert!(!refused(&at.join("a/x.rs")));
+            assert!(refused(&at.join("b/x.rs")) && refused(&at.join("c/x.rs")));
+        }
+        assert!(!refused(&dir.path().join("x.rs")));
     }
 }

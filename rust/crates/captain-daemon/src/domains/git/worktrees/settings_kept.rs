@@ -34,7 +34,11 @@ impl Worktrees {
         let place = self.raw(repo, &place).await.stdout.trim().to_owned();
         // Relative to the git directory. A place of the person's own is left alone.
         let place = (!place.is_empty()).then(|| common.join(place));
-        if place.is_some_and(|p| p.starts_with(&self.d.worktrees_dir) || !exists(&p)) {
+        let real = self.d.worktrees_dir.canonicalize().ok();
+        let ours = |p: &Path| {
+            p.starts_with(&self.d.worktrees_dir) || real.as_ref().is_some_and(|r| p.starts_with(r))
+        };
+        if place.is_some_and(|p| ours(&p) || !exists(&p)) {
             let unset = ["--unset-all", "core.worktree"];
             self.correct(repo, &config, &unset).await;
         }
