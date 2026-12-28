@@ -86,3 +86,16 @@ fn a_task_with_a_pr_of_its_own_is_checked_before_it_goes_out() {
     new_task(&mut core, "inside", Some(&unit));
     assert_eq!(checked(&core, false), ["root", "unit"]);
 }
+
+/// The daemon still looks at what such a task changed (1.94).
+#[test]
+fn a_main_task_marked_for_its_tests_needs_no_verifier() {
+    let mut core = Core::open_in_memory().unwrap();
+    let small = new_task(&mut core, "small", None);
+    mark(&mut core, &small, TaskVerify::Tests);
+    assert!(checked(&core, true).is_empty());
+    let root = new_task(&mut core, "root", None);
+    let part = new_task(&mut core, "part", Some(&root));
+    mark(&mut core, &part, TaskVerify::Tests);
+    assert_eq!(checked(&core, false), ["root"]);
+}

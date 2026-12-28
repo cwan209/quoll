@@ -53,6 +53,7 @@ mod seen;
 mod settings_fixed;
 mod settle;
 mod shown;
+mod small;
 pub(crate) mod told;
 mod turn_over;
 mod undeliverable;
