@@ -9,6 +9,7 @@ use captain_core::{Run, Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
 use super::super::shell::{CommandResult, Jail, shell_command};
+use super::came_back::not_running;
 use super::checks::Live;
 use super::ports::port_holder;
 use super::shell_only::only_in_the_shell;
@@ -147,6 +148,10 @@ impl Verify {
             let why = match port_holder(&f.output, path).await {
                 Some(held) => Some(held),
                 None => self.worktrees.missing_setting(path, repo, &f.output).await,
+            };
+            let why = match why {
+                Some(why) => Some(why),
+                None => not_running(&f.output).await,
             };
             let why = why.or_else(|| only_in_the_shell(&f.output, self.rt.config.vars()));
             hint = why.map(|w| format!("\n\n{w}")).unwrap_or_default();

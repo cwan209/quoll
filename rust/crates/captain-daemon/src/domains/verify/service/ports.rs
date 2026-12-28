@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::Verify;
+use super::came_back::NOT_OURS;
 use crate::domains::lsof::lsof;
 
 /// Larger than any settings file.
@@ -99,7 +100,7 @@ fn holder(output: &str, servers: &[Server], own: &Path) -> Option<String> {
         format!("{held} That is this task's own worktree: stop it before you hand over.")
     } else {
         format!(
-            "{held} That is not this task's, so the work may be right: change neither it nor the tests' settings for this, and do not stop that program. If the port is still held, ask the person to free it."
+            "{held} {NOT_OURS}, so the work may be right: change neither it nor the tests' settings for this, and do not stop that program. If the port is still held, ask the person to free it; Quoll then checks again by itself."
         )
     })
 }

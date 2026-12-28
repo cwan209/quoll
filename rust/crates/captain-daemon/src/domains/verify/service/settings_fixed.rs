@@ -3,6 +3,7 @@
 //! file; an editor that empties the file for a moment while it saves left such cards too (LD76,
 //! 12/24).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -21,6 +22,7 @@ impl Verify {
     pub(super) fn watch_settings(self: Arc<Self>) {
         tokio::spawn(async move {
             let mut seen = None;
+            let mut lacked = HashSet::new();
             loop {
                 let now = self.settings_changed_at();
                 if seen != Some(now) {
@@ -28,6 +30,7 @@ impl Verify {
                     self.check_with_settings().await;
                 }
                 self.check_with_files().await;
+                self.check_what_came_back(&mut lacked).await;
                 tokio::select! {
                     () = self.rt.shutdown.cancelled() => return,
                     () = tokio::time::sleep(EVERY) => {}
