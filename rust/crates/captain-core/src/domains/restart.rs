@@ -61,6 +61,7 @@ impl Core {
                  WHEN 'run.ended' THEN r.task_id IN (SELECT id FROM tree) AND (
                       r.purpose = 'plan_check'
                    OR (r.role = 'worker' AND r.state <> 'interrupted'
+                       AND coalesce(r.last_signal, '') NOT LIKE 'restarted:%'
                        AND (r.last_signal IS NOT 'reconciler:never_started' OR r.trial_id IS NOT NULL)))
                  WHEN 'ask.created' THEN a.route_to = 'leader:' || ?1
                  WHEN 'ask.routed' THEN a.route_to = 'leader:' || ?1 AND e.actor <> 'system'

@@ -128,22 +128,25 @@ fn its_own_changes_and_other_trees_are_not() {
 
 #[test]
 fn a_worker_the_restart_starts_again_is_no_news() {
-    let mut t = tree();
-    let id = run(&mut t.core, &t.child, RunRole::Worker, None).id;
-    let never_started = TransitionParams {
-        id,
-        to: RunState::Killed,
-        confidence: Confidence::Certain,
-        signal: Some("reconciler:never_started".into()),
-        exit_code: None,
-    };
-    t.core
-        .run_transition(&Ctx::new("system", AFTER), &never_started)
-        .unwrap();
-    assert!(
-        !t.news(),
-        "its task goes on in a new run, as a cut one's does"
-    );
+    // Never come to, and one whose session did not open.
+    for signal in ["reconciler:never_started", "restarted:session"] {
+        let mut t = tree();
+        let id = run(&mut t.core, &t.child, RunRole::Worker, None).id;
+        let ended = TransitionParams {
+            id,
+            to: RunState::Killed,
+            confidence: Confidence::Certain,
+            signal: Some(signal.into()),
+            exit_code: None,
+        };
+        t.core
+            .run_transition(&Ctx::new("system", AFTER), &ended)
+            .unwrap();
+        assert!(
+            !t.news(),
+            "{signal}: its task goes on in a new run, as a cut one's does"
+        );
+    }
 }
 
 #[test]
