@@ -137,15 +137,28 @@ impl Worktrees {
         self.exclude_in_submodules(path).await;
         let head = self.raw(path, &["rev-parse", "HEAD"]).await;
         let mut args = self.no_filters(path).await;
-        args.extend(["status", "--porcelain", "--untracked-files=all"].map(str::to_owned));
+        let filtered = !args.is_empty();
+        // A name in Chinese is given as it is: escaped, its file was neither hashed nor put back.
+        let status = ["-c", "core.quotePath=false", "status", "--porcelain"];
+        args.extend(status.map(str::to_owned));
+        args.push("--untracked-files=all".to_owned());
         let status = self.raw(path, &refs(&args)).await;
         hiccup::looked(path, &head)?;
         hiccup::looked(path, &status)?;
-        let lines: Vec<&str> = status
+        let mut lines: Vec<&str> = status
             .stdout
             .split('\n')
             .filter(|l| !l.is_empty())
             .collect();
+        if filtered {
+            let modified = |l: &str| {
+                l.strip_prefix(" M ")
+                    .map(|p| p.trim_matches('"').to_owned())
+            };
+            let all: Vec<String> = lines.iter().filter_map(|l| modified(l)).collect();
+            let same = self.untouched(path, &all).await;
+            lines.retain(|l| !modified(l).is_some_and(|p| same.contains(&p)));
+        }
         let hashable: Vec<&str> = lines
             .iter()
             .filter(|l| !is_deletion(l))

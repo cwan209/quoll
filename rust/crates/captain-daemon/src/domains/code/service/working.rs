@@ -1,5 +1,6 @@
 //! The files a live worktree changed: what git compares, and what it does not track.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use captain_protocol::{CaptainError, ErrorCode};
@@ -46,6 +47,33 @@ impl Code {
             };
         }
         Ok((files, cut))
+    }
+
+    /// Of the files in a diff with the worktree, those that are as in `range` in git's index, and on
+    /// disk as git put them there: with the filters off, a file from LFS or git-crypt differs from
+    /// what is committed.
+    pub(super) async fn only_look_changed(
+        &self,
+        cwd: &str,
+        range: &[&str],
+        listed: &[(String, Option<String>, FileStatus)],
+    ) -> Result<HashSet<String>, CaptainError> {
+        let modified = |f: &&(String, Option<String>, FileStatus)| f.2 == FileStatus::Modified;
+        let modified: Vec<String> = listed
+            .iter()
+            .filter(modified)
+            .map(|f| f.0.clone())
+            .collect();
+        let mut same = self.worktrees.untouched(Path::new(cwd), &modified).await;
+        if !same.is_empty() {
+            let mut args = vec!["diff", "--cached", "--name-only", "-z"];
+            args.extend(range);
+            let differ = self.g(cwd, &args).await?;
+            for path in differ.split('\0') {
+                same.remove(path);
+            }
+        }
+        Ok(same)
     }
 
     /// `git diff` of a file that is on disk but not in the index, against its content in `base`.
@@ -119,6 +147,31 @@ mod tests {
     use serde_json::json;
 
     use crate::testkit::{Harness, commit_file, create, sh_git};
+
+    #[tokio::test]
+    async fn a_filtered_file_is_listed_only_once_it_changed() {
+        let h = Harness::new(true).await;
+        let id = create(&h.store, json!({"title": "a"})).id;
+        let w = h.domains.worktrees.ensure(&id).await.unwrap();
+        let cwd = Path::new(&w.path);
+        sh_git(cwd, &["config", "filter.up.clean", "tr a-z A-Z"]);
+        sh_git(cwd, &["config", "filter.up.smudge", "tr A-Z a-z"]);
+        commit_file(cwd, ".gitattributes", "*.up filter=up\n");
+        for name in ["a.up", "b.up"] {
+            std::fs::write(cwd.join(name), "hello\n").unwrap();
+        }
+        sh_git(cwd, &["add", "-A"]);
+        sh_git(cwd, &["commit", "-q", "-m", "both"]);
+        sh_git(cwd, &["update-ref", "refs/heads/main", "HEAD"]);
+        let listed = async || {
+            let d = h.ok("code.diff", json!({"taskId": id})).await;
+            let files = d["files"].as_array().unwrap().clone();
+            files.iter().map(|f| f["path"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(listed().await, Vec::<serde_json::Value>::new());
+        std::fs::write(cwd.join("b.up"), "other\n").unwrap();
+        assert_eq!(listed().await, [json!("b.up")]);
+    }
 
     #[tokio::test]
     async fn a_file_out_of_the_index_is_one_change_and_a_reused_name_shows_the_new_file() {

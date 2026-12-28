@@ -50,6 +50,22 @@ pub struct FilesNow {
     pub clean: bool,
 }
 
+/// The names in the output of a git command with `-z`.
+fn names(out: &str) -> impl Iterator<Item = &str> {
+    out.split('\0').filter(|p| !p.is_empty())
+}
+
+/// With the time of the original: git reads again what is as young as its index, and for a younger
+/// copy it took an edit of the same second and size for no change, so it was not kept (12/28).
+fn copy_index(index: &Path, copy: &Path) -> std::io::Result<()> {
+    let time = std::fs::metadata(index)?.modified()?;
+    std::fs::copy(index, copy)?;
+    std::fs::File::options()
+        .write(true)
+        .open(copy)?
+        .set_modified(time)
+}
+
 impl Worktrees {
     /// Keep the uncommitted work of every dirty worktree; refused, naming them, when some of it
     /// cannot be kept. With `dry_run` only the check is done.
@@ -210,14 +226,15 @@ impl Worktrees {
         let copy = tmp.path().join("index");
         // A copy, not a fresh index: its stat data is what keeps unchanged files from being read
         // again (and a large-file pointer from being taken for a change).
-        std::fs::copy(&index, &copy).map_err(|e| internal(format!("read {index}: {e}")))?;
+        copy_index(Path::new(&index), &copy).map_err(|e| internal(format!("read {index}: {e}")))?;
         let opts = GitOptions {
             index: Some(copy),
             timeout: Some(SNAPSHOT_TIMEOUT),
             ..self.git_options(dir)
         };
         // No filter driver runs, here or when the work comes back: the bytes are kept as they are.
-        let mut raw_bytes = self.no_filters(dir).await;
+        let filtered = self.no_filters(dir).await;
+        let mut raw_bytes = filtered.clone();
         raw_bytes.extend(["-c", "core.autocrlf=false", "--literal-pathspecs"].map(str::to_owned));
         let git = async |args: &[&str]| -> Result<String, CaptainError> {
             let mut all = refs(&raw_bytes);
@@ -225,6 +242,16 @@ impl Worktrees {
             Ok(Box::pin(git_ok(dir, &all, &opts)).await?)
         };
 
+        if !filtered.is_empty() {
+            let modified = git(&["diff-files", "--name-only", "-z"]).await?;
+            let modified: Vec<String> = names(&modified).map(str::to_owned).collect();
+            let same: Vec<String> = self.untouched(dir, &modified).await.into_iter().collect();
+            for chunk in same.chunks(200) {
+                let mut args = vec!["update-index", "--assume-unchanged", "--"];
+                args.extend(chunk.iter().map(String::as_str));
+                git(&args).await?;
+            }
+        }
         // `--sparse`: in a checkout of part of a repository, git leaves out what the agent wrote
         // outside that part, or refuses it, and the task could not be archived.
         git(&["add", "--sparse", "-u"]).await?;
