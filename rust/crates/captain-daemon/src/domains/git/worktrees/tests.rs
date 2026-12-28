@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -454,6 +455,33 @@ async fn a_new_worktree_gets_the_persons_setup_and_ignored_hooks() {
                 && t.contains("`echo ok > setup-ran`")),
         "{text:?}"
     );
+}
+
+#[tokio::test]
+async fn a_setup_under_way_is_told_with_its_command() {
+    let f = fx();
+    let go = f.wt.workspace().join("go");
+    let wait = format!("until [ -e '{}' ]; do sleep 0.05; done", go.display());
+    let commands = Some(vec![wait.clone(), "false".into()]);
+    f.wt.set_setup(Arc::new(move |_| SetupPlan {
+        commands: commands.clone(),
+        auto: true,
+    }));
+    let t = create(&f.store, json!({"title": "t"}));
+    let now = || f.store.setups();
+    let meanwhile = async {
+        while now().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let shown = now();
+        std::fs::write(&go, "").unwrap();
+        shown
+    };
+    let (made, shown) = tokio::join!(f.wt.ensure(&t.id), meanwhile);
+    made.unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!((&shown[0].task_id, &shown[0].command), (&t.id, &wait));
+    assert!(now().is_empty(), "gone also when one of them fails");
 }
 
 #[tokio::test]

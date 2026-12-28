@@ -38,7 +38,11 @@ impl RenderOnce for StatusMark {
 fn ring(status: Status) -> Ring {
     match status {
         Status::NeedsYou => Ring::NeedsYou,
-        Status::Running | Status::Verifying | Status::PlanCheck | Status::Planning => Ring::Running,
+        Status::Running
+        | Status::Preparing
+        | Status::Verifying
+        | Status::PlanCheck
+        | Status::Planning => Ring::Running,
         Status::Blocked | Status::Draft | Status::Todo => Ring::Later,
         // Someone was at it and stopped.
         Status::Idle => Ring::Todo,
@@ -82,7 +86,9 @@ fn step(status: Status, share: Option<f32>) -> Segment {
         Status::Running => Segment::new(Tone::Running, share.map_or(0.5, |s| s.max(0.12))),
         // As far as it came, but not in the colour of work: nobody is at it.
         Status::Idle => Segment::new(Tone::Muted, share.map_or(0.5, |s| s.max(0.12))),
-        Status::Planning | Status::PlanCheck => Segment::new(Tone::Running, 0.12),
+        Status::Preparing | Status::Planning | Status::PlanCheck => {
+            Segment::new(Tone::Running, 0.12)
+        }
         _ => Segment::new(Tone::Running, share.unwrap_or(0.)),
     }
 }

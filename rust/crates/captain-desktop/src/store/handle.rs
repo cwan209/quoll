@@ -61,6 +61,7 @@ pub struct Store {
     texts_read: HashMap<String, u64>,
     texts: HashMap<String, Node>,
     checking: HashMap<String, CheckNow>,
+    setting_up: HashMap<String, CheckNow>,
     between: HashSet<String>,
     /// The tasks the person archived here, until the list no longer has them.
     archiving: HashMap<String, Leaving>,
@@ -107,6 +108,7 @@ impl Store {
             texts_read: HashMap::new(),
             texts: HashMap::new(),
             checking: HashMap::new(),
+            setting_up: HashMap::new(),
             between: HashSet::new(),
             archiving: HashMap::new(),
             backend: Backend::Live(live),
@@ -126,6 +128,7 @@ impl Store {
             texts_read: HashMap::new(),
             texts: HashMap::new(),
             checking: HashMap::new(),
+            setting_up: HashMap::new(),
             between: HashSet::new(),
             archiving: HashMap::new(),
             backend: Backend::Fake(Rc::default()),
@@ -245,6 +248,14 @@ impl Store {
         }
     }
 
+    /// The tasks whose worktree is being set up. No event tells of it either.
+    pub fn set_setting_up(&mut self, now: HashMap<String, CheckNow>, cx: &mut Context<Self>) {
+        if now != self.setting_up {
+            self.setting_up = now;
+            self.set_data(self.data.clone(), cx);
+        }
+    }
+
     /// The tasks between two steps: the daemon's state alone does not tell how long that lasts.
     pub fn set_between(&mut self, between: HashSet<String>, cx: &mut Context<Self>) {
         if between != self.between {
@@ -290,6 +301,7 @@ impl Store {
         data.keep_runs(&self.data, &self.runs_read);
         data.fill_texts(&self.texts);
         data.checking.clone_from(&self.checking);
+        data.setting_up.clone_from(&self.setting_up);
         data.between.clone_from(&self.between);
         self.archiving.retain(|id, l| {
             let restored = data.restored.get(id).copied().unwrap_or(0);

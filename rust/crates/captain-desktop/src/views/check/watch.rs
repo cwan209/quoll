@@ -1,4 +1,4 @@
-//! Keeps [`Data::checking`] current: how long each check has run and what it is at, for the line
+//! Keeps [`Data::checking`] and [`Data::setting_up`] current: how long each check has run and what it is at, for the line
 //! under the task's title. A check ran 21 minutes and all it said was "Checking" (Luke 12/24).
 
 use std::collections::HashMap;
@@ -7,7 +7,9 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use captain_client::CallOptions;
+use captain_protocol::{CaptainError, ErrorCode};
 use gpui_kit::{Context, Entity, Task};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::commands::{Check, State, checks};
@@ -17,12 +19,27 @@ use super::log::{Item, Log};
 use crate::store::Store;
 use crate::store::live::Reply;
 use crate::store::model::{CheckNow, Data, Node, unix_seconds};
-use crate::views::status::Status;
+use crate::views::status::{Status, live};
 
 const EVERY: Duration = Duration::from_secs(3);
 /// A command is named once it runs this long: the short ones would only flicker by.
 const LONG: i64 = 5;
 const PIECE: u64 = 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Setups {
+    #[serde(default)]
+    setting_up: Vec<Setup>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Setup {
+    task_id: String,
+    command: String,
+    since: String,
+}
 
 /// What the last looks saw of one verifier.
 #[derive(Debug, Default)]
@@ -43,9 +60,17 @@ pub struct Watch {
 
 /// One question to the daemon, and whose answer it is.
 enum Ask {
-    Commands { task: String },
-    Began { run: String },
-    Log { run: String },
+    Commands {
+        task: String,
+    },
+    Began {
+        run: String,
+    },
+    Log {
+        run: String,
+    },
+    /// The worktrees being set up.
+    SettingUp,
 }
 
 impl Watch {
@@ -100,6 +125,9 @@ impl Watch {
                 call(Ask::Began { run }, "verdict.checks", &params);
             }
         }
+        if data.nodes.iter().any(|n| may_be_set_up(data, n)) || !data.setting_up.is_empty() {
+            call(Ask::SettingUp, "system.status", &json!({}));
+        }
         self.seen.retain(|run, _| live.contains(run));
         out
     }
@@ -107,6 +135,7 @@ impl Watch {
     fn got(&mut self, answers: Vec<(Ask, Reply)>, cx: &mut Context<Self>) {
         let now = now();
         let mut all = HashMap::new();
+        let mut setups = HashMap::new();
         for (ask, reply) in answers {
             match ask {
                 Ask::Commands { task } => {
@@ -124,6 +153,7 @@ impl Watch {
                     let at = running.and_then(|c| Some((c.command.clone(), c.began()?)));
                     all.insert(task, check_now(began, at, now));
                 }
+                Ask::SettingUp => setups = setting_up(&reply, now),
                 Ask::Began { run } => {
                     let commands = checks(&reply).unwrap_or_default();
                     if let Some(seen) = self.seen.get_mut(&run) {
@@ -140,6 +170,7 @@ impl Watch {
         self.store.update(cx, |s, cx| {
             all.extend(self.verifiers(s.data(), now));
             s.set_checking(all, cx);
+            s.set_setting_up(setups, cx);
         });
     }
 
@@ -162,6 +193,31 @@ impl Watch {
             Some((run.task_id.clone()?, check_now(began, at, now)))
         })
     }
+}
+
+/// Whether an agent of `n` may be on its way: only then the daemon is asked.
+fn may_be_set_up(d: &Data, n: &Node) -> bool {
+    let waits = matches!(
+        n.display_state.as_str(),
+        "ready" | "todo" | "draft" | "blocked"
+    );
+    waits && n.archived_at.is_none() && !d.run_of(n).is_some_and(live)
+}
+
+/// By task. A daemon older than 1.95.0 says nothing about it.
+fn setting_up(reply: &Reply, now: i64) -> HashMap<String, CheckNow> {
+    let Ok(Setups { setting_up }) = reply.clone().and_then(|v| {
+        serde_json::from_value(v).map_err(|e| CaptainError::new(ErrorCode::Internal, e.to_string()))
+    }) else {
+        return HashMap::new();
+    };
+    let one = |s: Setup| {
+        let began = unix_seconds(&s.since)?;
+        let minutes = (now - began).max(0) / 60;
+        let at = Some((s.command, 0));
+        Some((s.task_id, CheckNow { minutes, at }))
+    };
+    setting_up.into_iter().filter_map(one).collect()
 }
 
 /// Whether the last check of `n` failed and may have been started again: the daemon tells nobody of
@@ -202,6 +258,17 @@ fn check_now(began: i64, at: Option<(String, i64)>, now: i64) -> CheckNow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_being_set_up_is_told_by_its_task() {
+        let reply = Ok(json!({"phase": "ready", "settingUp": [
+            {"taskId": "t_1", "command": "npm ci", "since": "1970-01-01T00:01:00.000Z"},
+        ]}));
+        let now = setting_up(&reply, 200);
+        assert_eq!(now["t_1"].minutes, 2);
+        assert_eq!(now["t_1"].at, Some(("npm ci".into(), 0)));
+        assert!(setting_up(&Ok(json!({"phase": "ready"})), 200).is_empty());
+    }
 
     #[test]
     fn a_short_command_is_not_named() {

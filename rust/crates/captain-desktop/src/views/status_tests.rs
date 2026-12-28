@@ -44,6 +44,40 @@ fn a_check_after_a_task_was_done_does_not_take_the_done_back() {
     assert_eq!(Status::of(&d, &back), Status::Verifying);
 }
 
+/// Every page said "Not started" for as long as the install took (exploratory HS246).
+#[test]
+fn a_task_whose_folder_is_got_ready_is_not_called_not_started() {
+    use crate::store::model::CheckNow;
+    use crate::views::sidebar::rollup::Rollup;
+    use crate::views::standing::standing;
+    let mut part = node("part", "ready", 0);
+    part.parent_id = Some("top".into());
+    let mut d = Data {
+        nodes: vec![node("top", "todo", 1), part],
+        ..Data::default()
+    };
+    let says = |d: &Data, id: &str| {
+        let n = d.node(id).unwrap();
+        let status = Rollup::new(d).status(d, n);
+        (status, standing(d, n, status, None, None).unwrap())
+    };
+    assert_eq!(says(&d, "part").0, Status::Todo);
+    let now = CheckNow {
+        minutes: 2,
+        at: Some(("npm ci".into(), 0)),
+    };
+    d.setting_up.insert("part".into(), now);
+    assert_eq!(
+        says(&d, "part"),
+        (Status::Preparing, "正在准备 · 2 分钟".into())
+    );
+    assert_eq!(says(&d, "top").0, Status::Running);
+    // An agent that works beside it, as after a new install, says more.
+    d.nodes[1].display_state = "running".into();
+    d.runs.extend([run("r_part", "part", "worker", "working")]);
+    assert_eq!(says(&d, "part").0, Status::Running);
+}
+
 #[test]
 fn asks_win_then_options_then_verifiers_then_idle_leaves() {
     let leaf = node("leaf", "running", 0);

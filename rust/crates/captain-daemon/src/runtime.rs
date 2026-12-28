@@ -21,6 +21,7 @@ use crate::domains::programs::Looks;
 use crate::events::{EventLog, MemoryEventLog};
 use crate::permissions::{ScopeLookup, TaskRef};
 use crate::run_control::{NoRuns, RunControl};
+use crate::setting_up::SettingUp;
 use crate::terminal::{NoTerminals, TerminalHost};
 use crate::tokens::ExternalTokens;
 
@@ -54,6 +55,8 @@ pub struct Runtime {
     pub archiving: Archiving,
     /// Finished subtasks whose merge into their tree, or the card about it, is still under way.
     pub joining: Archiving,
+    /// Worktrees whose dependencies are being installed.
+    pub setting_up: SettingUp,
     pub apps: Apps,
     /// Which of Claude, Codex and Gemini this computer has.
     pub programs: Looks,
@@ -135,6 +138,7 @@ impl Runtime {
             disk: DiskState::default(),
             archiving: Archiving::default(),
             joining: Archiving::default(),
+            setting_up: SettingUp::default(),
             apps: Apps::default(),
             programs: Looks::default(),
             phase,

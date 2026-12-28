@@ -387,6 +387,8 @@ pub struct Data {
     pub restart: Option<Restart>,
     /// The checks going on, by task (`views::check::watch`).
     pub checking: HashMap<String, CheckNow>,
+    /// The tasks whose worktree is being set up, and the command under way: no agent is there yet.
+    pub setting_up: HashMap<String, CheckNow>,
     /// Those nobody has been at for only a moment (`views::between`).
     pub between: HashSet<String>,
     /// How often each task was restored from the archive since the app started.
@@ -398,7 +400,7 @@ pub struct Data {
     pub archiving_alone: HashSet<String>,
 }
 
-/// How far a check is.
+/// How far a check, or the setup of a worktree, is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckNow {
     /// Since its first command began.
