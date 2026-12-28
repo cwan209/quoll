@@ -145,6 +145,9 @@ pub fn row(id: (&'static str, usize), l: &Line, cx: &App) -> Stateful<Div> {
         )
         .children(l.sub.clone().map(|s| {
             div()
+                .id("row-sub")
+                .test_support()
+                .aria_label(s.clone())
                 .w_full()
                 .text_sm()
                 .text_color(muted)
