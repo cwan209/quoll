@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use captain_core::{DisplayState, TaskCreateParams, TaskNode};
+use captain_core::{DisplayState, TaskCreateParams, TaskNode, TaskVerify};
 use captain_protocol::{CaptainError, ErrorCode, Role};
 
 use super::Tasks;
@@ -23,9 +24,13 @@ const MAX_KIDS: usize = 8;
 /// A command repeated later than this is asked about again: other trees may be there by then.
 const ASKED_MS: i64 = 30 * 60_000;
 
+/// Small tasks of one message are made one after the other. Asked for each, six of them were twelve
+/// commands.
+const NEXT_MS: i64 = 2 * 60_000;
+
 /// Titles of top-level tasks Captain was shown the trees for, and when.
 #[derive(Debug, Default)]
-pub(super) struct Asked(Mutex<HashMap<String, i64>>);
+pub(super) struct Asked(Mutex<HashMap<String, i64>>, AtomicI64);
 
 impl Asked {
     /// Whether this title was asked about just now. That uses it up: the next task of that name is
@@ -34,6 +39,17 @@ impl Asked {
         let mut m = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         m.retain(|_, at| now - *at < ASKED_MS);
         m.remove(title).is_some()
+    }
+
+    /// Whether `p` is one more small task beside one that just went through.
+    fn is_next(&self, p: &TaskCreateParams, now: i64) -> bool {
+        p.verify == Some(TaskVerify::Tests) && now - self.1.load(Ordering::Relaxed) < NEXT_MS
+    }
+
+    fn went_through(&self, p: &TaskCreateParams, now: i64) {
+        if p.verify == Some(TaskVerify::Tests) {
+            self.1.store(now, Ordering::Relaxed);
+        }
     }
 
     fn put(&self, title: &str, now: i64) {
@@ -127,7 +143,8 @@ impl Tasks {
             return Ok(());
         }
         let now = self.rt.clock.now_ms();
-        if self.asked.take(&p.title, now) {
+        if self.asked.take(&p.title, now) || self.asked.is_next(p, now) {
+            self.asked.went_through(p, now);
             return Ok(());
         }
         let nodes = self.store.query(captain_core::Core::task_nodes)?;
@@ -163,6 +180,7 @@ impl Tasks {
             }
         }
         if trees.is_empty() {
+            self.asked.went_through(p, now);
             return Ok(());
         }
         self.asked.put(&p.title, now);
@@ -189,6 +207,21 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[tokio::test]
+    async fn small_tasks_of_one_message_are_asked_about_once() {
+        let h = Harness::new(true).await;
+        tree(&h, json!({"title": "Export notes"})).await;
+        let small = |title: &str| json!({"title": title, "verify": "tests"});
+        assert!(captain(&h, small("Slug")).await.is_err());
+        captain(&h, small("Slug")).await.unwrap();
+        captain(&h, small("Date")).await.unwrap();
+        captain(&h, small("Colour")).await.unwrap();
+        // One of another kind is asked about.
+        assert!(captain(&h, json!({"title": "Shop"})).await.is_err());
+        h.rt.clock.advance(NEXT_MS);
+        assert!(captain(&h, small("Later")).await.is_err());
     }
 
     #[tokio::test]
