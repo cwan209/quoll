@@ -13,11 +13,13 @@ use crate::types::{RawSignal, ToolStep};
 static TESTS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?m)(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:(?:g?timeout(?:\s+-\S+)*\s+\S+|time|nice)\s+)?(?:\w+=\S*\s+)*",
-        r"(?:(?:npx|bunx|uv\s+run|poetry\s+run|bundle\s+exec|(?:pnpm|yarn)(?:\s+exec|\s+dlx)?)\s+)?(?:\./|\S*/bin/)?",
+        r"(?:(?:npx|bunx|(?:uv|poetry|pipenv|pdm|hatch|rye)\s+run|bundle\s+exec|(?:pnpm|yarn)(?:\s+exec|\s+dlx)?)\s+)?(?:\./|(?:\S*/)?bin/)?",
         r"(?:cargo\s+(?:\+\S+\s+)?(?:test|nextest)",
         r"|(?:npm|pnpm|yarn|bun)\s+(?:-\S+\s+)*(?:run\s+)?(?:test|t|e2e)(?::\S+)?",
         r"|vitest|jest|mocha|ava|playwright\s+test|cypress\s+run|node\s+(?:-\S+\s+)*--test",
         r"|pytest|python[\d.]*\s+-m\s+(?:pytest|unittest)|tox|go\s+test|make\s+(?:test|check)",
+        r"|(?:python[\d.]*\s+(?:-\S+\s+)*)?(?:[^\s;&|]*/)?manage\.py\s+test|rails\s+test|rake\s+(?:test|spec)",
+        r"|(?:php\s+)?artisan\s+test|composer\s+(?:run\s+)?test|just\s+test|sbt\s+test|bazel\s+test",
         r"|gradlew?\s+(?:\S+\s+)*?(?:\S*:)?(?:test|check)|mvnw?\s+(?:\S+\s+)*?(?:test|verify)",
         r"|rspec|phpunit|ctest|(?:swift|dotnet|deno|mix|flutter|dart|zig\s+build)\s+test",
         r"|xcodebuild\s+(?:[^;&|\n]+\s)?test)(?:\s|[;&|)]|$)"
@@ -106,6 +108,14 @@ mod tests {
             "python3 -m pytest tests",
             ".venv/bin/pytest -q",
             "uv run pytest",
+            "python manage.py test",
+            "python3 -Wd manage.py test hc.api hc.front --parallel",
+            "cd app && ./manage.py test hc.api.tests.test_ping 2>&1 | tail -5",
+            "DEBUG=1 .venv/bin/python app/manage.py test",
+            "pipenv run python manage.py test",
+            "bin/rails test test/models",
+            "bundle exec rake test",
+            "php artisan test",
             "go test ./...",
             "./gradlew :app:test",
             "xcodebuild -scheme App test",
@@ -123,6 +133,10 @@ mod tests {
             "cat test/readme",
             "npm run testing-server",
             "ls && echo test",
+            "python manage.py migrate",
+            "python manage.py testserver",
+            "python manage.py shell -c 'test'",
+            "git add manage.py test",
         ] {
             let input = json!({ "command": command });
             assert_eq!(step("PreToolUse", "Bash", &input), None, "{command}");
