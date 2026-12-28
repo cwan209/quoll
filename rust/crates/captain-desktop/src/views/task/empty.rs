@@ -20,7 +20,7 @@ use crate::ui::language::plural;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::sidebar::rollup::Rollup;
-use crate::views::standing::{held_by, queued};
+use crate::views::standing::{held_by, queued, waits_for_paused};
 use crate::views::status::{Status, goes_on_below};
 use crate::{t, tf};
 
@@ -195,6 +195,13 @@ fn by_itself(data: &Data, n: &Node) -> Option<String> {
     }
     if !parent && n.parent_id.is_none() {
         return None;
+    }
+    if let Some(paused) = waits_for_paused(data, n) {
+        let title = &paused.title;
+        return Some(tf!(
+            "等「{title}」，它已暂停。你让它继续，做完后这里会自动开始。",
+            "Waits for “{title}”, which is paused. Resume it; this one starts by itself once it is done."
+        ));
     }
     if let Some(held) = held_by(data, n) {
         return Some(tf!(

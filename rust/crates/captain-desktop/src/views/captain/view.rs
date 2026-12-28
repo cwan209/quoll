@@ -173,7 +173,7 @@ impl CaptainPanel {
                     shift: false,
                     secondary,
                 } = ev
-                    && !(*secondary && this.just_said())
+                    && !(*secondary && this.just_said(cx))
                 {
                     this.send(window, cx);
                 }
@@ -243,8 +243,10 @@ impl CaptainPanel {
     }
 
     /// ⌘↵ pressed twice on the new-task page: the second one is not for the draft that waits here.
-    fn just_said(&self) -> bool {
-        self.said_at.is_some_and(|at| at.elapsed() < SETTLE)
+    fn just_said(&self, cx: &Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        self.said_at
+            .is_some_and(|at| now.duration_since(at) < SETTLE)
     }
 
     fn take_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -252,7 +254,7 @@ impl CaptainPanel {
             Some(Switch::Toggle) => self.show(!self.terminal, window, cx),
             Some(Switch::Terminal) => self.show(true, window, cx),
             Some(Switch::Say(text)) => {
-                self.said_at = Some(Instant::now());
+                self.said_at = Some(cx.background_executor().now());
                 self.show(false, window, cx);
                 self.send_text(&text, window, cx);
                 self.list.to_end(cx);

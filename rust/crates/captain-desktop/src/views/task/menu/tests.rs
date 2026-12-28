@@ -234,3 +234,41 @@ fn stopping_during_a_check_says_that_the_check_goes_on() {
     let (asks, ok) = said(&d);
     assert!(asks.contains("验收会继续") && ok.contains("验收继续"));
 }
+
+/// The main task's agent was stopped, and the agents of its subtasks worked on unsaid.
+#[test]
+fn stopping_the_main_task_says_that_its_subtasks_go_on() {
+    let mut d = tree();
+    d.runs.clear();
+    with_run(&mut d, "t_1", "r_1", "opus");
+    let said = |d: &Data| {
+        let n = get(d, "t_1");
+        let Action::Calls(c) = action(d, n, Item::Stop) else {
+            panic!("no call");
+        };
+        let asks = super::calls::confirm(d, n, Item::Stop).unwrap().text;
+        (asks, c[0].ok.clone())
+    };
+    let (asks, ok) = said(&d);
+    assert!(!asks.contains("子任务") && !ok.contains("子任务"));
+    with_run(&mut d, "t_3", "r_2", "opus");
+    let (asks, ok) = said(&d);
+    assert!(asks.contains("子任务里的 1 个 agent 会接着做") && asks.contains("「暂停」"));
+    assert!(ok.contains("子任务接着做"));
+}
+
+/// One that only waited for its turn has no agent that could stop.
+#[test]
+fn pausing_a_task_that_never_ran_names_no_agent() {
+    let mut d = tree();
+    d.runs.clear();
+    let ok = |d: &Data| {
+        let Action::Calls(c) = action(d, get(d, "t_3"), Item::Blocked) else {
+            panic!("no call");
+        };
+        c[0].ok.clone()
+    };
+    assert!(!ok(&d).contains("agent") && ok(&d).contains("不会自动开始"));
+    with_run(&mut d, "t_3", "r_1", "opus");
+    assert!(ok(&d).contains("agent 会停下"));
+}
