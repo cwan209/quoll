@@ -40,6 +40,9 @@ const READERS: [&str; 18] = [
     "var",
 ];
 
+/// A lock, mostly of a git that was killed. Git says which file to remove; Captain does not.
+pub(super) const LOCKED: &str = "another git process seems to be running";
+
 /// How the system says that it could not, in lower case. An answer about the repository has none
 /// of these.
 const MACHINE: [&str; 15] = [
@@ -58,8 +61,7 @@ const MACHINE: [&str; 15] = [
     "couldn't write '",
     "unable to write",
     "write error",
-    // A lock, mostly of a git that was killed. Git says which file to remove; Captain does not.
-    "another git process seems to be running",
+    LOCKED,
 ];
 
 pub(super) fn only_reads(args: &[&str]) -> bool {

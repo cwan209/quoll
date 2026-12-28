@@ -71,7 +71,8 @@ describe.skipIf(!realDaemonAvailable())('a worktree', { timeout: 120_000 }, () =
 
     expect(readdirSync(join(library, 'Quoll/captain/worktrees'))).toContain(part);
     await until('the tree is done', async () => (await node(w, root)).intent === 'done');
-    await w.capJson`task archive ${root} --yes`;
+    // The last agent may still be on its way out.
+    await w.capJson`task archive ${root} --stop-runs --yes`;
     expect(readdirSync(worktrees)).toEqual([]);
   });
 });
