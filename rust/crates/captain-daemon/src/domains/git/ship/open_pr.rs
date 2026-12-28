@@ -1,5 +1,7 @@
 //! `task.openPr` (Luke 12/22: "Worker should be able to raise PR"): a worker opens the PR of its own
-//! top-level task before the task is verified, when its brief asks for one.
+//! top-level task before the task is verified, when its brief asks for one. The person does it too, and
+//! so does the chat agent on their word (Luke 12/28): theirs also sends out finished work that stayed on
+//! its branch.
 //!
 //! The daemon does it rather than the worker's `gh`: inside the sandbox `gh` cannot reach macOS's
 //! certificate service (trustd), so every call fails with a TLS error, and outside it each call is
@@ -10,13 +12,14 @@ use std::path::Path;
 use std::sync::PoisonError;
 
 use captain_core::{Task, TaskIntent};
-use captain_protocol::{CaptainError, ErrorCode};
+use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::{Deserialize, Serialize};
 
 use super::pr_refresh::{By, signed};
 use super::{NewPr, ShipTrees, is_offline};
+use crate::domains::captain::service::push_told::not_told_to_push;
 use crate::domains::git::land::has_no_origin;
-use crate::domains::git::worktrees::Remote;
+use crate::domains::git::worktrees::{OnBranch, Remote};
 use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
 use crate::domains::workspace_config::{self, PullRequestMode};
 use crate::run_control::short_id;
@@ -26,6 +29,8 @@ pub struct Params {
     pub id: String,
     pub title: Option<String>,
     pub body: Option<String>,
+    /// The person's words that ask for it, from the chat agent (1.97).
+    pub words: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -49,11 +54,33 @@ pub(super) fn push_hint(why: &str) -> &'static str {
     }
 }
 
+/// How the chat agent asks when nothing the person said counts.
+fn ask_first(task: &Task) -> String {
+    format!(
+        "ask them on a card: `capi ask create \"Push \\\"{}\\\" and open its draft PR?\" --route-to user --options \"Push it\" --options \"Leave it\"` (in their language, with the task's title), then run this again with their answer as --words. It always opens a draft PR with the push. Never give them the command to run",
+        task.title
+    )
+}
+
 impl ShipTrees {
     /// The permission rule already holds a worker to its own task, and a trial variant may not
     /// change its task at all (`dispatch.rs`).
-    pub async fn open_for_worker(&self, p: &Params) -> Result<Opened, CaptainError> {
+    pub async fn open_when_asked(&self, by: Role, p: &Params) -> Result<Opened, CaptainError> {
         let task = self.store.query(|c| c.task_get(&p.id))?.task.task;
+        if by == Role::Captain {
+            let (words, now) = (
+                p.words.as_deref().unwrap_or_default(),
+                self.rt.clock.now_ms(),
+            );
+            let no = (self.store).query(|c| not_told_to_push(c, &task, words, now))?;
+            if let Some(why) = no {
+                return Err(
+                    CaptainError::new(ErrorCode::Forbidden, format!("Not pushed: {why}"))
+                        .with_hint(ask_first(&task)),
+                );
+            }
+        }
+        let worker = by == Role::Worker;
         if task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)? {
             return Err(refuse(
                 format!(
@@ -63,7 +90,8 @@ impl ShipTrees {
                 "commit and hand it over; its work is merged into its parent task, and the top-level task gets the PR",
             ));
         }
-        if matches!(task.intent, TaskIntent::Done | TaskIntent::Cancelled) {
+        let done = task.intent == TaskIntent::Done;
+        if task.intent == TaskIntent::Cancelled || (done && worker) {
             return Err(refuse(
                 format!("{} is finished", short_id(&task.id)),
                 "Quoll opens a finished task's PR itself; reopen the task to change it",
@@ -86,7 +114,10 @@ impl ShipTrees {
                 "this task's PR is being opened right now",
             ));
         }
-        let out = self.open_now(&task, Path::new(&rec.repo), p).await;
+        let out = match self.all_on_branch(&task, done).await {
+            Ok(()) => self.open_now(&task, Path::new(&rec.repo), p, worker).await,
+            Err(e) => Err(e),
+        };
         self.in_flight
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -94,11 +125,29 @@ impl ShipTrees {
         out
     }
 
+    /// A finished task's branch gets the work of its subtasks and what was committed beside it first, as
+    /// it does before Quoll sends it out by itself.
+    async fn all_on_branch(&self, task: &Task, done: bool) -> Result<(), CaptainError> {
+        if !done {
+            return Ok(());
+        }
+        self.worktrees.bring_in(&task.id).await?;
+        match self.worktrees.settle_branch(&task.id).await? {
+            OnBranch::Stray(why) => Err(CaptainError::new(
+                ErrorCode::Conflict,
+                format!("Not pushed: {why}"),
+            )
+            .with_hint("reopen the task and have that work put on its branch")),
+            _ => Ok(()),
+        }
+    }
+
     async fn open_now(
         &self,
         task: &Task,
         repo_p: &Path,
         p: &Params,
+        worker: bool,
     ) -> Result<Opened, CaptainError> {
         let branch = self.worktrees.branch_of(&task.id);
         if let Remote::Unclear(names) = self.worktrees.remote(repo_p).await? {
@@ -172,17 +221,19 @@ impl ShipTrees {
                 .with_hint("this ran outside your sandbox with the person's gh login: do not retry it with gh, ask the person if the reason is not yours to fix")
             })?
         };
-        let why = match (created, draft) {
-            (true, true) => "opened by its worker, draft",
-            (true, false) => "opened by its worker",
-            (false, _) => "already open for its branch",
+        let why = match (created, worker, draft) {
+            (true, true, true) => "opened by its worker, draft",
+            (true, true, false) => "opened by its worker",
+            (true, false, true) => "opened as the person asked, draft",
+            (true, false, false) => "opened as the person asked",
+            (false, _, _) => "already open for its branch",
         };
         // Attached like any PR of the task: shown on it, and its CI and reviews wake the worker.
         if let Some((key, url)) = prs_in(&url).into_iter().next() {
             PrLinks::new(std::sync::Arc::clone(&self.store), None)
                 .attach(&task.id, &key, &url, why)?;
         }
-        tracing::info!(task = task.id, url, created, "PR opened for a worker");
+        tracing::info!(task = task.id, url, created, worker, "PR opened when asked");
         Ok(Opened {
             url,
             created,
