@@ -7,9 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use captain_adapters::claude_code::launch::ENV_ALLOWLIST;
-
-use crate::domains::verify::shell::verify_env;
+use crate::domains::verify::shell::{everybody_has, verify_env};
 
 const FILES: [&str; 3] = [".npmrc", ".yarnrc", ".yarnrc.yml"];
 
@@ -44,8 +42,7 @@ pub(super) fn without_tokens(
         }
     }
     let usual = verify_env(env);
-    let there =
-        |k: &str| usual.contains_key(k) || ENV_ALLOWLIST.contains(&k) || k.starts_with("CAPTAIN_");
+    let there = |k: &str| usual.contains_key(k) || everybody_has(k) || k.starts_with("CAPTAIN_");
     let lacks = found.into_iter().filter(|k| !there(k));
     lacks.map(|k| (k, String::new())).collect()
 }
