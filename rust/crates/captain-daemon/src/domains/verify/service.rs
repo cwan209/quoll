@@ -238,6 +238,8 @@ struct State {
     in_flight: HashMap<String, Flight>,
     /// When the person last spoke to each task's worker (#392).
     spoke: HashMap<String, rework::Spoke>,
+    /// The event log's head when each leader was last told of a person's answer, by its run.
+    told: HashMap<String, i64>,
     /// What each verifier does, by its run.
     doing: HashMap<String, progress::Doing>,
     subs: Vec<Subscription>,
