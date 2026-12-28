@@ -53,6 +53,7 @@ impl Standing {
             solves: false,
             condition: None,
             wish: None,
+            as_told: None,
         }
     }
 }

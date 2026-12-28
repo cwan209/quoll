@@ -207,6 +207,7 @@ impl Captain {
             solves: kept.solves,
             condition: (!kept.at_once).then_some(kept.words),
             wish: None,
+            as_told: None,
         }))
     }
 }
@@ -288,6 +289,7 @@ mod tests {
             solves: false,
             condition: Some("#2 绿了就合".into()),
             wish: None,
+            as_told: None,
         };
         assert!(Green::new(home.path()).keep(URL, &given, "#2  绿了就合"));
         let green = Green::new(home.path());

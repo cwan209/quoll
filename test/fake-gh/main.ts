@@ -144,6 +144,11 @@ function main(): number {
     return of === undefined ? 1 : 0;
   }
   const compare = /^repos\/(.+)\/compare\/main\.\.\.(.+)$/.exec(args[1] ?? '');
+  if (args[0] === 'api' && compare !== null && args.at(-1)?.includes('.files') === true) {
+    const files = state.prs.map((p) => p.files[compare[2] ?? '']).find((f) => f !== undefined);
+    process.stdout.write(JSON.stringify(files ?? []));
+    return 0;
+  }
   if (args[0] === 'api' && compare !== null) {
     const landed = state.prs.some((p) => p.mergeSha === compare[2]);
     process.stdout.write(landed ? '0\n' : '1\n');
@@ -154,6 +159,13 @@ function main(): number {
     const of = state.prs.filter(
       (p) => p.repo === activity[1] && args.includes(`ref=refs/heads/${p.headRef}`),
     );
+    if (args.at(-1)?.includes('.before') === true) {
+      const all = of.flatMap((p) => [{ sha: p.headSha, at: p.pushedAt ?? '' }, ...p.earlier]);
+      const row = (c: { sha: string; at: string }, i: number) =>
+        `${c.at} ${all[i + 1]?.sha ?? '0'} ${c.sha}\n`;
+      process.stdout.write(all.map(row).join(''));
+      return 0;
+    }
     const pushed = of
       .flatMap((p) => [{ sha: p.headSha, at: p.pushedAt ?? '' }, ...p.earlier])
       .filter((c) => args.at(-1)?.includes(`"${c.sha}"`) === true);

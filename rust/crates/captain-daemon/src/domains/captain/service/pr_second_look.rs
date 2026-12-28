@@ -15,6 +15,8 @@ use serde::Deserialize;
 
 use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
+use super::pr_as_told::Change;
+use super::pr_changed::standing;
 use super::pr_green::since;
 use super::pr_mended::wish;
 use super::pr_told::told_rows;
@@ -162,7 +164,7 @@ struct Open {
     by: String,
 }
 
-fn prompt(prs: &[Open], chat: &[Line]) -> String {
+fn prompt(prs: &[Open], chat: &[Line], change: Option<(&str, &Change)>) -> String {
     let mut out = format!("{RULES}\n# Open PRs\n");
     for p in prs {
         let title = p.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -178,6 +180,10 @@ fn prompt(prs: &[Open], chat: &[Line]) -> String {
         // A new line that begins with "PERSON:" is none of theirs.
         let text = clip(l.text.trim(), LONGEST).replace('\n', "\n  ");
         let _ = writeln!(out, "{who}: {text}");
+    }
+    if let Some((url, change)) = change {
+        let _ = writeln!(out, "\n# What changed in {} since", name_of(url));
+        out.push_str(&change.text);
     }
     out
 }
@@ -298,13 +304,22 @@ impl Captain {
         let said: Vec<&str> = (chat.iter().filter(|l| l.source.is_some()))
             .map(|l| l.at.as_str())
             .collect();
-        let (key, name) = (said.join(" "), name_of(&p.url));
+        let mine = own.contains(&p.url);
+        let change = self.changed_as_told(&p.url, &items, mine).await?;
+        let head = change.as_ref().map_or("", |c| &c.head);
+        let (key, name) = (format!("{} {head}", said.join(" ")), name_of(&p.url));
         let (open, prs) = self.open_now(&p.url, &own).await?;
         let kept = self.looked.at(&key, &name);
         let verdict = if let Some(v) = kept {
             v
         } else {
-            let all = self.asked(prompt(&prs, &chat)).await?;
+            let all = self
+                .asked(prompt(
+                    &prs,
+                    &chat,
+                    change.as_ref().map(|c| (p.url.as_str(), c)),
+                ))
+                .await?;
             self.looked.keep(key.clone(), all);
             let Some(v) = self.looked.at(&key, &name) else {
                 return Ok(None);
@@ -315,7 +330,7 @@ impl Captain {
         let line = stands(
             &chat,
             &verdict,
-            (&p.url, own.contains(&p.url), &p.words),
+            (&p.url, mine || change.is_some(), &p.words),
             &known,
         );
         tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,
@@ -324,25 +339,34 @@ impl Captain {
         else {
             return Ok(None);
         };
+        let at = ms_from_iso(&line.at).unwrap_or_default();
+        // Wanted after the order, and not to be seen in the PR: no matter for a model.
+        if change.is_none() && standing(&items, &p.url).is_some_and(|(wished, _)| wished >= at) {
+            return Ok(None);
+        }
         let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
         if is_used(&items, p, &id) || has_twin(&line.text, &p.url, &others) {
             return Ok(None);
         }
         let now = self.rt.clock.now_ms();
-        let at = ms_from_iso(&line.at).unwrap_or_default();
         // One that waits for the checks was kept, and is as good as on the first day.
         let waits = self.merge_green.source_of_url(&p.url, now).as_ref() == Some(&id);
         // "#64 等 Petra" of this morning is as good as her yes of now.
         let newest = ms_from_iso(when).unwrap_or_default();
-        if now - newest > FRESH_MS && !waits {
+        if now - newest > FRESH_MS && !waits && change.is_none() {
             return Ok(None);
         }
         let titles = self.with_task_titles(&open)?;
+        let checked = match &change {
+            Some(c) => self.is_checked(&p.url, c)?,
+            None => verdict.say == Say::AfterChecks,
+        };
         let card = cards.iter().find(|a| a.id == id);
         Ok(Some(Given {
             wish: wish(&items, &id, &p.url, (&open, &titles)),
             solves: says_to_solve(&line.text) || card.is_some_and(|a| promises_to_solve(&a.body)),
-            condition: (verdict.say == Say::AfterChecks).then(|| line.text.clone()),
+            condition: checked.then(|| line.text.clone()),
+            as_told: change.map(|c| c.head),
             source: id,
             at,
         }))

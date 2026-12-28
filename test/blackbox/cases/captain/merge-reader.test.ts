@@ -166,3 +166,35 @@ test('a PR on a card is known by it, and the wait for it names it for the yes', 
   expect(await merge(w, 43, words)).toContain('已合并');
   expect(questions()).toHaveLength(2);
 });
+
+// Luke 12/27: "可以合，但 #71 那句先改成 X" needs no second yes once X is there. A card asked twice a day.
+test('a change they wanted first is read beside their words, and then the order holds', async () => {
+  const w = await start();
+  await say(w, '#41 可以合，不过里面门铃那句要先改成在大厅也响');
+  const words = '#41 可以合，不过里面门铃那句要先改成在大厅也响';
+  reads({ 41: 'merge' }, words);
+  // Nothing changed yet: no matter what the model says.
+  expect(await merge(w, 41, words)).toContain('Not done');
+  const file = (t: string) => [{ filename: 'bell.md', patch: `@@ -0,0 +1 @@\n+${t}` }];
+  const [old, now] = ['1111111aaaa', '2222222bbbb'];
+  const at = new Date(Date.now() + 1000).toISOString();
+  const pr = {
+    repo: 'acme/app',
+    number: 41,
+    headSha: now,
+    headAt: at,
+    pushedAt: at,
+    earlier: [{ sha: old, at: '2026-01-01T00:00:00Z' }],
+    files: { [old]: file('In the office.'), [now]: file('In the office and the hall.') },
+  };
+  w.github?.set([pr]);
+  // By somebody else, for all that Quoll knows.
+  expect(await merge(w, 41, words)).toContain('Not done');
+  writeFileSync(join(w.home, 'pushed-to-prs.json'), JSON.stringify({ [now]: Date.now() }));
+  w.github?.set([{ ...pr, checks: 'PENDING' }]);
+  expect(await merge(w, 41, words)).toContain('once its checks have passed');
+  expect(questions().at(-1)).toContain('bell.md, now:\n@@\n+In the office and the hall.');
+  w.github?.set([{ ...pr, checks: 'SUCCESS' }]);
+  await w.capJson`source poll gh-mine`;
+  expect(await merge(w, 41, words)).toContain('已合并');
+});
