@@ -160,6 +160,22 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await merge()).toContain('已合并');
     });
 
+    // Real Claude, 12/28: "its checks have passed, do what else they asked for", two minutes after a "wait".
+    test('is not brought up again when it is green after a "wait"', async () => {
+      const { w, conflicts, solved, pushed, merge } = await ordered();
+      await conflicts();
+      await asQuoll(w, MERGE);
+      await solved();
+      await pushed({ checks: 'PENDING' });
+      await say(w, '先别合');
+      await pushed({ checks: 'SUCCESS' });
+      // Without the "wait" it is told after 15 s of quiet, and it looks every 5 s.
+      await new Promise((r) => setTimeout(r, 25_000));
+      const asked = (await rows(w)).filter((m) => m.body.includes('and the person waits for that'));
+      expect(asked).toEqual([]);
+      expect(await merge()).toContain('they wrote since');
+    });
+
     test('is not covered with other work in it, nor after a "wait"', async () => {
       const { w, head, conflicts, solved, pushed, merge, late, main, seen } = await ordered();
       await conflicts();
