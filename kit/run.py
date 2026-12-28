@@ -20,7 +20,7 @@ def one(job):
         if "md" in c: open(d + "/CLAUDE.md", "w").write(c["md"])
         s = {}
         if "s" in variant: s["language"] = "english"
-        if "n" in variant:
+        if variant != "main" and "n" in variant:
             out = json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": NUDGE}})
             open(d + "/.claude/nudge.json", "w").write(out)
             s["hooks"] = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": f"echo x >> '{d}/.claude/fired'; cat '{d}/.claude/nudge.json'"}]}]}
