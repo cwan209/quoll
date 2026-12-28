@@ -40,6 +40,10 @@ export const FakePrSchema = z.object({
   earlier: z
     .array(z.object({ sha: z.string(), at: z.string(), parents: z.array(z.string()).default([]) }))
     .default([]),
+  /** Its files as they are at a commit, beside the base. */
+  files: z
+    .record(z.string(), z.array(z.object({ filename: z.string(), patch: z.string().optional() })))
+    .default({}),
   /** What merging it made on the base. */
   mergeSha: z.string().nullable().default(null),
   headRef: z.string().default('feature'),

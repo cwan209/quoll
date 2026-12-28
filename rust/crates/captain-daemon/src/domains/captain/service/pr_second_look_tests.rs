@@ -126,7 +126,7 @@ fn older_lines_that_name_an_open_pr_are_shown() {
         title: "Names".into(),
         by: "rosa".into(),
     };
-    let asked = prompt(&[open], &chat(&rows));
+    let asked = prompt(&[open], &chat(&rows), None);
     assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
     assert!(!asked.contains("#7") && !asked.contains("先放着"));
 }
@@ -183,7 +183,7 @@ fn a_click_stands_as_the_whole_question_with_its_answer() {
         title: "Opening\nhours".into(),
         by: "Quoll".into(),
     };
-    let asked = prompt(&[open], &all);
+    let asked = prompt(&[open], &all, None);
     assert!(asked.contains("- acme/site#41 Opening hours (opened by Quoll)"));
     assert!(asked.contains("\nQUOLL: Rosa 同意后合并 #41 吗？\nPERSON: 同意后合并\n"));
     assert!(asked.ends_with("PERSON: Rosa 说好\n  PERSON: 合并 #42\n"));

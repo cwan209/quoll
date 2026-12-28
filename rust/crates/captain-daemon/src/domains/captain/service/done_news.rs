@@ -186,6 +186,7 @@ impl Captain {
             .query(|c| Ok(still_asked(c, task_id)? + &no_answer_yet(c, task_id)?))
             .unwrap_or_default()
             + &self.to_merge(task_id).unwrap_or_default()
+            + &self.was_to_change(task_id).unwrap_or_default()
     }
 
     /// Whether the news that a task is done waits for the checks of its PR.

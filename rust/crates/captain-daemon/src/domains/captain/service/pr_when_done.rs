@@ -54,6 +54,7 @@ impl Standing {
             unsaid: false,
             condition: None,
             wish: None,
+            as_told: None,
         }
     }
 }

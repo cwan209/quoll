@@ -19,6 +19,8 @@ use super::Captain;
 use super::pr_after::{after_checks, as_corrected, waits_for_checks};
 use super::pr_agreed::agreed;
 use super::pr_begun::went_through;
+use super::pr_changed::standing;
+use super::pr_green::since;
 use super::pr_grew::grew;
 use super::pr_mended::{Wish, met, wish};
 use super::pr_solved::says_nothing;
@@ -120,6 +122,8 @@ pub(super) struct Given {
     pub condition: Option<String>,
     /// The change they wanted in it before.
     pub wish: Option<Wish>,
+    /// The PR's newest commit, when it is the change they wanted before the merge and was read as that.
+    pub as_told: Option<String>,
 }
 
 /// `text` with runs of white space as one space: a shell argument loses the line breaks.
@@ -469,10 +473,7 @@ impl Captain {
         }
         let begun = self.pr_orders.lock().await;
         // An order given now goes first: those words are newer.
-        let (mut given, standing) = match self.known_order(p).await {
-            Ok(found) => found,
-            Err(no) => (self.second_look(p, no).await?, None),
-        };
+        let (mut given, standing) = self.any_order(p).await?;
         let own = self.opened(&p.url)?;
         given.unsaid &= own && p.action == Action::Merge;
         let source = given.source.as_str();
@@ -490,7 +491,8 @@ impl Captain {
             let state = seen.state.to_lowercase();
             return Err(conflict(format!("this PR is already {state}")));
         }
-        let wish = given.wish.as_ref().filter(|_| !done);
+        let as_told = given.as_told.as_ref() == Some(&seen.head_ref_oid);
+        let wish = given.wish.as_ref().filter(|_| !done && !as_told);
         met(&self.opts.home, p, &seen, (wish, &self.remarks_shown)).await?;
         if let Some(said) = given.condition.as_ref().filter(|_| !done) {
             // A run of the checks that began since the last look went unseen for minutes, and so did
@@ -515,8 +517,10 @@ impl Captain {
         if let Some(s) = standing.as_ref().filter(|_| seen.base_ref_name != was_on) {
             self.ready_for(s, url, &seen.head_ref_oid).await?;
         }
-        let judged =
-            !done && standing.is_none() && matches!(p.action, Action::Merge | Action::Approve);
+        let judged = !done
+            && !as_told
+            && standing.is_none()
+            && matches!(p.action, Action::Merge | Action::Approve);
         if judged
             && self.grew_since(url, &seen, (&given, own)).await?
             && !self.only_solved(p, &given, &seen).await?
@@ -554,6 +558,26 @@ impl Captain {
         let said = line(p.action, merged, &seen.title, url, text, zh);
         self.say(&run.id, &said)?;
         Ok(json!({ "url": url, "action": action, "said": said, "source": source }))
+    }
+
+    /// The order for `p`, also one that only the small model finds. That one reads as well what was changed
+    /// in the PR since, when they asked for a change after the order.
+    async fn any_order(&self, p: &PrOrder) -> Result<(Given, Option<Standing>), CaptainError> {
+        let no = match self.known_order(p).await {
+            Ok((given, None)) => {
+                let (items, _) = self.store.query(since)?;
+                let later = p.action == Action::Merge
+                    && standing(&items, &p.url).is_some_and(|(at, _)| at >= given.at);
+                if !later {
+                    return Ok((given, None));
+                }
+                let no = "Not done: they wanted a change in it after that.";
+                CaptainError::new(ErrorCode::Forbidden, no).with_hint(card_hint(p))
+            }
+            Ok(found) => return Ok(found),
+            Err(no) => no,
+        };
+        Ok((self.second_look(p, no).await?, None))
     }
 
     /// The order for `p` that the patterns know, or one that was kept.
@@ -736,6 +760,7 @@ impl Captain {
             .map(|a| a.said))
         .or_else(|| card.and_then(waits_for_checks));
         Ok(Given {
+            as_told: None,
             wish,
             source: id,
             at,

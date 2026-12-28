@@ -36,6 +36,7 @@ mod policy;
 mod pr;
 mod pr_after;
 mod pr_agreed;
+mod pr_as_told;
 pub(in crate::domains) mod pr_awaited;
 mod pr_begun;
 pub(in crate::domains) mod pr_changed;
