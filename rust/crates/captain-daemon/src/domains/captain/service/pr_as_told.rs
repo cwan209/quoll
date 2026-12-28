@@ -173,6 +173,12 @@ fn added_to(c: &Core, url: &str, now_ms: i64) -> Result<Option<String>, CaptainE
     Ok(begun.map(|t| t.created_at).filter(|at| recent(at)).min())
 }
 
+/// "#41" or the address of one.
+fn names_a_pr(text: &str) -> bool {
+    let numbered = |t: &str| t.starts_with(|c: char| c.is_ascii_digit());
+    text.split('#').skip(1).any(numbered) || text.split("/pull/").skip(1).any(numbered)
+}
+
 impl Captain {
     /// What Quoll changed in the PR at `url` since the person asked for a change in it, when that is the
     /// last thing that came into it.
@@ -258,12 +264,21 @@ impl Captain {
 
     /// `no`, said to words that no pattern knows as a promise to merge the task's PR. A model reads them
     /// once the change is in, so a card announced now asks what they have said (8 of 9, real Claude, 12/28).
-    pub(super) fn read_later(&self, no: CaptainError, task_id: &str) -> CaptainError {
+    pub(super) fn read_later(&self, no: CaptainError, task_id: &str, words: &str) -> CaptainError {
         let unknown = no.body.message.ends_with(ASKS_THEN);
         if !unknown || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
             return no;
         }
         let open = self.store.query(|c| {
+            // Their own PR is none of the task's before the change is pushed to it: 8 of 8 orders got a
+            // card announced, and 5 were then merged without one (real Claude, 12/28).
+            let task = c.task_get(task_id)?.task.task;
+            if [words, &task.title, &task.brief]
+                .into_iter()
+                .any(names_a_pr)
+            {
+                return Ok(true);
+            }
             let prs = c.artifact_list(&ArtifactListParams {
                 root_id: Some(task_id.to_owned()),
                 kind: Some("pr".into()),
@@ -300,6 +315,15 @@ mod tests {
             filename: name.into(),
             patch: Some(patch.into()),
         }
+    }
+
+    #[test]
+    fn a_pr_is_named_by_number_or_address() {
+        assert!(names_a_pr("Shorten the page (PR: #41)"));
+        assert!(names_a_pr("see https://github.com/acme/app/pull/41"));
+        assert!(!names_a_pr(
+            "# Heading, and the #first part of /pull/requests"
+        ));
     }
 
     #[test]
