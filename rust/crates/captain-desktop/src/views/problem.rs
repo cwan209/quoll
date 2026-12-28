@@ -99,6 +99,14 @@ pub fn known(e: &CaptainError) -> Option<String> {
             if let Some(why) = git_says(m) {
                 return Some(tf!("git 出错：{why}", "git failed: {why}"));
             }
+            // Ends with Chrome's own log, which filled the whole sidebar.
+            if m.starts_with("starting the browser: ") {
+                return Some(own(t!(
+                    "Chrome 没启动起来，再试一次；还不行就看这个任务的 chrome.log（在 Quoll 文件夹的 browser/profiles 里）",
+                    "Chrome did not start; try again, and if it still fails, see this task's chrome.log (under browser/profiles in Quoll's folder)"
+                )));
+            }
+            let m = crate::views::asks::verdict::clip(m, 200).0;
             return Some(tf!(
                 "Quoll 内部出错：{m}",
                 "Quoll hit an internal error: {m}"
