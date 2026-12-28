@@ -36,6 +36,12 @@ static GO_RAN: Pattern = LazyLock::new(|| {
     Regex::new(r"(?m)^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)(?:\s+coverage:.*)?$").ok()
 });
 
+/// Whether `command` is one that runs tests, by the runner it names.
+#[must_use]
+pub fn runs_tests(command: &str) -> bool {
+    crate::claude_code::activity::is_test_command(command)
+}
+
 /// Whether `command`, that ended well and printed `output`, shows by either that no test ran.
 /// Where neither tells, it is taken for a run.
 #[must_use]

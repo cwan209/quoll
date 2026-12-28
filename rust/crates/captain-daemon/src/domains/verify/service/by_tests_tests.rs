@@ -4,7 +4,7 @@ use captain_core::{RunRole, TaskIntent};
 use serde_json::{Value, json};
 
 use super::super::proven::tests::{Seen, seen};
-use super::super::tests::{intent, record, started, task, until};
+use super::super::tests::{config, intent, record, started, task, until};
 use crate::domain::CallOptions;
 use crate::testkit::{Harness, commit_file};
 
@@ -189,6 +189,10 @@ async fn a_subtask_whose_own_subtasks_were_all_cancelled_shows_its_own_tests() {
 /// A main task marked `verify tests`, with `files` committed and its tests seen to pass.
 async fn small_main(files: &[&str]) -> Seen {
     let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
+    main_of(h, files).await
+}
+
+async fn main_of(h: Harness, files: &[&str]) -> Seen {
     let new =
         json!({"title": "s", "brief": "do it", "acceptance": "1. it works", "verify": "tests"});
     let id = h.ok("task.create", new).await["task"]["id"].clone();
@@ -214,4 +218,23 @@ async fn a_small_main_task_marked_for_it_is_done_on_the_tests_it_brought() {
         hands_over(&s, || !started(&s.h).is_empty()).await;
         assert!(!done(&s), "{files:?}");
     }
+}
+
+#[tokio::test]
+async fn a_linter_of_the_persons_is_no_test_of_a_small_main_task() {
+    let files = ["a.py", "tests/test_a.py"];
+    let with = async |command: &str| {
+        let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
+        config(&h, &json!({"verify": {"commands": [command]}}));
+        h
+    };
+    let s = main_of(with("true").await, &files).await;
+    hands_over(&s, || done(&s)).await;
+    let said = "tests passed: `true # test`".to_owned();
+    assert_eq!(verdicts(&s)[0], ("commands".into(), said), "the worker's");
+
+    let s = main_of(with("true").await, &files).await;
+    s.runs("false # test", false, true, |_| ()).await;
+    hands_over(&s, || !started(&s.h).is_empty()).await;
+    assert!(!done(&s));
 }

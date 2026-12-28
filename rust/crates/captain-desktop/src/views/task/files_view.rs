@@ -367,7 +367,10 @@ fn not_drawn() -> Div {
 fn in_captain_home(dir: &std::path::Path) -> bool {
     let home = Env::from_process().captain_home();
     let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
-    real(dir).starts_with(real(&home))
+    // Its worktrees may be linked to a place outside it.
+    [home.join("worktrees"), home]
+        .iter()
+        .any(|d| real(dir).starts_with(real(d)))
 }
 
 impl Render for FilesPanel {

@@ -9,10 +9,12 @@ use captain_core::{Ask, Core, TaskIntent, VerdictResult};
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
-use super::pr::{Given, PrOrder, Seen, conflict, merge, spoken};
+use super::pr::{Given, PrOrder, Seen, conflict, merge, row_of, spoken};
 use super::pr_green::{Green, Kept, said_after, since, unopposed};
 use super::pr_grew::grew;
-use crate::domains::captain::pr_words::{keeps_off, solves_only, speaks_of_conflicts, urls};
+use crate::domains::captain::pr_words::{
+    Action, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
+};
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::sees_only;
@@ -28,6 +30,15 @@ const UNTIL: &str = "The person's words hold until this PR is merged: ask nothin
 /// was checked, with green checks, and with nothing else in it.
 pub(super) fn says_nothing(said: Option<&str>, card: Option<&Ask>) -> bool {
     !said.is_some_and(speaks_of_conflicts) && !card.is_some_and(|a| speaks_of_conflicts(&a.body))
+}
+
+/// Whether something else they wrote asks for a say when the PR at `url` has a conflict.
+fn has_a_say(c: &Core, url: &str) -> Result<bool, CaptainError> {
+    let (items, cards) = since(c)?;
+    let mine = (items.iter().rev())
+        .filter(|m| spoken(m, &items))
+        .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
+    Ok(wants_a_say(mine.map(|m| m.body.as_str()), url))
 }
 
 /// Whether GitHub refused a merge because of a conflict.
@@ -61,6 +72,19 @@ impl Captain {
             self.rt.bus.emit(&PrMoved);
         }
         Err(e.with_hint(if given.unsaid { UNTIL } else { HOLDS }))
+    }
+
+    /// Whether `given` covers the solution of a conflict that nobody spoke of.
+    pub(super) fn still_unsaid(
+        &self,
+        p: &PrOrder,
+        given: &Given,
+        own: bool,
+    ) -> Result<bool, CaptainError> {
+        Ok(given.unsaid
+            && own
+            && p.action == Action::Merge
+            && !self.store.query(|c| has_a_say(c, &p.url))?)
     }
 
     /// Whether all that came into the PR after an order that says nothing about conflicts is their
@@ -103,7 +127,9 @@ impl Captain {
             let Some((kept, words)) = self.merge_green.held_up(url, now) else {
                 continue;
             };
-            if self.store.query(|c| unopposed(c, &kept, url))? {
+            let holds =
+                |c: &Core| Ok(unopposed(c, &kept, url)? && (kept.solves || !has_a_say(c, url)?));
+            if self.store.query(holds)? {
                 let words = words.replace('\'', "'\\''");
                 runs.push(format!("capi captain pr merge {url} --words '{words}'"));
             }
@@ -159,7 +185,7 @@ pub(in crate::domains) fn is_to_be_solved(
         .kept(url, now_ms)
         .filter(|k| k.solves || k.unsaid)
     {
-        Some(kept) => still_ours(c, &kept, url),
+        Some(kept) => Ok((kept.solves || !has_a_say(c, url)?) && still_ours(c, &kept, url)?),
         None => says_to_solve_it(c, url, now_ms),
     }
 }

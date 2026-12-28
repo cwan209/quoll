@@ -48,7 +48,8 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "fdd96fe30dd08f1fd730331b785890253874b76f014c0bb54d1e6c8afa5e5828",
     "0f3aaa2217e56fc2bae385fd5ecde04ee524e782f8c8fa111767fb8bcf958713",
     "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
-    "513ceaa8d6c024201e555cccbb8e2a3662d4f83bca1e07a842f54fe27b44778b",
+    "1c643c8672e4a27d8d0c725c17da8448f9dadc49ebb932ebd5820f9fd4f4b329",
+    "c675fae5927e273174fac21e6485397a9f75f3745e932015a55401377dff0aef",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -193,9 +194,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
-    /// The default before Quoll said what it decides where the person left something open (12/27).
-    fn old_without_decided() -> String {
-        // A promise to merge that no pattern knows, told as a card to come.
+    /// The default that told of a card to come where no pattern knew the promise to merge (12/28).
+    fn old_announcing_a_card() -> String {
         let now = TASK_SIZING_SKILL.replace(
             "then say in one line what\nit tells you to.",
             "then say in one line that a\ncard asks them when it is done.",
@@ -205,7 +205,26 @@ mod tests {
         let now = format!("{}{}", &now[..start], &now[end..]);
         let start = now.find("\"备份那页可以进").unwrap();
         let end = now.find("### A question about a PR").unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
+    /// The default before small unrelated jobs ran side by side, and criteria kept to what the person
+    /// asked for (12/28).
+    fn old_one_task_for_all() -> String {
+        let now = old_announcing_a_card();
+        let start = now.find("### Several small jobs that have").unwrap();
+        let end = now.find("## Model and effort: no more").unwrap();
         let now = format!("{}{}", &now[..start], &now[end..]);
+        let start = now.find("- Criteria ask for no more than").unwrap();
+        let end = now
+            .find("- Acceptance criteria describe the result")
+            .unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
+    /// The default before Quoll said what it decides where the person left something open (12/27).
+    fn old_without_decided() -> String {
+        let now = old_one_task_for_all();
         // "Merge them all" without one that waits is newer still.
         let start = now.find("\"Merge them all\" with one").unwrap();
         let end = now.find("A comment they leave to you to word").unwrap();
@@ -433,10 +452,12 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "9670235c740b7bfa830a41eef8fdfe6da2406f88b12b8b9be70d3dd16a8a1037",
+            "cfe4c9a8791469bb2051806b661ddbd3c497c605b6597c16e9bfb4a2c2183036",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_announcing_a_card(),
+            old_one_task_for_all(),
             old_without_decided(),
             old_without_try_now(),
             old_with_codex_alone(),

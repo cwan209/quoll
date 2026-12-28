@@ -39,7 +39,10 @@ impl Browser {
         }
         if is_agent(call) {
             // The daemon writes the file, so an agent names only places it could write itself.
-            let ok = path.starts_with(&self.opts.worktrees_dir);
+            // `$PWD/…` has the real path of the worktree.
+            let dir = &self.opts.worktrees_dir;
+            let ok = path.starts_with(dir)
+                || dir.canonicalize().is_ok_and(|real| path.starts_with(real));
             if !ok {
                 return Err(err(
                     ErrorCode::Forbidden,
