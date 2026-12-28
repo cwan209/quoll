@@ -340,3 +340,41 @@ fn a_task_whose_plan_was_just_approved_has_not_started() {
     d.runs.insert("r_1".into(), run("worker"));
     says(&d, "t_3", "没人在做", "Not running");
 }
+
+/// Only so many agents work at once: the next task that could start said "Not started" and named no
+/// reason for as long as the others took (exploratory, HS248).
+#[test]
+fn a_task_that_waits_for_a_free_agent_says_so() {
+    let mut d = tree();
+    d.runs.clear();
+    set(&mut d, "t_3", "ready");
+    for n in d.nodes.iter_mut().filter(|n| n.id == "t_3") {
+        (n.leader_run_id, n.current_run_id, n.child_count) = (None, None, 0);
+    }
+    let run = |id: &str, role: &str, state: &str| Run {
+        id: id.into(),
+        task_id: Some("t_9".into()),
+        role: role.into(),
+        state: state.into(),
+        ..Run::default()
+    };
+    d.runs.insert("r_1".into(), run("r_1", "worker", "working"));
+    d.runs.insert("r_2".into(), run("r_2", "worker", "idle"));
+    d.runs.insert("r_3".into(), run("r_3", "leader", "working"));
+    // An older daemon does not say how many.
+    says(&d, "t_3", "还没开始", "Not started");
+    d.max_workers = Some(2);
+    says(&d, "t_3", "还没开始", "Not started");
+    d.runs
+        .insert("r_2".into(), run("r_2", "worker", "starting"));
+    says(
+        &d,
+        "t_3",
+        "排队中 · 2 个 agent 都在忙",
+        "Queued · all 2 agents are busy",
+    );
+    assert_eq!(word(&d, get(&d, "t_3"), Status::Todo), "排队中");
+    // One that waits for another task says that instead.
+    set(&mut d, "t_3", "blocked");
+    assert_eq!(queued(&d, get(&d, "t_3")), None);
+}

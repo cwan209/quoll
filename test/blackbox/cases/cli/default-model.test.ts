@@ -12,4 +12,13 @@ describe.skipIf(!realDaemonAvailable())('default model', () => {
     const status = await w.capJson<DaemonStatus>`status`;
     expect(status.defaultModel).toBe('sonnet');
   });
+
+  // 1.96.0: the app says "queued" of a task that waits for one of them.
+  test('status says how many workers may be busy, unless nothing starts by itself', async () => {
+    const env = { CAPTAIN_SCHEDULER: '1', CAPTAIN_MAX_WORKERS: '4' };
+    const w = await world({ env });
+    expect((await w.capJson<DaemonStatus>`status`).maxWorkers).toBe(4);
+    const manual = await world({ env: { ...env, CAPTAIN_SCHEDULER: '0' } });
+    expect((await manual.capJson<DaemonStatus>`status`).maxWorkers).toBeUndefined();
+  });
 });

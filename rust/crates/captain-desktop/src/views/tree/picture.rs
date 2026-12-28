@@ -344,6 +344,12 @@ impl TreeView {
         cx.notify();
     }
 
+    /// All of the tree on screen, however small.
+    fn fit(&mut self, cx: &mut Context<Self>) {
+        self.look(None, cx);
+        self.camera = Camera::whole();
+    }
+
     fn unfold(&mut self, id: &str, cx: &mut Context<Self>) {
         self.opened.extend(chain(&self.data, id));
         self.opened.insert(id.to_owned());

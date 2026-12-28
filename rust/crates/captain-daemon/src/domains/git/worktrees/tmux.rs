@@ -54,13 +54,14 @@ mod tests {
 
     use serde_json::json;
 
-    use super::super::tests::fx;
+    use super::super::tests::fx_at;
     use super::*;
     use crate::testkit::create;
 
     #[tokio::test]
     async fn a_worktree_has_a_tmux_of_its_own_until_it_goes() {
-        let f = fx();
+        // A Mac's own temporary folder is too long for a socket.
+        let f = fx_at(tempfile::tempdir_in("/tmp").unwrap(), &[]);
         let mut places = Vec::new();
         for title in ["a", "b"] {
             let t = create(&f.store, json!({"title": title}));

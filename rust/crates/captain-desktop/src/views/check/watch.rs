@@ -1,5 +1,5 @@
-//! Keeps [`Data::checking`] and [`Data::setting_up`] current: how long each check has run and what it is at, for the line
-//! under the task's title. A check ran 21 minutes and all it said was "Checking" (Luke 12/24).
+//! Keeps [`Data::checking`], [`Data::setting_up`] and [`Data::max_workers`] current: how long each
+//! check has run and what it is at, for the line under the task's title. A check ran 21 minutes and all it said was "Checking" (Luke 12/24).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -31,6 +31,7 @@ const PIECE: u64 = 1024 * 1024;
 struct Setups {
     #[serde(default)]
     setting_up: Vec<Setup>,
+    max_workers: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -135,7 +136,7 @@ impl Watch {
     fn got(&mut self, answers: Vec<(Ask, Reply)>, cx: &mut Context<Self>) {
         let now = now();
         let mut all = HashMap::new();
-        let mut setups = HashMap::new();
+        let mut starts = (HashMap::new(), None);
         for (ask, reply) in answers {
             match ask {
                 Ask::Commands { task } => {
@@ -153,7 +154,7 @@ impl Watch {
                     let at = running.and_then(|c| Some((c.command.clone(), c.began()?)));
                     all.insert(task, check_now(began, at, now));
                 }
-                Ask::SettingUp => setups = setting_up(&reply, now),
+                Ask::SettingUp => starts = setting_up(&reply, now),
                 Ask::Began { run } => {
                     let commands = checks(&reply).unwrap_or_default();
                     if let Some(seen) = self.seen.get_mut(&run) {
@@ -170,7 +171,7 @@ impl Watch {
         self.store.update(cx, |s, cx| {
             all.extend(self.verifiers(s.data(), now));
             s.set_checking(all, cx);
-            s.set_setting_up(setups, cx);
+            s.set_setting_up(starts.0, starts.1, cx);
         });
     }
 
@@ -204,12 +205,16 @@ fn may_be_set_up(d: &Data, n: &Node) -> bool {
     waits && n.archived_at.is_none() && !d.run_of(n).is_some_and(live)
 }
 
-/// By task. A daemon older than 1.95.0 says nothing about it.
-fn setting_up(reply: &Reply, now: i64) -> HashMap<String, CheckNow> {
-    let Ok(Setups { setting_up }) = reply.clone().and_then(|v| {
+/// By task, and how many workers may be busy at once. A daemon older than 1.96.0 does not say.
+fn setting_up(reply: &Reply, now: i64) -> (HashMap<String, CheckNow>, Option<usize>) {
+    let Ok(Setups {
+        setting_up,
+        max_workers,
+    }) = reply.clone().and_then(|v| {
         serde_json::from_value(v).map_err(|e| CaptainError::new(ErrorCode::Internal, e.to_string()))
-    }) else {
-        return HashMap::new();
+    })
+    else {
+        return (HashMap::new(), None);
     };
     let one = |s: Setup| {
         let began = unix_seconds(&s.since)?;
@@ -217,7 +222,10 @@ fn setting_up(reply: &Reply, now: i64) -> HashMap<String, CheckNow> {
         let at = Some((s.command, 0));
         Some((s.task_id, CheckNow { minutes, at }))
     };
-    setting_up.into_iter().filter_map(one).collect()
+    (
+        setting_up.into_iter().filter_map(one).collect(),
+        max_workers,
+    )
 }
 
 /// Whether the last check of `n` failed and may have been started again: the daemon tells nobody of
@@ -261,13 +269,15 @@ mod tests {
 
     #[test]
     fn a_worktree_being_set_up_is_told_by_its_task() {
-        let reply = Ok(json!({"phase": "ready", "settingUp": [
+        let reply = Ok(json!({"phase": "ready", "maxWorkers": 5, "settingUp": [
             {"taskId": "t_1", "command": "npm ci", "since": "1970-01-01T00:01:00.000Z"},
         ]}));
-        let now = setting_up(&reply, 200);
+        let (now, max) = setting_up(&reply, 200);
+        assert_eq!(max, Some(5));
         assert_eq!(now["t_1"].minutes, 2);
         assert_eq!(now["t_1"].at, Some(("npm ci".into(), 0)));
-        assert!(setting_up(&Ok(json!({"phase": "ready"})), 200).is_empty());
+        let old = setting_up(&Ok(json!({"phase": "ready"})), 200);
+        assert!(old.0.is_empty() && old.1.is_none());
     }
 
     #[test]

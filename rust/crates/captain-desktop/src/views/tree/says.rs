@@ -4,7 +4,7 @@
 
 use crate::store::model::{Data, Node};
 use crate::views::sidebar::rollup::Rollup;
-use crate::views::standing::standing;
+use crate::views::standing::{queued, standing, word};
 use crate::views::status::Status;
 use crate::{t, tf};
 
@@ -21,6 +21,8 @@ pub fn says(
     let inside = match status {
         Status::NeedsYou if Status::of(d, n) != status => asking(d, n),
         Status::Running => at_work(d, under, rollup),
+        // A card has no room for how many are busy.
+        Status::Todo => queued(d, n).map(|_| word(d, n, status).to_owned()),
         _ => None,
     };
     inside.or_else(|| standing(d, n, status, rollup.doing(n, status), None))

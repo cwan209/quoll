@@ -7,6 +7,7 @@ use captain_core::RunRole;
 use captain_protocol::{Api, CaptainError, ErrorCode, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 
+use super::scheduler::SchedulerConfig;
 use crate::clock::parse_duration;
 use crate::domain::{Call, Domain, Registry};
 use crate::domains::tasks::role_models::chosen;
@@ -55,6 +56,9 @@ pub struct Status {
     /// 1.28.0: the model of a run whose task and request name none, so a client can show what a
     /// node without a model will run with (desktop plan tree, 12/20).
     pub default_model: String,
+    /// 1.96.0: how many workers may be busy at once; none when nothing starts by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_workers: Option<usize>,
     /// 1.95.0: the tasks whose worktree is being set up; no agent of theirs runs yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub setting_up: Vec<Setup>,
@@ -129,6 +133,7 @@ impl Domain for System {
 
 #[must_use]
 pub fn status(rt: &Runtime) -> Status {
+    let scheduler = SchedulerConfig::from(&rt.config);
     Status {
         protocol: PROTOCOL_VERSION,
         build_hash: rt.config.build_hash.clone(),
@@ -140,6 +145,7 @@ pub fn status(rt: &Runtime) -> Status {
         // What a task without a model of its own runs on: the person may have chosen it.
         default_model: chosen(&rt.config, rt.programs.last(), RunRole::Worker)
             .unwrap_or_else(|| rt.config.default_model.clone()),
+        max_workers: scheduler.enabled.then_some(scheduler.max_workers),
         setting_up: rt.setting_up.all(),
     }
 }
