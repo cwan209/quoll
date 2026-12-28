@@ -70,16 +70,19 @@ mod paint {
         pub fn hsla(self, cx: &App) -> Hsla {
             let t = cx.theme();
             match self {
-                Self::Failed => t.danger,
-                // The theme's amber is too pale to read on white.
+                // The theme's own red, amber, green, light blue and grey are too pale to read on
+                // white or on the sidebar (`tests/contrast_ui.rs`).
+                Self::Failed if t.is_dark() => t.danger,
+                Self::Failed => rgb(0x00b9_1c1c).into(),
                 Self::Waiting if t.is_dark() => rgb(0x00ec_b04a).into(),
-                Self::Waiting => rgb(0x0096_5a00).into(),
-                Self::Success => t.success,
-                // The prototype's own: the theme's light blue is too pale to read on white.
+                Self::Waiting => rgb(0x008f_5600).into(),
+                Self::Success if t.is_dark() => t.success,
+                Self::Success => rgb(0x0010_6e36).into(),
                 Self::Running if t.is_dark() => rgb(0x007c_c7ee).into(),
                 Self::Running => rgb(0x000a_6a99).into(),
                 Self::Text => t.foreground,
-                Self::Muted => t.muted_foreground,
+                Self::Muted if t.is_dark() => t.muted_foreground,
+                Self::Muted => rgb(0x005e_5e5e).into(),
                 Self::Border => t.border,
                 Self::Background => t.background,
                 Self::Surface => t.secondary,
@@ -87,7 +90,8 @@ mod paint {
                 Self::Focus => t.ring,
                 Self::DiffAdd => t.success.opacity(0.18),
                 Self::DiffDelete => t.danger.opacity(0.18),
-                Self::Caution => t.warning,
+                Self::Caution if t.is_dark() => t.warning,
+                Self::Caution => rgb(0x0076_5c00).into(),
                 Self::Series(n) => match n % 6 {
                     0 => t.blue,
                     1 => t.cyan,
@@ -102,7 +106,7 @@ mod paint {
                     (2, true) => 0x00f2_91cf,
                     (_, true) => 0x00d8_b08c,
                     (0, false) => 0x006a_45dc,
-                    (1, false) => 0x000a_756b,
+                    (1, false) => 0x0009_7067,
                     (2, false) => 0x00ab_2b7a,
                     (_, false) => 0x007d_4e1e,
                 })
