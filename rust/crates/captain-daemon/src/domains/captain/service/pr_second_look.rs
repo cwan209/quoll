@@ -267,7 +267,12 @@ fn stands<'a>(
         .find(|i| wait(&chat[*i]) && (*i >= recent || names(&chat[*i].text, url, known)));
     let came = set.and_then(|w| Some(quoted(chat.get(w + 1..)?, &v.came)?.1));
     let over = set.is_none() || came.is_some();
-    let in_wait = set.is_some_and(|w| names(&chat[w].text, url, known));
+    // So is one that they held up by its number, once that hold has ended: "#50 先别动，Petra 还没看".
+    let held = (0..at).any(|i| {
+        let t = &chat[i].text;
+        chat[i].source.is_some() && holds_by_name(t, url, known) && names(t, url, known) && ended(i)
+    });
+    let in_wait = held || set.is_some_and(|w| names(&chat[w].text, url, known));
     let now = |l: &Line| l.source.is_some() && bare(&l.text).contains(&bare(words));
     let older = chat.iter().rposition(now).is_some_and(|n| at < n);
     let enough = in_wait

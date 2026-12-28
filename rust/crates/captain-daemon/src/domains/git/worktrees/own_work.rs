@@ -20,7 +20,30 @@ pub struct OwnWork {
     pub landed: Vec<(String, String)>,
 }
 
+/// Read as they are, by a person and by a check.
+const TEXTS: [&str; 5] = ["md", "markdown", "txt", "rst", "adoc"];
+
 impl Worktrees {
+    /// What `dir` changed since `base`, when nothing but text files did.
+    pub async fn only_texts(&self, dir: &Path, base: &str) -> Vec<String> {
+        let changed = self.raw(dir, &["diff", "--name-only", "-z", base]).await;
+        let new = ["ls-files", "-z", "--others", "--exclude-standard"];
+        let new = self.raw(dir, &new).await;
+        if changed.code != 0 || new.code != 0 {
+            return Vec::new();
+        }
+        let files = changed.stdout.split('\0').chain(new.stdout.split('\0'));
+        let files: Vec<String> = (files.filter(|f| !f.is_empty() && !super::is_build_junk(f)))
+            .map(str::to_owned)
+            .collect();
+        let is_text = |f: &String| f.rsplit_once('.').is_some_and(|(_, e)| TEXTS.contains(&e));
+        if files.iter().all(is_text) {
+            files
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The ref a task's branch is compared with: its parent's branch, else the default branch.
     pub async fn compared_with(&self, repo: &Path, task_id: &str) -> Result<String, CaptainError> {
         if let Some(parent) = &self.task(task_id)?.parent_id

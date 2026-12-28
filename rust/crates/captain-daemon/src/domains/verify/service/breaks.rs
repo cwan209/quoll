@@ -19,6 +19,8 @@ pub(super) struct Briefs {
     pub breaks: Option<String>,
     /// Only the repair of these is looked at (mended.rs).
     pub mended: Option<Vec<String>>,
+    /// The work changed nothing but text files.
+    pub texts: bool,
 }
 
 impl From<String> for Briefs {
@@ -27,6 +29,7 @@ impl From<String> for Briefs {
             judge,
             breaks: None,
             mended: None,
+            texts: false,
         }
     }
 }
@@ -47,6 +50,7 @@ impl Briefs {
             judge: f(&self.judge),
             breaks: self.breaks.as_deref().map(f),
             mended: self.mended,
+            texts: self.texts,
         }
     }
 }

@@ -73,7 +73,7 @@ use crate::domains::asks::Asks;
 use crate::domains::git::Worktrees;
 use crate::domains::git::ship::late::CheckAgain;
 use crate::domains::git::ship::recheck::MergedIn;
-use crate::domains::git::worktrees::{TaskPlace, Undo};
+use crate::domains::git::worktrees::{OwnWork, TaskPlace, Undo};
 use crate::domains::runs::agent_setup::AgentConfig;
 use crate::domains::tasks::input::check_models;
 use crate::domains::tasks::role_models::chosen;
@@ -460,23 +460,15 @@ impl Verify {
             None => None,
         };
         let breaks = self.to_break(task, own.as_ref(), alone, mended.as_ref())?;
+        let commands = (!untouched).then_some(commands.as_slice());
         let brief = self
-            .brief_at(
+            .briefs(
                 task,
-                own.as_ref(),
-                place.path(),
-                (!untouched).then_some(commands.as_slice()),
-                breaks.is_none(),
+                (own.as_ref(), place.path()),
+                commands,
+                (breaks, mended),
             )
             .await?;
-        let brief = Briefs {
-            judge: match &mended {
-                Some(m) => format!("{brief}\n\n{}", m.to_judge()),
-                None => brief,
-            },
-            breaks,
-            mended: mended.map(|m| m.faults),
-        };
         let runs = self
             .start_panel(&task.id, models, brief, Kept::first(since, worded), judge)
             .await?;
@@ -485,6 +477,33 @@ impl Verify {
             verdict: None,
             verifier_run_id: runs.first().cloned(),
             verifier_run_ids: runs,
+        })
+    }
+
+    /// What the verifiers are told of the work `own` in `path`.
+    async fn briefs(
+        &self,
+        task: &Task,
+        (own, path): (Option<&OwnWork>, &str),
+        commands: Option<&[String]>,
+        (breaks, mended): (Option<String>, Option<mended::Mended>),
+    ) -> Result<Briefs, CaptainError> {
+        let only = match own {
+            Some(own) => self.worktrees.only_texts(Path::new(path), &own.base).await,
+            None => Vec::new(),
+        };
+        let mut judge = self
+            .brief_at(task, own, path, commands, breaks.is_none())
+            .await?;
+        judge.push_str(&shown::of_texts(&only, &task.acceptance));
+        if let Some(m) = &mended {
+            judge = format!("{judge}\n\n{}", m.to_judge());
+        }
+        Ok(Briefs {
+            judge,
+            breaks,
+            mended: mended.map(|m| m.faults),
+            texts: !only.is_empty(),
         })
     }
 

@@ -220,6 +220,11 @@ fn a_hold_that_waits_for_somebody_ends_with_their_yes() {
     let yes = "Carla 来过电话，两篇她都挑不出毛病，放它们过吧";
     assert!(ends(&[held, ("p", yes)], "放它们过吧", yes, true));
     assert!(!ends(&[held, ("p", yes)], "放它们过吧", "", true));
+    // Also the person's own PR: the hold names it, though the yes does not.
+    let petra = "Petra 打电话来了，一处都没挑，放它们过吧";
+    let hers = ("p", "#41 先别动，Petra 还没看");
+    assert!(ends(&[hers, ("p", petra)], petra, petra, false));
+    assert!(!ends(&[held, ("p", petra)], petra, petra, false));
     // This one waits for nobody but them.
     let plain = ("p", "#41 先别合");
     assert!(!ends(&[plain, ("p", yes)], "放它们过吧", yes, true));
