@@ -40,6 +40,7 @@ mod not_checked;
 mod off_branch;
 pub(crate) mod one_unseen;
 mod only_merged;
+mod own_server;
 mod panel;
 mod person;
 mod ports;

@@ -46,7 +46,7 @@ impl Verify {
                     jail.env.entry("CI".into()).or_insert_with(|| "1".into());
                 }
                 let before = self.worktrees.left_uncommitted(cwd).await;
-                let results = live.run(cwd, self.timeout, &jail).await;
+                let results = live.run(cwd, self.timeout, &jail, &self.worktrees).await;
                 if let Ok(before) = before {
                     self.worktrees.note_made_by_check(cwd, &before).await;
                 }

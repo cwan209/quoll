@@ -15,12 +15,12 @@ const LARGEST: u64 = 256 * 1024;
 
 /// A program that waits for connections.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Server {
+pub(super) struct Server {
     pid: u32,
     program: String,
-    port: u16,
+    pub(super) port: u16,
     /// Where it works; empty when that cannot be read.
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 /// The output says that a port was not free.
@@ -49,7 +49,7 @@ fn processes(listed: &str) -> impl Iterator<Item = (u32, Vec<(char, &str)>)> {
 }
 
 /// Of this user's programs. None where there is no `lsof`.
-async fn servers() -> Vec<Server> {
+pub(super) async fn servers() -> Vec<Server> {
     let listed = lsof(&["-iTCP", "-sTCP:LISTEN", "-Fpcn"]).await;
     let mut found = Vec::new();
     for (pid, fields) in processes(&listed) {
@@ -81,7 +81,7 @@ async fn servers() -> Vec<Server> {
     found
 }
 
-fn works_in(s: &Server, dir: &Path) -> bool {
+pub(super) fn works_in(s: &Server, dir: &Path) -> bool {
     let real = dir.canonicalize();
     s.dir.starts_with(dir) || real.is_ok_and(|r| s.dir.starts_with(r))
 }
