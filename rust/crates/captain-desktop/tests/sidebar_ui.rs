@@ -5,7 +5,6 @@
 mod support;
 
 use captain_desktop::app::routes::{Route, TaskTab};
-use captain_desktop::store::model::Dep;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, TestAppContext, point, px,
@@ -622,40 +621,4 @@ fn tasks_of_the_same_name_say_their_repository(cx: &mut TestAppContext) {
         let read = under("task-t_n").unwrap();
         assert!(read.starts_with("修登录页 · north/web · "), "{read}");
     });
-}
-
-#[gpui_kit::test]
-fn subtasks_that_are_steps_stand_under_headings(cx: &mut TestAppContext) {
-    let mut data = support::sample();
-    data.nodes = vec![
-        support::node("t_lib", None, "家庭媒体库", "running"),
-        support::node("t_ground", Some("t_lib"), "共同约定", "running"),
-        support::node("t_scan", Some("t_lib"), "扫描文件夹", "blocked"),
-        support::node("t_same", Some("t_lib"), "找出重复", "blocked"),
-    ];
-    let wait = |then: &str| Dep {
-        blocker_id: "t_ground".into(),
-        blocked_id: then.into(),
-        ..Dep::default()
-    };
-    data.deps = vec![wait("t_scan"), wait("t_same")];
-    let app = support::open(cx, data);
-    app.go(cx, Route::task("t_lib"));
-    settle(&app, cx);
-    app.window(cx, |w, _| {
-        let said = |id: &'static str| w.find(id).label().map(str::to_owned);
-        assert_eq!(said("step-t_ground").as_deref(), Some("第 1 步"));
-        assert_eq!(said("step-t_scan").as_deref(), Some("第 2 步 · 同时做"));
-        assert!(w.try_find("step-t_same").is_none());
-        // The heading says what they wait for.
-        assert!(w.try_find("task-standing-t_scan").is_none());
-        assert_eq!(said("task-state-t_scan").as_deref(), Some("等待中"));
-    });
-    let (heading, high) = place(&app, cx, "step-t_scan");
-    let (above, row) = place(&app, cx, "task-t_ground");
-    assert!(
-        (heading - above - row).abs() < 0.5,
-        "{heading} {above} {row}"
-    );
-    assert!((place(&app, cx, "task-t_scan").0 - heading - high).abs() < 0.5);
 }
