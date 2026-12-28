@@ -107,6 +107,29 @@ const VERDICT_BASH: &[&str] = &[
 /// (12/28): no agent may, by process id they all can.
 const BY_NAME: &[&str] = &["Bash(pkill *)", "Bash(killall *)"];
 
+/// Docker is one for the whole machine: who stops or restarts it ends the containers of every other
+/// task and of the person. Three tasks stood waiting for a Docker that had gone, and nothing kept an
+/// agent from having done it (Luke, 12/28). Starting it (`open -a Docker`) harms nobody.
+const STOP_DOCKER: &[&str] = &[
+    "Bash(docker desktop stop*)",
+    "Bash(docker desktop restart*)",
+    "Bash(docker desktop kill*)",
+    "Bash(osascript *ocker*)",
+    "Bash(colima stop*)",
+    "Bash(colima restart*)",
+    "Bash(colima delete*)",
+    "Bash(orb stop*)",
+    "Bash(orb restart*)",
+    "Bash(orbctl stop*)",
+    "Bash(orbctl restart*)",
+    "Bash(rdctl shutdown*)",
+    "Bash(podman machine stop*)",
+    "Bash(podman machine rm*)",
+    "Bash(systemctl stop docker*)",
+    "Bash(systemctl restart docker*)",
+    "Bash(service docker *)",
+];
+
 /// The tools a worker starts with. Claude Code's default set also carries cron, artifacts,
 /// workflows, plugin and connector search and the like: about 27k tokens a session that a worker
 /// never uses (bench 12/21: 41.5k first-turn tokens, 14.7k with only the file tools). Subagents
@@ -157,6 +180,7 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
         RunRole::Leader => {
             let mut deny = owned(DANGEROUS_BASH);
             deny.extend(owned(BY_NAME));
+            deny.extend(owned(STOP_DOCKER));
             deny.extend(git_writes());
             deny.extend(p.deny_rules.take().unwrap_or_default());
             p.allowed_tools = Some(owned(OPEN_BASH_ALLOW));
@@ -171,6 +195,7 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
             allow.extend(p.allow_rules.take().unwrap_or_default());
             let mut deny = owned(DANGEROUS_BASH);
             deny.extend(owned(BY_NAME));
+            deny.extend(owned(STOP_DOCKER));
             deny.extend(owned(STAY_ON_TASK_BRANCH));
             deny.extend(p.deny_rules.take().unwrap_or_default());
             if role == RunRole::Worker && p.allowed_tools.is_none() {
@@ -392,11 +417,11 @@ mod tests {
     }
 
     #[test]
-    fn no_agent_ends_processes_by_their_name() {
+    fn no_agent_ends_processes_by_their_name_or_docker() {
         for role in [RunRole::Leader, RunRole::Worker, RunRole::Verifier] {
             let deny = with_role_rules(role, None).deny_rules.unwrap_or_default();
             assert!(
-                BY_NAME.iter().all(|t| deny.iter().any(|d| d == t)),
+                (BY_NAME.iter().chain(STOP_DOCKER)).all(|t| deny.iter().any(|d| d == t)),
                 "{role:?}"
             );
         }
@@ -466,6 +491,7 @@ mod tests {
         let mut want = owned(LANDING_BASH);
         want.extend(owned(STAY_ON_TASK_BRANCH));
         want.extend(owned(BY_NAME));
+        want.extend(owned(STOP_DOCKER));
         want.push("Bash(mine *)".into());
         let (mut got, mut want) = (p.deny_rules.unwrap_or_default(), want);
         got.sort();
