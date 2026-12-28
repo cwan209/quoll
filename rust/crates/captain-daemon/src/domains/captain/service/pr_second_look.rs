@@ -301,12 +301,21 @@ fn stands<'a>(
     (!since && !before && over && enough).then_some((line, when))
 }
 
+/// Words that begin a sentence with a capital and are nobody's name: "Please don't merge #41 yet" was over
+/// with "Please ship the rest" (exploratory TQ155, 12/28).
+const NOBODY: [&str; 36] = [
+    "please", "don", "the", "that", "this", "these", "those", "they", "them", "let", "not", "hold",
+    "merge", "wait", "yes", "but", "and", "all", "its", "just", "also", "now", "then", "leave",
+    "keep", "can", "you", "when", "once", "until", "after", "for", "okay", "pull", "quoll", "ship",
+];
+
 /// Whether a name stands in both, in Latin letters: "Carla 还没看" and "Carla 来过电话".
 fn is_of_the_same(hold: &str, came: &str) -> bool {
     let names = |t: &str| -> BTreeSet<String> {
         let words = t.split(|c: char| !c.is_ascii_alphabetic());
         let begins = |w: &&str| w.len() > 2 && w.starts_with(|c: char| c.is_ascii_uppercase());
-        words.filter(begins).map(str::to_owned).collect()
+        let named = |w: &&str| !NOBODY.contains(&w.to_ascii_lowercase().as_str());
+        (words.filter(begins).filter(named).map(str::to_owned)).collect()
     };
     !names(hold).is_disjoint(&names(came))
 }

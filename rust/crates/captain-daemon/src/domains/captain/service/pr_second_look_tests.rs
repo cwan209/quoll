@@ -225,6 +225,9 @@ fn a_hold_that_waits_for_somebody_ends_with_their_yes() {
     let hers = ("p", "#41 先别动，Petra 还没看");
     assert!(ends(&[hers, ("p", petra)], petra, petra, false));
     assert!(!ends(&[held, ("p", petra)], petra, petra, false));
+    let please = ("p", "Please don't merge #41 yet");
+    let rest = "Please ship the rest";
+    assert!(!ends(&[please, ("p", rest)], rest, rest, true));
     // This one waits for nobody but them.
     let plain = ("p", "#41 先别合");
     assert!(!ends(&[plain, ("p", yes)], "放它们过吧", yes, true));

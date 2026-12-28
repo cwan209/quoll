@@ -162,16 +162,17 @@ async fn a_page_passes_once_the_check_used_it() {
 #[tokio::test]
 async fn a_page_that_is_a_text_file_needs_no_browser() {
     let h = Harness::new(true).await;
-    for (acceptance, needs) in [
-        ("1. 页面写明停车一小时四元", false),
-        ("1. 网站首页写明停车一小时四元", true),
+    for (file, acceptance, needs) in [
+        ("parking.md", "1. 页面写明停车一小时四元", false),
+        ("parking.md", "1. 网站首页写明停车一小时四元", true),
+        ("requirements.txt", "1. 页面照常打开", true),
     ] {
         let new = json!({"title": "Parking", "brief": "b", "phase": "approved",
             "acceptance": acceptance});
         let id = h.ok("task.create", new).await["task"]["id"].clone();
         let id = id.as_str().unwrap().to_owned();
         let tree = h.domains.worktrees.ensure(&id).await.unwrap();
-        std::fs::write(std::path::Path::new(&tree.path).join("parking.md"), "4\n").unwrap();
+        std::fs::write(std::path::Path::new(&tree.path).join(file), "4\n").unwrap();
         let out = h.ok("task.verify", json!({"id": id})).await;
         let run = out["verifierRunId"].as_str().unwrap().to_owned();
         let p = verdict("pass", "all 1 criteria hold");
