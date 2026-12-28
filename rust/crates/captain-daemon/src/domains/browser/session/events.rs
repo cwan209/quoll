@@ -227,9 +227,10 @@ impl Session {
         tokio::spawn(async move {
             let cdp = &me.cdp;
             let s = Some(session.as_str());
+            // A page's own worker knows no `Fetch`: Chrome pauses its requests at the page.
             if matches!(
                 kind.as_str(),
-                "page" | "iframe" | "worker" | "shared_worker" | "service_worker"
+                "page" | "iframe" | "shared_worker" | "service_worker"
             ) && let Err(e) = cdp
                 .call(
                     "Fetch.enable",
