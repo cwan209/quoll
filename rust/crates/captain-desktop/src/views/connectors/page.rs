@@ -173,7 +173,11 @@ impl Page {
                 self.notice = Some((said, false));
                 Call::new("connector.login", json!({"name": name}))
             }
-            Act::Complete(url) => Call::new("connector.complete", json!({"url": url.trim()})),
+            Act::Complete(url) => {
+                // The other side is asked for the access, seconds on a slow connection.
+                self.notice = Some((t!("正在连接…", "Connecting…").to_owned(), false));
+                Call::new("connector.complete", json!({"url": url.trim()}))
+            }
             Act::SetTools(name, text) => Call::new(
                 "connector.set",
                 json!({"name": name, "autoApprove": tool_list(text)}),
