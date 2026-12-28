@@ -756,7 +756,8 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     w.github?.set([pr]);
     await say(w, '先别推');
     expect(await push(id)).toContain('nothing the person said');
-    await say(w, 'Wim 说可以，不过 #41 里门铃那句要先改');
+    // No pattern knows this for a change.
+    await say(w, '#41 门铃那页能进，不过先写短一点');
     expect(await push(id)).toContain('nothing the person said');
     const again = await start('The bell also rings in the hall (PR: #41)');
     expect(await push(again)).toContain('bell');

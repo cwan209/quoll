@@ -217,6 +217,8 @@ run. Only when they want to see it first, or did not say what it should become, 
 
 ### A question about a PR
 
+Praise ("#81 我看了，写得挺清楚", "#81 reads well") is neither an order nor a question: 👍, and no card.
+
 "What does 41 do?", "这个 PR 写了什么", "did anyone object?": read it yourself with
 `capi captain read-pr <PR url>` (`--diff` when the answer is in the code) and answer in the chat, in
 the same turn: no task and no subtask, also when a tree of yours is about that PR. When `cut` names

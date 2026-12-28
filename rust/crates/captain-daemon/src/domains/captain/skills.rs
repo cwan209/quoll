@@ -48,6 +48,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "fdd96fe30dd08f1fd730331b785890253874b76f014c0bb54d1e6c8afa5e5828",
     "0f3aaa2217e56fc2bae385fd5ecde04ee524e782f8c8fa111767fb8bcf958713",
     "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
+    "513ceaa8d6c024201e555cccbb8e2a3662d4f83bca1e07a842f54fe27b44778b",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -199,6 +200,9 @@ mod tests {
             "then say in one line what\nit tells you to.",
             "then say in one line that a\ncard asks them when it is done.",
         );
+        let start = now.find("Praise (").unwrap();
+        let end = start + now[start..].find("\n\n").unwrap() + 2;
+        let now = format!("{}{}", &now[..start], &now[end..]);
         let start = now.find("\"备份那页可以进").unwrap();
         let end = now.find("### A question about a PR").unwrap();
         let now = format!("{}{}", &now[..start], &now[end..]);
@@ -429,7 +433,7 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "513ceaa8d6c024201e555cccbb8e2a3662d4f83bca1e07a842f54fe27b44778b",
+            "9670235c740b7bfa830a41eef8fdfe6da2406f88b12b8b9be70d3dd16a8a1037",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [

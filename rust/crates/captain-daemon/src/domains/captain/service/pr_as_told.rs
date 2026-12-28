@@ -17,6 +17,7 @@ use super::pr::{Seen, gh, invalid, look, spoken, squeezed};
 use super::pr_changed::standing;
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
+use crate::domains::captain::pr_words::names;
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::went_by_us;
 use crate::domains::sources::pr_checks::{is_over, last_seen};
@@ -181,6 +182,13 @@ impl Captain {
         let now = self.rt.clock.now_ms();
         let named = standing(items, url).map(|(at, _)| at);
         let named = named.filter(|at| now - at <= RECENT_MS);
+        // Into another one than its own Quoll pushes only for a message that names it.
+        let known = [url.to_owned()].into();
+        let first = (items.iter().filter(|m| !own && spoken(m, items)))
+            .filter(|m| names(&m.body, url, &known))
+            .filter_map(|m| ms_from_iso(&m.created_at))
+            .filter(|at| now - at <= RECENT_MS);
+        let named = named.into_iter().chain(first).min();
         let added = self.store.query(|c| added_to(c, url, now))?;
         // Of both the older one: then no change goes unseen.
         let Some(asked) = (named.into_iter())
@@ -215,6 +223,15 @@ impl Captain {
                     continue;
                 }
                 let named = standing(&items, &a.ref_).and_then(|(_, w)| w.into_iter().next());
+                let known = [a.ref_.clone()].into();
+                let named = named.or_else(|| {
+                    let theirs = |m: &&CaptainMessage| {
+                        a.created_by != "system"
+                            && spoken(m, &items)
+                            && names(&m.body, &a.ref_, &known)
+                    };
+                    items.iter().rev().find(theirs).map(|m| m.body.clone())
+                });
                 let words = match (named, added_to(c, &a.ref_, now)?) {
                     (None, Some(at)) => items
                         .iter()
