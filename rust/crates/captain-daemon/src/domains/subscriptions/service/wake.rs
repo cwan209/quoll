@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use captain_adapters::Origin;
+use captain_core::domains::tasks::LogParams;
 use captain_core::{Run, RunListParams, RunRole, RunState, Watch};
 use captain_protocol::CaptainError;
 use serde_json::Value;
@@ -10,6 +11,7 @@ use serde_json::Value;
 use super::unheard::{self, COPY, HANDLING, LEADER_TOO, LEADING};
 use super::{Handling, Observed, Subscriptions, closed, event_ask, todo};
 use crate::domains::git::ship::outgrown::{CONFLICTS, hears_later};
+use crate::domains::tasks::decided::is_paused;
 use crate::run_control::{Resume, StartRunRequest, short_id};
 use crate::runtime::Phase;
 
@@ -73,6 +75,34 @@ impl Subscriptions {
             .runs_of(task_id, false)?
             .into_iter()
             .find(|r| r.role == RunRole::Worker && r.session_ref.is_some()))
+    }
+
+    /// Whether `o` wakes nobody, since the person paused the task: "csv 那个先停停", and 41 s later "CI failed"
+    /// had a worker go on with it (real Claude, 12/28). The task's log keeps it for the day it goes on.
+    pub(super) fn rests(&self, task_id: Option<&str>, o: &Observed) -> Result<bool, CaptainError> {
+        let Some(task_id) = task_id else {
+            return Ok(false);
+        };
+        if settles(o) || !self.is_resting(task_id)? {
+            return Ok(false);
+        }
+        self.kept_for_later(task_id, &[o.line()])?;
+        Ok(true)
+    }
+
+    fn is_resting(&self, task_id: &str) -> Result<bool, CaptainError> {
+        Ok(self.store.query(|c| is_paused(c, task_id))? && self.runs_of(task_id, true)?.is_empty())
+    }
+
+    fn kept_for_later(&self, task_id: &str, lines: &[String]) -> Result<(), CaptainError> {
+        let log = LogParams {
+            id: task_id.to_owned(),
+            kind: "note".into(),
+            text: format!("While the task is paused: {}", lines.join("\n")),
+        };
+        self.store
+            .command_as("system", |c, ctx| c.task_log(ctx, &log))?;
+        Ok(())
     }
 
     pub(super) fn wake_run(&self, sub: &Watch, o: &Observed) -> Result<Vec<String>, CaptainError> {
@@ -284,6 +314,14 @@ impl Subscriptions {
         let lines = self.still_true(task.as_ref(), lines).await;
         if lines.is_empty() {
             return Ok(());
+        }
+        // Paused after the news was on its way.
+        if let Some(id) = &run.task_id
+            && self.is_resting(id)?
+        {
+            self.handling
+                .update(|m| m.retain(|_, h| h.run_id != run.id));
+            return self.kept_for_later(id, &lines);
         }
         let open = task.as_ref().is_some_and(|t| !closed(t));
         let rc = self.rt.run_control();

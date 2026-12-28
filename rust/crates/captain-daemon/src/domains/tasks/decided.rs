@@ -81,6 +81,22 @@ pub(crate) fn last_decision(
     }))
 }
 
+/// Whether the person paused the task or one above it, and it still is.
+pub(crate) fn is_paused(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
+    let mut seen = HashSet::new();
+    let mut at = Some(task_id.to_owned());
+    while let Some(id) = at.filter(|id| seen.insert(id.clone())) {
+        let task = c.task_row(&id)?;
+        if task.intent == TaskIntent::Blocked
+            && last_set(c, &id)?.is_some_and(|e| !closed_pr(&e) && !e.actor.starts_with("run:"))
+        {
+            return Ok(true);
+        }
+        at = task.parent_id;
+    }
+    Ok(false)
+}
+
 /// Whether a run started at `since` was to stop: after that the person paused its task or one above
 /// it or said that one above it is done, or someone cancelled one (`scheduler/finished.rs`). A daemon that died before it stopped the
 /// tree's agents had them all carried on by the next (exploratory C18, 12/23).
@@ -424,6 +440,21 @@ mod tests {
         // The person may.
         new(approved(Some(&root))).await;
         set(&h, &Caller::user(), &root, "done").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_the_persons_pause_counts_as_one_and_holds_below() {
+        let h = Harness::new(true).await;
+        let root = task(&h, "tree", None).await;
+        let kid = task(&h, "part", Some(&root)).await;
+        let paused = |id: &str| h.store.query(|c| super::is_paused(c, id)).unwrap();
+        let w = h.agent(RunRole::Worker, Some(&kid));
+        set(&h, &w, &kid, "blocked").await.unwrap();
+        assert!(!paused(&kid));
+        set(&h, &Caller::user(), &root, "blocked").await.unwrap();
+        assert!(paused(&kid) && paused(&root));
+        set(&h, &Caller::user(), &root, "todo").await.unwrap();
+        assert!(!paused(&kid) && !paused(&root));
     }
 
     #[tokio::test]

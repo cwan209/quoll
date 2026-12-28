@@ -153,6 +153,40 @@ describe.skipIf(!realDaemonAvailable())('PR auto-attach', { timeout: 90_000 }, (
     });
   });
 
+  test('news for a task the person paused wakes nobody', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      env: FAST,
+      agents: { worker: 'opens-pr' },
+    });
+    const gh = w.github;
+    if (gh === null) throw new Error('no fake GitHub');
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const pr = { repo: 'acme/app', number: 9, checks: 'PENDING' };
+    gh.set([pr]);
+    await w.capJson`source poll gh-mine`;
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Other feature'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await until('the PR to attach', async () =>
+      (await notes(w, task.id)).some((t) => t.includes('opened by its agent')),
+    );
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    const { version } = (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+    await w.capJson`task set ${task.id} --intent blocked --expect-version ${version}`;
+    await w.cap`run stop ${run.id} --yes`;
+    await w.capJson`wait --any ${run.id}:exited,killed --timeout 30s`;
+
+    gh.set([{ ...pr, checks: 'FAILURE' }]);
+    await w.capJson`source poll gh-mine`;
+    await until('the news in the log', async () =>
+      (await notes(w, task.id)).some((t) => t.includes('While the task is paused')),
+    );
+    await new Promise((r) => setTimeout(r, 1500));
+    const { items } = await w.capJson<{ items: Run[] }>`run list --task-id ${task.id}`;
+    expect(items).toHaveLength(1);
+    expect(await openAsks(w)).toEqual([]);
+  });
+
   test.for(['CLOSED', 'MERGED'] as const)(
     "somebody else's PR the agent mentions leaves its task alone when it is %s",
     async (state) => {
