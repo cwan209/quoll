@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::Worktrees;
 
-pub const COMPOSE_PROJECT: &str = "COMPOSE_PROJECT_NAME";
+pub(super) const COMPOSE_PROJECT: &str = "COMPOSE_PROJECT_NAME";
 
 const FILES: [&str; 6] = [
     ":(glob)**/compose.yml",

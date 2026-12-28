@@ -1,4 +1,4 @@
-# Commits the name its Docker Compose project would have, and hands the task over.
+# Commits what keeps its Docker Compose project and its Maven repository apart, and hands the task over.
 - sh: |
     J="node $FAKE_AGENT_DIR/jget.ts"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -7,6 +7,7 @@
     done
     export GIT_AUTHOR_NAME=fake GIT_AUTHOR_EMAIL=fake@example.com GIT_COMMITTER_NAME=fake GIT_COMMITTER_EMAIL=fake@example.com
     printenv COMPOSE_PROJECT_NAME > project.txt
+    printenv MAVEN_ARGS > maven.txt
     git add -A
     git commit -q -m "work of $TASK"
     capi task set "$TASK" --intent verify --expect-version "$(capi task get "$TASK" --json | $J data.task.version)" --json

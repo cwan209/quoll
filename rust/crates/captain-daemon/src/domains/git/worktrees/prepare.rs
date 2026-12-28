@@ -21,7 +21,6 @@ use captain_core::domains::tasks::LogParams;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
-use super::compose::COMPOSE_PROJECT;
 use crate::domains::git::land::quoted;
 use crate::domains::proc::{self, Output, Spec};
 
@@ -348,13 +347,13 @@ impl Worktrees {
 
     async fn set_up(&self, path: &Path, command: &str) -> Output {
         let (tell, pid) = tokio::sync::watch::channel(0);
-        let project = self.compose_project(path);
-        let own = project.map(|p| (COMPOSE_PROJECT.to_owned(), p));
+        let mut env = env();
+        env.extend(self.own_places(path, &env).await);
         let run = proc::run(Spec {
             program: "sh",
             args: vec!["-c".into(), format!("exec 2>&1; {command}")],
             cwd: Some(path),
-            env: env().into_iter().chain(own).collect(),
+            env,
             stdin: None,
             timeout: TIMEOUT,
             tail: TAIL,
