@@ -7,6 +7,8 @@ use captain_core::domains::worktrees::MergedParams;
 use captain_core::{TaskIntent, WorktreeRecord};
 use captain_protocol::CaptainError;
 
+use super::both_added::attributes;
+use super::pin::refs;
 use super::{MergeProblem, OnBranch, Worktrees, lock_for};
 use crate::domain::BoxFuture;
 use crate::domains::git::hiccup;
@@ -427,8 +429,7 @@ impl Worktrees {
             format!("Merge {branch}"),
             from.to_owned(),
         ]);
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let r = self.merge_whole(cwd, from, &arg_refs).await?;
+        let r = self.merge_whole(cwd, from, &refs(&args)).await?;
         if r.code == 0 {
             self.keep_aside(task_id, branch, aside)?;
             return Ok(None);
@@ -436,7 +437,7 @@ impl Worktrees {
         let unmerged = self
             .raw(cwd, &["diff", "--name-only", "--diff-filter=U"])
             .await;
-        let conflicts = unmerged
+        let conflicts: Vec<String> = unmerged
             .stdout
             .lines()
             .filter(|l| !l.trim().is_empty())
@@ -452,6 +453,17 @@ impl Worktrees {
         }
         // On a full disk nothing conflicts: a worker sent to resolve it would find nothing to do.
         hiccup::looked(cwd, &r)?;
+        if let Some(both) = self.keeps_both(cwd, "HEAD", from, &conflicts).await {
+            args.splice(0..0, ["-c".to_owned(), attributes(&both)]);
+            let again = self.merge_whole(cwd, from, &refs(&args)).await?;
+            if again.code == 0 {
+                self.keep_aside(task_id, branch, aside)?;
+                return Ok(None);
+            }
+            // The repository's own attributes say otherwise.
+            let undone = self.raw(cwd, &["merge", "--abort"]).await;
+            hiccup::looked(cwd, &undone)?;
+        }
         Ok(Some((
             conflicts,
             format!("{}{}", r.stdout, r.stderr).trim().to_owned(),
