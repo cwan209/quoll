@@ -698,6 +698,7 @@ pub use checked::Since;
 mod cleanup;
 mod closed;
 mod compose;
+mod compose_left;
 mod dead_locks;
 mod direct;
 mod exclude;

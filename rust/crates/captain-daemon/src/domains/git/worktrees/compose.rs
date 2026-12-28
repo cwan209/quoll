@@ -26,11 +26,16 @@ impl Worktrees {
         Some(name.to_string_lossy().to_lowercase())
     }
 
+    pub(super) async fn has_compose(&self, path: &Path) -> bool {
+        let args: Vec<&str> = ["ls-files", "--"].into_iter().chain(FILES).collect();
+        let files = self.g(path, &args).await;
+        files.is_ok_and(|f| !f.trim().is_empty())
+    }
+
     /// What an agent is told about it, where the repository has Compose files.
     pub async fn about_compose(&self, path: &Path) -> Option<String> {
         let project = self.compose_project(path)?;
-        let args: Vec<&str> = ["ls-files", "--"].into_iter().chain(FILES).collect();
-        if self.g(path, &args).await.ok()?.trim().is_empty() {
+        if !self.has_compose(path).await {
             return None;
         }
         Some(format!(
