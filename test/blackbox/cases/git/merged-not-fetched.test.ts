@@ -37,6 +37,9 @@ exit 255
     git(w.repo, 'remote', 'set-url', 'origin', 'git@github.com:acme/app.git');
 
     await w.capJson`source add gh-mine --kind github-pr`;
+    // What the first look finds is no news.
+    gh.set([]);
+    await w.capJson`source poll gh-mine`;
     const make = async (title: string) =>
       (
         await w.capJson<{
