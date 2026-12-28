@@ -206,3 +206,26 @@ async fn work_outside_the_checked_out_folders_is_kept_too() {
     );
     assert!(!p.join("api/b.txt").exists(), "still not checked out");
 }
+
+#[tokio::test]
+async fn an_editor_that_looks_at_the_files_meanwhile_does_not_keep_them_staged() {
+    let f = fx();
+    let (_, w) = task(&f).await;
+    let p = Path::new(&w.path);
+    std::fs::write(p.join("new.txt"), "kept\n").unwrap();
+    sh_git(p, &["add", "new.txt"]);
+    let tree = sh_git(p, &["write-tree"]);
+    let sha = sh_git(p, &["commit-tree", "-p", "HEAD", "-m", "kept", &tree]);
+    sh_git(p, &["reset", "-q", "--hard"]);
+
+    let at = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+    let lock = std::path::PathBuf::from(format!("{}.lock", sh_git(p, &at)));
+    std::fs::write(&lock, "").unwrap();
+    let editor = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        std::fs::remove_file(lock).unwrap();
+    });
+    assert!(f.wt.apply(p, &sha).await.unwrap());
+    editor.await.unwrap();
+    assert_eq!(sh_git(p, &["status", "--porcelain"]), "?? new.txt");
+}

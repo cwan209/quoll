@@ -11,6 +11,7 @@ use captain_core::domains::worktrees::CommitsChangedParams;
 use captain_protocol::CaptainError;
 
 use super::super::cmd::{GitOptions, git_ok};
+use super::super::hiccup::{LOCKED, PAUSES};
 use super::cleanup::refused;
 use super::pin::refs;
 use super::state::is_build_junk;
@@ -339,9 +340,25 @@ impl Worktrees {
         ] {
             let mut all = refs(&raw_bytes);
             all.extend(args);
-            self.g(dir, &all).await?;
+            self.once_free(dir, &all).await?;
         }
         Ok(true)
+    }
+
+    /// The files are there at once, and an editor that sees them asks for their state: `git status`
+    /// takes the index's lock for a moment. Work that was back but still staged then counted as not
+    /// brought back, and went to a branch as well (hourly test run, 12/28).
+    async fn once_free(&self, dir: &Path, args: &[&str]) -> Result<(), CaptainError> {
+        let mut done = self.g(dir, args).await;
+        for pause in PAUSES {
+            let locked = |e: &CaptainError| e.body.message.to_lowercase().contains(LOCKED);
+            if !done.as_ref().is_err_and(locked) {
+                break;
+            }
+            tokio::time::sleep(pause).await;
+            done = self.g(dir, args).await;
+        }
+        done.map(drop)
     }
 
     /// Moves kept work to a branch the person can find, when there is any.
