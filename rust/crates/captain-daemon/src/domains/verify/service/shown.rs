@@ -153,6 +153,26 @@ fn runs(line: &str, wanted: &Wanted) -> bool {
     })
 }
 
+/// Told to a check of work that changed only the text files `files`, when its criteria speak of a page. "页面写明停车费" was about `docs/parking.md`,
+/// which no server shows: five of six such tasks ended on a card (real Claude, 12/28).
+pub(super) fn of_texts(files: &[String], acceptance: &str) -> String {
+    let page = acceptance.contains("页面") || acceptance.to_lowercase().contains("page");
+    if files.is_empty() || !page {
+        return String::new();
+    }
+    let names = files.iter().take(5).map(|f| format!("`{f}`"));
+    let names = names.collect::<Vec<_>>().join(", ");
+    let more = if files.len() > 5 { " and more" } else { "" };
+    format!(
+        "\n\n- This work changed only text files: {names}{more}. A \"page\" (页面) in its criteria is such a file: read the file, and judge the criterion by what it says. That is no `[unchecked]`. Open a browser only for a criterion that names a website or a browser."
+    )
+}
+
+/// `text` where the work changed only text files: "页面" is one of those.
+fn as_texts(text: &str) -> String {
+    text.replace("页面", "文件")
+}
+
 /// Whether the verdict itself says that a page could not be looked at. Its other lines may name the
 /// page all the same ("the news is still on the website", read in the code): each refusal of those
 /// cost another try, until the check ended without a verdict (real Claude, 12/26).
@@ -266,6 +286,10 @@ impl Verify {
         Ok(looks.max().unwrap_or(Looked::Not))
     }
 
+    fn only_texts(&self, task_id: &str) -> bool {
+        matches!(self.lock().in_flight.get(task_id), Some(Flight::Panel(f)) if f.brief.texts)
+    }
+
     /// What was wrong before, where this check looks only at its repair.
     fn only_repair(&self, task_id: &str) -> Option<Vec<String>> {
         match self.lock().in_flight.get(task_id) {
@@ -315,8 +339,11 @@ impl Verify {
             Some(faults) => passed_again(faults, p),
             None => passed(&task.acceptance, p).collect::<Vec<_>>().join("\n"),
         };
+        let texts = self.only_texts(&task.id);
+        let right = if texts { as_texts(&right) } else { right };
+        let on_page = |t: &str| about_a_page(&if texts { as_texts(t) } else { t.to_owned() });
         let named = right.lines().find(|l| about_a_page(l));
-        let page = named.is_some() && !excused || below.iter().any(|t| about_a_page(&t.acceptance));
+        let page = named.is_some() && !excused || below.iter().any(|t| on_page(&t.acceptance));
         let all: Vec<Wanted> = right.lines().flat_map(wanted).collect();
         if run.role != RunRole::Verifier
             || !page && all.is_empty()
