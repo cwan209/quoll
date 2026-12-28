@@ -23,6 +23,7 @@ use crate::server::serve_connection;
 use crate::server::socket::{Acquired, acquire_socket, still_owner};
 use crate::store::Store;
 use crate::web::{WebDeps, listen};
+use crate::worktrees_place;
 use captain_core::OpenOptions;
 
 /// How often the daemon checks that its socket file was not replaced by another daemon.
@@ -318,6 +319,12 @@ pub fn run_foreground(config: DaemonConfig) -> Result<i32, CaptainError> {
         // The socket is ours: say which process serves it, so `capi daemon stop` can stop a
         // daemon that launchd does not manage (one run in the foreground).
         let pid_file = PidFile::write(&rt.config.home);
+        if let Some(user_home) = rt.config.var("HOME").map(std::path::Path::new)
+            && let Err(e) =
+                worktrees_place::settle(&rt.config.home, &rt.config.worktrees_dir, user_home)
+        {
+            tracing::warn!(error = %e, "the worktrees stay in a hidden folder");
+        }
         let (daemon, store) = assemble(&rt)
             // One damaged in part may open and fail only here.
             .map_err(|e| captain_core::damaged(e, &rt.config.db_path, &rt.config.backups_dir))

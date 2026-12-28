@@ -29,6 +29,7 @@ pub mod terminal;
 pub(crate) mod testkit;
 pub mod tokens;
 pub mod web;
+mod worktrees_place;
 
 pub use caller::{Caller, CallerRun};
 pub use config::DaemonConfig;
