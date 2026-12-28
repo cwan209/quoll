@@ -6,9 +6,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::held::LISTED;
 use super::ranges::in_full;
-use super::several::prs_by_number;
-use super::{own_lines, regex, replaced, urls, without};
+use super::several::{found, prs_by_number};
+use super::{BARE, own_lines, regex, replaced, urls, without};
 
 static HOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
@@ -64,6 +65,15 @@ pub fn names(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
     urls(text).contains(url) || prs_by_number(&in_full(&sharp, known)).contains(number)
 }
 
+/// Whether `text` holds up the PR at `url` by its number, also one without a `#`: "41、42 先别合" was
+/// forgotten once "都送走吧" came (exploratory TQ150, 12/28).
+#[must_use]
+pub fn holds_by_name(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let bare = || found(&BARE, &replaced(&LISTED, &own_lines(text), "$1 和 $2")).contains(number);
+    is_plain_hold(text, url) && (names(text, url, known) || bare())
+}
+
 static TWO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
         r"(?i)#?\b(\d{1,7})\s*[号起]{0,2}\s*(?:到|至|[-–—~～]|\b(?:to|through)\b)\s*#?(\d{1,7})\b",
@@ -105,6 +115,25 @@ mod tests {
             "别的都合了吧",
         ] {
             assert!(!is_plain_hold(t, PR), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_hold_may_name_its_prs_without_a_sharp() {
+        let known = BTreeSet::from([PR.to_owned(), PR.replace("41", "42")]);
+        for t in [
+            "41、42 先别合",
+            "41 和 42 先别合",
+            "40, 41 先别合",
+            "先别合 41",
+            "40 到 42 先别合",
+            "don't merge 41 and 42",
+            "#41 先别合",
+        ] {
+            assert!(holds_by_name(t, PR, &known), "{t}");
+        }
+        for t in ["先别合", "43、42 先别合", "#42 先别合", "41、42 合了吧"] {
+            assert!(!holds_by_name(t, PR, &known), "{t}");
         }
     }
 
