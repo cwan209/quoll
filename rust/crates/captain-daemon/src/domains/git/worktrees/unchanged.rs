@@ -51,7 +51,7 @@ fn entries(out: &str) -> Vec<(&str, &str)> {
 
 impl Worktrees {
     /// Those of `modified` in the worktree at `path` that nobody has touched since git did.
-    pub(super) async fn untouched(&self, path: &Path, modified: &[String]) -> HashSet<String> {
+    pub async fn untouched(&self, path: &Path, modified: &[String]) -> HashSet<String> {
         let mut same = HashSet::new();
         if modified.len() > MOST {
             return same;
@@ -95,10 +95,37 @@ mod tests {
         sh_git(p, &["add", "-A"]);
         sh_git(p, &["commit", "-q", "-m", "filtered"]);
         assert_eq!(f.wt.dirty_files(p).await.unwrap(), Vec::<String>::new());
+        assert_eq!(f.wt.state(p).await.unwrap().lines().count(), 1);
+        assert!(f.wt.files_now(p).await.unwrap().clean);
 
         std::fs::write(p.join("b c.up"), "other\n").unwrap();
         assert_eq!(f.wt.dirty_files(p).await.unwrap(), ["b c.up"]);
+        assert_eq!(f.wt.state(p).await.unwrap().lines().count(), 2);
+        assert!(!f.wt.files_now(p).await.unwrap().clean);
         std::fs::remove_file(p.join("a.up")).unwrap();
         assert_eq!(f.wt.dirty_files(p).await.unwrap(), ["a.up", "b c.up"]);
+    }
+
+    /// Of the same size too, so that only the time could tell.
+    #[tokio::test]
+    async fn an_edit_in_the_second_of_a_commit_is_kept() {
+        let f = fx();
+        let t = create(&f.store, json!({"title": "t"}));
+        let w = f.wt.ensure(&t.id).await.unwrap();
+        let p = Path::new(&w.path);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        // A file's time can be some ms behind the clock.
+        let left = 1_050 - u64::from(now.subsec_millis());
+        tokio::time::sleep(std::time::Duration::from_millis(left)).await;
+        std::fs::write(p.join("n.txt"), "1\n").unwrap();
+        sh_git(p, &["add", "-A"]);
+        sh_git(p, &["commit", "-q", "-m", "one"]);
+        std::fs::write(p.join("n.txt"), "2\n").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+        let kept = f.wt.files_now(p).await.unwrap();
+        assert!(!kept.clean);
+        assert_eq!(sh_git(p, &["show", &format!("{}:n.txt", kept.id)]), "2");
     }
 }

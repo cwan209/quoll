@@ -270,7 +270,12 @@ impl Code {
         };
         let (names, nums) = tokio::join!(run("--name-status"), run("--numstat"));
         let stats = parse_numstat(&nums?);
-        Ok(parse_name_status(&names?)
+        let mut listed = parse_name_status(&names?);
+        if !safe.is_empty() {
+            let only_look = self.only_look_changed(cwd, range, &listed).await?;
+            listed.retain(|(path, ..)| !only_look.contains(path));
+        }
+        Ok(listed
             .into_iter()
             .map(|(path, old_path, status)| {
                 let n = stats.get(&path);
