@@ -76,7 +76,7 @@ impl SchedulerConfig {
     pub fn from(cfg: &crate::config::DaemonConfig) -> Self {
         let test = cfg.test;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let max_workers = cfg.seconds("CAPTAIN_MAX_WORKERS", 3.0).max(1.0) as usize;
+        let max_workers = cfg.seconds("CAPTAIN_MAX_WORKERS", 5.0).max(1.0) as usize;
         let settle_ms = cfg.seconds(
             "CAPTAIN_SCHEDULER_SETTLE_MS",
             if test { 300.0 } else { 3000.0 },

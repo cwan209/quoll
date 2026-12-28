@@ -25,7 +25,7 @@ const IN_A_ROW: usize = 4;
 const ALONE: usize = 3;
 
 /// Workers at once, as the guide says too.
-const AT_ONCE: i64 = 3;
+const AT_ONCE: i64 = 5;
 
 /// The live drafts right under each task of the plan that has any, with that task.
 type Rows<'a> = Vec<(&'a TaskNode, Vec<&'a TaskNode>)>;
@@ -355,8 +355,8 @@ mod tests {
         set_intent(&store, &twin.id, TaskIntent::Cancelled);
         assert_eq!(said().len(), 1);
 
-        // So much beside it that three workers are busy to the end: the row decides nothing.
-        for i in 0..6 {
+        // So much beside it that the workers are busy to the end: the row decides nothing.
+        for i in 0..14 {
             sub(&format!("other {i}"), "M");
         }
         assert!(said().is_empty());
