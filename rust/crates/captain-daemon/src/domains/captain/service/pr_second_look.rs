@@ -23,7 +23,8 @@ use super::pr_solved::says_nothing;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, is_named, is_plain_hold, names, promises_to_solve, says_to_solve, sets_a_wait, urls,
+    Action, holds_by_name, is_named, is_plain_hold, names, promises_to_solve, says_to_solve,
+    sets_a_wait, urls,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -234,7 +235,7 @@ fn stands<'a>(
     let before = !named
         && chat[..at]
             .iter()
-            .any(|l| mine(&l) && names(&l.text, url, known));
+            .any(|l| l.source.is_some() && holds_by_name(&l.text, url, known));
     // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
     let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
     // One of long ago that names no PR was about another.

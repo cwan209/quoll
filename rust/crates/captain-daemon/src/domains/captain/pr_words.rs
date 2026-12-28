@@ -28,7 +28,7 @@ use both::only_about;
 pub use both::{agrees_in_chat, is_aside, offers};
 pub use corrected::{corrected, is_same_too};
 pub use only_others::undoes;
-pub use plain_hold::{is_plain_hold, names};
+pub use plain_hold::{holds_by_name, is_plain_hold, names};
 use ranges::{TWO_OR_MORE, in_full};
 use said_yes::{their_yes, waited_for};
 use several::prs_by_number;
@@ -37,7 +37,7 @@ pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
 pub use solve::{
     keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
-    speaks_of_conflicts,
+    speaks_of_conflicts, wants_a_say,
 };
 pub use theirs::NOT_YOURS;
 use these::{asks_for_these, without_their_yes};

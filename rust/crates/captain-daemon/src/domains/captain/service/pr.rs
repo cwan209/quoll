@@ -480,7 +480,7 @@ impl Captain {
         // An order given now goes first: those words are newer.
         let (mut given, standing) = self.any_order(p).await?;
         let own = self.opened(&p.url)?;
-        given.unsaid &= own && p.action == Action::Merge;
+        given.unsaid = self.still_unsaid(p, &given, own)?;
         let source = given.source.as_str();
         let seen = look(&p.url).await?;
         let (action, url) = (p.action.name(), p.url.as_str());

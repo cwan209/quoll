@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use captain_adapters::no_tests::ran_no_tests;
+use captain_adapters::no_tests::{ran_no_tests, runs_tests};
 use captain_core::domains::verdicts::RecordVerdictParams;
 use captain_core::{Task, TaskIntent, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
@@ -137,7 +137,10 @@ impl Verify {
         if self.worktrees.same_as(dir, &own.base).await {
             return Ok(None);
         }
-        if !work.commands.is_empty() {
+        // Nobody looks at a main task again: a linter that passed is no test of it (exploratory
+        // TQ152, 12/28).
+        let tested = task.parent_id.is_some() || work.commands.iter().any(|c| runs_tests(c));
+        if !work.commands.is_empty() && tested {
             return Ok(Some(Proof::OwnCommands));
         }
         let seen = self.proven.on(dir).await;
