@@ -7,7 +7,7 @@ use std::path::Path;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
-use super::remote::gh_name;
+use super::remote::real_name;
 
 /// A file of this many bytes is accepted, one more is not.
 const LIMIT: u64 = 100 * 1024 * 1024;
@@ -29,8 +29,11 @@ impl Worktrees {
     }
 
     pub(super) async fn is_at_github(&self, repo: &Path) -> bool {
-        let url = self.push_url(repo).await;
-        url.and_then(|u| gh_name(&u))
+        let Some(url) = self.push_url(repo).await else {
+            return false;
+        };
+        real_name(&url)
+            .await
             .is_some_and(|n| n.to_lowercase().starts_with("github.com/"))
     }
 

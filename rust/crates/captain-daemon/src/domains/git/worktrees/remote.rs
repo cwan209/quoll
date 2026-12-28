@@ -3,15 +3,18 @@
 //! default branch where the person expected a PR (exploratory MR43, 12/23).
 
 use std::path::Path;
+use std::time::Duration;
 
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Worktrees;
 use super::restack::BY_PUSH;
 use crate::domains::git::cmd::{GitOptions, git};
-use crate::domains::proc::Output;
+use crate::domains::proc::{self, Output, Spec};
 
 const ORIGIN: &str = "origin";
+const GITHUB: &str = "github.com";
+const SSH_ANSWERS: Duration = Duration::from_secs(5);
 
 /// What a push says when another one changed the branch while it ran.
 const AT_ONCE: [&str; 2] = ["cannot lock ref", "reference already exists"];
@@ -157,7 +160,7 @@ impl Worktrees {
         if name == ORIGIN {
             return None;
         }
-        gh_name(&self.url_of(repo, &name).await)
+        real_name(&self.url_of(repo, &name).await).await
     }
 
     /// Where Captain pushes to; `None` without a remote.
@@ -174,8 +177,41 @@ impl Worktrees {
     }
 }
 
+/// [`gh_name`] with the host that ssh really goes to: with two accounts, `~/.ssh/config` has a host
+/// `github-work` of the person's own making. `gh` knows no such host, and what holds for GitHub did
+/// not count there (12/28).
+pub(super) async fn real_name(url: &str) -> Option<String> {
+    let name = gh_name(url)?;
+    let (host, path) = name.split_once('/')?;
+    let by_ssh = url.starts_with("ssh://") || !url.contains("://");
+    if !by_ssh || host.eq_ignore_ascii_case(GITHUB) || host.starts_with('-') {
+        return Some(name);
+    }
+    // Reads the settings only, and connects to nothing.
+    let asked = proc::run(Spec {
+        program: "ssh",
+        args: vec!["-G".into(), host.into()],
+        env: proc::host_env(),
+        timeout: SSH_ANSWERS,
+        ..Spec::default()
+    });
+    let real = hostname(&asked.await.stdout).unwrap_or_else(|| host.to_owned());
+    Some(format!("{real}/{path}"))
+}
+
+/// From what `ssh -G` prints. GitHub answers ssh on port 443 under another name.
+fn hostname(settings: &str) -> Option<String> {
+    let host = settings
+        .lines()
+        .find_map(|l| l.strip_prefix("hostname "))?
+        .trim()
+        .to_ascii_lowercase();
+    let github = host == GITHUB || host == "ssh.github.com";
+    Some(if github { GITHUB.to_owned() } else { host })
+}
+
 /// `[host/]owner/name` of a remote's address.
-pub(super) fn gh_name(url: &str) -> Option<String> {
+fn gh_name(url: &str) -> Option<String> {
     let at = match url.split_once("://") {
         Some((_, rest)) => rest.to_owned(),
         // `git@github.com:owner/name.git`
@@ -246,5 +282,14 @@ mod tests {
             );
         }
         assert_eq!(gh_name("/srv/git/app.git"), None);
+    }
+
+    #[test]
+    fn a_host_of_the_persons_own_making_is_the_one_behind_it() {
+        let real = |name: &str| hostname(&format!("user git\nhostname {name}\nport 22\n"));
+        assert_eq!(real("github.com").as_deref(), Some("github.com"));
+        assert_eq!(real("ssh.github.com").as_deref(), Some("github.com"));
+        assert_eq!(real("Git.Example.com").as_deref(), Some("git.example.com"));
+        assert_eq!(hostname(""), None);
     }
 }

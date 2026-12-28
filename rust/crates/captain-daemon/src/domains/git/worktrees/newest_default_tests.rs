@@ -234,3 +234,24 @@ async fn a_push_that_meets_another_one_is_sent_again() {
     assert_eq!(pushed.code, 0, "{}", pushed.stderr);
     assert!(h.dir.path().join("origin.git/met").exists());
 }
+
+/// Cloned for a release (`git clone -b main`), or `develop` deleted here since: its name on the
+/// remote decides, not a `main` that happens to be here.
+#[tokio::test]
+async fn the_remotes_default_wins_over_a_main_that_is_here() {
+    let h = host();
+    sh_git(&h.repo, &["switch", "-q", "-c", "develop"]);
+    commit_file(&h.repo, "next.txt", "x\n");
+    sh_git(&h.repo, &["push", "-q", "origin", "develop"]);
+    sh_git(&h.repo, &["remote", "set-head", "origin", "develop"]);
+    sh_git(&h.repo, &["switch", "-q", "main"]);
+    assert_eq!(h.wt.default_ref(&h.repo).await, "refs/heads/develop");
+    sh_git(&h.repo, &["branch", "-q", "-D", "develop"]);
+
+    let full = h.wt.default_ref(&h.repo).await;
+    assert_eq!(full, "refs/remotes/origin/develop");
+    assert_eq!(h.wt.default_branch(&h.repo).await, "develop");
+    let t = create(&h.st, json!({"title": "t"}));
+    let w = h.wt.ensure(&t.id).await.unwrap();
+    assert!(Path::new(&w.path).join("next.txt").exists());
+}
