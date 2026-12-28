@@ -12,7 +12,7 @@ await w.capJson`wait --any ${run.id}:idle --timeout 60s`;
 expect((await checkInvariants(w)).violations).toEqual([]);
 ```
 
-A world is a temp dir with `h/` (CAPTAIN_HOME, with a `user.key`, so capi calls run as the user),
+A world is a temp dir with `.captain/` (CAPTAIN_HOME, with a `user.key`, so capi calls run as the user),
 `bin/capi` (shim to the built binary), `repo/` (git clone) and `remote.git` (its bare origin), and
 `agent-logs/` (one JSONL per fake-agent session).
 
