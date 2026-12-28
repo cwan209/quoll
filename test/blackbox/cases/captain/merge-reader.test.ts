@@ -184,11 +184,11 @@ test('a short order beside other talk counts, and one click closes the two PRs o
   expect(questions()).toHaveLength(1);
 
   const question = `关闭 #42 和 #43，不合并？ ${url(42)} ${url(43)}`;
-  const card = `ask create '${question}' --route-to user --options 两个都关闭 --options 先留着`;
+  const card = `ask create '${question}' --route-to user --options 两个都关 --options 都留着`;
   const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
-  await w.capJson`ask answer ${id} --text 两个都关闭`;
+  await w.capJson`ask answer ${id} --text 两个都关`;
   for (const n of [42, 43]) {
-    expect(await run(w, `capi captain pr close ${url(n)} --words 两个都关闭`)).toContain('已关闭');
+    expect(await run(w, `capi captain pr close ${url(n)} --words 两个都关`)).toContain('已关闭');
   }
 });
 
