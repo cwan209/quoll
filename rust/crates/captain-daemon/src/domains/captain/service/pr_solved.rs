@@ -15,6 +15,7 @@ use super::pr_grew::grew;
 use crate::domains::captain::pr_words::{
     Action, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
 };
+use crate::domains::git::ship::push_to_pr::is_opened_by_us;
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::sees_only;
@@ -159,6 +160,9 @@ fn checked_task(c: &Core, url: &str) -> Result<Option<(String, String, Checked)>
     let Some(pr) = (prs.into_iter()).find(|a| a.created_by == "system" && a.ref_ == url) else {
         return Ok(None);
     };
+    if !is_opened_by_us(c, &pr)? {
+        return Ok(None);
+    }
     let Some(tree) = c.worktree_for_task(&pr.task_id)? else {
         return Ok(None);
     };

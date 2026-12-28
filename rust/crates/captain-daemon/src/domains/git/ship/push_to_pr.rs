@@ -12,7 +12,8 @@ mod pushed;
 use std::path::Path;
 
 use captain_adapters::ReplyLanguage;
-use captain_core::{Task, TaskIntent};
+use captain_core::domains::wiki::Artifact;
+use captain_core::{Core, Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,18 @@ pub use pushed::went_by_us;
 /// In the note about the PR a task's commits went to; shipping finds that PR by it.
 const WENT: &str = "its commits went there, as the person asked";
 const MOVED: &str = "somebody pushed to";
+
+/// Whether Quoll opened the PR `a`. One it only pushed to is attached to that task just the same: the person's
+/// own PR counted as Quoll's from the first push on, and the change they had asked for in it was no
+/// longer looked for (3 of 3, real Claude, 12/28).
+pub fn is_opened_by_us(c: &Core, a: &Artifact) -> Result<bool, CaptainError> {
+    if a.created_by != "system" {
+        return Ok(false);
+    }
+    let past = c.task_past(&a.task_id)?;
+    let mut went = (past.iter()).filter(|i| i.kind == "task.logged" && i.text.contains(WENT));
+    Ok(!went.any(|i| prs_in(&i.text).iter().any(|(_, url)| *url == a.ref_)))
+}
 
 #[derive(Debug, Deserialize)]
 pub struct Params {
@@ -161,7 +174,9 @@ impl ShipTrees {
             .await?;
         let links = PrLinks::new(std::sync::Arc::clone(&self.store), None);
         // Attached for another reason before, it has no note yet that says so.
-        if !links.attach(&task.id, &key, &url, WENT)? && self.went_to(&task.id)?.is_none() {
+        if !links.attach(&task.id, &key, &url, WENT)?
+            && self.went_to(&task.id)?.as_ref() != Some(&url)
+        {
             self.note(&task.id, format!("PR attached ({WENT}): {url}"))?;
         }
         tracing::info!(

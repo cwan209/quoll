@@ -19,7 +19,7 @@ use super::pr_green::since;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::names;
 use crate::domains::git::ship::pr_buttons::repo_of;
-use crate::domains::git::ship::push_to_pr::went_by_us;
+use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
 use crate::domains::sources::pr_checks::{is_over, last_seen};
 use crate::domains::sources::pr_status::pr_key_of;
 use crate::domains::text::clip;
@@ -159,6 +159,9 @@ fn added_to(c: &Core, url: &str, now_ms: i64) -> Result<Option<String>, CaptainE
     let Some(pr) = (prs.into_iter()).find(|a| a.created_by == "system" && a.ref_ == url) else {
         return Ok(None);
     };
+    if !is_opened_by_us(c, &pr)? {
+        return Ok(None);
+    }
     let tree = c.task_tree(&TaskTreeParams {
         root_id: Some(pr.task_id.clone()),
         include_archived: Some(true),
@@ -224,11 +227,10 @@ impl Captain {
                 }
                 let named = standing(&items, &a.ref_).and_then(|(_, w)| w.into_iter().next());
                 let known = [a.ref_.clone()].into();
+                let ours = is_opened_by_us(c, &a)?;
                 let named = named.or_else(|| {
                     let theirs = |m: &&CaptainMessage| {
-                        a.created_by != "system"
-                            && spoken(m, &items)
-                            && names(&m.body, &a.ref_, &known)
+                        !ours && spoken(m, &items) && names(&m.body, &a.ref_, &known)
                     };
                     items.iter().rev().find(theirs).map(|m| m.body.clone())
                 });
