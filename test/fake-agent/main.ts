@@ -7,9 +7,10 @@ import { randomUUID } from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
-  realpathSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -187,7 +188,12 @@ class FakeAgent {
     const base = configDir ?? (home === undefined ? null : join(home, '.claude'));
     if (!base) return null;
     const project = process.cwd().replace(/[^a-zA-Z0-9]/g, '-');
-    return join(base, 'projects', project, `${this.sessionId}.jsonl`);
+    const [projects, file] = [join(base, 'projects'), `${this.sessionId}.jsonl`];
+    const here = join(projects, project, file);
+    if (this.args.resume === null || existsSync(here) || !existsSync(projects)) return here;
+    // Claude finds a session from any directory, and goes on in its file where that is (2.1.358).
+    const all = readdirSync(projects).map((p) => join(projects, p, file));
+    return all.find((p) => existsSync(p)) ?? here;
   }
 
   claudeLog(rec: Record<string, unknown>): void {
