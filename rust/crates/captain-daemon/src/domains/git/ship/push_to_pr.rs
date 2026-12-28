@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::theirs::TRIES;
 use super::{ShipTrees, gh_read};
 use crate::domains::app_language::{answer_in, app_language};
+use crate::domains::captain::service::pr_changed::wanted_since;
 use crate::domains::captain::service::pr_solved::is_to_be_solved;
 use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
@@ -119,10 +120,8 @@ impl ShipTrees {
         };
         let number = url.rsplit('/').next().unwrap_or_default();
         let repo_p = Path::new(&rec.repo);
-        let words = self.store.query(|c| c.persons_words(&task.id))?;
         let zh = self.in_chinese(&task);
-        let named = is_named(&words, &url);
-        if !named && !self.only_solves(&task, repo_p, &url).await? {
+        if !self.may_go_there(&task, repo_p, &url).await? {
             return Err(refuse(
                 ErrorCode::Forbidden,
                 format!("nothing the person said for this task names #{number} as a PR to change"),
@@ -184,6 +183,62 @@ impl ShipTrees {
         answer_in(&format!("{}\n{}", task.title, task.brief), read) == ReplyLanguage::Zh
     }
 
+    /// Whether the person's words send `task`'s commits to the PR at `url`.
+    async fn may_go_there(
+        &self,
+        task: &Task,
+        repo_p: &Path,
+        url: &str,
+    ) -> Result<bool, CaptainError> {
+        let words = self.store.query(|c| c.persons_words(&task.id))?;
+        Ok(is_named(&words, url)
+            || self.only_solves(task, repo_p, url).await?
+            || self.is_the_change(task, repo_p, (url, words)).await?)
+    }
+
+    /// Whether they wrote in the chat that their own PR at `url` is to be changed, `task` was made for that
+    /// PR after it, and nothing they wrote since, there or for the task, keeps Quoll off.
+    async fn is_the_change(
+        &self,
+        task: &Task,
+        repo_p: &Path,
+        (url, said): (&str, Vec<String>),
+    ) -> Result<bool, CaptainError> {
+        let number = url.rsplit('/').next().unwrap_or_default();
+        let text = format!("{}\n{}", task.title, task.brief);
+        let short = format!("#{number}");
+        let by_number = || {
+            let mut after = text.split(&short).skip(1);
+            after.any(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+        };
+        if !prs_in(&text).iter().any(|(_, u)| u == url) && !by_number() {
+            return Ok(false);
+        }
+        let Some(wanted) = self
+            .store
+            .query(|c| wanted_since(c, url, &task.created_at))?
+        else {
+            return Ok(false);
+        };
+        let as_if = [format!("推到 #{number}")].into_iter();
+        let words: Vec<String> = as_if.chain(wanted).chain(said).collect();
+        Ok(is_named(&words, url) && self.is_theirs(repo_p, url).await?)
+    }
+
+    /// Whether the open PR at `url` is of the person's own account: to a colleague's nothing goes unasked.
+    async fn is_theirs(&self, repo_p: &Path, url: &str) -> Result<bool, CaptainError> {
+        #[derive(Deserialize)]
+        struct Mine {
+            url: String,
+        }
+        let args = [
+            "pr", "list", "--state", "open", "--author", "@me", "--json", "url", "--limit", "200",
+        ];
+        let found = gh_read::about_named(&args, &self.gh(repo_p).await).await?;
+        let mine: Vec<Mine> = serde_json::from_str(&found).unwrap_or_default();
+        Ok(mine.iter().any(|p| p.url == url))
+    }
+
     /// Whether the person ordered the merge of the PR at `url` with its conflicts solved, and all that
     /// `task` has beside that PR and the default branch are merges.
     async fn only_solves(
@@ -242,8 +297,7 @@ impl ShipTrees {
             return Ok(false);
         };
         // They may have said since to leave it alone.
-        let named = is_named(&self.store.query(|c| c.persons_words(&task.id))?, &url);
-        if !named && !self.only_solves(task, repo_p, &url).await? {
+        if !self.may_go_there(task, repo_p, &url).await? {
             return self.ended_with_it(task, repo_p, branch, &url).await;
         }
         let pr = match self.open_there(repo_p, &url).await {

@@ -713,6 +713,59 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await merged).toContain('Merged');
   });
 
+  // Twice a card in one day (real Claude, 12/27).
+  test('a change they wanted in their own PR goes there without another yes', async () => {
+    const w = await captainIn({ worker: 'commit-once' });
+    const who = ['-c', 'user.name=me', '-c', 'user.email=me@example.com'];
+    const git = (at: string, ...args: string[]) =>
+      execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
+    git(w.repo, 'checkout', '-q', '-b', 'bell', 'main');
+    writeFileSync(join(w.repo, 'bell.md'), 'In the office only.\n');
+    git(w.repo, 'add', 'bell.md');
+    git(w.repo, 'commit', '-qm', 'Bell');
+    git(w.repo, 'push', '-q', 'origin', 'bell');
+    git(w.repo, 'checkout', '-q', 'main');
+    const pr = { repo: 'acme/app', number: 41, title: 'Bell', headRef: 'bell' };
+    w.github?.set([pr]);
+    const start = async (brief: string) => {
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new Bell --phase approved --brief ${brief} --acceptance ok`;
+      await w.capJson`run start ${task.id}`;
+      const intent = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
+      await until('the work', async () => (await intent()) === 'verify');
+      const dir = `${w.home}/worktrees/${task.id}`;
+      git(dir, 'fetch', '-q', 'origin');
+      git(dir, 'merge', '-q', '--no-edit', 'origin/bell');
+      return task.id;
+    };
+    const push = async (id: string) => {
+      const r = await w.cap`task push-to-pr ${id} ${PR}`;
+      return r.stdout + r.stderr;
+    };
+    const before = await start('The bell also rings in the hall (PR: #41)');
+    await say(w, `${PR} 等 Wim 看过再合`);
+    await say(w, 'Wim 说可以，不过 #41 里门铃那句要先改');
+    await say(w, 'Wim 要写成在办公室和楼下大厅都响');
+    expect(await push(before)).toContain('nothing the person said');
+    const other = await start('The lamp in the hall');
+    expect(await push(other)).toContain('nothing the person said');
+    const id = await start('The bell also rings in the hall (PR: #41)');
+    w.github?.set([{ ...pr, author: 'mara' }]);
+    expect(await push(id)).toContain('nothing the person said');
+    w.github?.set([pr]);
+    await say(w, '先别推');
+    expect(await push(id)).toContain('nothing the person said');
+    await say(w, 'Wim 说可以，不过 #41 里门铃那句要先改');
+    expect(await push(id)).toContain('nothing the person said');
+    const again = await start('The bell also rings in the hall (PR: #41)');
+    expect(await push(again)).toContain('bell');
+    expect(git(w.remote, 'log', '--format=%s', 'main..bell')).toContain('Bell');
+    expect(git(w.remote, 'rev-parse', 'bell')).toBe(
+      git(`${w.home}/worktrees/${again}`, 'rev-parse', 'HEAD'),
+    );
+  });
+
   // Each of the two steps took one more click (real Claude, 12/26).
   test.each([
     ['#41 合了吧，有冲突你解决', 'merge tried first'],
