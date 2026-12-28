@@ -16,6 +16,7 @@ mod planner_tests;
 
 use std::collections::{HashMap, HashSet};
 
+use captain_core::domains::tasks::TaskTreeParams;
 use captain_core::{Core, RunPurpose, RunRole, RunState, TaskIntent, TaskNode, TaskPhase};
 use captain_protocol::CaptainError;
 
@@ -97,6 +98,19 @@ pub(crate) fn planner(c: &Core, task_id: &str) -> Result<Option<String>, Captain
                 && r.run.task_id.as_deref() == Some(root.task.id.as_str())
         })
         .map(|r| r.run.id))
+}
+
+/// Whether the draft tree of `root_id` holds no more than the task itself: no subtasks and no prose.
+pub(crate) fn nothing_planned(c: &Core, root_id: &str) -> Result<bool, CaptainError> {
+    let tree = c.task_tree(&TaskTreeParams {
+        root_id: Some(root_id.to_owned()),
+        ..TaskTreeParams::default()
+    })?;
+    if tree.nodes.iter().filter(|n| is_live_node(n)).count() > 1 {
+        return Ok(false);
+    }
+    let plan = c.plan_get(root_id)?.plan;
+    Ok(plan.is_none_or(|p| p.prose.trim().is_empty()))
 }
 
 /// The leader that was writing the draft tree holding `task_id` when its run ended: a message
