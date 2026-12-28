@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::Worktrees;
 use super::compose::COMPOSE_PROJECT;
+use super::node_version::{PATH, path_with_node};
 
 const ARGS: &str = "MAVEN_ARGS";
 const REPO: &str = "maven.repo.local";
@@ -71,7 +72,8 @@ impl Worktrees {
     }
 
     /// What whoever works in the worktree at `path` needs in its environment, so that tools which
-    /// keep things outside the project's folder keep them apart from the person's.
+    /// keep things outside the project's folder keep them apart from the person's, and the `PATH` with
+    /// the Node its repository asks for.
     pub async fn own_places(
         &self,
         path: &Path,
@@ -79,7 +81,8 @@ impl Worktrees {
     ) -> Vec<(String, String)> {
         let compose = self.compose_project(path);
         let maven = self.own_maven(path, env).await;
-        let named = [(COMPOSE_PROJECT, compose), (ARGS, maven)];
+        let node = path_with_node(path, env);
+        let named = [(COMPOSE_PROJECT, compose), (ARGS, maven), (PATH, node)];
         let set = |(k, v): (&str, Option<String>)| Some((k.to_owned(), v?));
         named.into_iter().filter_map(set).collect()
     }

@@ -725,6 +725,7 @@ mod merge;
 mod moved;
 mod naming;
 mod neighbours;
+mod node_version;
 mod own_work;
 pub(super) use aside::untracked_added;
 pub use merge::CatchUp;
