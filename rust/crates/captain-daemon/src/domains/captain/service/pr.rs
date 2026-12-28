@@ -39,7 +39,7 @@ use crate::domains::captain::pr_words::{
 use crate::domains::git::cmd::{GhOptions, run_gh};
 use crate::domains::git::ship::is_offline;
 use crate::domains::git::ship::pr_buttons::{How, failed, repo_of};
-use crate::domains::git::ship::push_to_pr::went_by_us;
+use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
 use crate::domains::proc::Output;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::{is_over, sees_only};
@@ -627,14 +627,18 @@ impl Captain {
 
     /// The PRs the daemon opened for tasks.
     pub(super) fn own_prs(&self) -> Result<Vec<String>, CaptainError> {
-        let prs = self.store.query(|c| {
-            c.artifact_list(&ArtifactListParams {
+        self.store.query(|c| {
+            let mut own = Vec::new();
+            for a in c.artifact_list(&ArtifactListParams {
                 kind: Some("pr".into()),
                 ..ArtifactListParams::default()
-            })
-        })?;
-        let own = prs.into_iter().filter(|a| a.created_by == "system");
-        Ok(own.map(|a| a.ref_).collect())
+            })? {
+                if is_opened_by_us(c, &a)? {
+                    own.push(a.ref_);
+                }
+            }
+            Ok(own)
+        })
     }
 
     /// The titles of the `open` PRs, each with the one of its task, which is what the person sees all
@@ -680,10 +684,16 @@ impl Captain {
         Ok(self.own_prs()?.iter().any(|u| u == url))
     }
 
-    /// Whether the daemon opened a PR in the repository of the one at `url`.
+    /// Whether a task has a PR in the repository of the one at `url`.
     pub(super) fn works_in(&self, url: &str) -> Result<bool, CaptainError> {
-        let own = self.own_prs()?;
-        Ok(repo_of(url).is_some_and(|r| own.iter().any(|u| repo_of(u) == Some(r))))
+        let prs = self.store.query(|c| {
+            c.artifact_list(&ArtifactListParams {
+                kind: Some("pr".into()),
+                ..ArtifactListParams::default()
+            })
+        })?;
+        let mut of_tasks = prs.iter().filter(|a| a.created_by == "system");
+        Ok(repo_of(url).is_some_and(|r| of_tasks.any(|a| repo_of(&a.ref_) == Some(r))))
     }
 
     /// The chat agent's own run, when it is the caller.

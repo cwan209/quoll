@@ -33,11 +33,15 @@ use crate::domains::text::clip;
 
 /// So many of the newest lines of the chat are shown to it, and so many older ones of the person that name
 /// an open PR: "#64 等 Petra 定下来就可以进" was 11 minutes and more than 40 lines old (real Claude, 12/27).
+/// "Carla 来过电话，两篇她都挑不出毛病" names none and ends such a wait, so of the older ones without a name
+/// some are shown as well (real Claude, 12/28).
 const LINES: usize = 40;
 const OLDER: usize = 15;
+const UNNAMED: usize = 25;
 const LONGEST: usize = 800;
-/// Quoll waits for the answer, which takes 2 to 6 s.
-const WITHIN: Duration = Duration::from_secs(25);
+/// Quoll waits for the answer, which takes 2 to 10 s, and on a busy computer 25 and more: given up then, it
+/// cost a card (real Claude, 12/28).
+const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
 /// Shorter words are a yes only as the whole message: "要" is in half of all sentences.
 const SHORT: usize = 4;
@@ -153,8 +157,20 @@ fn shown<'a>(chat: &'a [Line], prs: &[Open]) -> Vec<&'a Line> {
     let about =
         |l: &&Line| l.source.is_some() && prs.iter().any(|p| names(&l.text, &p.url, &known));
     let (old, new) = chat.split_at(chat.len().saturating_sub(LINES));
-    let mut seen: Vec<&Line> = old.iter().rev().filter(about).take(OLDER).collect();
-    seen.reverse();
+    let named = old.iter().filter(about).count().saturating_sub(OLDER);
+    // One about a PR that is closed says nothing of these.
+    let theirs = |l: &&Line| l.source.is_some() && (about(l) || !l.text.contains('#'));
+    let rest = old.iter().filter(theirs).filter(|l| !about(l)).count();
+    let (mut named, mut rest) = (named, rest.saturating_sub(UNNAMED));
+    let mut seen: Vec<&Line> = Vec::new();
+    for l in old.iter().filter(theirs) {
+        let skip = if about(&l) { &mut named } else { &mut rest };
+        if *skip > 0 {
+            *skip -= 1;
+        } else {
+            seen.push(l);
+        }
+    }
     seen.extend(new);
     seen
 }
@@ -231,11 +247,17 @@ fn stands<'a>(
     let named = names(&line.text, url, known) || asked.is_some();
     let mine = |l: &&Line| l.source.is_some() && is_plain_hold(&l.text, url);
     let since = chat[at..].iter().any(|l| mine(&l));
-    // "#41 先别合" goes on until they name #41 again.
+    // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，
+    // Carla 还没看", "Carla 挑不出毛病，放它们过吧" (real Claude, 12/28).
+    let ended = |i: usize| {
+        let came = chat.get(i + 1..).and_then(|c| quoted(c, &v.came));
+        let hold = &chat[i].text;
+        came.is_some_and(|(_, c)| sets_a_wait(hold, url) || is_of_the_same(hold, &c.text))
+    };
     let before = !named
-        && chat[..at]
-            .iter()
-            .any(|l| l.source.is_some() && holds_by_name(&l.text, url, known));
+        && (0..at).any(|i| {
+            chat[i].source.is_some() && holds_by_name(&chat[i].text, url, known) && !ended(i)
+        });
     // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
     let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
     // One of long ago that names no PR was about another.
@@ -256,6 +278,16 @@ fn stands<'a>(
         };
     let when = came.map_or(line.at.as_str(), |c| c.at.as_str().max(&line.at));
     (!since && !before && over && enough).then_some((line, when))
+}
+
+/// Whether a name stands in both, in Latin letters: "Carla 还没看" and "Carla 来过电话".
+fn is_of_the_same(hold: &str, came: &str) -> bool {
+    let names = |t: &str| -> BTreeSet<String> {
+        let words = t.split(|c: char| !c.is_ascii_alphabetic());
+        let begins = |w: &&str| w.len() > 2 && w.starts_with(|c: char| c.is_ascii_uppercase());
+        words.filter(begins).map(str::to_owned).collect()
+    };
+    !names(hold).is_disjoint(&names(came))
 }
 
 /// Whether "#5" in `text` may as well be the #5 of another repository.

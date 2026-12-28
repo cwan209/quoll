@@ -213,3 +213,35 @@ fn a_number_two_repositories_have_names_neither() {
     assert!(!has_twin("site #41 送走吧", PR, &all));
     assert!(!has_twin("#41 送走吧", PR, &all[..1]));
 }
+
+#[test]
+fn a_hold_that_waits_for_somebody_ends_with_their_yes() {
+    let held = ("p", "#41、#42 先别动，Carla 还没看，卡片可以先给我");
+    let yes = "Carla 来过电话，两篇她都挑不出毛病，放它们过吧";
+    assert!(ends(&[held, ("p", yes)], "放它们过吧", yes, true));
+    assert!(!ends(&[held, ("p", yes)], "放它们过吧", "", true));
+    // This one waits for nobody but them.
+    let plain = ("p", "#41 先别合");
+    assert!(!ends(&[plain, ("p", yes)], "放它们过吧", yes, true));
+}
+
+#[test]
+fn an_older_line_that_names_no_pr_is_shown_too() {
+    let mut rows = vec![
+        ("p", "#41 等 Carla"),
+        ("p", "Carla 挑不出毛病"),
+        ("q", "好"),
+    ];
+    rows.extend([("q", "x"); LINES]);
+    let all = chat(&rows);
+    let open = Open {
+        url: PR.into(),
+        title: "Names".into(),
+        by: "rosa".into(),
+    };
+    let texts: Vec<_> = shown(&all, &[open])
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(texts[..3], ["#41 等 Carla", "Carla 挑不出毛病", "x"]);
+}
