@@ -171,6 +171,7 @@ impl Worktrees {
 
     pub(super) async fn removed(&self, path: &Path) {
         self.drop_maven(path);
+        self.drop_tmux(path);
         if let Some(f) = &self.d.on_removed {
             f(path.to_path_buf()).await;
         }
