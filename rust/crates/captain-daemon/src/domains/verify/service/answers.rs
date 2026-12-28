@@ -120,6 +120,9 @@ impl Verify {
         let Some(leader) = self.asks.leader_for(&task.id)? else {
             return self.recheck_if_idle(&task.id, "the person's answer");
         };
+        // Before the entry: a change of the run may be looked at from here on.
+        let now = self.log_head();
+        self.lock().told.insert(leader.id.clone(), now);
         self.after_turn_of.update(|m| {
             m.entry(leader.id.clone())
                 .or_default()
@@ -131,11 +134,16 @@ impl Verify {
             short_id(&task.id),
             ask.answer.unwrap_or_default()
         );
-        self.rt
+        let sent = self
+            .rt
             .run_control()
             .send_to_run(&leader.id, &text, Origin::System)
-            .await?;
-        Ok(())
+            .await;
+        if sent.is_err() {
+            // No turn comes of it: the next time it is idle will do.
+            self.lock().told.remove(&leader.id);
+        }
+        sent.map(|_| ())
     }
 
     /// The tasks to check again now that this leader's turn ended. One that a restart cut short goes
@@ -144,6 +152,13 @@ impl Verify {
         if run.role != RunRole::Leader || run.state == RunState::Interrupted {
             return Vec::new();
         }
+        // Idle still, not idle again: its status changes before the turn begins, and the unchanged
+        // work was checked once more beside the leader that was having it mended (real Claude, 12/28).
+        let told = self.lock().told.get(&run.id).copied();
+        if run.state == RunState::Idle && told.is_some_and(|seq| !self.ended_turn_since(run, seq)) {
+            return Vec::new();
+        }
+        self.lock().told.remove(&run.id);
         let ids = self.store.query(|c| c.run_and_before(&run.id));
         let mut tasks = Vec::new();
         for id in ids.unwrap_or_else(|_| vec![run.id.clone()]) {
@@ -184,3 +199,7 @@ impl Verify {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "answers_tests.rs"]
+mod tests;

@@ -159,6 +159,27 @@ impl Verify {
             })
     }
 
+    /// Whether a turn of `run` ended after event `seq`.
+    pub(super) fn ended_turn_since(&self, run: &Run, seq: i64) -> bool {
+        let p = ReadEventsParams {
+            since: seq,
+            limit: Some(1000),
+            entity: Some("run".into()),
+            entity_id: Some(run.id.clone()),
+            ..ReadEventsParams::default()
+        };
+        let state = |e: &Event, side: &str| {
+            let state = e.payload.get(side).and_then(|s| s.get("state"));
+            state.and_then(|s| s.as_str()).map(str::to_owned)
+        };
+        self.store.query(|c| c.read_events(&p)).is_ok_and(|evs| {
+            evs.iter().any(|e| {
+                state(e, "after").as_deref() == Some("idle")
+                    && state(e, "before").is_some_and(|b| b != "idle")
+            })
+        })
+    }
+
     async fn back_to_worker(&self, task_id: &str, why: &str) -> Result<(), CaptainError> {
         self.move_to(task_id, |_, t| {
             Ok(match t.intent {
