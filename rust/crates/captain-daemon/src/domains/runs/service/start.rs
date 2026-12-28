@@ -19,7 +19,6 @@ use super::super::policy::{
 };
 use crate::domains::app_language::app_language;
 use crate::domains::git::land::how_to_push;
-use crate::domains::git::worktrees::SHARED_PYTHON;
 use crate::domains::git::{CHINESE_DOCS_REPO, NOT_CHINESE_REPO, RepoWrites};
 use crate::domains::run_tmp;
 use crate::run_control::{STOPPED_EARLY, StartRunRequest};
@@ -394,12 +393,6 @@ impl Runs {
             spec.host_env
                 .insert("TMPDIR".into(), dir.display().to_string());
         }
-        let shared_python = match &self.worktrees {
-            Some(w) if matches!(req.role, RunRole::Worker | RunRole::Verifier) => {
-                w.own_python(Path::new(&cwd), &spec.host_env).await
-            }
-            _ => None,
-        };
         if req.follow_up {
             spec.policy = with_follow_up_rules(spec.policy);
         } else if req.role == RunRole::Captain {
@@ -461,13 +454,9 @@ impl Runs {
                     .map_or_else(|| text.to_owned(), |a| format!("{a}\n\n{text}")),
             );
         }
-        if let Some(dirs) = shared_python {
-            spec.captain_env.insert("PYTHONPATH".into(), dirs);
-            let p = &mut spec.policy.append_prompt;
-            *p = Some(p.take().map_or_else(
-                || SHARED_PYTHON.to_owned(),
-                |a| format!("{a}\n\n{SHARED_PYTHON}"),
-            ));
+        if matches!(req.role, RunRole::Worker | RunRole::Verifier) {
+            self.tell_surroundings(&mut spec, req.task_id.as_deref())
+                .await;
         }
         // How to push depends on whether there is anywhere to push to.
         if matches!(req.role, RunRole::Worker | RunRole::Leader)
