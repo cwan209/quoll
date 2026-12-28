@@ -2,15 +2,48 @@
 //! one message and wants one answer: six sessions side by side called them six times (12/28).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use captain_core::{AskListParams, AskState, Core, TaskIntent, TaskPhase, TaskVerify};
 use captain_protocol::CaptainError;
 
 use super::Captain;
 use super::done_news::Held;
+use crate::domains::verify::in_flight::InFlightFile;
 
 /// One that takes far longer than the rest does not keep the rest back.
 const WAIT_MS: i64 = 10 * 60_000;
+
+const FORGET_MS: i64 = 24 * 3_600_000;
+
+/// Tasks that Quoll heard of before the others, to merge them, and was to say nothing about; when.
+#[derive(Debug)]
+pub(super) struct Unsaid(InFlightFile<i64>);
+
+impl Unsaid {
+    pub(super) fn new(home: &Path) -> Self {
+        let file = InFlightFile::named(home, "captain-unsaid.json");
+        file.load();
+        Self(file)
+    }
+
+    fn add(&self, id: &str, now: i64) {
+        self.0.update(|m| {
+            m.retain(|_, at| now - *at < FORGET_MS);
+            m.insert(id.to_owned(), now);
+        });
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.0.get(id).is_some()
+    }
+
+    fn over(&self, ids: &[String]) {
+        if ids.iter().any(|id| self.has(id)) {
+            self.0.update(|m| m.retain(|id, _| !ids.contains(id)));
+        }
+    }
+}
 
 /// News of such a task that could be told now.
 #[derive(Debug)]
@@ -40,7 +73,8 @@ fn at_work(c: &Core, id: &str) -> Result<bool, CaptainError> {
     Ok(asked.is_empty())
 }
 
-fn one_message(news: &[Ready], late: &[String]) -> String {
+/// `before`: those done that Quoll heard of already, to merge them, and was to say nothing about.
+fn one_message(news: &[Ready], late: &[String], before: &[String]) -> String {
     let lines: Vec<String> = news.iter().map(|r| format!("- {}", r.text)).collect();
     let late = if late.is_empty() {
         String::new()
@@ -50,8 +84,16 @@ fn one_message(news: &[Ready], late: &[String]) -> String {
             late.join(", ")
         )
     };
+    let before = if before.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nDone before them, and to be told in the same message: {}.",
+            before.join(", ")
+        )
+    };
     format!(
-        "Tasks from one message of the person's are done:\n{}{late}\nTell the person of all of them in one single message: one short line for each, and what none of them did although it was asked or is the custom of the repository.",
+        "Tasks from one message of the person's are done:\n{}{before}{late}\nTell the person of all of them in one single message: one short line for each, and what none of them did although it was asked or is the custom of the repository.",
         lines.join("\n")
     )
 }
@@ -83,17 +125,30 @@ impl Captain {
         }
     }
 
+    fn is_to_come(&self, id: &str) -> bool {
+        let works = self.store.query(|c| at_work(c, id));
+        works.unwrap_or(false) || self.waits_untold(id)
+    }
+
+    fn by_name(&self, id: &str) -> String {
+        let title = self.store.query(|c| Ok(c.task_row(id)?.title));
+        title.map_or_else(|_| id.to_owned(), |t| format!("\"{t}\""))
+    }
+
     /// Those whose news is still to come, by name.
     fn still_to_come<'a>(&self, ids: impl Iterator<Item = &'a String>) -> Vec<String> {
-        ids.filter(|id| {
-            let works = self.store.query(|c| at_work(c, id));
-            works.unwrap_or(false) || self.waits_untold(id)
-        })
-        .map(|id| {
-            let title = self.store.query(|c| Ok(c.task_row(id)?.title));
-            title.map_or_else(|_| id.clone(), |t| format!("\"{t}\""))
-        })
-        .collect()
+        ids.filter(|id| self.is_to_come(id))
+            .map(|id| self.by_name(id))
+            .collect()
+    }
+
+    /// Quoll heard of `id`, to merge its PR: the summary of the others has it too.
+    pub(super) fn told_beside(&self, id: &str, held: &Held) {
+        if held.with().iter().any(|t| t != id && self.is_to_come(t)) {
+            self.unsaid.add(id, self.rt.clock.now_ms());
+        } else {
+            self.unsaid.over(held.with());
+        }
     }
 
     /// For one whose PR is to be merged now, which does not wait for the others.
@@ -123,11 +178,14 @@ impl Captain {
             if !late.is_empty() && now - since < WAIT_MS {
                 continue;
             }
+            let before = all.iter().filter(|id| !told(id) && self.unsaid.has(id));
+            let before: Vec<String> = before.map(|id| self.by_name(id)).collect();
             let text = match news.as_slice() {
-                [only] if late.is_empty() => only.text.clone(),
-                _ => one_message(&news, &late),
+                [only] if late.is_empty() && before.is_empty() => only.text.clone(),
+                _ => one_message(&news, &late, &before),
             };
             if self.tell_kept(&text, "", since).await {
+                self.unsaid.over(&all);
                 for r in news {
                     self.was_told(r.id, &r.held, r.then);
                 }

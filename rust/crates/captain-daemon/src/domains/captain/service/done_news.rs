@@ -215,6 +215,14 @@ impl Captain {
             + &self.was_to_change(task_id).unwrap_or_default()
     }
 
+    /// Whether the person may have said to merge its PR: in words known as that, or beside a change they
+    /// wanted in it, which a model reads once Quoll tries (`pr_as_told.rs`).
+    fn may_be_merged(&self, task_id: &str) -> bool {
+        [self.to_merge(task_id), self.was_to_change(task_id)]
+            .into_iter()
+            .any(|said| said.is_ok_and(|s| !s.is_empty()))
+    }
+
     /// Whether the news that a task is done waits: for the checks of its PR, or for the other small
     /// tasks of the same message.
     pub(super) fn hold_done(&self, task_id: &str, text: &str) -> bool {
@@ -335,7 +343,7 @@ impl Captain {
                     (Some(text), Some(told))
                 }
             };
-            let merges = !self.to_merge(&id).unwrap_or_default().is_empty();
+            let merges = self.may_be_merged(&id);
             if let Some(text) = &text
                 && !merges
                 && !h.told
@@ -349,11 +357,12 @@ impl Captain {
                 });
                 continue;
             }
-            let more = open_too + &self.beside_the_merge(&id, &h);
-            if let Some(text) = text
-                && !self.tell_kept(&text, &more, h.since_ms).await
-            {
-                continue;
+            if let Some(text) = text {
+                let more = open_too + &self.beside_the_merge(&id, &h);
+                if !self.tell_kept(&text, &more, h.since_ms).await {
+                    continue;
+                }
+                self.told_beside(&id, &h);
             }
             self.was_told(id, &h, then);
         }
