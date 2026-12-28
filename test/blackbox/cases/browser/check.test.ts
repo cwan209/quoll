@@ -41,6 +41,14 @@ async function shop(asked: string[]): Promise<{ server: Server; url: string }> {
         <script>e.oninput = () => setTimeout(() => { go.disabled = false; }, 700);
           go.onclick = () => { out.textContent = 'Wait'; setTimeout(() => { out.textContent = 'Welcome ' + e.value; }, 700); };
         </script>`);
+    } else if (req.url === '/undrawn' || req.url === '/deaf') {
+      // As Chrome does with a page it has not drawn yet: input goes nowhere, for a moment or for good.
+      res.setHeader('content-type', 'text/html');
+      res.end(`<title>Undrawn</title><script>let left = ${req.url === '/deaf' ? '1e9' : '3'};
+          const drop = (ev) => { if (left <= 0) return; ev.stopImmediatePropagation(); ev.preventDefault(); if (ev.type === 'keydown') left--; };
+          if (left < 9) addEventListener('pointerup', () => setTimeout(() => { left = 0; }), true);
+          for (const k of ['pointerdown', 'mousedown', 'click', 'keydown', 'beforeinput']) addEventListener(k, drop, true);
+        </script><label>Email <input id="e" value="old"></label><button onclick="out.textContent = 'Saved ' + e.value">Save</button><p id="out"></p>`);
     } else {
       res.statusCode = 404;
       res.end();
@@ -180,6 +188,30 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('browser: ready tools
       expect(now.env.data?.views).toHaveLength(1);
       const shot = await sh<{ path: string }>(`browser screenshot ${b}`);
       expect(pngSize(shot.env.data?.path ?? '')[0]).not.toBe(500);
+    } finally {
+      server.close();
+    }
+  }, 120_000);
+
+  // A verifier's field kept its old value, `do` said nothing, and the person got a card (12/28).
+  test('input that a page drops is given again, and an error when it drops that too', async () => {
+    const { server, url } = await shop([]);
+    try {
+      const { sh } = await worker();
+      const b =
+        (await sh<{ tab: { id: string } }>(`browser open ${url}/undrawn`)).env.data?.tab.id ?? '';
+      const typed = await sh(`browser do ${b} "type Email = new" "click Save" "see Saved new"`);
+      expect(typed.env.error).toBeUndefined();
+      const clicked = await sh(
+        `browser do ${b} "goto ${url}/undrawn" "click Save" "see Saved old"`,
+      );
+      expect(clicked.env.error).toBeUndefined();
+
+      const deaf = await sh(`browser do ${b} "goto ${url}/deaf" "type Email = new"`);
+      expect(deaf.env.error?.message).toContain('got none of the text');
+      expect((await sh(`browser do ${b} "click Save"`)).env.error?.message).toContain(
+        'did not get the click',
+      );
     } finally {
       server.close();
     }
