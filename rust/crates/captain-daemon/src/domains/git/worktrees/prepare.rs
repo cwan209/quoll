@@ -21,6 +21,7 @@ use captain_core::domains::tasks::LogParams;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::named_tokens::put;
 use crate::domains::git::land::quoted;
 use crate::domains::proc::{self, Output, Spec};
 
@@ -406,7 +407,8 @@ impl Worktrees {
         }
         let (tell, pid) = tokio::sync::watch::channel(0);
         let mut env = env();
-        env.extend(self.own_places(path, &env).await);
+        let own = self.own_places(path, &env).await;
+        put(&mut env, own);
         let run = proc::run(Spec {
             program: "sh",
             args: vec!["-c".into(), format!("exec 2>&1; {command}")],

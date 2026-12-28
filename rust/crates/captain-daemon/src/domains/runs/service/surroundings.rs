@@ -7,7 +7,7 @@ use std::path::Path;
 use captain_adapters::SpawnSpec;
 
 use super::Runs;
-use crate::domains::git::worktrees::{SHARED_PYTHON, about_neighbours};
+use crate::domains::git::worktrees::{SHARED_PYTHON, about_neighbours, put_places};
 
 /// Whether the agent's program is itself a Node script that a Node so old (the first in `path`, by
 /// its folder `v16.1.0`) may not start: then the agent working at all comes first.
@@ -50,7 +50,7 @@ impl Runs {
                 spec.host_env.insert(k, path);
             }
         }
-        spec.captain_env.extend(places);
+        put_places(&mut spec.captain_env, places);
         if let Ok(repo) = w.repo_for(task_id).await {
             let names = w.neighbours(&cwd, Path::new(&repo)).await;
             told.extend(about_neighbours(&names));

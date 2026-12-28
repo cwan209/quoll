@@ -70,6 +70,12 @@ pub fn verify_env(host: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Whether agents and checks have `name` whenever the person has it.
+#[must_use]
+pub fn everybody_has(name: &str) -> bool {
+    ENV_ALLOWLIST.contains(&name)
+}
+
 /// Seatbelt compares resolved paths (`/private/tmp`, not `/tmp`); a path that does not exist yet
 /// is kept as given.
 fn canonical(p: &Path) -> String {

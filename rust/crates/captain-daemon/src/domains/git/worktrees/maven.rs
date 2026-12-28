@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::Worktrees;
 use super::compose::COMPOSE_PROJECT;
+use super::named_tokens::without_tokens;
 use super::node_version::{PATH, path_with_node};
 use super::tmux::TMUX;
 
@@ -91,7 +92,8 @@ impl Worktrees {
             (TMUX, tmux),
         ];
         let set = |(k, v): (&str, Option<String>)| Some((k.to_owned(), v?));
-        named.into_iter().filter_map(set).collect()
+        let named = named.into_iter().filter_map(set);
+        named.chain(without_tokens(path, env)).collect()
     }
 
     /// What an agent is told of `places`.
