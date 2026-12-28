@@ -468,3 +468,22 @@ fn a_card_may_ask_for_only_one_and_name_another_below() {
     assert_eq!(refused(83), None);
     assert!(refused(84).is_some());
 }
+
+#[test]
+fn closing_several_may_say_that_they_are_not_merged() {
+    let card = |q: &str| format!("{q}\n{PR} （Kettle）\n{} （Table）", site(42));
+    let no = |q: &str, a: &str, url: &str| card_refusal(&card(q), a, Action::Close, url, None);
+    for (q, a) in [
+        ("关闭 #41 和 #42，不合并？", "两个都关闭"),
+        ("关闭 #41 和 #42（不合并）吗？", "关闭 #41 和 #42"),
+        ("Close #41 and #42 without merging?", "Close both"),
+    ] {
+        assert_eq!(no(q, a, PR), None, "{q}");
+        assert_eq!(no(q, a, &site(42)), None, "{q}");
+    }
+    for q in ["关闭 #41，不合并 #42？", "关闭 #41，合并 #42？"] {
+        assert!(no(q, "两个都关闭", &site(42)).is_some(), "{q}");
+    }
+    let q = card("关闭 #41 和 #42，不合并？");
+    assert!(card_refusal(&q, "两个都关闭", Action::Merge, PR, None).is_some());
+}
