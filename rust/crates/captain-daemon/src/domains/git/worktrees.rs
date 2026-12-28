@@ -198,6 +198,7 @@ pub struct Worktrees {
     /// How a new worktree is prepared (config.json `setup`), set at startup.
     setup: OnceLock<SetupOf>,
     installing: Beside,
+    endless: endless_scripts::EndlessScripts,
     /// Held while the hooks all worktrees share are read and written.
     hooks: Mutex<()>,
     settings: tokio::sync::Mutex<()>,
@@ -268,6 +269,7 @@ impl Worktrees {
             reported: Mutex::default(),
             setup: OnceLock::new(),
             installing: Beside::default(),
+            endless: endless_scripts::EndlessScripts::default(),
             hooks: Mutex::default(),
             settings: tokio::sync::Mutex::default(),
             made_by_checks: Mutex::default(),
@@ -683,6 +685,7 @@ mod cut;
 mod databases;
 mod dead_locks;
 mod direct;
+mod endless_scripts;
 mod exclude;
 mod first_commit;
 mod forget;

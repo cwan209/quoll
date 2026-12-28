@@ -14,10 +14,15 @@ afterEach(closeAllWorlds);
 const OFF = '--ignore-scripts';
 
 /** A repository whose `native` package is built when it is installed, and whose own script is `own`. */
-async function start(own: string, config: object, check: string) {
+async function start(
+  own: string,
+  config: object,
+  check: string,
+  more: Record<string, string> = {},
+) {
   const w = await world({
     agents: { worker: 'commit-task', verifier: 'verify-pass', leader: 'idle' },
-    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
+    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1', ...more },
   });
   const write = (file: string, content: object | string) => {
     const text = typeof content === 'string' ? content : JSON.stringify(content);
@@ -50,10 +55,13 @@ async function start(own: string, config: object, check: string) {
   };
   const root = await add('Root');
   await add('Part', '--parent', root);
-  await w.capJson`plan approve ${root} --expect-version 0`;
-  await until('the tree', async () => (await node(w, root)).intent === 'done');
+  const done = async (id: string) => {
+    await w.capJson`plan approve ${id} --expect-version 0`;
+    await until('the work', async () => (await node(w, id)).intent === 'done');
+  };
+  await done(root);
   expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
-  return { w, at: join(w.home, 'worktrees', root) };
+  return { w, add, done, at: join(w.home, 'worktrees', root) };
 }
 
 const hooks = (w: World) => existsSync(join(w.repo, 'hooks-set-up'));
@@ -69,6 +77,22 @@ describe.skipIf(!realDaemonAvailable())('install scripts', { timeout: 120_000 },
   test('that fail leave the packages there', async () => {
     const { at } = await start('exit 1', {}, 'test -e node_modules/native/package.json');
     expect(existsSync(join(at, 'node_modules/native/built'))).toBe(false);
+  });
+
+  test('that never end are left out, and waited for once', async () => {
+    const env = { CAPTAIN_SETUP_TIMEOUT_S: '8' };
+    const there = 'test -e node_modules/native/package.json';
+    const { w, add, done, at } = await start('sleep 600', {}, there, env);
+    const next = await add('Next');
+    await done(next);
+    const setUp = async (id: string) => {
+      const { items } = await w.capJson<{ items: { text?: string }[] }>`task history ${id}`;
+      return items.find((n) => n.text?.includes('Worktree setup'))?.text;
+    };
+    expect(await setUp(at.split('/').at(-1) ?? '')).toContain('did not end within');
+    const later = await setUp(next);
+    expect(later).toContain(`${OFF}\` (`);
+    expect(later).not.toContain('did not end within');
   });
 
   test('do not run where agents have a sandbox', async () => {
