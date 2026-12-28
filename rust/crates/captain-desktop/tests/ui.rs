@@ -58,6 +58,8 @@ mod code_inner;
 mod code_view;
 #[path = "connectors_ui.rs"]
 mod connectors_ui;
+#[path = "contrast_ui.rs"]
+mod contrast_ui;
 #[path = "demo_ui.rs"]
 mod demo_ui;
 #[path = "english_ui.rs"]

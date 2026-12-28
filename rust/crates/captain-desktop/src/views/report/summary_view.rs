@@ -53,7 +53,7 @@ fn hint(i: usize, h: &HintRow, tab: &Entity<ReportTab>, cx: &App) -> AnyElement 
         .py_3()
         .rounded_lg()
         .bg(if h.warn {
-            Tone::Caution.hsla(cx).opacity(0.12)
+            Tone::Mark.hsla(cx).opacity(0.12)
         } else {
             Tone::Surface.hsla(cx)
         })
