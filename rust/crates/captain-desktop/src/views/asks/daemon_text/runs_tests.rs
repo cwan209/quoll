@@ -264,14 +264,11 @@ fn the_daemon_still_writes_every_marker() {
         ("runs/service/drafts.rs", &[BY_ITSELF]),
         (
             "runs/service/program_status.rs",
-            &[
-                IN_TERMINAL,
-                "to sign in again",
-                "to allow something",
-                ANSWER_ONCE,
-                ASKED_ONCE,
-                FIX_FILE,
-            ],
+            &[IN_TERMINAL, "to sign in again", "to allow something"],
+        ),
+        (
+            "runs/service/start_dialog.rs",
+            &[ANSWER_ONCE, ASKED_ONCE, FIX_FILE],
         ),
         ("runs/service/early_exit.rs", &[TOO_OLD]),
         ("sources/defaults.rs", &[SOURCE]),
