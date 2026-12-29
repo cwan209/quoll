@@ -2,9 +2,11 @@
 //! brings the default branch in and points it there, up to a minute later. "Merge the rest" came in
 //! between and was refused, and nobody told Quoll when it could go on (real Claude, 12/25).
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use captain_protocol::{CaptainError, ErrorCode};
+use regex::Regex;
 use serde::Deserialize;
 use tokio::time::{Instant, sleep};
 
@@ -64,7 +66,7 @@ async fn theirs_at_main(url: &str, seen: Seen) -> Result<Seen, CaptainError> {
         return Ok(seen);
     }
     let main = default_branch(url).await?;
-    if main == below {
+    if main == below || lives_on(url, &below).await? {
         return Ok(seen);
     }
     match prs_from(url, &below).await?.as_slice() {
@@ -75,7 +77,6 @@ async fn theirs_at_main(url: &str, seen: Seen) -> Result<Seen, CaptainError> {
             )));
         }
         [one] if one.state == "MERGED" && one.base_ref_name == main => {}
-        // A branch that lives on, as `develop` does, is where it is to go.
         _ => return Ok(seen),
     }
     let (path, field) = (api_path(url), format!("base={main}"));
@@ -98,6 +99,31 @@ async fn theirs_at_main(url: &str, seen: Seen) -> Result<Seen, CaptainError> {
     look(url).await
 }
 
+/// Whether PRs go into `branch` for good, as they do into `develop`: by its name, or as another one was merged
+/// there. After one release, a PR for `develop` was pointed at `main` and merged with all that was unreleased, and
+/// while a release was open, that was "to go first" (exploratory TQ173, 12/30).
+async fn lives_on(url: &str, branch: &str) -> Result<bool, CaptainError> {
+    static LASTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:dev|devel|develop|development|next|staging|stage|test|testing|qa|uat|prod|production|trunk|(?:release|releases|hotfix)(?:[/-].+)?|v?\d+(?:\.[\dx]+)+)$",
+        )
+        .ok()
+    });
+    if LASTING.as_ref().is_some_and(|r| r.is_match(branch)) {
+        return Ok(true);
+    }
+    let repo = repo_of(url).unwrap_or_default();
+    let list = ["pr", "list", "--repo", repo, "--base", branch];
+    let more = ["--state", "merged", "--limit", "1", "--json", "url"];
+    let out = gh(&[&list[..], &more].concat()).await?;
+    let merged: Vec<serde_json::Value> = serde_json::from_str(&out.stdout).map_err(|_| unread())?;
+    Ok(!merged.is_empty())
+}
+
+fn unread() -> CaptainError {
+    CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read")
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Below {
@@ -108,7 +134,7 @@ struct Below {
 
 /// The PR from `branch` that the one at `url` stood on, once it is merged; None also when nobody can say.
 pub(super) async fn merged_below(url: &str, branch: &str) -> Option<String> {
-    if ["", "main", "master"].contains(&branch) {
+    if ["", "main", "master"].contains(&branch) || lives_on(url, branch).await.ok()? {
         return None;
     }
     match prs_from(url, branch).await.ok()?.as_slice() {
@@ -123,15 +149,13 @@ async fn prs_from(url: &str, branch: &str) -> Result<Vec<Below>, CaptainError> {
     let list = ["pr", "list", "--repo", repo, "--head", branch];
     let more = ["--state", "all", "--json", "url,state,baseRefName"];
     let out = gh(&[&list[..], &more].concat()).await?;
-    serde_json::from_str(&out.stdout)
-        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))
+    serde_json::from_str(&out.stdout).map_err(|_| unread())
 }
 
 async fn is_merged(url: &str, branch: &str) -> Result<bool, CaptainError> {
     let repo = repo_of(url).unwrap_or_default();
     let list = ["pr", "list", "--repo", repo, "--head", branch];
     let out = gh(&[&list[..], &["--state", "merged", "--json", "url"]].concat()).await?;
-    let merged: Vec<serde_json::Value> = serde_json::from_str(&out.stdout)
-        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))?;
+    let merged: Vec<serde_json::Value> = serde_json::from_str(&out.stdout).map_err(|_| unread())?;
     Ok(!merged.is_empty())
 }
