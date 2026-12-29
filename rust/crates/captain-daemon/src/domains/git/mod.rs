@@ -12,6 +12,7 @@ mod moved;
 pub mod outputs;
 pub mod repo_guard;
 pub mod send_back;
+mod shell_net;
 pub mod ship;
 mod swap;
 pub mod worktrees;

@@ -412,7 +412,7 @@ impl RunsDomain {
         {
             return Ok(json!({ "reply": reply }));
         }
-        if let Some(reply) = self.runs.said_during_check(&run.id, &events) {
+        if let Some(reply) = self.runs.beside_prompt(&run.id, &events) {
             return Ok(json!({ "reply": reply }));
         }
         // A permission request waits here for the person's decision; its hook prints the reply.

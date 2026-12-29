@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::super::reduce::{is_late, state_after};
 use super::RESTARTED_AT_TRUST;
 use super::failed_turn::not_started_on;
+use crate::domains::app_language::{app_language, task_nudge};
 use crate::files::keep;
 use crate::run_control::{AgentEventMsg, CheckSeen, ToolHeard};
 use crate::supervisor;
@@ -100,8 +101,7 @@ impl Runs {
     /// What a worker is told beside a prompt it gets while its task is handed over: a question does
     /// not end the check (Luke 12/24: "done?" set his task back to todo). Whether the words ask for
     /// more work only the worker can tell, so it is the one to take the task back.
-    #[must_use]
-    pub fn said_during_check(&self, run_id: &str, events: &[AgentEvent]) -> Option<String> {
+    fn said_during_check(&self, run_id: &str, events: &[AgentEvent]) -> Option<String> {
         if !events
             .iter()
             .any(|e| matches!(e, AgentEvent::UserInput { .. }))
@@ -117,11 +117,32 @@ impl Runs {
         if task.intent != TaskIntent::Verify {
             return None;
         }
-        let note = format!(
+        Some(format!(
             "[system] You handed this task over and its check goes on while you answer. If the message is a question or a remark, answer it and nothing else, and where it asks whether the work is done, say that the check still goes on: change no file, commit nothing and leave the task's status alone. If it asks for more work, or the work turns out not to be finished, first take the task back with `capi task set {id} --intent todo --expect-version {}`, which ends the check; then do the work, commit it and hand the task over again.",
             task.version
-        );
-        self.adapter(&run.adapter).ok()?.prompt_note_reply(&note)
+        ))
+    }
+
+    /// The hook's reply with what an agent of a task is told beside a prompt.
+    #[must_use]
+    pub fn beside_prompt(&self, run_id: &str, events: &[AgentEvent]) -> Option<String> {
+        let text = events.iter().find_map(|e| match e {
+            AgentEvent::UserInput { text, .. } => Some(text),
+            _ => None,
+        })?;
+        if self.get(run_id).ok()?.role == RunRole::Captain {
+            return None;
+        }
+        let language = task_nudge(text, app_language(&self.opts.home));
+        let notes: Vec<String> = self
+            .said_during_check(run_id, events)
+            .into_iter()
+            .chain(language)
+            .collect();
+        if notes.is_empty() {
+            return None;
+        }
+        self.prompt_note(run_id, &notes.join("\n\n"))
     }
 
     /// `capi run heartbeat`: liveness for the reaper, no state change.
