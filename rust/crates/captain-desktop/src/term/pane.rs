@@ -144,6 +144,12 @@ impl Shared {
         }
     }
 
+    fn send_mouse(&mut self, report: &[u8]) {
+        if let Some(s) = &self.source {
+            s.look(report);
+        }
+    }
+
     /// Typed input: scrolls back to the live screen and starts the echo clock.
     fn send_typed(&mut self, bytes: &[u8]) {
         self.typed = true;
@@ -420,6 +426,7 @@ impl TermPane {
         }
         let (col, row) = sh.cell_at(ev.position);
         match mouse::wheel(sh.screen.mode(), lines, col, row) {
+            Wheel::Send(bytes) if mouse::reporting(sh.screen.mode()) => sh.send_mouse(&bytes),
             Wheel::Send(bytes) => sh.send(&bytes),
             Wheel::Scroll(n) => {
                 let before = sh.screen.display_offset();
@@ -447,7 +454,7 @@ impl TermPane {
         // Shift forces our own selection even when the program wants the mouse, as in iTerm.
         if mouse::reporting(mode) && !ev.modifiers.shift {
             if let Some(b) = mouse::report(mode, Button::Left, col, row, true, false) {
-                sh.send(&b);
+                sh.send_mouse(&b);
             }
         } else {
             match ev.click_count {
@@ -475,7 +482,7 @@ impl TermPane {
         if sh.screen.mode().contains(TermMode::MOUSE_DRAG)
             && let Some(b) = mouse::report(sh.screen.mode(), Button::Left, col, row, true, true)
         {
-            sh.send(&b);
+            sh.send_mouse(&b);
         }
         drop(sh);
         cx.notify();
@@ -493,7 +500,7 @@ impl TermPane {
         if mouse::reporting(sh.screen.mode()) {
             let (col, row) = sh.cell_at(ev.position);
             if let Some(b) = mouse::report(sh.screen.mode(), Button::Left, col, row, false, false) {
-                sh.send(&b);
+                sh.send_mouse(&b);
             }
         }
         drop(sh);

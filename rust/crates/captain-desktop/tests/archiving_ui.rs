@@ -115,6 +115,7 @@ fn a_finished_task_says_it_without_moving_the_rows(cx: &mut TestAppContext) {
     let mut d = data();
     d.nodes.push(node("t_last", None, "最后", "done"));
     let app = support::open(cx, d);
+    support::open_done(&app, cx);
     let last = |cx: &mut TestAppContext| app.window(cx, |w, _| w.find("task-t_last").bounds());
     let before = last(cx);
     let _answer = hold(&app, cx, "task.archive");
@@ -190,6 +191,7 @@ fn a_failure_or_a_lost_connection_puts_it_back_and_says_why(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn an_old_list_does_not_bring_it_back(cx: &mut TestAppContext) {
     let app = support::open(cx, data());
+    support::open_done(&app, cx);
     archive(&app, cx, "task-t_root");
     assert_eq!(sent(&app, cx), 1);
     // The answer is there, and a list read before it comes after it.
@@ -250,6 +252,7 @@ fn asked(app: &TestApp, cx: &mut TestAppContext) -> bool {
 #[gpui_kit::test]
 fn the_button_under_the_pointer_archives_a_finished_task(cx: &mut TestAppContext) {
     let app = support::open(cx, data());
+    support::open_done(&app, cx);
     let _answer = hold(&app, cx, "task.archive");
     let _prs = hold(&app, cx, "task.prs");
     let before = rows(&app, cx);
@@ -281,6 +284,7 @@ fn the_button_asks_before_it_stops_an_agent(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_button_moves_and_covers_no_name(cx: &mut TestAppContext) {
     let app = support::open(cx, data());
+    support::open_done(&app, cx);
     for state in ["done", "todo"] {
         for letters in 4..40 {
             let mut d = data();

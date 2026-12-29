@@ -541,6 +541,7 @@ fn a_finished_task_has_no_words(cx: &mut TestAppContext) {
     let next = support::node("t_next", None, "升级 Node", "todo");
     data.nodes.push(next);
     let app = support::open(cx, data);
+    support::open_done(&app, cx);
     let (_, done) = place(&app, cx, "task-t_old");
     let (_, todo) = place(&app, cx, "task-t_next");
     assert!((todo - done - 18.).abs() < 0.5, "{done} {todo}");
@@ -610,6 +611,7 @@ fn tasks_of_the_same_name_say_their_repository(cx: &mut TestAppContext) {
         data.nodes.push(n);
     }
     let app = support::open(cx, data);
+    support::open_done(&app, cx);
     app.window(cx, |w, _| {
         let under = |id: &'static str| w.find(id).label().map(str::to_owned);
         assert_eq!(under("task-standing-t_n").as_deref(), Some("north/web"));
