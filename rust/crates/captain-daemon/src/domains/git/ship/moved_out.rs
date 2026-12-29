@@ -5,7 +5,8 @@
 
 use std::path::Path;
 
-use captain_core::Task;
+use captain_core::domains::tasks::in_another_repo;
+use captain_core::{Event, ReadEventsParams, Task};
 use captain_protocol::CaptainError;
 
 use super::ShipTrees;
@@ -36,10 +37,44 @@ impl ShipTrees {
         if self.heard_of(&task)? {
             return Ok(());
         }
-        if self.went_with_old_tree(&task, Path::new(&repo)).await? {
-            return Ok(());
-        }
         self.offer(&task, &repo).await
+    }
+
+    /// Whether `task` was finished as a part of a tree and taken out of it afterwards. It passed its
+    /// check, and still only the person says that it goes out: a daemon that comes to its "done"
+    /// after the move, or finds it back from the archive, opened its PR without a word (12/29).
+    pub(super) fn left_its_tree(&self, task: &Task) -> Result<bool, CaptainError> {
+        // That one always goes out by itself.
+        if in_another_repo(task) {
+            return Ok(false);
+        }
+        let p = ReadEventsParams {
+            limit: Some(i64::MAX),
+            entity: Some("task".into()),
+            entity_id: Some(task.id.clone()),
+            ..ReadEventsParams::default()
+        };
+        let events = self.store.query(|c| c.read_events(&p))?;
+        let after = |e: &'_ Event, key: &str| Some(e.payload.get("after")?.get(key)?.clone());
+        let left = events
+            .iter()
+            .rev()
+            // What came before it was last done was part of the work.
+            .take_while(|e| e.kind != "task.updated" || after(e, "intent").is_none())
+            .filter(|e| e.kind == "task.moved")
+            .find_map(|e| {
+                let from = e.payload.get("before")?.get("parentId")?.as_str()?;
+                (after(e, "parentId")?.as_str() != Some(from)).then_some(from)
+            });
+        let Some(left) = left else {
+            return Ok(false);
+        };
+        // There it had a PR of its own already. Deleted since, that tree is not known any more.
+        let own_pr = self
+            .store
+            .query(|c| c.task_row(left))
+            .is_ok_and(|old| old.pr_per_subtask == Some(true));
+        Ok(!own_pr)
     }
 
     /// A tree `task` was moved out of was finished with its work inside, and delivers it.
@@ -73,7 +108,7 @@ impl ShipTrees {
 
 #[cfg(test)]
 mod tests {
-    use captain_core::domains::tasks::MoveParams;
+    use captain_core::domains::tasks::{IdParams, MoveParams};
     use captain_core::{Task, TaskIntent};
 
     use super::super::landing::tests::Setup;
@@ -122,6 +157,35 @@ mod tests {
             s.answer("Merge it").await;
             assert_eq!(s.on_main("kid.txt"), "k");
         }
+    }
+
+    #[tokio::test]
+    async fn its_passed_check_does_not_send_it_out_after_the_move() {
+        let s = Setup::new();
+        let (_, kid) = out_of(&s, TaskIntent::Todo, true).await;
+        // The daemon comes to its "done" only now.
+        s.ship.ship(&kid.id).await.unwrap();
+        assert_eq!(s.open_cards().len(), 1);
+        // Put away with its card, and back.
+        let p = IdParams::new(kid.id.clone());
+        s.st.command_as("user", |c, ctx| c.task_archive(ctx, &p))
+            .unwrap();
+        s.st.command_as("user", |c, ctx| c.task_unarchive(ctx, &p))
+            .unwrap();
+        s.ship.restored(&kid.id).await.unwrap();
+        assert_eq!(s.open_cards().len(), 1);
+        assert!(!s.ws.join("kid.txt").exists());
+        s.answer("Merge it").await;
+        assert_eq!(s.on_main("kid.txt"), "k");
+    }
+
+    #[tokio::test]
+    async fn done_again_after_the_move_it_goes_out_like_any_task() {
+        let s = Setup::new();
+        let (_, kid) = out_of(&s, TaskIntent::Todo, true).await;
+        set_intent(&s.st, &kid.id, TaskIntent::Todo);
+        s.pass(&kid).await;
+        assert_eq!(s.on_main("kid.txt"), "k");
     }
 
     #[tokio::test]

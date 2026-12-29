@@ -192,7 +192,8 @@ impl ShipTrees {
         let Some(found) = self.finished_tree(root_id)? else {
             return Ok(None);
         };
-        let goes = self.passed(root_id)? || self.told_to_deliver(&found.0)?;
+        let by_itself = self.passed(root_id)? && !self.left_its_tree(&found.0)?;
+        let goes = by_itself || self.told_to_deliver(&found.0)?;
         Ok(goes.then_some(found))
     }
 

@@ -81,6 +81,9 @@ impl ShipTrees {
         if !lands_alone(task) && !host {
             return Ok(());
         }
+        if self.went_with_old_tree(task, repo).await? {
+            return Ok(());
+        }
         self.until_stopped(task).await?;
         if self.units_have_prs(task, repo).await? {
             return self.name_left_open(task, repo).await;
