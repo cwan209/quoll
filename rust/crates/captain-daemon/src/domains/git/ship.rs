@@ -58,6 +58,7 @@ mod named_branch;
 mod news;
 #[cfg(test)]
 mod no_default_tests;
+mod no_room;
 mod offline;
 mod open_pr;
 mod other_captain;
@@ -90,6 +91,7 @@ mod units;
 mod unverified;
 mod went_into;
 
+pub(crate) use no_room::is_no_room;
 pub(crate) use offline::{PAUSES, is_offline, waits_for_network};
 
 static PR_URL: LazyLock<Option<Regex>> =

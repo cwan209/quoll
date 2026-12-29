@@ -4,7 +4,8 @@
 //! the work is out: a network that came back needed the person's click (Luke, 12/24). Without gh
 //! or git signed in (`locked_out.rs`) the card comes at once, but one for all tasks, and they all go out after the sign-in:
 //! each had its own card and wanted its own click (exploratory 12/26). Anything else, such as a
-//! refused push, raises its card at once.
+//! refused push, raises its card at once. A computer that is full (`no_room.rs`) is waited for as
+//! the network is, and one card then speaks for every task.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +18,7 @@ use captain_protocol::CaptainError;
 
 use super::ShipTrees;
 use super::locked_out::{LockedOut, NOTES};
+use super::no_room::{ROOM_NOTE, is_no_room};
 use super::sent_by_hand::is_card;
 use super::unfinished::BROKE_OFF;
 use crate::own_lock::{self, OwnGuard};
@@ -91,6 +93,7 @@ pub(crate) fn waits_for_network(note: &str) -> bool {
     note.is_some_and(|n| {
         // The last is what a card says that Quoll goes on trying behind.
         n.starts_with(AWAY_NOTE)
+            || n.starts_with(ROOM_NOTE)
             || NOTES.iter().any(|w| n.starts_with(w))
             || n.ends_with(KEEPS_TRYING)
     })
@@ -103,6 +106,10 @@ const KEEPS_TRYING: &str =
 /// The card says that the network was away, and nothing else is in the way.
 fn is_offline_card(ask: &Ask) -> bool {
     gives_reason(ask, is_offline)
+}
+
+fn is_no_room_card(ask: &Ask) -> bool {
+    gives_reason(ask, is_no_room)
 }
 
 fn is_sign_in_card(ask: &Ask) -> bool {
@@ -144,7 +151,7 @@ struct Wait {
 #[derive(Debug, Default)]
 pub(super) struct Waits {
     tasks: Mutex<HashMap<String, Wait>>,
-    /// A card about the sign-in is being written: two tasks that fail together must not both find
+    /// A card for all tasks is being written: two tasks that fail together must not both find
     /// that there is none yet.
     asking: AtomicBool,
 }
@@ -234,7 +241,8 @@ impl ShipTrees {
         if let Some(by) = LockedOut::of(why) {
             return self.signed_out(task, why, &by);
         }
-        if !is_offline(why) {
+        let no_room = is_no_room(why);
+        if !no_room && !is_offline(why) {
             return self.ask(task, why);
         }
         match self.waits.plan(&task.id, Instant::now()) {
@@ -243,12 +251,13 @@ impl ShipTrees {
                     task = task.id,
                     tries = n,
                     why,
-                    "no network to deliver a task"
+                    "no network or no room to deliver a task"
                 );
                 if n == 1 {
+                    let note = if no_room { ROOM_NOTE } else { AWAY_NOTE };
                     self.note(
                         &task.id,
-                        format!("{AWAY_NOTE}Quoll tries again by itself. {why}"),
+                        format!("{note}Quoll tries again by itself. {why}"),
                     )?;
                 }
                 Ok(())
@@ -258,10 +267,33 @@ impl ShipTrees {
                 self.waits.stop(&task.id);
                 Ok(())
             }
+            Next::Card if no_room => self.no_room_card(task, why),
             // One card for one outage, also when git words the next failure differently.
             Next::Card if self.knows_of_outage(task)? => Ok(()),
             Next::Card => self.ask(task, &format!("{why}\n{KEEPS_TRYING}")),
         }
+    }
+
+    /// The whole computer is full, whichever task met it.
+    fn no_room_card(&self, task: &Task, why: &str) -> Result<(), CaptainError> {
+        // Another task's card is being written; this one looks again at its next try.
+        if self.waits.asking.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let done = self.cards_where(is_no_room_card).and_then(|cards| {
+            if self.knows(task, &cards)? {
+                return Ok(());
+            }
+            self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))
+        });
+        self.waits.asking.store(false, Ordering::SeqCst);
+        done
+    }
+
+    fn cards_where(&self, is: impl Fn(&Ask) -> bool) -> Result<Vec<Ask>, CaptainError> {
+        let mut asks = self.store.query(|c| c.ask_all(&AskListParams::default()))?;
+        asks.retain(is);
+        Ok(asks)
     }
 
     /// One sign-in helps every task, so one card asks for it.
@@ -298,11 +330,8 @@ impl ShipTrees {
 
     /// Asks for the sign-in unless the person knows. Whether the open card is this task's.
     fn sign_in_card(&self, task: &Task, why: &str, by: &LockedOut) -> Result<bool, CaptainError> {
-        let asks = self.store.query(|c| c.ask_all(&AskListParams::default()))?;
-        let cards: Vec<Ask> = asks
-            .into_iter()
-            .filter(|a| gives_reason(a, |why| LockedOut::of(why).as_ref() == Some(by)))
-            .collect();
+        let cards =
+            self.cards_where(|a| gives_reason(a, |why| LockedOut::of(why).as_ref() == Some(by)))?;
         if !self.knows(task, &cards)? {
             self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))?;
             return Ok(true);
@@ -334,6 +363,8 @@ impl ShipTrees {
         for ask in self.asks_of(task)? {
             let why = if is_offline_card(&ask) {
                 "the network is back"
+            } else if is_no_room_card(&ask) {
+                "the computer has room again"
             } else if is_sign_in_card(&ask) {
                 "signed in again"
             } else {

@@ -184,11 +184,21 @@ fn a_database_that_cannot_be_written_is_said_in_plain_words() {
     );
     for m in [
         "spawn node: Resource temporarily unavailable (os error 35)",
-        "spawn claude: Too many open files (os error 24)",
-        "git worktree prune failed (127): Too many open files (os error 24)",
+        "git push failed (128): error: cannot fork() for ssh: Resource temporarily unavailable",
+        "git push failed (127): Resource temporarily unavailable (os error 35)",
     ] {
         assert_eq!(of(m), "这台电脑上开着的程序太多，起不了新的；关掉一些再试");
     }
+    for m in [
+        "spawn claude: Too many open files (os error 24)",
+        "git worktree prune failed (127): Too many open files (os error 24)",
+    ] {
+        assert_eq!(of(m), "Quoll 同时打开的文件太多了；重启 Quoll 再试");
+    }
+    assert_eq!(
+        of("spawn claude: Too many open files in system (os error 23)"),
+        "这台电脑上打开的文件总数到上限了；退出一些程序再试"
+    );
 }
 
 #[test]

@@ -130,10 +130,24 @@ fn own(s: &str) -> String {
     s.to_owned()
 }
 
-/// The system's own words when it starts no further program or opens no further file.
+/// The system's own words when it starts no further program or opens no further file. Three limits
+/// with three ways out: "close some programs" did not help where only Quoll was at its own.
 fn no_room(m: &str) -> Option<&'static str> {
-    let programs = m.contains("spawn") && m.contains("Resource temporarily unavailable");
-    (programs || m.contains("Too many open files")).then(|| {
+    if m.contains("Too many open files in system") {
+        return Some(t!(
+            "这台电脑上打开的文件总数到上限了；退出一些程序再试",
+            "this computer has reached its limit of open files; quit some programs and try again"
+        ));
+    }
+    if m.contains("Too many open files") {
+        return Some(t!(
+            "Quoll 同时打开的文件太多了；重启 Quoll 再试",
+            "Quoll has too many files open at once; restart Quoll and try again"
+        ));
+    }
+    let programs = ["spawn", "fork"].iter().any(|w| m.contains(w))
+        || m.contains("Resource temporarily unavailable (os error");
+    (programs && m.contains("Resource temporarily unavailable")).then(|| {
         t!(
             "这台电脑上开着的程序太多，起不了新的；关掉一些再试",
             "too many programs are open on this computer to start another; close some and try again"
