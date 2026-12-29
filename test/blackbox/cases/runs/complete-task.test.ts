@@ -1,6 +1,7 @@
 // #18 acceptance: create a task → run it with the fake agent → the task is finished. Drives only the capi CLI.
 // Runs with CAPTAIN_BLACKBOX_REAL=1 (set in CI).
 import type { Run, Task } from '@captain/protocol';
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, test } from 'vitest';
 import { checkInvariants } from '../../invariants.ts';
 import { closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
@@ -57,5 +58,25 @@ describe.skipIf(!realDaemonAvailable())('runs: fake agent completes a task', () 
     expect(stopped.outcome).toBe('met');
     const report = await checkInvariants(w);
     expect(report.violations).toEqual([]);
+  });
+
+  // Only `main` and `master` were refused by name.
+  test('no agent may push to the default branch, whatever it is called', async () => {
+    const w = await world({ agents: { worker: 'complete-task' } });
+    for (const args of [
+      ['branch', '-m', 'main', 'trunk'],
+      ['push', '-q', 'origin', 'trunk'],
+      ['remote', 'set-head', 'origin', 'trunk'],
+    ]) {
+      execFileSync('git', args, { cwd: w.repo, env: { PATH: process.env['PATH'] } });
+    }
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Add login page'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await w.capJson`wait --any ${run.id}:idle,exited --timeout 60s`;
+    const start = w.agentLog().find((e) => e.t === 'start' && e['runId'] === run.id);
+    const args = (start?.['args'] ?? []) as string[];
+    expect(args.indexOf('Bash(git push * trunk)')).toBeGreaterThan(
+      args.indexOf('--disallowedTools'),
+    );
   });
 });

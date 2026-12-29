@@ -86,6 +86,16 @@ const LANDING_BASH: &[&str] = &[
     "Bash(quoll upgrade*)",
 ];
 
+/// A task's work never goes straight to the repository's default branch, whatever it is called: the
+/// lists above can only name `main` and `master`.
+pub fn refuse_push_to(policy: &mut RunPolicy, default_branch: &str) {
+    let rule = format!("Bash(git push * {default_branch})");
+    let deny = policy.deny_rules.get_or_insert_default();
+    if !deny.contains(&rule) {
+        deny.push(rule);
+    }
+}
+
 /// Every role but Captain: Bash runs without asking, except [`DANGEROUS_BASH`].
 const OPEN_BASH_ALLOW: &[&str] = &["Bash", "Read", "Grep", "Glob"];
 
@@ -321,6 +331,17 @@ pub fn with_follow_up_rules(policy: RunPolicy) -> RunPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_branch_is_refused_whatever_its_name() {
+        let mut p = with_role_rules(RunRole::Worker, None);
+        let before = p.deny_rules.clone().unwrap_or_default().len();
+        refuse_push_to(&mut p, "main");
+        refuse_push_to(&mut p, "develop");
+        let deny = p.deny_rules.unwrap_or_default();
+        assert_eq!(deny.len(), before + 1);
+        assert!(deny.contains(&"Bash(git push * develop)".to_owned()));
+    }
 
     #[test]
     fn leader_is_locked_whatever_the_caller_passes() {
