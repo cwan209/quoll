@@ -197,6 +197,23 @@ impl Archive {
         Act::Restore(id.to_owned())
     }
 
+    /// What a restore says once it is through. A finished main task goes below the fold of the
+    /// sidebar, where it was not seen to come back (exploratory HS260, 12/29).
+    #[must_use]
+    pub fn restored(&self, id: &str) -> String {
+        let title = self.title(id);
+        let done = (self.entries.iter())
+            .any(|e| e.root.id == id && e.root.parent_id.is_none() && e.root.intent == "done");
+        if done {
+            tf!(
+                "已恢复「{title}」，在左边的「已完成」里",
+                "Restored “{title}”; it is under Done on the left"
+            )
+        } else {
+            tf!("已恢复「{title}」", "Restored “{title}”")
+        }
+    }
+
     /// The delete button: asks what would go, or takes the question back when it is open already.
     pub fn ask(&mut self, id: &str) -> Option<Act> {
         match self.armed.take() {

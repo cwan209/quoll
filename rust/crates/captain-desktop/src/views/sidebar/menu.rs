@@ -13,6 +13,7 @@ use gpui_kit::{App, AppContext as _, Entity, Window};
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
+use crate::store::model::Data;
 use crate::t;
 use crate::ui::menu::{Build, Pick, choose_from};
 use crate::ui::tone::Tone;
@@ -28,6 +29,7 @@ use crate::views::task::menu::calls::{Action, Call, Form, action, nothing_open, 
 use crate::views::task::repo_view::open_repo;
 use crate::views::task::run::{Outcome, outcome};
 use crate::views::task::sequence::waiting;
+use crate::views::task::shells;
 use crate::views::task::still_ships_view;
 
 /// Where a pick's outcome goes: the text, and whether it failed.
@@ -39,19 +41,38 @@ pub fn of(store: &Entity<Store>, id: &str) -> Build {
     let (store, id) = (store.clone(), id.to_owned());
     Rc::new(move |cx| {
         let d = store.read(cx).data();
-        Rc::new(d.node(&id).map(|n| ui_menu(d, n)).unwrap_or_default())
+        let menu = d.node(&id).map(|n| ui_menu(d, n)).unwrap_or_default();
+        if !own_command(d, &id, cx) {
+            return Rc::new(menu);
+        }
+        // Their folder goes with the task, and nothing said so (exploratory HS259, 12/29).
+        let too = t!(
+            "你在终端里跑的命令也会停掉。",
+            " The command you run in its terminal stops too."
+        );
+        let menu = menu.also_say(Item::Archive.id(), too);
+        Rc::new(menu.also_say(Item::Delete.id(), too))
+    })
+}
+
+/// Whether a command of the person's runs in a shell beside `id`'s agent, or one below it.
+fn own_command(d: &Data, id: &str, cx: &App) -> bool {
+    let at_work = shells::tasks(true, cx);
+    at_work.iter().any(|t| {
+        let up = std::iter::successors(d.node(t), |n| d.node(n.parent_id.as_deref()?));
+        up.into_iter().any(|n| n.id == id)
     })
 }
 
 /// Archives task `id` for its button. What is finished goes at once, since it can come back; what
-/// would stop an agent or close a question asks first, as the menu does.
+/// would stop an agent or the person's own command, or close a question, asks first, as the menu does.
 pub fn archive(store: &Entity<Store>, id: &str, pick: &Pick, window: &mut Window, cx: &mut App) {
     let menu = of(store, id);
     let Some(item) = (menu(cx).items().find(|i| i.id == Item::Archive.id())).cloned() else {
         return;
     };
     let d = store.read(cx).data();
-    if d.node(id).is_some_and(|n| nothing_open(d, n)) {
+    if d.node(id).is_some_and(|n| nothing_open(d, n)) && !own_command(d, id, cx) {
         pick(item.id, window, cx);
     } else {
         choose_from(&menu, &item, pick, window, cx);

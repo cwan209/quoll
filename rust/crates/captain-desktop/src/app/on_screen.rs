@@ -55,6 +55,11 @@ fn cancelled(more: Vec<String>, cx: &App) -> BTreeSet<String> {
 }
 
 fn look(cx: &mut App) {
+    // What ran in an archived task's folder went on unseen until some page was opened.
+    let d = nav::store(cx).read(cx).data();
+    if d.loaded && d.connected {
+        shells::prune(cx);
+    }
     // With every shell, also one at its prompt: a command may start there before the next look.
     let with_shell = shells::tasks(false, cx);
     let roots = cancelled(with_shell, cx);

@@ -324,6 +324,13 @@ impl TermPane {
         }
     }
 
+    /// Ends a program of its own; a daemon run goes on.
+    pub fn hang_up(&self) {
+        let source = self.shared.borrow_mut().source.take();
+        // Not while borrowed: ending it may be heard here at once.
+        drop(source);
+    }
+
     /// Quitting the app now would end a program in it.
     #[must_use]
     pub fn runs_something(&self) -> bool {

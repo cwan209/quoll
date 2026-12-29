@@ -203,7 +203,7 @@ impl ArchivePage {
                 "task.unarchive",
                 json!({"id": id}),
                 CallOptions::default(),
-                tf!("已恢复「{}」", "Restored “{}”", title(self, id)),
+                self.state.restored(id),
             ),
             Act::Preview(id) => (
                 "task.delete",

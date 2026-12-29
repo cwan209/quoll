@@ -58,9 +58,11 @@ fn finished_tasks_are_folded_under_one_line_at_the_bottom(cx: &mut TestAppContex
     assert_eq!(rows(&app, cx), open);
     // The button works there too.
     app.window(cx, |w, cx| w.hover("task-t_old", cx));
-    app.window(cx, |w, cx| w.click("archive-t_old", cx));
+    // The second half of a double click lands on the task below (exploratory HS258, 12/29).
+    app.window(cx, |w, cx| w.double_click("archive-t_old", cx));
     let calls = app.calls(cx);
-    assert!(calls.iter().any(|c| c.method == "task.archive"));
+    let archived = calls.iter().filter(|c| c.method == "task.archive");
+    assert_eq!(archived.count(), 1);
     app.window(cx, |w, cx| w.click("sidebar-done", cx));
     assert_eq!(rows(&app, cx), ["task-t_root", "sidebar-done"]);
 }
