@@ -1,7 +1,7 @@
 //! Merge and Ready for review in the PR strip: the buttons and what a press does. Which PR has
 //! which is [`super::prs`]'s.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use captain_client::CallOptions;
 use gpui_kit::component::Sizable as _;
@@ -25,6 +25,8 @@ pub(super) struct Pressed {
     sending: HashMap<String, Press>,
     /// GitHub did it, and nobody has read the PR since.
     done: HashMap<String, Press>,
+    /// The tasks being delivered once more (`prs_again.rs`).
+    pub(super) again: HashSet<String>,
 }
 
 impl Pressed {
@@ -44,9 +46,13 @@ impl Pressed {
 
     /// `r` while a press on it is under way.
     pub(super) fn under_way(&self, r: &Row) -> Option<Row> {
-        let Act::Open(url) = &r.act else { return None };
-        let press = self.sending.get(url)?;
-        Some(r.under_way(press.under_way()))
+        match &r.act {
+            Act::Open(url) => Some(r.under_way(self.sending.get(url)?.under_way())),
+            Act::Again(task) if self.again.contains(task) => {
+                Some(r.under_way(t!("正在再试", "Trying again")))
+            }
+            _ => None,
+        }
     }
 }
 

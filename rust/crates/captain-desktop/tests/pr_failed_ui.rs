@@ -81,6 +81,7 @@ fn the_strip_says_it_once_and_tries_again(cx: &mut TestAppContext) {
         "{said}"
     );
     assert!(!said.contains("fatal"), "{said}");
+    assert!(!said.ends_with("连不上 GitHub"), "twice: {said}");
     assert!(!there(&app, cx, "ask-a_9"), "said twice");
     app.window(cx, |w, cx| w.click("pr-again-0", cx));
     let sent = app.calls(cx);
@@ -163,4 +164,29 @@ fn a_page_that_was_left_gives_its_cards_back(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| held::is_in_strip("a_9", cx)));
     app.go(cx, Route::Home);
     assert!(!cx.update(|cx| held::is_in_strip("a_9", cx)));
+}
+
+/// One card asks for a sign-in for every task: on the page of any other task "Details" went to the
+/// Work tab, where that card is not (exploratory 12/29).
+#[gpui_kit::test]
+fn another_tasks_card_opens_beside_the_page(cx: &mut TestAppContext) {
+    let mut d = data(OFFLINE);
+    d.nodes.push(support::node("t_other", None, "导出", "done"));
+    d.loose_asks[0].task_id = Some("t_other".into());
+    let app = support::open_wide(cx, d, 1280.);
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, _| {
+                Ok(match method {
+                    "task.prs" => json!({"items": [], "failed": [{"taskId": "t_root",
+                        "askId": "a_9", "step": "push", "branch": "b", "reason": OFFLINE}]}),
+                    _ => json!({"items": []}),
+                })
+            });
+        });
+    });
+    app.go(cx, result());
+    app.window(cx, |w, cx| w.click("pr-details-0", cx));
+    assert_eq!(app.route(cx), result());
+    assert!(there(&app, cx, "ask-a_9"));
 }

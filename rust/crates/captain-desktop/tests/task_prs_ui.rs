@@ -169,7 +169,7 @@ fn a_task_without_prs_has_no_strip_until_one_comes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_failed_push_goes_to_its_task_and_a_pr_to_the_browser(cx: &mut TestAppContext) {
+fn a_failure_whose_card_is_closed_is_tried_again_from_its_row(cx: &mut TestAppContext) {
     let failed = json!([{"taskId": "t_root", "askId": "a_gone", "step": "push",
         "branch": "captain/t_root", "reason": "remote: denied"}]);
     let app = open(
@@ -177,15 +177,17 @@ fn a_failed_push_goes_to_its_task_and_a_pr_to_the_browser(cx: &mut TestAppContex
         json!({"items": [pr(7, "t_root", &state("OPEN"))], "failed": failed}),
         1280.,
     );
-    app.window(cx, |w, cx| w.click("pr-handle-0", cx));
     assert_eq!(
-        app.route(cx),
-        Route::Task {
-            id: "t_root".into(),
-            tab: TaskTab::Work
-        }
+        label(&app, cx, "pr-row-0").as_deref(),
+        Some("没推上去 · 重写登录流程 · denied · Quoll 会自己再试"),
     );
-    app.go(cx, result());
+    app.window(cx, |w, cx| w.click("pr-again-0", cx));
+    let calls = app.calls(cx).into_iter();
+    let sent: Vec<Value> = calls
+        .filter(|c| c.method == "task.openPr")
+        .map(|c| c.params)
+        .collect();
+    assert_eq!(sent, [json!({"id": "t_root"})]);
     app.window(cx, |w, cx| w.click("pr-open-1", cx));
     assert_eq!(
         cx.opened_url().as_deref(),
@@ -302,10 +304,7 @@ fn why_a_push_failed_is_cut_short_and_not_left_out(cx: &mut TestAppContext) {
         "reason": "remote: denied by a rule that takes a whole line to explain ".repeat(6)}]);
     let app = open(cx, json!({"items": [], "failed": failed}), 1000.);
     app.window(cx, |w, _| {
-        let (why, button) = (
-            w.find("pr-facts-0").bounds(),
-            w.find("pr-handle-0").bounds(),
-        );
+        let (why, button) = (w.find("pr-facts-0").bounds(), w.find("pr-again-0").bounds());
         assert!(why.size.width > gpui_kit::px(100.) && why.right() <= button.left());
     });
 }

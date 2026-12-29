@@ -9,12 +9,15 @@ use serde_json::{Value, json};
 
 use super::links::PrStatus;
 use super::menu::calls::Call;
+use crate::app::routes::TaskTab;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
 
 mod buttons;
 mod standing;
 mod unread;
+
+pub(super) use standing::why_failed;
 
 pub use buttons::Press;
 
@@ -115,6 +118,14 @@ pub fn read(result: &Value) -> Prs {
             };
         }
     }
+    // The daemon notices within minutes that the person opened it another way.
+    let Prs { items, failed } = &mut prs;
+    let there = |f: &Failed| {
+        let of = |p: &&Pr| p.task_id == f.task_id;
+        let is_open = |p: &Pr| p.status.as_ref().is_none_or(|s| s.state == "OPEN");
+        f.step == "open" && items.iter().filter(of).any(is_open)
+    };
+    failed.retain(|f| !there(f));
     prs
 }
 
@@ -139,8 +150,10 @@ pub struct Look {
 pub enum Act {
     /// Opens the PR in the browser.
     Open(String),
-    /// The task page with the card about it.
-    Handle(String),
+    /// The page of the task where its card can be answered.
+    Handle(String, TaskTab),
+    /// Tries once more to deliver this task, whose card is closed.
+    Again(String),
 }
 
 pub type Words = (String, Tone);
@@ -364,15 +377,18 @@ fn failed_row(f: &Failed, page: &str, title: &dyn Fn(&str) -> Option<String>) ->
         number: None,
         key: None,
         place: String::new(),
-        facts: vec![(standing::why_failed(&f.reason), Tone::Muted)],
+        facts: vec![(why_failed(&f.reason), Tone::Muted)],
         doing: Some((t!("等你处理", "waiting for you").to_owned(), Tone::Waiting)),
         note: None,
         busy: false,
-        act: Act::Handle(if f.task_id.is_empty() {
-            page.to_owned()
-        } else {
-            f.task_id.clone()
-        }),
+        act: Act::Handle(
+            if f.task_id.is_empty() {
+                page.to_owned()
+            } else {
+                f.task_id.clone()
+            },
+            TaskTab::Work,
+        ),
         refresh: false,
         press: None,
         ask: f.ask_id.clone(),

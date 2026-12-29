@@ -71,7 +71,7 @@ fn what_waits_on_the_person_is_first_and_what_ended_last() {
     assert_eq!(rows[1].state.1, Tone::Failed);
     assert_eq!(rows[2].state.1, Tone::Running);
     assert!(rows[2].busy);
-    assert_eq!(rows[0].act, Act::Handle("t_5".into()));
+    assert_eq!(rows[0].act, Act::Handle("t_5".into(), TaskTab::Work));
     assert_eq!(shown(&rows), 3);
     assert_eq!(more(&rows[3..]), "还有 2 个，其中 1 个已合并或关闭");
 }
@@ -348,4 +348,22 @@ fn a_missing_sign_in_is_named_in_a_few_words() {
     assert_eq!(why(gh), "gh 没有登录");
     let git = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote";
     assert_eq!(why(git), "git 没能登录");
+}
+
+/// The daemon tries by itself every few minutes, and has not yet when the person opened the PR.
+#[test]
+fn a_pr_that_is_there_did_not_fail_to_open() {
+    let failed = |step: &str| json!([{"taskId": "t_1", "askId": "a_1", "step": step, "branch": "b", "reason": "x"}]);
+    let left = |status: &Value, step: &str| {
+        let items = [item(1, status, &doing("watching", &Value::Null))];
+        rows_of(&items, &failed(step)).len()
+    };
+    assert_eq!(left(&open(&json!({})), "open"), 1);
+    assert_eq!(left(&Value::Null, "open"), 1);
+    assert_eq!(left(&open(&json!({"state": "MERGED"})), "open"), 2);
+    assert_eq!(
+        left(&open(&json!({})), "push"),
+        2,
+        "new commits did not get there"
+    );
 }

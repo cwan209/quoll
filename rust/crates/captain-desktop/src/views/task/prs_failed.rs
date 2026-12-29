@@ -114,8 +114,10 @@ impl PrStrip {
         let c = self.card_of(&ask, cx)?;
         let id = |what: &str| SharedString::from(format!("pr-{what}-{n}"));
         let mut said = sentence(&c);
-        // The card folds a long reason away; a few words of it belong here.
-        if let Some((why, _)) = r.facts.first().filter(|_| !c.details.is_empty()) {
+        // The card folds a long reason away; a few words of it belong here. Those that are ours and
+        // not git's or gh's say again what the sentence says.
+        let folded = |f: &&(String, Tone)| c.details.contains(&f.0);
+        if let Some((why, _)) = r.facts.first().filter(folded) {
             said = format!("{said} {why}");
         }
         let details = parts::secondary(id("details"), t!("详情", "Details"), cx).on_click({
@@ -158,14 +160,24 @@ impl PrStrip {
                 div()
                     .w_full()
                     .whitespace_normal()
-                    .line_clamp(2)
                     .text_xs()
                     .text_color(Tone::Muted.hsla(cx))
                     .child(said.clone()),
+            )
+            // Under the words: beside them they left room for half of what the person has to do.
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .pt_1()
+                    .gap_2()
+                    .children(first.map(Sizable::xsmall))
+                    .children(tell.map(Sizable::xsmall))
+                    .child(details.xsmall()),
             );
         let label = format!("{} · {} · {said}", r.state.0, r.title);
         Some(
             h_flex()
+                .items_start()
                 .id(id("row"))
                 .test_support()
                 .aria_label(SharedString::from(label))
@@ -177,14 +189,6 @@ impl PrStrip {
                 .border_color(r.state.1.hsla(cx))
                 .child(StatusRing::new(id("mark"), mark(r)))
                 .child(words)
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .gap_2()
-                        .child(details.xsmall())
-                        .children(tell.map(Sizable::xsmall))
-                        .children(first.map(Sizable::xsmall)),
-                )
                 .into_any_element(),
         )
     }
