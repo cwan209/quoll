@@ -21,7 +21,7 @@ use several::{
     HowMany, answered, is_among, is_list, is_of_the_rest, names_only_this_or_its, several,
 };
 
-pub use after_checks::{asks_for_later, once_passed};
+pub use after_checks::{asks_about_checks, asks_for_later, once_passed};
 pub use agreed::{about, agrees_to, only_merges};
 pub use awaits::awaits_checks;
 pub use bare_topic::with_sharp;
