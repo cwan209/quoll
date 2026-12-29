@@ -282,7 +282,6 @@ test('a hold without a # ends with a yes without one', async () => {
   expect(await merge(w, 41, words)).toContain('已合并');
 });
 
-// Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 // Real Claude, 12/29: both repositories had a #90, and "夜校的 90" was read as the one of the bead shop.
 test('what Quoll calls a repository says whose number it is', async () => {
   const w = await start();
@@ -314,6 +313,37 @@ test('what Quoll calls a repository says whose number it is', async () => {
   expect(await merge(w, 41, words)).toContain('已合并');
 });
 
+// Real Claude, 12/29: "珠子店的 96 合，90 先别合" cost a card for #96, and a wait on another PR undid a click.
+test('a hold of another PR without a # holds up nothing else', async () => {
+  const w = await start();
+  await say(w, `${url(41)} 和 ${url(42)} 是我的，${url(43)} 是 Mara 的`);
+  const words = '41 送进去吧，42 先别合';
+  await say(w, words);
+  reads({ 41: 'merge', 42: 'no' }, '41 送进去吧');
+  expect(await merge(w, 42, words)).toContain('Not done');
+  await say(w, '43 等我看过再合');
+  expect(await merge(w, 41, '41 送进去吧')).toContain('已合并');
+  // Of both.
+  await say(w, '42 送进去吧');
+  await say(w, '43 先别合，42 也是');
+  reads({ 42: 'merge' }, '42 送进去吧');
+  expect(await merge(w, 42, '42 送进去吧')).toContain('Not done');
+});
+
+test('a wait on another PR leaves an order for when the checks have passed', async () => {
+  const w = await start();
+  const pr = { repo: 'acme/app', number: 41, title: 'Spacing' };
+  w.github?.set([{ ...pr, checks: 'PENDING' }]);
+  await say(w, `${url(43)} 是 Mara 的`);
+  await say(w, '#41 绿了就合');
+  expect(await merge(w, 41, '#41 绿了就合')).toContain('once its checks have passed');
+  await say(w, '43 等我看过再合');
+  w.github?.set([{ ...pr, checks: 'SUCCESS' }]);
+  await w.capJson`source poll gh-mine`;
+  expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
+});
+
+// Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
   const w = await start();
   w.github?.set([

@@ -362,3 +362,26 @@ fn a_count_where_an_order_begins_names_no_pr() {
         assert!(counts(&[("p", t)], t, false), "{t}");
     }
 }
+
+#[test]
+fn a_hold_of_another_pr_beside_the_order_is_not_for_this_one() {
+    // Real Claude, 12/29, with other numbers.
+    for (said, quote) in [
+        ("珠子店的 41 合，42 先别合", "珠子店的 41 合"),
+        (
+            "夜校的 41 我看过了，合。珠子店的 40 也合，42 先别合",
+            "夜校的 41 我看过了，合",
+        ),
+        (
+            "夜校的 40 我看过了，合。珠子店的 41 也合，42 先别合",
+            "珠子店的 41 也合",
+        ),
+    ] {
+        assert!(counts(&[("p", said)], quote, true), "{said}");
+    }
+    let order = ("p", "41 合了吧");
+    let wait = ("p", "珠子店的 42 等我看过再合");
+    assert!(counts(&[order, wait], order.1, true));
+    let too = ("p", "42 先别合，41 也是");
+    assert!(!counts(&[order, too], order.1, true));
+}

@@ -26,7 +26,7 @@ use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_by_name, holds_only_others, is_named, is_placed_here, is_plain_hold,
     lets_number_go, names, promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls,
-    with_sharp,
+    with_sharp, without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -323,9 +323,10 @@ fn stands<'a>(
     let led = is_led_by_number(&v.quote, url);
     let named = by_number.is_some() || by_name || led || asked.is_some();
     let by_sharp = unlike_items(known.iter().cloned(), chat.iter().map(|l| l.text.as_str()));
+    let of_this = |l: &Line| without_others(&l.text, url, &by_sharp);
     let mine = |l: &&Line| {
         l.source.is_some()
-            && is_plain_hold(&with_sharp(&l.text, &by_sharp), url)
+            && is_plain_hold(&with_sharp(&of_this(l), &by_sharp), url)
             && !holds_only_others(&l.text, url, &by_sharp)
     };
     let since = chat[at..].iter().any(|l| mine(&l));
@@ -341,7 +342,7 @@ fn stands<'a>(
             chat[i].source.is_some() && holds_by_name(&chat[i].text, url, known) && !ended(i)
         });
     // "Rosa 点头后合并 #41" is over once they wrote something that says so, not because a model thinks it.
-    let wait = |l: &Line| l.source.is_some() && sets_a_wait(&l.text, url);
+    let wait = |l: &Line| l.source.is_some() && sets_a_wait(&of_this(l), url);
     // One of long ago that names no PR was about another.
     let recent = chat.len().saturating_sub(LINES);
     let set = (0..chat.len())
