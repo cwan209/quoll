@@ -1,5 +1,7 @@
 //! verdict.record.
 
+use std::sync::Arc;
+
 use super::breaks::Heard;
 use super::{Flight, RecordParams, Verify, findings, person};
 use captain_core::domains::verdicts::RecordVerdictParams;
@@ -10,7 +12,7 @@ impl Verify {
     /// verdict.record by the verifier itself (perm: own run), or by a tree's leader on the subtask
     /// Captain asked it to check (1.33.0).
     pub fn record_from_verifier(
-        &self,
+        self: &Arc<Self>,
         run_id: &str,
         p: &RecordParams,
     ) -> Result<Verdict, CaptainError> {
@@ -95,14 +97,19 @@ impl Verify {
     }
 
     fn heard(
-        &self,
+        self: &Arc<Self>,
         task_id: String,
         run_id: String,
         p: &RecordParams,
     ) -> Result<Verdict, CaptainError> {
         let p = match self.hear(&task_id, &run_id, p.clone()) {
             Heard::Whole(p) => p,
-            Heard::Kept(v) => return Ok(v),
+            Heard::Kept(v, panel) => {
+                // No verdict of the task is recorded yet, which is what ends a verifier elsewhere:
+                // its process stayed for good, and the task read as being checked (12/29).
+                self.settle(&task_id, panel, &run_id);
+                return Ok(v);
+            }
         };
         self.write(task_id, run_id, p)
     }

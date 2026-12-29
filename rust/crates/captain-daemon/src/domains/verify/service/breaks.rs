@@ -150,8 +150,8 @@ fn said(v: &Verdict) -> RecordParams {
 pub(super) enum Heard {
     /// The task's verdict.
     Whole(RecordParams),
-    /// The other one is still at work.
-    Kept(Verdict),
+    /// The other one of this panel is still at work.
+    Kept(Verdict, u64),
 }
 
 impl Panel {
@@ -199,7 +199,7 @@ impl Verify {
         let v = kept(task_id, run_id, &p, now);
         panel.first = Some(run_id.to_owned());
         panel.verdicts.insert(run_id.to_owned(), v.clone());
-        Heard::Kept(v)
+        Heard::Kept(v, panel.id)
     }
 
     /// The other half could not start: this one is a check of its own, and what it may have said
