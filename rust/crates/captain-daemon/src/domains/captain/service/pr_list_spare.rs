@@ -10,6 +10,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
 use super::pr::DONE;
+use super::pr_agreed::is_read;
 use super::pr_list::{LOOK_BACK, PASSED, how, last_list, named_and_parts};
 use crate::clock::ms_from_iso;
 use crate::domains::sources::pr_checks::{has_checks, last_seen};
@@ -45,17 +46,56 @@ pub(super) enum Worth {
     Due,
     /// They saw each PR end; another of the list may be ready.
     Perhaps,
-    /// They saw that too, and have nothing to merge: "只剩一个 PR，先不合".
+    /// They saw that too, and have nothing to merge: "只剩一个 PR，先不合". Or an answer has told them how all of them
+    /// stand.
     Nothing,
 }
 
-/// `others`: those of the list beside `gone`.
-pub(super) fn worth(c: &Core, gone: &[&str], others: &[String]) -> Result<Worth, CaptainError> {
+/// Whether Quoll wrote something for the person after the list `sent` that has the address of each of `others` that
+/// is open, and of none that is `gone`: "现在哪些 PR 还开着？" was answered with all eight, and nine seconds later the
+/// same eight came as a new list, as the last one of that kind was a day old (real Claude, 12/29).
+fn is_said_anew(
+    c: &Core,
+    items: &[CaptainMessage],
+    sent: &CaptainMessage,
+    (gone, others): (&[&str], &[String]),
+) -> Result<bool, CaptainError> {
+    let mut open = Vec::new();
+    for key in others.iter().filter(|key| !ended_here(items, key)) {
+        if last_seen(c, key)?.is_none_or(|pr| pr.state == "OPEN") {
+            open.push(key);
+        }
+    }
+    let tells = |m: &&CaptainMessage| {
+        let named = prs_in(&m.body);
+        let has = |key: &str| named.iter().any(|(k, _)| k == key);
+        open.iter().all(|key| has(key)) && !gone.iter().any(|key| has(key))
+    };
+    let mut later = items.iter().filter(|m| {
+        m.created_at > sent.created_at
+            && m.kind == CaptainMessageKind::AssistantText
+            && is_read(m, items)
+    });
+    Ok(!open.is_empty() && later.any(|m| tells(&m)))
+}
+
+/// `others`: those of the list `sent` beside `gone`.
+pub(super) fn worth(
+    c: &Core,
+    sent: Option<&CaptainMessage>,
+    gone: &[&str],
+    others: &[String],
+) -> Result<Worth, CaptainError> {
     // Somebody approved one, or its checks passed: Quoll weighs that itself.
     if gone.is_empty() {
         return Ok(Worth::Perhaps);
     }
     let items = lately(c)?;
+    if let Some(sent) = sent
+        && is_said_anew(c, &items, sent, (gone, others))?
+    {
+        return Ok(Worth::Nothing);
+    }
     Ok(if !gone.iter().all(|key| ended_here(&items, key)) {
         Worth::Due
     } else if one_can_go(c, &items, others)? {

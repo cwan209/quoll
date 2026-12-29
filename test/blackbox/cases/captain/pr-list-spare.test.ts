@@ -72,6 +72,36 @@ describe.skipIf(!realDaemonAvailable())('lists nobody needs', { timeout: 120_000
     expect((await told()).map((m) => m.body)).toHaveLength(1);
   });
 
+  // Real Claude, 12/29: the same eight PRs, nine seconds after an answer that had them all.
+  test('an answer that names all that is open counts as the list', async () => {
+    const w = await world({ github: { viewer: 'luke' }, agents: { captain: 'captain-exec' } });
+    await listens(w);
+    const all = [41, 42, 43, 44].map((number) => ({ repo: 'acme/app', number }));
+    const without = (gone: number[]) =>
+      all.map((p) => (gone.includes(p.number) ? { ...p, state: 'MERGED' as const } : p));
+    w.github?.set(all);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    await w.capJson`source poll gh-mine`;
+    run(w, `capi captain say --pr-list '可以合 ${all.map((p) => url(p.number)).join(' ')}'`);
+    await until(w, 'pr-list ');
+    const told = async () =>
+      (await history(w)).filter(
+        (m) => m.kind === 'user_text' && m.body.includes('since your list'),
+      );
+    w.github?.set(without([41]));
+    run(w, `capi captain say '还开着的有 ${url(42)} ${url(43)} ${url(44)}，#41 已合并'`);
+    await until(w, '还开着的有');
+    await w.capJson`source poll gh-mine`;
+    await new Promise((r) => setTimeout(r, 25_000));
+    expect((await told()).map((m) => m.body)).toEqual([]);
+    // That answer has #42 open.
+    w.github?.set(without([41, 42]));
+    await w.capJson`source poll gh-mine`;
+    await expect.poll(async () => (await told()).length, { timeout: 40_000 }).toBe(1);
+    // They are the person's own, and no task's.
+    expect((await told())[0]?.body).toContain('- acme/app#43: ');
+  });
+
   // Real Claude, 12/29: four lists in ten minutes named #43, which had to wait for #42 all the time.
   test('a part that waited for the merged one is told of though no list named it', async () => {
     const w = await world({ github: { viewer: 'luke' }, agents: { captain: 'captain-exec' } });
