@@ -25,7 +25,7 @@ pub enum CatchUp {
 }
 
 /// The files in conflict, and git's output.
-type Conflict = (Vec<String>, String);
+pub(super) type Conflict = (Vec<String>, String);
 
 impl Worktrees {
     /// A tree's branch gets what landed on the default branch since it was cut: before it lands,
@@ -350,6 +350,9 @@ impl Worktrees {
         branch: &str,
     ) -> Result<Option<Conflict>, CaptainError> {
         let from = self.over_rewritten(cwd, branch).await?;
+        if let Some(twice) = self.one_name(cwd, &from).await? {
+            return Ok(Some(twice));
+        }
         let failed = self.merge_one(parent_id, cwd, branch, &from).await?;
         if failed.is_none() {
             return Ok(None);

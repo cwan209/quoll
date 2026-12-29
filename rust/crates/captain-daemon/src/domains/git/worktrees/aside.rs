@@ -6,6 +6,7 @@
 //! where.
 
 use std::io;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use captain_protocol::CaptainError;
@@ -118,13 +119,24 @@ pub async fn untracked_added(cwd: &Path, range: &str, opts: &GitOptions) -> Vec<
         if found.iter().any(|x| x == f) {
             continue;
         }
-        let tracked = ["--literal-pathspecs", "ls-files", "-z", "--", f];
-        let tracked = Box::pin(git(cwd, &tracked, opts)).await;
-        if tracked.code == 0 && tracked.stdout.is_empty() {
+        let named = format!(":(literal,icase){f}");
+        let tracked = Box::pin(git(cwd, &["ls-files", "-z", "--", &named], opts)).await;
+        let is_f = |t: &str| t.get(..f.len()).is_some_and(|t| same_file(cwd, t, f));
+        if tracked.code == 0 && !tracked.stdout.split('\0').any(is_f) {
             found.push(f.to_owned());
         }
     }
     found
+}
+
+/// A Mac's disk finds a file in any case, so where a branch only turned `button.tsx` into
+/// `Button.tsx`, the new name is there already, and it is the old file: nobody's work is in the way.
+fn same_file(cwd: &Path, a: &str, b: &str) -> bool {
+    let id = |f: &str| {
+        let m = std::fs::symlink_metadata(cwd.join(f)).ok()?;
+        Some((m.dev(), m.ino()))
+    };
+    a == b || id(a).is_some_and(|a| id(b) == Some(a))
 }
 
 /// `file` when something is there, or the file that lies where one of its directories would go.

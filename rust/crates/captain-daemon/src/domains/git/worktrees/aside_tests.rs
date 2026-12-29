@@ -2,6 +2,7 @@ use std::path::Path;
 
 use serde_json::json;
 
+use super::untracked_added;
 use crate::domains::git::send_back::logged;
 use crate::domains::git::worktrees::tests::{Fx, fx};
 use crate::testkit::{commit_file, create, set_intent, sh_git};
@@ -91,4 +92,34 @@ async fn a_merge_that_fails_leaves_the_file_and_no_copy() {
     assert_eq!(note(&f, &root), None);
     let copies = f.tmp.path().join("home/kept-files").join(&root);
     assert_eq!(std::fs::read_dir(copies).unwrap().count(), 0);
+}
+
+/// Round 219: a subtask renamed `Guide.md` to `guide.md`. A Mac's disk finds the old file under the
+/// new name, and the card asked the person to move their own file away. A second link to the file
+/// is that disk, as far as a look at the file goes.
+#[tokio::test]
+async fn a_name_that_only_changed_its_case_is_not_in_the_way() {
+    let f = fx();
+    let ws = f.wt.workspace();
+    std::fs::create_dir(ws.join("Lib")).unwrap();
+    commit_file(ws, "Lib/Guide.md", "text\n");
+    sh_git(ws, &["checkout", "-qb", "work"]);
+    sh_git(ws, &["mv", "Lib/Guide.md", "Lib/between"]);
+    sh_git(ws, &["mv", "Lib/between", "Lib/guide.md"]);
+    sh_git(ws, &["commit", "-qm", "rename"]);
+    sh_git(ws, &["checkout", "-q", "main"]);
+    let (old, new) = (ws.join("Lib/Guide.md"), ws.join("Lib/guide.md"));
+    if !new.exists() {
+        std::fs::hard_link(&old, &new).unwrap();
+    }
+    let opts = f.wt.git_options(ws);
+    let found = untracked_added(ws, "main...work", &opts).await;
+    assert!(found.is_empty(), "{found:?}");
+    // On a disk that tells them apart, a file of that name is the person's own.
+    std::fs::remove_file(&new).unwrap();
+    if old.exists() {
+        std::fs::write(&new, "mine\n").unwrap();
+        let found = untracked_added(ws, "main...work", &opts).await;
+        assert_eq!(found, ["Lib/guide.md"]);
+    }
 }
