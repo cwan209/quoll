@@ -20,8 +20,11 @@ use crate::domains::git::cmd::{GitOptions, git};
 /// A merged PR: its last commit, and what it became where it was merged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Landed {
+    /// Or that of the version this branch has, when somebody took commits out of the PR since.
     pub head: String,
     pub became: String,
+    /// Those commits, and the branch they were on.
+    pub cut: Option<(String, Vec<String>)>,
 }
 
 impl Worktrees {
@@ -251,6 +254,7 @@ mod tests {
             self.landed.push(Landed {
                 head: sh_git(&w.dir, &["rev-parse", "HEAD"]),
                 became: sh_git(hub, &["rev-parse", "HEAD"]),
+                cut: None,
             });
         }
 

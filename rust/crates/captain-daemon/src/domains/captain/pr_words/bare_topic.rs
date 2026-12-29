@@ -20,6 +20,9 @@ static BEYOND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)其[他它余]|别的|剩|全|所有|每|什么|一起|\b(?:others?|rest|all|every\w*|any\w*)\b")
 });
 
+static TOO: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)也是|一样|同[样理上]|\b(?:too|also|same|either|likewise)\b"));
+
 /// `text` with a `#` before the numbers that a line begins with, where each is the number of one of `prs`.
 /// As it is when it names a PR in another way, or speaks of more than these.
 #[must_use]
@@ -38,7 +41,10 @@ pub fn with_sharp(text: &str, prs: &BTreeSet<String>) -> String {
                 let numbers: Vec<&str> = numbers.collect();
                 // "55 你解决吧，都先别合" is of all of them.
                 let all = numbers.len() == 1 && hit["after"].contains('都');
-                if all || !numbers.iter().all(|n| is_pr(n)) {
+                // "42 先别合，41 也是" is of both.
+                let mut after = hit["after"].split(digits);
+                let too = after.any(is_pr) && matches(&TOO, &hit["after"]);
+                if all || too || !numbers.iter().all(|n| is_pr(n)) {
                     return hit[0].to_owned();
                 }
                 let named: Vec<String> = numbers.iter().map(|n| format!("#{n}")).collect();

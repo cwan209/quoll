@@ -144,8 +144,10 @@ impl ShipTrees {
             None => self.left_at(repo_p, upper, went).await,
         };
         let mut done = self.worktrees.restack(repo_p, upper, left, into).await?;
-        if done == Restacked::Done {
-            self.say_cut(upper, lower, cut)?;
+        if done == Restacked::Done
+            && let Some(cut) = &cut
+        {
+            self.say_cut(upper, &lower.title, &cut.gone)?;
         }
         if matches!(done, Restacked::Conflicts(_)) {
             let onto = self.worktrees.fetch_branch(repo_p, into).await?;

@@ -600,6 +600,7 @@ mod ignored;
 mod include;
 mod language;
 mod lazy;
+mod left_half;
 mod left_out;
 mod links;
 mod looked;

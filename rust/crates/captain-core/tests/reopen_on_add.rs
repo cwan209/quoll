@@ -50,6 +50,25 @@ fn a_subtask_added_under_done_work_reopens_it() {
     assert_eq!(intent(&core, &root), TaskIntent::Todo);
 }
 
+/// It cannot start there, and the finished main task was open for good (random test, 12/29).
+#[test]
+fn work_under_a_cancelled_task_reopens_nothing_until_that_one_is_back() {
+    let mut core = Core::open_in_memory().unwrap();
+    let root = create(&mut core, "root", None);
+    let a = create(&mut core, "a", Some(&root));
+    let a1 = create(&mut core, "a1", Some(&a));
+    set_intent(&mut core, &a1, TaskIntent::Done);
+    set_intent(&mut core, &a, TaskIntent::Cancelled);
+    set_intent(&mut core, &root, TaskIntent::Done);
+
+    create(&mut core, "a2", Some(&a));
+    set_intent(&mut core, &a1, TaskIntent::Todo);
+    assert_eq!(intent(&core, &root), TaskIntent::Done);
+
+    set_intent(&mut core, &a, TaskIntent::Todo);
+    assert_eq!(intent(&core, &root), TaskIntent::Todo);
+}
+
 #[test]
 fn a_draft_under_done_work_leaves_it_done() {
     let mut core = Core::open_in_memory().unwrap();

@@ -291,6 +291,8 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     await seen('PENDING');
     await say(w, `${PR} 做完了吗`);
     await asCaptain(w, `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`);
+    // The turn goes on, and its own text stands below the question.
+    await asCaptain(w, `capi captain say '首页的草稿也好了。'`);
     await say(w, '好，合吧');
     const merge = () => order(w, `merge ${PR} --words '好，合吧'`);
     expect(await merge()).toContain('You get a message');
@@ -577,6 +579,15 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'done',
     );
 
+    // With its real commit and known to GitHub to the end, or its task opens another, one more than "three".
+    const headRef = branchOf(task);
+    const headSha = execFileSync('git', ['-C', w.repo, 'rev-parse', headRef], {
+      encoding: 'utf8',
+    }).trim();
+    const first = { repo: 'acme/app', number: Number(url.split('/').at(-1)), headRef, headSha };
+    const gone = { ...first, state: 'MERGED' } as const;
+    w.github?.set([{ ...first, draft: true }]);
+
     // The chat has not named it: it is the only one open there.
     await say(w, `把 ${repo} 那个 PR 合了`);
     expect(await order(w, `merge ${url} --words '合了'`)).toContain('已合并');
@@ -588,18 +599,14 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
 
     // Three at once, each asked for by itself.
     const three = [51, 52, 53];
-    // Merged, not gone: for a task whose PR is on GitHub no more, Quoll opens another.
-    const first = { repo, number: Number(url.split('/').at(-1)), headRef: branchOf(task) };
-    w.github?.set([
-      { ...first, state: 'MERGED' },
-      ...three.map((number) => ({ repo: 'acme/app', number, title: `Part ${number}` })),
-    ]);
+    const part = (number: number) => ({ repo: 'acme/app', number, title: `Part ${number}` });
+    w.github?.set([gone, ...three.map(part)]);
     await say(w, 'app 那三个按顺序都合了吧');
     for (const n of three) {
-      const part = `https://github.com/acme/app/pull/${n}`;
-      expect(await order(w, `merge ${part} --words '都合了吧'`)).toContain('已合并');
+      const one = `https://github.com/acme/app/pull/${n}`;
+      expect(await order(w, `merge ${one} --words '都合了吧'`)).toContain('已合并');
     }
-    w.github?.set([{ repo: 'acme/app', number: 54, title: 'Later' }]);
+    w.github?.set([gone, { repo: 'acme/app', number: 54, title: 'Later' }]);
     const later = 'https://github.com/acme/app/pull/54';
     const refused = await order(w, `merge ${later} --words '都合了吧'`);
     expect(refused).toContain('no task of yours made it');

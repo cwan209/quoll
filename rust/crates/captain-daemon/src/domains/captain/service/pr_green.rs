@@ -16,6 +16,7 @@ use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
+    without_others,
 };
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
@@ -141,7 +142,8 @@ fn against(kept: &Kept, url: &str, items: &[CaptainMessage], cards: &[Ask]) -> O
         .filter(|m| spoken(m, items) && m.id != kept.source && since(&m.created_at))
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     for m in typed {
-        if undoes_green(&with_sharp(&m.body, &known), url, next) {
+        let of_this = without_others(&m.body, url, &known);
+        if undoes_green(&with_sharp(&of_this, &known), url, next) {
             return Some(m.body.clone());
         }
         next = false;
@@ -242,6 +244,7 @@ mod tests {
     use captain_core::{CaptainMessageKind, Origin};
     use serde_json::json;
 
+    use super::super::super::pr_words::keeps_off;
     use super::*;
     use crate::clock::iso_from_ms;
 
@@ -290,6 +293,26 @@ mod tests {
         items.push(typed(11, "谢谢"));
         let no = against(&kept(), URL, &items, &[]);
         assert_eq!(no.as_deref(), Some("先别合"));
+    }
+
+    /// Real Claude, 12/29: the conflict of #92 was solved, the push refused, and a card asked again.
+    #[test]
+    fn what_holds_up_other_prs_leaves_it_as_it_is() {
+        let url = |n: u32| format!("https://github.com/acme/app/pull/{n}");
+        let list = [60, 88, 90, 92, 94].map(url).join(" ");
+        let mut items = vec![
+            typed(0, "91 92 93 都合了吧"),
+            typed(1, &list),
+            typed(2, "夜校的 88 我看过了，合。珠子店的 60 也合，90 先别合"),
+            typed(3, "珠子店的 94 等我看过再合"),
+        ];
+        let no = |items: &[CaptainMessage]| {
+            assert!((items.iter()).all(|m| !keeps_off(&m.body, &url(92))));
+            against(&kept(), &url(92), items, &[])
+        };
+        assert_eq!(no(&items), None);
+        items.push(typed(4, "94 先别合，92 也是"));
+        assert!(no(&items).is_some());
     }
 
     #[test]

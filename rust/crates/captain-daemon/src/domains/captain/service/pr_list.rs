@@ -144,6 +144,9 @@ pub(super) fn named_and_parts(c: &Core, list: &str) -> Result<Vec<String>, Capta
             ..ArtifactListParams::default()
         })
     };
+    let is_open = |key: &str| -> Result<bool, CaptainError> {
+        Ok(last_seen(c, key)?.is_some_and(|pr| pr.state == "OPEN"))
+    };
     let named: BTreeSet<String> = keys.iter().cloned().collect();
     let mut tops = BTreeSet::new();
     for a in of(None)? {
@@ -157,9 +160,15 @@ pub(super) fn named_and_parts(c: &Core, list: &str) -> Result<Vec<String>, Capta
     }
     for top in tops {
         for (key, _) in of(Some(top))?.iter().flat_map(|a| prs_in(&a.ref_)) {
-            if !keys.contains(&key) && last_seen(c, &key)?.is_some_and(|pr| pr.state == "OPEN") {
+            if !keys.contains(&key) && is_open(&key)? {
                 keys.push(key);
             }
+        }
+    }
+    // The person's own PR has no task: "None of the others in it is open" was said of three that were.
+    for (key, _) in prs_in(list) {
+        if !keys.contains(&key) && is_open(&key)? {
+            keys.push(key);
         }
     }
     Ok(keys)
@@ -286,7 +295,7 @@ fn moved_on(
     }
     let mut others = named_and_parts(c, list)?;
     others.retain(|key| !gone.contains(&key.as_str()));
-    let is_due = match worth(c, &gone, &others)? {
+    let is_due = match worth(c, sent.as_ref(), &gone, &others)? {
         Worth::Nothing if approved.is_empty() => return Ok(beside),
         Worth::Nothing | Worth::Perhaps => false,
         Worth::Due => true,
