@@ -199,6 +199,12 @@ fn a_database_that_cannot_be_written_is_said_in_plain_words() {
         of("spawn claude: Too many open files in system (os error 23)"),
         "这台电脑上打开的文件总数到上限了；退出一些程序再试"
     );
+    assert_eq!(
+        of(
+            "spawn git: Too many open files in system (os error 23)\nMost open files: docker 9000, node 500"
+        ),
+        "这台电脑上打开的文件总数到上限了，占得最多的是 docker 9000, node 500；退出其中用不着的再试"
+    );
 }
 
 #[test]

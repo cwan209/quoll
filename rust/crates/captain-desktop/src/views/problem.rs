@@ -69,7 +69,7 @@ pub fn known(e: &CaptainError) -> Option<String> {
             "it is stacked on #{n}, so it would go into #{n} and not into the default branch; merge #{n} first"
         ));
     }
-    if let Some(why) = no_room(m).map(own).or_else(|| settings(m)) {
+    if let Some(why) = no_room(m).or_else(|| settings(m)) {
         return Some(why);
     }
     match e.code() {
@@ -132,26 +132,34 @@ fn own(s: &str) -> String {
 
 /// The system's own words when it starts no further program or opens no further file. Three limits
 /// with three ways out: "close some programs" did not help where only Quoll was at its own.
-fn no_room(m: &str) -> Option<&'static str> {
+fn no_room(m: &str) -> Option<String> {
     if m.contains("Too many open files in system") {
-        return Some(t!(
-            "这台电脑上打开的文件总数到上限了；退出一些程序再试",
-            "this computer has reached its limit of open files; quit some programs and try again"
-        ));
+        // The daemon's line about who holds them (`git/ship/no_room.rs`).
+        let most = m.lines().find_map(|l| l.strip_prefix("Most open files: "));
+        return Some(match most {
+            Some(most) => tf!(
+                "这台电脑上打开的文件总数到上限了，占得最多的是 {most}；退出其中用不着的再试",
+                "this computer has reached its limit of open files, most of them in {most}; quit those you do not need and try again"
+            ),
+            None => own(t!(
+                "这台电脑上打开的文件总数到上限了；退出一些程序再试",
+                "this computer has reached its limit of open files; quit some programs and try again"
+            )),
+        });
     }
     if m.contains("Too many open files") {
-        return Some(t!(
+        return Some(own(t!(
             "Quoll 同时打开的文件太多了；重启 Quoll 再试",
             "Quoll has too many files open at once; restart Quoll and try again"
-        ));
+        )));
     }
     let programs = ["spawn", "fork"].iter().any(|w| m.contains(w))
         || m.contains("Resource temporarily unavailable (os error");
     (programs && m.contains("Resource temporarily unavailable")).then(|| {
-        t!(
+        own(t!(
             "这台电脑上开着的程序太多，起不了新的；关掉一些再试",
             "too many programs are open on this computer to start another; close some and try again"
-        )
+        ))
     })
 }
 
@@ -228,7 +236,6 @@ pub fn in_text(m: &str) -> Option<String> {
             .then(|| own(t!("Quoll 当时正在关闭", "Quoll was closing then")))
     };
     no_room(m)
-        .map(own)
         .or_else(|| settings(m))
         .or_else(stopped)
         .or_else(|| with_place(m))
