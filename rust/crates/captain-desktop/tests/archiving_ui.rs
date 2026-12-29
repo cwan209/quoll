@@ -241,3 +241,65 @@ fn work_that_cannot_be_kept_asks_and_then_archives_again(cx: &mut TestAppContext
         ("task.archive", &json!(true))
     );
 }
+
+fn asked(app: &TestApp, cx: &mut TestAppContext) -> bool {
+    app.window(cx, |w, _| w.try_find("ok").is_some())
+}
+
+/// Luke 12/29: a button on the row, under the pointer. What is finished goes at the click.
+#[gpui_kit::test]
+fn the_button_under_the_pointer_archives_a_finished_task(cx: &mut TestAppContext) {
+    let app = support::open(cx, data());
+    let _answer = hold(&app, cx, "task.archive");
+    let _prs = hold(&app, cx, "task.prs");
+    let before = rows(&app, cx);
+    app.window(cx, |w, _| assert!(w.try_find("archive-t_done").is_none()));
+    app.window(cx, |w, cx| w.hover("task-t_done", cx));
+    assert_eq!(rows(&app, cx), before);
+    app.window(cx, |w, cx| {
+        assert!(w.try_find("archive-t_root").is_none());
+        w.click("archive-t_done", cx);
+    });
+    assert!(!asked(&app, cx));
+    let done = label(&app, cx, "task-t_done");
+    assert_eq!(done.as_deref(), Some("旧任务 · 归档中"));
+    // It only archives: the page stays, and there is nothing left to press.
+    app.window(cx, |w, _| assert!(w.try_find("archive-t_done").is_none()));
+    let route = app.route(cx);
+    assert_eq!(route, Route::Captain);
+}
+
+/// The sample's tree has an agent at work.
+#[gpui_kit::test]
+fn the_button_asks_before_it_stops_an_agent(cx: &mut TestAppContext) {
+    let app = support::open(cx, data());
+    app.window(cx, |w, cx| w.hover("task-t_root", cx));
+    app.window(cx, |w, cx| w.click("archive-t_root", cx));
+    assert!(asked(&app, cx));
+    assert_eq!(sent(&app, cx), 0);
+    app.window(cx, |w, cx| w.click("ok", cx));
+    assert_eq!(sent(&app, cx), 1);
+}
+
+/// Beside a name of any length, with the button and without it.
+#[gpui_kit::test]
+fn the_button_moves_and_covers_no_name(cx: &mut TestAppContext) {
+    let app = support::open(cx, data());
+    for state in ["done", "todo"] {
+        for letters in 4..40 {
+            let mut d = data();
+            d.nodes.retain(|n| n.id != "t_done");
+            d.nodes
+                .push(node("t_done", None, &"m".repeat(letters), state));
+            app.set_data(cx, d);
+            app.window(cx, |w, cx| w.hover("sidebar-home", cx));
+            let name = app.window(cx, |w, _| w.find("title-t_done").bounds());
+            app.window(cx, |w, cx| w.hover("task-t_done", cx));
+            app.window(cx, |w, _| {
+                assert_eq!(w.find("title-t_done").bounds(), name);
+                let button = w.find("archive-t_done").bounds();
+                assert!(!button.intersects(&name), "{letters} {state}");
+            });
+        }
+    }
+}

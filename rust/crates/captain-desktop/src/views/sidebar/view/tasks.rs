@@ -23,7 +23,7 @@ use crate::store::model::{Data, Node, usd};
 use crate::t;
 use crate::ui::activity::Activity;
 use crate::ui::activity_mark::ActivityMark;
-use crate::ui::menu::MenuExt;
+use crate::ui::menu::{MenuExt, Pick};
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
@@ -55,6 +55,8 @@ const BAR: f32 = 4.;
 const SUBTASK: f32 = 32.;
 const MAIN_PAD: f32 = 8.;
 const BAR_PAD: f32 = 7.;
+/// The archive button: a box with a lid.
+const BOX: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>"##;
 /// Deeper subtasks stay at this indent, or their titles have no room left.
 const DEEPEST: u8 = 6;
 
@@ -269,13 +271,13 @@ impl Sidebar {
         if r.depth > 0 {
             return SUBTASK + words.map_or(0., |_| UNDER);
         }
-        let title = Self::title_lines(r, width, window) * LINE;
+        let title = Self::title_lines(r, words.is_some(), width, window) * LINE;
         MAIN_PAD + title + words.map_or(0., |_| UNDER) + bar(r.has_children) + MAIN_PAD
     }
 
     /// One or two.
-    fn title_lines(r: &Row, width: f32, window: &Window) -> f32 {
-        let room = title_room(r.depth, r.has_children, width);
+    fn title_lines(r: &Row, words: bool, width: f32, window: &Window) -> f32 {
+        let room = title_room(r.depth, r.has_children, width) - archive_room(r.depth, words);
         let title = measure(&r.node.title, TITLE, FontWeight::MEDIUM, window);
         if title > room - 1. { 2. } else { 1. }
     }
@@ -316,11 +318,13 @@ impl Sidebar {
         &self,
         n: &Node,
         row: &Shown,
+        words: bool,
         (status, label): (Status, &'static str),
         width: f32,
         window: &Window,
     ) -> (Option<&'static str>, Option<String>) {
         let mut room = title_room(row.depth, row.has_children, width) - 1.;
+        room -= archive_room(row.depth, words);
         let weight = if row.depth == 0 {
             FontWeight::MEDIUM
         } else {
@@ -366,8 +370,8 @@ impl Sidebar {
         let main = row.depth == 0;
         let open_id = id.clone();
         let label = word(d, n, status);
-        let (word, cost) = self.right(n, row, (status, label), width, window);
         let under = self.under(d, n, row.depth, below);
+        let (word, cost) = self.right(n, row, under.is_some(), (status, label), width, window);
         // What a screen reader says is what stands there.
         let read = match &under {
             Some(words) if self.namesakes.contains(&id) && status == Status::Done => {
@@ -380,6 +384,8 @@ impl Sidebar {
         let words = under.as_ref().map_or(0., |_| UNDER);
         let title = row.place.height - words - bar(row.has_children) - 2. * MAIN_PAD;
         let two = main && title > 1.5 * LINE;
+        let pick = self.pick(&id, cx);
+        let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
         let head = h_flex()
             .items_start()
             .gap(sized(GAP))
@@ -397,6 +403,7 @@ impl Sidebar {
             )
             .children(word.map(|w| small(format!("task-state-{id}"), w.into(), tone(status), cx)))
             .children(cost.map(|c| small(format!("task-cost-{id}"), c.into(), Tone::Muted, cx)))
+            .children(archive.take_if(|_| under.is_none()))
             .when(row.has_children, |h| {
                 h.child(self.triangle(&id, row.open, cx))
             });
@@ -431,11 +438,18 @@ impl Sidebar {
                 } else {
                     tone(status)
                 };
-                small(format!("task-standing-{id}"), text.into(), tone, cx)
+                let words = small(format!("task-standing-{id}"), text.into(), tone, cx)
+                    .flex_1()
+                    .min_w_0()
                     .h(sized(UNDER))
                     .line_height(sized(UNDER))
                     .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
-                    .truncate()
+                    .truncate();
+                h_flex()
+                    .w_full()
+                    .h(sized(UNDER))
+                    .child(words)
+                    .children(archive)
             }))
             .when(main && row.has_children, |l| {
                 let bar = SharedString::from(format!("bar-{id}"));
@@ -446,7 +460,7 @@ impl Sidebar {
                         .child(progress::segments(bar, steps(d, &id), px(BAR * scale))),
                 )
             });
-        let line = self.with_menu(&id, Self::pointed(&id, line, cx), cx);
+        let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()
                 .absolute()
@@ -541,24 +555,61 @@ impl Sidebar {
         }))
     }
 
-    fn with_menu<E>(&self, id: &str, line: E, cx: &Context<Self>) -> impl IntoElement + use<E>
-    where
-        E: MenuExt + Element,
-    {
+    /// Archives the task, under the pointer only (Luke 12/29). Its room is always kept: a name must
+    /// not move or lose a letter when the pointer comes.
+    fn archive(
+        &self,
+        id: &str,
+        status: Status,
+        pick: &Pick,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let shows = self.hovered.as_deref() == Some(id) && status != Status::Archiving;
+        let (store, task, pick) = (self.store.clone(), id.to_owned(), Rc::clone(pick));
+        let button = shows.then(|| {
+            h_flex()
+                .id(SharedString::from(format!("archive-{id}")))
+                .test_support()
+                .aria_label(t!("归档", "Archive"))
+                .justify_center()
+                .size_full()
+                .rounded_sm()
+                .text_color(Tone::Muted.hsla(cx))
+                .hover(|s| s.text_color(Tone::Text.hsla(cx)))
+                .tooltip(parts::whole(t!("归档", "Archive")))
+                .child(Icon::default().data(BOX).size(sized(14.)))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    menu::archive(&store, &task, &pick, window, cx);
+                })
+        });
+        div()
+            .flex_none()
+            .w(sized(TRIANGLE))
+            .h(sized(LINE))
+            .children(button)
+    }
+
+    /// Runs what is picked for task `id`, in its menu or by its button.
+    fn pick(&self, id: &str, cx: &Context<Self>) -> Pick {
         let this = cx.entity().downgrade();
         let about = id.to_owned();
         let say: menu::Say = Rc::new(move |text, failed, cx| {
             let _ = this.update(cx, |s, cx| s.say(&about, text, failed, cx));
         });
-        let (store, menu_id) = (self.store.clone(), id.to_owned());
-        line.captain_menu_with(
-            menu::of(&self.store, id),
-            Rc::new(move |picked, window, cx| {
-                if let Some(item) = Item::from_id(picked) {
-                    menu::pick(&say, &store, &menu_id, item, window, cx);
-                }
-            }),
-        )
+        let (store, id) = (self.store.clone(), id.to_owned());
+        Rc::new(move |picked, window, cx| {
+            if let Some(item) = Item::from_id(picked) {
+                menu::pick(&say, &store, &id, item, window, cx);
+            }
+        })
+    }
+
+    fn with_menu<E>(&self, id: &str, line: E, pick: Pick) -> impl IntoElement + use<E>
+    where
+        E: MenuExt + Element,
+    {
+        line.captain_menu_with(menu::of(&self.store, id), pick)
     }
 }
 
@@ -630,6 +681,16 @@ fn title_room(depth: usize, has_children: bool, width: f32) -> f32 {
     let triangle = if has_children { TRIANGLE + GAP } else { 0. };
     let mark = if depth == 0 { MAIN_MARK } else { MARK };
     width - indent(depth) - SIDE - mark - GAP - triangle
+}
+
+/// What a main task's archive button takes of the title's line: nothing where a line of words under
+/// it has the button.
+fn archive_room(depth: usize, words: bool) -> f32 {
+    if depth == 0 && !words {
+        TRIANGLE + GAP
+    } else {
+        0.
+    }
 }
 
 fn indent(depth: usize) -> f32 {
