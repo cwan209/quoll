@@ -64,6 +64,9 @@ impl Runs {
         let mut out = Vec::new();
         for r in stuck {
             let id = r.run.id.clone();
+            if r.run.state == RunState::Working && self.nudge(&r, now) {
+                continue;
+            }
             if self
                 .transition(
                     &id,
