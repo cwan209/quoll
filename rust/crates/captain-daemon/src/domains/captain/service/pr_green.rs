@@ -16,6 +16,7 @@ use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
+    without_others,
 };
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
@@ -141,7 +142,8 @@ fn against(kept: &Kept, url: &str, items: &[CaptainMessage], cards: &[Ask]) -> O
         .filter(|m| spoken(m, items) && m.id != kept.source && since(&m.created_at))
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     for m in typed {
-        if undoes_green(&with_sharp(&m.body, &known), url, next) {
+        let of_this = without_others(&m.body, url, &known);
+        if undoes_green(&with_sharp(&of_this, &known), url, next) {
             return Some(m.body.clone());
         }
         next = false;
