@@ -11,6 +11,7 @@ use captain_core::Task;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::renamed_default::NO_SUCH_REF;
 use crate::domains::git::cmd::{GitOptions, NOT_THEIRS, git};
 use crate::domains::proc::Output;
 
@@ -138,8 +139,17 @@ impl Worktrees {
     /// The default branch and its ref for origin's copy, as origin has it now.
     pub async fn fetch_default(&self, repo: &Path) -> Result<(String, String), CaptainError> {
         let default = self.default_branch(repo).await;
-        let onto = self.fetch_branch(repo, &default).await?;
-        Ok((default, onto))
+        match self.fetch_branch(repo, &default).await {
+            Err(e)
+                if e.body.message.contains(NO_SUCH_REF)
+                    && self.default_renamed(repo, &default).await =>
+            {
+                let default = self.default_branch(repo).await;
+                let onto = self.fetch_branch(repo, &default).await?;
+                Ok((default, onto))
+            }
+            got => Ok((default, got?)),
+        }
     }
 
     /// The ref for origin's copy of `branch`, as origin has it now.
