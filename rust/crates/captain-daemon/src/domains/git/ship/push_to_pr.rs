@@ -6,6 +6,7 @@
 //! The limits are code, not a prompt: only a PR the person's own words name, never the default
 //! branch or a fork, never forced, and never over commits that came there meanwhile.
 
+mod built_on;
 mod named;
 mod pushed;
 mod read_wish;
@@ -27,7 +28,7 @@ use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
 use crate::domains::git::worktrees::{Theirs, is_task_branch};
 use crate::domains::sources::pace::PrMoved;
-use crate::domains::subscriptions::pr_links::{PrLinks, prs_in, record_pr};
+use crate::domains::subscriptions::pr_links::{prs_in, record_pr};
 use crate::run_control::short_id;
 use named::is_named;
 pub use pushed::went_by_us;
@@ -104,10 +105,19 @@ fn ask_them(number: &str, why: &str, zh: bool) -> String {
     )
 }
 
+/// Whether the title or the text of `task` has the PR at `url`, by its address or as "#41".
+fn speaks_of(task: &Task, url: &str) -> bool {
+    let text = format!("{}\n{}", task.title, task.brief);
+    let short = format!("#{}", url.rsplit('/').next().unwrap_or_default());
+    let mut after = text.split(&short).skip(1);
+    prs_in(&text).iter().any(|(_, u)| u == url)
+        || after.any(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 impl ShipTrees {
     pub(super) async fn push_to_pr(&self, p: &Params) -> Result<Outcome, CaptainError> {
         let task = self.store.query(|c| c.task_get(&p.id))?.task.task;
-        let Some((key, url)) = prs_in(&p.url).into_iter().next() else {
+        let Some((_, url)) = prs_in(&p.url).into_iter().next() else {
             return Err(CaptainError::new(
                 ErrorCode::Validation,
                 "give the PR's full URL, https://github.com/<owner>/<repo>/pull/<number>",
@@ -121,13 +131,6 @@ impl ShipTrees {
                 "commit and hand it over; the top-level task's leader pushes to the PR once every part is in",
             ));
         }
-        if matches!(task.intent, TaskIntent::Done | TaskIntent::Cancelled) {
-            return Err(refuse(
-                ErrorCode::Validation,
-                format!("{id} is finished"),
-                "reopen the task to change it",
-            ));
-        }
         let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
             return Err(refuse(
                 ErrorCode::Validation,
@@ -137,6 +140,9 @@ impl ShipTrees {
         };
         let number = url.rsplit('/').next().unwrap_or_default();
         let repo_p = Path::new(&rec.repo);
+        if matches!(task.intent, TaskIntent::Done | TaskIntent::Cancelled) {
+            return Err(self.over(&task, repo_p, &url).await?);
+        }
         let zh = self.in_chinese(&task);
         if !self.may_go_there(&task, repo_p, &url).await? {
             return Err(refuse(
@@ -176,13 +182,7 @@ impl ShipTrees {
         let pushed = self
             .push_there(&task, repo_p, branch, &default, number)
             .await?;
-        let links = PrLinks::new(std::sync::Arc::clone(&self.store), None);
-        // Attached for another reason before, it has no note yet that says so.
-        if !links.attach(&task.id, &key, &url, WENT)?
-            && self.went_to(&task.id)?.as_ref() != Some(&url)
-        {
-            self.note(&task.id, format!("PR attached ({WENT}): {url}"))?;
-        }
+        self.attached_there(&task, &url)?;
         tracing::info!(
             task = task.id,
             url,
@@ -224,13 +224,7 @@ impl ShipTrees {
         (url, said): (&str, Vec<String>),
     ) -> Result<bool, CaptainError> {
         let number = url.rsplit('/').next().unwrap_or_default();
-        let text = format!("{}\n{}", task.title, task.brief);
-        let short = format!("#{number}");
-        let by_number = || {
-            let mut after = text.split(&short).skip(1);
-            after.any(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
-        };
-        if !prs_in(&text).iter().any(|(_, u)| u == url) && !by_number() {
+        if !speaks_of(task, url) {
             return Ok(false);
         }
         let made = &task.created_at;
@@ -343,8 +337,12 @@ impl ShipTrees {
         repo_p: &Path,
         branch: &str,
     ) -> Result<bool, CaptainError> {
-        let Some(url) = self.went_to(&task.id)? else {
-            return Ok(false);
+        let url = match self.went_to(&task.id)? {
+            Some(url) => url,
+            None => match self.built_on(task, repo_p).await? {
+                Some(url) => url,
+                None => return Ok(false),
+            },
         };
         // They may have said since to leave it alone.
         if !self.may_go_there(task, repo_p, &url).await? {
@@ -367,6 +365,7 @@ impl ShipTrees {
                     .await?;
             }
             Ok(None) => {
+                self.attached_there(task, &url)?;
                 record_pr(&self.store, &task.id, &url);
                 self.note(
                     &task.id,
@@ -424,6 +423,17 @@ impl ShipTrees {
 
     /// The open PR at `url`, when it is one of the repository at `repo_p`.
     async fn open_there(&self, repo_p: &Path, url: &str) -> Result<Open, CaptainError> {
+        let open = self.all_open(repo_p).await?;
+        open.into_iter().find(|p| p.url == url).ok_or_else(|| {
+            refuse(
+                ErrorCode::NotFound,
+                format!("{url} is no open PR of this task's repository"),
+                "`capi source pr <url> --json` says how it stands; a merged or closed one takes no more commits, so the task gets a PR of its own",
+            )
+        })
+    }
+
+    async fn all_open(&self, repo_p: &Path) -> Result<Vec<Open>, CaptainError> {
         let args = [
             "pr",
             "list",
@@ -435,14 +445,7 @@ impl ShipTrees {
             "200",
         ];
         let found = gh_read::about_named(&args, &self.gh(repo_p).await).await?;
-        let open: Vec<Open> = serde_json::from_str(&found).unwrap_or_default();
-        open.into_iter().find(|p| p.url == url).ok_or_else(|| {
-            refuse(
-                ErrorCode::NotFound,
-                format!("{url} is no open PR of this task's repository"),
-                "`capi source pr <url> --json` says how it stands; a merged or closed one takes no more commits, so the task gets a PR of its own",
-            )
-        })
+        Ok(serde_json::from_str(&found).unwrap_or_default())
     }
 
     async fn push_there(
