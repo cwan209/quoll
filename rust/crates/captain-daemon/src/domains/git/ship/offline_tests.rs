@@ -47,6 +47,30 @@ fn only_a_network_that_is_away_is_waited_for() {
     }
 }
 
+/// Its next try was due before the last one was quite over: turned away, and never tried again.
+#[tokio::test]
+async fn a_try_still_ending_keeps_the_next_one() {
+    let s = Setup::new();
+    let t = s.work("a", "a.txt", "a\n").await;
+    s.passed(&t);
+    s.ship.waits.plan_after(&t.id, Instant::now());
+    let ending = |on: bool| {
+        let mut all = s.ship.in_flight.lock().unwrap();
+        if on {
+            all.insert(t.id.clone());
+        } else {
+            all.remove(&t.id);
+        }
+    };
+    ending(true);
+    s.ship.send_waiting(Instant::now() + LATER);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(s.ship.waits.is_waiting(&t.id));
+    ending(false);
+    s.ship.send_waiting(Instant::now() + LATER);
+    until(|| s.ws.join("a.txt").exists()).await;
+}
+
 #[tokio::test]
 async fn it_goes_out_by_itself_once_the_network_is_back() {
     let s = Setup::new();

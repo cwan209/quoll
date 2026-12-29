@@ -7,9 +7,9 @@
 //! refused push, raises its card at once. A computer that is full (`no_room.rs`) is waited for as
 //! the network is, and one card then speaks for every task.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use captain_core::domains::asks::DismissParams;
@@ -232,11 +232,13 @@ impl Waits {
         waiting
     }
 
-    fn take_due(&self, now: Instant) -> Vec<String> {
+    fn take_due(&self, now: Instant, in_flight: &HashSet<String>) -> Vec<String> {
         let mut all = self.lock();
         let due = all
             .iter_mut()
-            .filter(|(_, w)| w.at.is_some_and(|t| t <= now));
+            // The try that planned this one is not through yet: taken now, it would be turned away
+            // and forgotten.
+            .filter(|(id, w)| w.at.is_some_and(|t| t <= now) && !in_flight.contains(*id));
         due.map(|(id, w)| {
             w.at = None;
             id.clone()
@@ -412,7 +414,12 @@ impl ShipTrees {
 
     /// Tries again whatever has waited long enough at `now`.
     pub(super) fn send_waiting(self: &Arc<Self>, now: Instant) {
-        for id in self.waits.take_due(now) {
+        let in_flight = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for id in self.waits.take_due(now, &in_flight) {
             let me = Arc::clone(self);
             tokio::spawn(async move {
                 if let Err(e) = me.ship(&id).await {
