@@ -215,6 +215,19 @@ fn a_number_two_repositories_have_names_neither() {
 }
 
 #[test]
+fn a_bare_number_lifts_a_hold_of_that_pr_only() {
+    let hold = ("p", "先别让 41 进，发货的人还没问");
+    let yes = "发货的人说 41 可以，合吧";
+    assert!(ends(&[hold, ("p", yes)], yes, "发货的人说 41 可以", true));
+    let other = "发货的人说 42 可以，合吧";
+    assert!(!ends(&[hold, ("p", other)], other, other, true));
+    assert!(!ends(&[hold, ("p", "都合了吧")], "都合了吧", "", true));
+    // Held up again after it.
+    let again = [hold, ("p", yes), ("p", "41 先别合")];
+    assert!(!ends(&again, yes, yes, true));
+}
+
+#[test]
 fn a_hold_that_waits_for_somebody_ends_with_their_yes() {
     let held = ("p", "#41、#42 先别动，Carla 还没看，卡片可以先给我");
     let yes = "Carla 来过电话，两篇她都挑不出毛病，放它们过吧";
