@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use captain_core::domains::captain::CaptainHistoryParams;
-use captain_core::{CaptainMessage, CaptainMessageKind, Core, Origin, TaskIntent};
+use captain_core::{CaptainMessage, CaptainMessageKind, Core, Origin, Task, TaskIntent};
 use captain_protocol::CaptainError;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,9 @@ use crate::own_lock::{self, OwnGuard};
 const TICK: Duration = Duration::from_secs(5);
 /// Shipping opens the PR right after the check. Without one by now, none is coming.
 const PR_COMES_MS: i64 = 30_000;
+/// GitHub names a check once it has begun, and the PR is read every minute then. One on top of
+/// another PR may get none at all.
+const CHECKS_BEGIN_MS: i64 = 150_000;
 /// Checks that have not passed after a day will not be news any more.
 const FORGET_MS: i64 = 24 * 3_600_000;
 
@@ -53,6 +56,9 @@ pub(super) struct Held {
     /// The small tasks of one message, whose news comes together (`together.rs`).
     #[serde(default)]
     with: Vec<String>,
+    /// The first PR of a part, by its address: news of its own (`part_pr.rs`).
+    #[serde(default)]
+    part: Option<String>,
 }
 
 impl Held {
@@ -69,6 +75,8 @@ impl Held {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pr {
     None,
+    /// GitHub has named no check of it.
+    Unchecked(String),
     Running(String),
     Failed(String),
     Passed(String),
@@ -113,9 +121,14 @@ fn next(held: &Held, age_ms: i64, wait_ms: i64, pr: &Pr) -> Next {
     }
     match pr {
         Pr::Passed(url) => Next::Say(format!("{plain} The checks of its PR passed: {url}")),
+        // Merged or closed meanwhile, a part's PR belongs in no list.
+        Pr::Over if held.part.is_some() => Next::Drop,
         Pr::Over => Next::Say(plain.clone()),
+        Pr::Unchecked(_) if held.part.is_some() && age_ms >= CHECKS_BEGIN_MS.min(wait_ms) => {
+            Next::Say(plain.clone())
+        }
         Pr::None if age_ms >= PR_COMES_MS.min(wait_ms) => Next::Say(plain.clone()),
-        Pr::Running(url) if age_ms >= wait_ms => Next::SayAndFollow(format!(
+        Pr::Running(url) | Pr::Unchecked(url) if age_ms >= wait_ms => Next::SayAndFollow(format!(
             "{plain} The checks of its PR still run: {url}. You hear when they have passed."
         )),
         Pr::Failed(url) if age_ms >= wait_ms => Next::SayAndFollow(format!(
@@ -137,7 +150,8 @@ fn pr_of(c: &Core, task_id: &str) -> Result<(Pr, String), CaptainError> {
         Some(s) => match s.checks.as_deref() {
             Some("SUCCESS") => Pr::Passed(url),
             Some("FAILURE" | "ERROR") => Pr::Failed(url),
-            _ => Pr::Running(url),
+            Some(_) => Pr::Running(url),
+            None => Pr::Unchecked(url),
         },
         None => Pr::Running(url),
     };
@@ -148,7 +162,9 @@ fn pr_of(c: &Core, task_id: &str) -> Result<(Pr, String), CaptainError> {
 /// the one that brings them (real Claude, 12/23: "passed" one second after a push).
 fn outdated(pr: Pr) -> Pr {
     match pr {
-        Pr::Passed(url) | Pr::Failed(url) | Pr::Running(url) => Pr::Running(url),
+        Pr::Passed(url) | Pr::Failed(url) | Pr::Running(url) | Pr::Unchecked(url) => {
+            Pr::Running(url)
+        }
         Pr::Over | Pr::None => Pr::None,
     }
 }
@@ -238,6 +254,27 @@ impl Captain {
             no_ci: no_ci.unwrap_or(false),
             plain: no_ci.is_none(),
             with,
+            part: None,
+        };
+        self.with_waiting(|w| w.insert(task_id.to_owned(), held));
+        true
+    }
+
+    /// Whether the news of the first PR of a part, at `url`, waits for its checks: "waiting for you:
+    /// one PR, its CI still runs" came 79 s before "it can be merged" (real Claude, 12/28).
+    pub(super) fn hold_part(&self, task_id: &str, url: &str, text: &str) -> bool {
+        let checked = self.checks_expected(task_id);
+        if checked.is_none_or(|(_, no_ci)| no_ci) {
+            return false;
+        }
+        let held = Held {
+            text: text.to_owned(),
+            since_ms: self.rt.clock.now_ms(),
+            told: false,
+            no_ci: false,
+            plain: false,
+            with: Vec::new(),
+            part: Some(url.to_owned()),
         };
         self.with_waiting(|w| w.insert(task_id.to_owned(), held));
         true
@@ -245,6 +282,18 @@ impl Captain {
 
     /// `None`: it does not. Whether no CI looks at its PR.
     fn waits_for_checks(&self, task_id: &str) -> Option<bool> {
+        let (task, no_ci) = self.checks_expected(task_id)?;
+        if task.parent_id.is_some() {
+            return None;
+        }
+        if no_ci && !self.store.query(|c| pending(c, &task.id)).unwrap_or(false) {
+            return None;
+        }
+        Some(no_ci)
+    }
+
+    /// The task, and whether no CI looks at its PR. `None` where nothing waits for checks.
+    fn checks_expected(&self, task_id: &str) -> Option<(Task, bool)> {
         if self.opts.done_wait_ms == 0 || auto_pr(&self.rt.config) == PullRequestMode::Off {
             return None;
         }
@@ -255,18 +304,16 @@ impl Captain {
                 .worktree_for_task(&task.id)?
                 .map(|w| (w.repo, w.path))
                 .unzip();
-            Ok((task.id, task.parent_id, worked_in.or(task.repo), at))
+            let repo = worked_in.or_else(|| task.repo.clone());
+            Ok((task, repo, at))
         });
-        let Ok((id, None, Some(repo), at)) = found else {
+        let Ok((task, Some(repo), at)) = found else {
             return None;
         };
         // The person's own checkout can be days behind origin; the task's began at the newest.
         let theirs = repo_dir(Path::new(&self.opts.workspace), &repo);
         let no_ci = !has_checks(&theirs) && !at.is_some_and(|p| has_checks(Path::new(&p)));
-        if no_ci && !self.store.query(|c| pending(c, &id)).unwrap_or(false) {
-            return None;
-        }
-        Some(no_ci)
+        Some((task, no_ci))
     }
 
     pub(super) fn start_done_news(self: &Arc<Self>) {
@@ -325,6 +372,8 @@ impl Captain {
                     let pr = if old { outdated(pr) } else { pr };
                     next(&h, now - h.since_ms, self.opts.done_wait_ms, &pr)
                 }
+                // A part taken up again before anybody heard of its PR: still to be told.
+                Ok(None) if h.part.is_some() && now - h.since_ms < FORGET_MS => Next::Wait,
                 Ok(None) => Next::Drop,
                 Err(e) => {
                     tracing::warn!(task = id, error = %e, "news about a finished task dropped");
@@ -415,7 +464,27 @@ mod tests {
             no_ci: false,
             plain: false,
             with: Vec::new(),
+            part: None,
         }
+    }
+
+    #[test]
+    fn the_pr_of_a_part_is_told_once_it_can_be_merged() {
+        let url = || "https://github.com/a/b/pull/1".to_owned();
+        let part = Held {
+            part: Some(url()),
+            ..held(false)
+        };
+        let at = |age: i64, pr: &Pr| next(&part, age, WAIT, pr);
+        assert_eq!(at(1000, &Pr::Running(url())), Next::Wait);
+        assert_eq!(at(1000, &Pr::Unchecked(url())), Next::Wait);
+        assert!(matches!(at(1000, &Pr::Passed(url())), Next::Say(t) if t.contains("passed")));
+        assert_eq!(at(1000, &Pr::Over), Next::Drop);
+        // On top of another PR no check may ever begin.
+        let plain = Next::Say(part.text.clone());
+        assert_eq!(at(CHECKS_BEGIN_MS, &Pr::Unchecked(url())), plain);
+        let whole = next(&held(false), CHECKS_BEGIN_MS, WAIT, &Pr::Unchecked(url()));
+        assert_eq!(whole, Next::Wait);
     }
 
     #[test]
