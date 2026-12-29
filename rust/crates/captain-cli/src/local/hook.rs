@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use captain_client::{ClientOptions, Connection, Credential, Env};
 use captain_protocol::{CaptainError, ErrorCode, HOOK_CLAUDE_PID};
@@ -35,6 +35,11 @@ const NOT_NOW: &str = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","pe
 /// (24 h less a minute); this only bounds a daemon that hangs. Below the 24 h hook timeout in the
 /// per-run settings, so Claude never sees our hook as failed.
 pub(super) const APPROVAL_BUDGET: Duration = Duration::from_secs(24 * 60 * 60 - 10);
+
+/// How long a question looks for a daemon that is there and does not answer. Lost, the agent stood at
+/// a dialog in its terminal that no card told of (exploratory 216, 12/29).
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+const AGAIN: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone)]
 pub(super) struct HookEnv {
@@ -285,7 +290,7 @@ pub(super) fn deliver_signal(
     let (tx, rx) = mpsc::channel();
     // The connection may hang inside the daemon; the budget is enforced from outside.
     let spawned = thread::Builder::new().name("hook".into()).spawn(move || {
-        let r = Connection::connect(&opts).and_then(|c| {
+        let r = connect(&opts, budget).and_then(|c| {
             c.call(
                 "run.signal",
                 &params,
@@ -307,6 +312,29 @@ pub(super) fn deliver_signal(
         // A daemon that is up but rejects us (bad token, version) won't accept a replay either.
         Ok(Err(e)) if e.code() != ErrorCode::DaemonUnavailable => Delivery::Refused,
         Ok(Err(_)) | Err(_) => Delivery::Unreachable,
+    }
+}
+
+/// A hook that waits for an answer tries again while the daemon is busy; no other may hold up the
+/// agent, and what it had to say goes to the spool.
+fn connect(opts: &ClientOptions, budget: Duration) -> Result<Connection, CaptainError> {
+    let patience = if budget > BUDGET {
+        budget.min(PATIENCE)
+    } else {
+        Duration::ZERO
+    };
+    let began = Instant::now();
+    loop {
+        match Connection::connect(opts) {
+            Err(e)
+                if e.code() == ErrorCode::DaemonUnavailable
+                    && opts.socket_path.exists()
+                    && began.elapsed() < patience =>
+            {
+                thread::sleep(AGAIN);
+            }
+            done => return done,
+        }
     }
 }
 
