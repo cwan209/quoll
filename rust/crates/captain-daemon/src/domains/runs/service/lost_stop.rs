@@ -49,6 +49,7 @@ impl Runs {
                     let still = runs.get(&id).is_ok_and(|r| waits_for_stop(&r, status));
                     if still && !runs.ingest(&id, &RawSignal::Log(log), None).is_empty() {
                         tracing::warn!(run_id = id, "a turn ended and no hook said so");
+                        runs.rt.count_files("an agent's hook did not run");
                         return true;
                     }
                     !still

@@ -15,6 +15,7 @@ pub mod domain;
 pub mod domains;
 pub mod events;
 pub mod files;
+pub mod files_held;
 pub mod mcp;
 mod open_files;
 pub mod own_lock;
