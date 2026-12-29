@@ -56,7 +56,8 @@ await import(${JSON.stringify(FAKE_AGENT)});
     const { root } = await approvedTree(w, KIDS);
     await approve(w, root);
     await until('a card', async () => (await openAsks(w)).length > 0);
-    await sleep(5000);
+    // Longer than Quoll waits before it asks for what only an agent's own status says.
+    await sleep(7000);
     const [card, ...more] = await openAsks(w);
     expect(more.map((c) => c.body)).toEqual([]);
     expect(card?.body).toMatch(/^Claude does not accept the sign-in or the account\. /);
