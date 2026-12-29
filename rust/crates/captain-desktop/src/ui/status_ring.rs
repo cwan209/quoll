@@ -30,6 +30,8 @@ pub enum Ring {
     /// Waits for the person: a disc with a person in it.
     NeedsYou,
     Done,
+    /// Done, with a PR that is not merged yet: the tick, grey until it is.
+    DoneNotIn,
     Failed,
     /// Paused by the person: two bars.
     Paused,
@@ -64,7 +66,7 @@ impl Ring {
             Self::NeedsYou => shape!(
                 r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M8 .5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM8 3.4a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM3.9 11.9h8.2c-.4-1.9-2-3-4.1-3s-3.7 1.1-4.1 3z"/>"##
             ),
-            Self::Done => shape!(r#"<path d="M2.8 8.6l3.4 3.5 7-8"/>"#),
+            Self::Done | Self::DoneNotIn => shape!(r#"<path d="M2.8 8.6l3.4 3.5 7-8"/>"#),
             Self::Failed => shape!(r#"<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>"#),
             Self::Paused => {
                 shape!(
@@ -175,6 +177,7 @@ mod tests {
             Ring::Running,
             Ring::NeedsYou,
             Ring::Done,
+            Ring::DoneNotIn,
             Ring::Failed,
             Ring::Paused,
             Ring::Cancelled,

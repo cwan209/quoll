@@ -22,6 +22,16 @@ impl StatusMark {
         Self(StatusRing::new(id, ring(status)))
     }
 
+    /// `not_in`: a finished task whose PR is still open does not look as if all was over.
+    #[must_use]
+    pub fn until_merged(id: impl Into<ElementId>, status: Status, not_in: bool) -> Self {
+        let ring = match ring(status) {
+            Ring::Done if not_in => Ring::DoneNotIn,
+            ring => ring,
+        };
+        Self(StatusRing::new(id, ring))
+    }
+
     #[must_use]
     pub fn size(self, size: Pixels) -> Self {
         Self(self.0.size(size))
