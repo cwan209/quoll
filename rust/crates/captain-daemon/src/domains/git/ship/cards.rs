@@ -18,6 +18,8 @@ use crate::domains::git::land::{NO_HOST, RETRIED};
 use crate::domains::git::worktrees::lock_for;
 
 const EVERY: Duration = Duration::from_secs(5);
+/// Why the card about the work of a task is closed that is a part of another task now.
+pub(super) const IN_A_TREE: &str = "its work goes out with the task it is in now";
 /// Why a card about a half updated checkout is closed.
 const RETRYING: &str = "the checkout is in order again, so Quoll tries again";
 
@@ -134,6 +136,10 @@ impl ShipTrees {
         }
         if !is_offer(ask) && !ask.text().contains(NO_HOST) {
             return self.sent_by_hand(ask, &task, repo).await;
+        }
+        // Moved into a tree: it goes out with that one, and the card's button could do nothing.
+        if task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)? {
+            return Ok(Some(IN_A_TREE));
         }
         let opts = self.worktrees.git_options(repo);
         let (branch, base) = (

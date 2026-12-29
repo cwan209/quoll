@@ -7,6 +7,7 @@ use captain_core::{Ask, AskState};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::ShipTrees;
+use super::cards::IN_A_TREE;
 use crate::events::Committed;
 
 /// Tasks taken out of the archive.
@@ -25,9 +26,15 @@ fn closed_by_archive(ask: &Ask) -> bool {
     ask.state == AskState::Dismissed && ask.close_reason.as_deref() == Some(TASK_ARCHIVED)
 }
 
+/// Closed since the task was in a tree, which it may have left again.
+fn closed_in_a_tree(ask: &Ask) -> bool {
+    ask.state == AskState::Dismissed && ask.close_reason.as_deref() == Some(IN_A_TREE)
+}
+
 /// Whether the person has this card, or had it since the task was done at `since` and dealt with it.
 pub(super) fn still_told(ask: &Ask, since: &str) -> bool {
-    ask.state == AskState::Open || (ask.created_at.as_str() >= since && !closed_by_archive(ask))
+    ask.state == AskState::Open
+        || (ask.created_at.as_str() >= since && !closed_by_archive(ask) && !closed_in_a_tree(ask))
 }
 
 impl ShipTrees {

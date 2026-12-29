@@ -21,6 +21,7 @@ use captain_core::{
 use captain_protocol::CaptainError;
 
 use super::kept_back::OFF_NOTE;
+use super::restored::still_told;
 use super::units::PARENT_NOTE;
 use super::unverified::sets_intent;
 use super::{ShipTrees, auto_pr, pr_url};
@@ -260,7 +261,7 @@ impl ShipTrees {
             })
         })?;
         let mut asks = asks.iter();
-        Ok(heard || asks.any(|a| a.created_at >= since && a.body.contains(CARD_MARK)))
+        Ok(heard || asks.any(|a| still_told(a, &since) && a.body.contains(CARD_MARK)))
     }
 
     /// Whether merging `branch` would change nothing in `base`: the person squashed or copied it.

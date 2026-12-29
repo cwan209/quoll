@@ -117,10 +117,14 @@ mod tests {
     use std::path::Path;
 
     fn move_out(s: &Setup, kid: &Task) {
+        move_to(s, kid, None);
+    }
+
+    fn move_to(s: &Setup, kid: &Task, parent: Option<&Task>) {
         let version = s.st.query(|c| c.task_row(&kid.id)).unwrap().version;
         let p = MoveParams {
             id: kid.id.clone(),
-            new_parent_id: None,
+            new_parent_id: parent.map(|p| p.id.clone()),
             before: None,
             expect_version: version,
         };
@@ -175,6 +179,31 @@ mod tests {
         s.ship.restored(&kid.id).await.unwrap();
         assert_eq!(s.open_cards().len(), 1);
         assert!(!s.ws.join("kid.txt").exists());
+        s.answer("Merge it").await;
+        assert_eq!(s.on_main("kid.txt"), "k");
+    }
+
+    #[tokio::test]
+    async fn put_into_a_tree_again_its_card_goes_and_comes_back_when_it_leaves() {
+        let s = Setup::new();
+        let (old, kid) = out_of(&s, TaskIntent::Todo, true).await;
+        let archive = IdParams::new(kid.id.clone());
+        for put_away in [false, true] {
+            move_to(&s, &kid, Some(&old));
+            if put_away {
+                s.st.command_as("user", |c, ctx| c.task_archive(ctx, &archive))
+                    .unwrap();
+                s.st.command_as("user", |c, ctx| c.task_unarchive(ctx, &archive))
+                    .unwrap();
+                s.ship.restored(&kid.id).await.unwrap();
+            } else {
+                s.ship.close_settled_cards().await.unwrap();
+            }
+            assert!(s.open_cards().is_empty(), "{:?}", s.open_cards());
+            move_out(&s, &kid);
+            s.ship.moved_out(&kid.id).await.unwrap();
+            assert_eq!(s.open_cards().len(), 1, "put away: {put_away}");
+        }
         s.answer("Merge it").await;
         assert_eq!(s.on_main("kid.txt"), "k");
     }
