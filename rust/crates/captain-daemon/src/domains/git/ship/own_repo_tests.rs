@@ -42,6 +42,13 @@ async fn two() -> Two {
     }
 }
 
+fn local_origin(s: &Setup, repo: &Path) {
+    let origin = s.home.join("origin.git");
+    let url = origin.to_str().unwrap();
+    sh_git(repo, &["clone", "-q", "--bare", ".", url]);
+    sh_git(repo, &["remote", "add", "origin", url]);
+}
+
 fn holds(repo: &Path, branch: &str, file: &str) -> bool {
     let files = sh_git(repo, &["ls-tree", "--name-only", branch]);
     files.lines().any(|f| f == file)
@@ -79,10 +86,7 @@ async fn it_lands_in_its_own_repository_and_not_in_the_tree() {
 #[tokio::test]
 async fn with_an_origin_that_has_no_prs_it_lands_too() {
     let Two { s, other, flag, .. } = two().await;
-    let origin = s.home.join("origin.git");
-    let url = origin.to_str().unwrap();
-    sh_git(&other, &["clone", "-q", "--bare", ".", url]);
-    sh_git(&other, &["remote", "add", "origin", url]);
+    local_origin(&s, &other);
     s.pass(&flag).await;
     assert!(holds(&other, "main", "flag.txt"), "{:?}", s.asks());
 }
@@ -152,9 +156,21 @@ async fn a_delete_finds_each_branch_in_its_own_repository() {
 /// come along unchecked, and the card said that the default branch had been rewritten.
 #[tokio::test]
 async fn one_built_on_an_unfinished_one_lands_after_it() {
+    lands_after(false).await;
+}
+
+#[tokio::test]
+async fn it_lands_after_it_with_an_origin_that_has_no_prs_too() {
+    lands_after(true).await;
+}
+
+async fn lands_after(origin: bool) {
     let s = Setup::new();
     let other = s.ws.parent().unwrap().join("other");
     init_repo(&other);
+    if origin {
+        local_origin(&s, &other);
+    }
     let repo = other.display().to_string();
     let root = create(&s.st, json!({"title": "Checkout"}));
     let under =
@@ -209,4 +225,45 @@ async fn one_built_on_an_unfinished_one_lands_after_it() {
     }
     assert!(holds(&other, "main", "flag.txt"), "{:?}", s.asks());
     assert_eq!(s.asks(), Vec::<String>::new());
+}
+
+/// "Flag" waits for a part of "Api", and another part of "Api" waits for "Flag".
+#[tokio::test]
+async fn a_part_that_came_back_with_another_ones_work_is_still_its_own() {
+    let s = Setup::new();
+    let other = s.ws.parent().unwrap().join("other");
+    init_repo(&other);
+    let repo = other.display().to_string();
+    let root = create(&s.st, json!({"title": "Checkout"}));
+    let api = json!({"title": "Api", "parentId": root.id, "repo": repo});
+    let api = create(&s.st, api);
+    let flag = json!({"title": "Flag", "parentId": root.id, "repo": repo});
+    let flag = create(&s.st, flag);
+    let part = create(&s.st, json!({"title": "Part", "parentId": api.id}));
+    let last = create(&s.st, json!({"title": "Last", "parentId": api.id}));
+    waits_for(&s.st, &flag.id, &part.id);
+    waits_for(&s.st, &last.id, &flag.id);
+    let work = async |t: &Task, file: &str| {
+        let w = s.wt.ensure(&t.id).await.unwrap();
+        commit_file(Path::new(&w.path), file, "x\n");
+        PathBuf::from(w.path)
+    };
+    work(&part, "part.txt").await;
+    s.passed(&part);
+    s.wt.integrate(&api.id).await.unwrap();
+    let at = work(&flag, "flag.txt").await;
+    let theirs = s.wt.branch_of(&flag.id);
+    let own = s.wt.ensure(&last.id).await.unwrap();
+    sh_git(Path::new(&own.path), &["merge", "-q", "--no-edit", &theirs]);
+    // The other one went on after that.
+    commit_file(&at, "flag2.txt", "x\n");
+    sh_git(Path::new(&own.path), &["merge", "-q", "--no-edit", &theirs]);
+    work(&last, "last.txt").await;
+    s.passed(&last);
+    s.wt.integrate(&api.id).await.unwrap();
+    let own = s.wt.own_work_of(&api.id).await.unwrap().unwrap();
+    let tip = s.wt.branch_of(&api.id);
+    let files = sh_git(&other, &["diff", "--name-only", &own.base, &tip]);
+    let files: Vec<&str> = files.lines().collect();
+    assert_eq!(files, ["last.txt", "part.txt"]);
 }

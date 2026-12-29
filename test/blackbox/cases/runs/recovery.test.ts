@@ -101,7 +101,8 @@ describe.skipIf(!realDaemonAvailable())('runs: recovery after a daemon crash', (
 });
 
 describe.skipIf(!realDaemonAvailable())('runs: reaper', () => {
-  test('a run silent for 15 minutes (test clock) goes stuck with an ask', async () => {
+  // Luke 12/29: its background tests were gone, and only the person was told.
+  test('a silent agent (test clock) is told to look twice, then the person hears of it', async () => {
     const w = await world({ agents: { worker: 'silent-work' } });
     const { task } = await w.capJson<{ task: Task }>`task new ${'Quiet'}`;
     const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
@@ -109,6 +110,11 @@ describe.skipIf(!realDaemonAvailable())('runs: reaper', () => {
 
     await w.clock.advance('10m');
     expect((await w.capJson<{ run: Run }>`run get ${run.id}`).run.state).toBe('working');
+    for (let i = 0; i < 2; i++) {
+      await w.clock.advance('6m');
+      expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
+      await w.clock.advance('10m');
+    }
     await w.clock.advance('6m');
     const after = (await w.capJson<{ run: Run }>`run get ${run.id}`).run;
     expect(after).toMatchObject({ state: 'stuck', confidence: 'guessed' });

@@ -50,6 +50,8 @@ pub enum Next {
     /// One of the answers the ask offers, or one typed.
     Choose,
     OpenTask,
+    /// Tell the silent agent to look and go on.
+    Nudge,
     /// Drafts are approved there, read first.
     OpenPlan,
     /// The daemon waits for "yes"; anything else declines.

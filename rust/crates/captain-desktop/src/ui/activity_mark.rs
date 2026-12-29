@@ -186,6 +186,17 @@ impl Activity {
     }
 }
 
+/// A dot that swells and shrinks.
+fn pulse() -> Part {
+    let small = Pose {
+        scale: 0.65,
+        alpha: 0.5,
+        ..REST
+    };
+    let dot = part!(r##"<circle cx="12" cy="12" r="6.5" fill="#000" stroke="none"/>"##);
+    sways(dot, small, REST, 800)
+}
+
 /// A speech bubble whose dots come and go.
 fn answering() -> Vec<Part> {
     vec![
@@ -206,14 +217,27 @@ fn answering() -> Vec<Part> {
 
 #[derive(Debug, IntoElement)]
 pub struct ActivityMark {
-    activity: Activity,
+    activity: Option<Activity>,
     size: Pixels,
 }
 
 impl ActivityMark {
     #[must_use]
     pub const fn new(activity: Activity, size: Pixels) -> Self {
-        Self { activity, size }
+        Self {
+            activity: Some(activity),
+            size,
+        }
+    }
+
+    /// Work goes on, of a kind nobody knows: for inside a ring, where an arc that turns would be a
+    /// second ring.
+    #[must_use]
+    pub const fn working(size: Pixels) -> Self {
+        Self {
+            activity: None,
+            size,
+        }
     }
 }
 
@@ -221,7 +245,8 @@ impl RenderOnce for ActivityMark {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let wide = f32::from(self.size);
         let color = Tone::Running.hsla(cx);
-        let parts = self.activity.parts().into_iter().map(|p| {
+        let parts = self.activity.map_or_else(|| vec![pulse()], Activity::parts);
+        let parts = parts.into_iter().map(|p| {
             let picture = svg()
                 .absolute()
                 .top_0()

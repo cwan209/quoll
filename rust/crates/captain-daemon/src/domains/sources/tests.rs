@@ -724,6 +724,10 @@ async fn a_pr_that_quoll_merged_is_looked_at_at_once() {
     h.rt.bus.emit(&PrMoved);
     soon().await;
     assert_eq!(gh.calls(), 2);
+    // Its checks had passed before a push, and begin again only after that look.
+    tokio::time::sleep(Duration::from_secs(70)).await;
+    settle().await;
+    assert_eq!(gh.calls(), 3);
 
     gh.set(GhOutput {
         code: 1,
@@ -732,9 +736,9 @@ async fn a_pr_that_quoll_merged_is_looked_at_at_once() {
     });
     h.rt.bus.emit(&PrMoved);
     soon().await;
-    assert_eq!(gh.calls(), 3);
+    assert_eq!(gh.calls(), 4);
     h.rt.bus.emit(&PrMoved);
     soon().await;
-    assert_eq!(gh.calls(), 3, "GitHub asked for a pause");
+    assert_eq!(gh.calls(), 4, "GitHub asked for a pause");
     h.domain.clone().stop().await;
 }

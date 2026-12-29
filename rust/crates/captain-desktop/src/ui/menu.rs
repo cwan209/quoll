@@ -70,6 +70,23 @@ impl Menu {
         self
     }
 
+    /// Adds a sentence to the question of item `id`, if it asks one.
+    #[must_use]
+    pub fn also_say(mut self, id: &str, words: &str) -> Self {
+        for e in &mut self.entries {
+            if let Entry::Item(Item {
+                id: at,
+                confirm: Some(question),
+                ..
+            }) = e
+                && *at == id
+            {
+                question.push_str(words);
+            }
+        }
+        self
+    }
+
     /// The last item shows greyed out and does nothing.
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {

@@ -192,6 +192,16 @@ test('a short order beside other talk counts, and one click closes the two PRs o
   }
 });
 
+// Real Claude, 12/29: the model said yes, and a card asked all the same.
+test('a hold without a # ends with a yes without one', async () => {
+  const w = await start();
+  await say(w, '先别让 41 进，发货的人还没问');
+  const words = '发货的人说 41 可以，合吧';
+  await say(w, words);
+  reads({ 41: 'merge' }, words, '发货的人说 41 可以');
+  expect(await merge(w, 41, words)).toContain('已合并');
+});
+
 // Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
   const w = await start();

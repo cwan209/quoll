@@ -80,6 +80,7 @@ mod trust;
 mod turns;
 mod unanswered;
 mod unchecked;
+mod unheard_end;
 mod unread;
 mod variants;
 mod written;
@@ -394,6 +395,8 @@ pub struct Runs {
     activities: Mutex<activity::Activities>,
     /// Which agents only wait for their turn (`turns.rs`).
     waits: Mutex<turns::Waits>,
+    /// Which silent agents were told to look (`unheard_end.rs`).
+    nudges: Mutex<unheard_end::Nudges>,
     /// How far each run's session log was read for refused calls (`unchecked.rs`).
     checked_logs: Mutex<HashMap<String, u64>>,
     /// Messages that are safe but whose sender has no answer yet (`unanswered.rs`).
@@ -567,6 +570,7 @@ impl Runs {
                 captain: std::sync::OnceLock::new(),
                 activities: Mutex::default(),
                 waits: Mutex::default(),
+                nudges: Mutex::default(),
                 checked_logs: Mutex::default(),
                 start_again: Mutex::new(StartAgain::new(start_again)),
                 started_over: Mutex::default(),

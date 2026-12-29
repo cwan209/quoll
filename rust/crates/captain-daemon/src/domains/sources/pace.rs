@@ -15,7 +15,7 @@ use crate::domains::captain::{is_waited_for, prs_at_hand};
 use crate::domains::scheduler::after_merge;
 use crate::domains::subscriptions::pr_links::prs_in;
 
-/// Quoll merged, closed or readied a PR itself. What it learned there is read at once: the title bar
+/// Quoll merged, closed, readied or pushed to a PR itself. What it learned there is read at once: the title bar
 /// said "3 PRs to review" for 56 s after the last one was merged (real Claude, 12/25).
 #[derive(Debug, Clone, Copy)]
 pub struct PrMoved;
@@ -24,6 +24,9 @@ pub struct PrMoved;
 pub(super) const QUICK_MS: f64 = 60_000.0;
 /// GitHub says nothing of a new PR's checks until the first one has begun.
 const NEW_PR_MS: i64 = 5 * 60_000;
+/// Nor of a new commit's. A look before that, or none, saw a PR whose checks had passed and nothing to wait
+/// for: two merges they were promised came 3 minutes after the checks (real Claude, 12/29).
+pub(super) const AFTER_A_MOVE_MS: i64 = NEW_PR_MS;
 
 /// Whether something waits for what this source would say next about a PR Captain opened: its checks
 /// run, the person waits for them, it stands in the list the chat agent gave the person, or it is done and open while its tree
