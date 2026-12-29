@@ -24,7 +24,7 @@ use super::quiet_resume::Later;
 use super::resume_again::Again;
 use super::{
     InterruptedRun, Queued, RESUME_NOTE_BACKGROUND, RESUME_NOTE_LOSSLESS, RESUME_NOTE_LOSSY,
-    RecoveryReport, Runs, lock, run_trial, task_brief,
+    RecoveryReport, Runs, lock, run_trial,
 };
 
 impl Runs {
@@ -214,10 +214,7 @@ impl Runs {
                     || self.waits_for_word(&run)
                     || (run.role == RunRole::Worker && !left.is_empty()));
             let quiet = limited || idle;
-            let brief = task
-                .as_ref()
-                .map(|t| task_brief(&t.title, &t.brief, &t.acceptance))
-                .unwrap_or_default();
+            let brief = self.brief_again(&run, task.as_ref());
             let note = if quiet {
                 ""
             } else if lossless {
