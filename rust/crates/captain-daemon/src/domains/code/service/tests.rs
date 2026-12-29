@@ -231,6 +231,8 @@ async fn worktree_read_tree_search() {
         .ok("code.tree", json!({"taskId": t, "prefix": "src"}))
         .await;
     assert_eq!(tree["files"], json!(["src/a.ts"]));
+    // With the person's own setting, "4" stood before the text of the match.
+    sh_git(p, &["config", "grep.column", "true"]);
     let hits = h
         .ok(
             "code.search",
