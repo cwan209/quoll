@@ -412,7 +412,7 @@ impl Worktrees {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -422,19 +422,19 @@ mod tests {
     use crate::domains::git::worktrees::WorktreeDeps;
     use crate::testkit::{commit_file, create, init_repo, runtime_at, sh_git, store};
 
-    struct Stack {
+    pub struct Stack {
         _dir: tempfile::TempDir,
-        repo: PathBuf,
-        worktrees: Arc<Worktrees>,
-        lower: Task,
-        upper: Task,
-        upper_dir: PathBuf,
+        pub repo: PathBuf,
+        pub worktrees: Arc<Worktrees>,
+        pub lower: Task,
+        pub upper: Task,
+        pub upper_dir: PathBuf,
         /// Someone else's clone, where PRs are merged.
-        hub: PathBuf,
+        pub hub: PathBuf,
     }
 
     /// `lower` changed line 1 of notes.txt; `upper`, cut from it, changed the same line again.
-    async fn stack() -> Stack {
+    pub async fn stack() -> Stack {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("ws");
         init_repo(&repo);
@@ -496,7 +496,7 @@ mod tests {
 
     impl Stack {
         /// GitHub's "squash and merge" of the lower PR, then `more` as someone else's commit.
-        fn squash(&self, more: Option<&str>) {
+        pub fn squash(&self, more: Option<&str>) {
             let from = format!("origin/{}", self.worktrees.branch_of(&self.lower.id));
             sh_git(&self.hub, &["fetch", "-q"]);
             sh_git(&self.hub, &["merge", "-q", "--squash", &from]);

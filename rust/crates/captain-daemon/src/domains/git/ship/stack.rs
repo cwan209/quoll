@@ -85,6 +85,7 @@ impl ShipTrees {
                     into: self.worktrees.default_branch(repo_p).await,
                     through: vec![below],
                     heads: Vec::new(),
+                    became: None,
                 },
                 _ => continue,
             };
@@ -137,8 +138,15 @@ impl ShipTrees {
                 "a branch to stack on is gone from origin"
             );
         }
-        let left = self.left_at(repo_p, upper, went).await;
+        let cut = self.cut_below(repo_p, upper, went).await?;
+        let left = match &cut {
+            Some(c) => Some(c.last.as_str()),
+            None => self.left_at(repo_p, upper, went).await,
+        };
         let mut done = self.worktrees.restack(repo_p, upper, left, into).await?;
+        if done == Restacked::Done {
+            self.say_cut(upper, lower, cut)?;
+        }
         if matches!(done, Restacked::Conflicts(_)) {
             let onto = self.worktrees.fetch_branch(repo_p, into).await?;
             if let Some(merged) = self.past_squashes(upper, repo_p, &onto).await? {
