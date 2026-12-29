@@ -39,7 +39,13 @@ impl Worktrees {
         from: &str,
         tip: &str,
     ) -> Result<String, CaptainError> {
-        let theirs = self.store().query(|c| c.branches_built_on(task_id))?;
+        let mut theirs = self.store().query(|c| c.branches_built_on(task_id))?;
+        // One with its own PR that waits for a task inside another such is cut from that one's
+        // branch, with everything there (random plans in two repositories, 12/29).
+        let task = self.task(task_id)?;
+        if self.is_pr_unit(&task)? {
+            theirs.extend(self.waits_for(&task)?.iter().map(|t| self.branch_of(&t.id)));
+        }
         if theirs.is_empty() {
             return Ok(from.to_owned());
         }

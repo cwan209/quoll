@@ -140,6 +140,9 @@ impl ShipTrees {
             return Ok(None);
         }
         if nowhere {
+            if self.waits_for_below(task, repo_p).await? {
+                return Ok(None);
+            }
             return self.push(task, &repo_p.to_string_lossy(), mode).await;
         }
         let branch = self.worktrees.branch_of(&task.id);

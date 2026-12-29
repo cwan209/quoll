@@ -18,6 +18,7 @@ use crate::store::Store;
 
 mod browse;
 mod changes;
+mod elsewhere;
 mod landed;
 mod not_in_result;
 mod working;
@@ -329,9 +330,15 @@ impl Code {
         let repo = self.worktrees.repo_for(Some(&task.id)).await?;
         let children = self.child_worktrees(&task.id)?;
         if !children.is_empty() {
-            return self
-                .tree_diff(&repo, &task.id, &children, path.as_deref(), max)
-                .await;
+            let (here, elsewhere): (Vec<_>, Vec<_>) = children
+                .into_iter()
+                .partition(|c| elsewhere::is_same(&c.repo, &repo));
+            let tree = self.tree_diff(&repo, &task.id, &here, path.as_deref(), max);
+            let mut out = tree.await?;
+            if path.is_none() {
+                self.add_elsewhere(&mut out, &elsewhere).await?;
+            }
+            return Ok(out);
         }
         let c = self.compute(&repo, &task.id, true).await?;
         let mut out = CodeDiff {

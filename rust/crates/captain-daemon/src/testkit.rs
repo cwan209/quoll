@@ -77,6 +77,15 @@ pub fn set_intent_as(store: &Store, actor: &str, id: &str, intent: TaskIntent) -
         .task
 }
 
+/// `then` waits for `first`; "blockedBy" in the json of [`create`] would be dropped without a word.
+pub fn waits_for(store: &Store, then: &str, first: &str) {
+    let p = serde_json::json!({"blockerId": first, "blockedId": then});
+    let p: captain_core::domains::tasks::AddDepParams = serde_json::from_value(p).unwrap();
+    store
+        .command_as("user", |c, ctx| c.task_add_dep(ctx, &p))
+        .unwrap();
+}
+
 /// `git` in `dir` with a fixed identity, panicking on failure.
 pub fn sh_git(dir: &Path, args: &[&str]) -> String {
     let mut cmd = Command::new("git");
