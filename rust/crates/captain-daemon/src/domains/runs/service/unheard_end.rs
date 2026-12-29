@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 
-use captain_adapters::Origin;
-use captain_core::{Run, RunRecord, RunRole, TaskIntent};
+use captain_adapters::{AgentEvent, Origin, RawSignal};
+use captain_core::{Confidence, Run, RunRecord, RunRole, RunState, TaskIntent};
 
 use super::{Runs, lock};
 
@@ -19,6 +19,49 @@ const NOTE: &str = "[system] Quoll heard nothing from you for a while, not even 
 pub(super) type Nudges = HashMap<String, (u32, i64)>;
 
 impl Runs {
+    /// Keeps whether the hooks of a run reach the daemon, before anybody hears of `events`.
+    pub(super) fn note_hooks(&self, run_id: &str, raw: &RawSignal, events: &[AgentEvent]) {
+        let tells = |e: &AgentEvent| {
+            matches!(
+                e,
+                AgentEvent::TurnEnded { .. } | AgentEvent::UserInput { .. }
+            )
+        };
+        if !events.iter().any(tells) {
+            return;
+        }
+        let deaf = &mut lock(&self.st).deaf;
+        match raw {
+            RawSignal::Log(_) | RawSignal::Printed(_) => {
+                deaf.insert(run_id.to_owned());
+            }
+            RawSignal::Hook { .. } => {
+                deaf.remove(run_id);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the last turn of the run ended without its hooks, and none was heard since.
+    #[must_use]
+    pub fn is_deaf(&self, run_id: &str) -> bool {
+        lock(&self.st).deaf.contains(run_id)
+    }
+
+    /// The agent says that it works. When its hooks do not run, nothing else says that a turn
+    /// began, and then nobody would look for the end of it either (real Claude, 12/29).
+    pub(super) fn begins_unheard(&self, run: &Run) {
+        if run.state == RunState::Idle && self.is_deaf(&run.id) {
+            self.transition(
+                &run.id,
+                RunState::Working,
+                Confidence::Certain,
+                "status:working",
+                None,
+            );
+        }
+    }
+
     /// The daemon heard a turn of the run end.
     pub(super) fn heard_end(&self, run_id: &str) {
         lock(&self.nudges).remove(run_id);

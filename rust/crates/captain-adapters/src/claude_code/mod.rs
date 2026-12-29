@@ -253,6 +253,12 @@ impl Adapter for ClaudeCode {
         tool_talk::tool_talk(raw)
     }
 
+    fn prints_turn_end(&self, raw: &RawSignal) -> bool {
+        // A failed turn is told by its error.
+        matches!(raw, RawSignal::Stream { data }
+            if data["type"] == "result" && data["subtype"] == "success" && data["is_error"] != true)
+    }
+
     fn check_call(&self, raw: &RawSignal) -> Option<crate::types::CheckCall> {
         check_call::check_call(raw)
     }

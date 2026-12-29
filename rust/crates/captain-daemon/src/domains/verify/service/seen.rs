@@ -134,6 +134,9 @@ impl Verify {
             _ => None,
         };
         let Some(task_id) = &judging else { return };
+        // Without an open file left its commands fail and its hooks do not run. Nothing it is told
+        // helps then, only a new one a little later (real Claude, 12/29).
+        let deaf = ended && self.rt.run_control().is_deaf(&run.id);
         // A headless verifier goes idle after its one turn, a judging leader after the turn the
         // check started. Without a verdict by then it never will.
         let panel = {
@@ -152,7 +155,7 @@ impl Verify {
                             || run.state.is_terminal()) =>
                 {
                     p.silent.insert(run.id.clone());
-                    if run.state == RunState::Exited {
+                    if run.state == RunState::Exited || (deaf && run.role == RunRole::Verifier) {
                         p.died = Died::Yes;
                     }
                     // Only one that ended its turn by itself has something left to say. One the

@@ -215,6 +215,14 @@ impl Runs {
         {
             self.on_tool_failure(&run, error);
         }
+        self.note_hooks(&run.id, raw, &events);
+        if let RawSignal::Stream { data } = raw {
+            if adapter.prints_turn_end(raw) {
+                self.await_stop_printed(&run.id, data.clone());
+            } else if !events.is_empty() {
+                self.begins_unheard(&run);
+            }
+        }
         let confidence = if source == "screen" {
             Confidence::Guessed
         } else {

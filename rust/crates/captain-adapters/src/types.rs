@@ -376,6 +376,8 @@ pub enum RawSignal {
     Screen(ScreenProbe),
     /// The end of the session's log, while the agent works ([`Adapter::failures_in_log`]).
     Log(String),
+    /// The line of a headless run's stream that said its turn is over, where no hook told of it.
+    Printed(Value),
 }
 
 /// What the adapter knows about the run it translates for.
@@ -507,6 +509,10 @@ pub trait Adapter: Send + Sync {
     /// The tool calls that start or end in a line of a headless run's stream.
     fn tool_talk(&self, _raw: &RawSignal) -> Vec<ToolTalk> {
         Vec::new()
+    }
+    /// Whether a line of a headless run's stream says that its turn is over.
+    fn prints_turn_end(&self, _raw: &RawSignal) -> bool {
+        false
     }
     /// A command that checks the code, as it starts or ends; `None` for anything else.
     fn check_call(&self, _raw: &RawSignal) -> Option<CheckCall> {

@@ -364,6 +364,9 @@ struct State {
     holding: HashSet<String>,
     /// Runs whose agent said since its last turn's end that it does nothing (`on_its_queue`).
     rested: HashSet<String>,
+    /// Runs whose last turn ended without their hooks, which nobody has heard since
+    /// (`unheard_end.rs`).
+    deaf: HashSet<String>,
     /// Runs whose `queued` messages are being given to them: the person's next words go behind.
     flushing: HashSet<String>,
     /// The person's answer per run and host on a network card (#603): `true` = allowed.
@@ -508,6 +511,7 @@ fn source_name(raw: &RawSignal) -> (&'static str, String) {
         ),
         RawSignal::Screen(_) => ("screen", "probe".to_owned()),
         RawSignal::Log(_) => ("log", "turn".to_owned()),
+        RawSignal::Printed(_) => ("stream", "turn".to_owned()),
     }
 }
 

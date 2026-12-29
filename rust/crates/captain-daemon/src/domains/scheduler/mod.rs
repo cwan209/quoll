@@ -29,6 +29,7 @@ mod stalled;
 mod still_failing;
 pub mod stuck;
 pub mod took;
+mod unheard_worker;
 mod unsplit;
 pub mod watchdog;
 pub mod worker_handover;

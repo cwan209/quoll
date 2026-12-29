@@ -47,7 +47,7 @@ pub(super) fn translate(
             .map(gave_up)
             .into_iter()
             .collect(),
-        RawSignal::Log(_) | RawSignal::Stream { .. } => Vec::new(),
+        RawSignal::Log(_) | RawSignal::Printed(_) | RawSignal::Stream { .. } => Vec::new(),
     }
 }
 
