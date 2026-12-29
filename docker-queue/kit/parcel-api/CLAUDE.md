@@ -1,0 +1,2 @@
+- Add a unit test in `tests/` and a black-box case in `bbtest/` for what you change.
+- A change is done only when `make test` and `make bbtest-v1` both pass on it.

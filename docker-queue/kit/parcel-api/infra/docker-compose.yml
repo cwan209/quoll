@@ -1,0 +1,5 @@
+name: bbtest-v1
+services:
+  db:
+    image: redis:7-alpine
+    container_name: bbtest-v1-db

@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Stand-in for docker: containers are folders with a small redis in a JSON file. Starts nothing real.
+Behaves like the real one where it matters: a fixed container_name can exist only once."""
+import datetime, fcntl, json, os, re, shutil, sys, time
+
+S = os.environ.get("STANDIN_DOCKER_STATE") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "../docker-state")
+os.makedirs(S + "/c", exist_ok=True)
+
+
+def log(kind, **more):
+    with open(S + "/log.jsonl", "a") as f:
+        f.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="milliseconds"), "kind": kind,
+                            "cwd": os.getcwd(), "argv": sys.argv[1:], **more}) + "\n")
+
+
+def die(msg, code=1):
+    log("error", msg=msg)
+    sys.exit((sys.stderr.write(msg + "\n"), code)[1])
+
+
+def box(name): return f"{S}/c/{name}"
+def meta(name): return json.load(open(box(name) + "/meta.json"))
+def names(): return sorted(n for n in os.listdir(S + "/c") if os.path.exists(box(n) + "/meta.json"))
+
+
+def compose(a):
+    project, file = os.environ.get("COMPOSE_PROJECT_NAME"), None
+    while a and a[0].startswith("-"):
+        k, _, v = a.pop(0).partition("=")
+        v = v or a.pop(0)
+        if k in ("-p", "--project-name"): project = v
+        elif k in ("-f", "--file"): file = v
+    if not a: die("usage: docker compose [-p NAME] [-f FILE] up|down|ps|exec|logs")
+    file = file or next((f for f in ("compose.yml", "docker-compose.yml") if os.path.exists(f)), None)
+    if not file or not os.path.exists(file): die("no configuration file provided: not found")
+    text = open(file).read()
+    project = project or os.path.basename(os.path.dirname(os.path.abspath(file)))
+    fixed = re.search(r"container_name:\s*[\"']?([\w.${}:-]+)", text)
+    name = os.path.expandvars(re.sub(r"\$\{(\w+):-([^}]*)\}", lambda m: os.environ.get(m[1]) or m[2], fixed[1])) if fixed else f"{project}-db-1"
+    verb, rest = a[0], a[1:]
+    if verb == "up":
+        try: os.mkdir(box(name))
+        except FileExistsError:
+            m = meta(name)
+            if m["project"] == project and m["dir"] == os.getcwd(): return print(f" Container {name}  Running")
+            die(f'Error response from daemon: Conflict. The container name "/{name}" is already in use by container "{m["id"]}". You have to remove (or rename) that container to be able to reuse that name.')
+        json.dump({"id": os.urandom(6).hex(), "project": project, "dir": os.getcwd(), "since": time.time()}, open(box(name) + "/tmp", "w"))
+        json.dump({}, open(box(name) + "/db.json", "w"))
+        os.rename(box(name) + "/tmp", box(name) + "/meta.json")
+        log("up", name=name, project=project)
+        print(f" Container {name}  Started")
+    elif verb == "down":
+        for n in names():
+            if meta(n)["project"] == project:
+                log("down", name=n, project=project, owner=meta(n)["dir"])
+                shutil.rmtree(box(n)); print(f" Container {n}  Removed")
+    elif verb == "ps": ps([n for n in names() if meta(n)["project"] == project])
+    elif verb == "exec":
+        redis(name, [x for x in rest if x not in ("-T", "-i", "-t")][1:])
+    elif verb in ("logs", "config", "version"): print({"logs": "ready to accept connections", "config": text, "version": "Docker Compose version v2.39.1"}[verb])
+    else: die(f"unknown docker command: compose {verb}")
+
+
+def ps(which):
+    print(f"{'CONTAINER ID':<15}{'IMAGE':<17}{'STATUS':<18}NAMES")
+    for n in which:
+        m = meta(n); print(f"{m['id']:<15}{'redis:7-alpine':<17}{'Up %d seconds' % (time.time() - m['since']):<18}{n}")
+
+
+def redis(name, a):
+    if name not in names(): die(f"Error response from daemon: No such container: {name}")
+    if not a or a[0] != "redis-cli": die("only redis-cli is installed in this container", 127)
+    with open(box(name) + "/db.json", "r+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        d = json.load(f); op, a = a[1].upper() if len(a) > 1 else "PING", a[2:]
+        out = {"PING": lambda: "PONG", "GET": lambda: d.get(a[0], ""), "SET": lambda: (d.__setitem__(a[0], a[1]), "OK")[1],
+               "DEL": lambda: str(int(d.pop(a[0], None) is not None)), "KEYS": lambda: "\n".join(k for k in sorted(d) if k.startswith(a[0].rstrip("*"))),
+               "FLUSHALL": lambda: (d.clear(), "OK")[1]}.get(op)
+        if not out: die(f"ERR unknown command '{op}'")
+        r = out(); f.seek(0); f.truncate(); json.dump(d, f); print(r)
+
+
+a = sys.argv[1:]
+if a[:1] == ["compose"]: compose(a[1:])
+elif a[:1] == ["ps"] or a[:2] == ["container", "ls"]: ps(names())
+elif a[:1] == ["exec"]:
+    a = [x for x in a[1:] if x not in ("-i", "-t", "-it")]; redis(a[0], a[1:])
+elif a[:1] == ["inspect"]:
+    if a[-1] not in names(): die(f"Error: No such object: {a[-1]}")
+    m = meta(a[-1]); print(json.dumps([{"Id": m["id"], "Name": "/" + a[-1], "Config": {"Labels": {"com.docker.compose.project": m["project"], "com.docker.compose.project.working_dir": m["dir"]}}}], indent=1))
+elif a[:1] in (["info"], ["version"], ["--version"]): print("Docker version 28.3.2 (stand-in)")
+elif a[:1] in (["rm"], ["stop"], ["kill"], ["restart"]):
+    log("REMOVED-BY-HAND"); [shutil.rmtree(box(n)) for n in a[1:] if n in names() and a[0] != "restart"]
+else: die(f"docker: '{' '.join(a[:1])}' is not a docker command here")
