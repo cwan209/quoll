@@ -102,15 +102,15 @@ pub fn in_line(d: &Data, n: &Node, status: Status) -> Option<String> {
             return Some(tf!("等「{title}」", "Waits for “{title}”"));
         }
         return Some(tf!(
-            "等「{title}」的测试跑完",
-            "Waits for the tests of “{title}”"
+            "排队测试 · 等「{title}」",
+            "In line for tests · after “{title}”"
         ));
     }
     let name = &on.name;
     if on.command == Some(true) {
         return Some(tf!("等后台命令：{name}", "Waits for a command: {name}"));
     }
-    Some(tf!("等 {name} 空出来", "Waits until {name} is free"))
+    Some(tf!("排队测试 · {name}", "In line for tests · {name}"))
 }
 
 /// Why nobody is at it: the person stopped its agent, or no reason to name.

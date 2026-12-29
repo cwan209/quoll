@@ -439,8 +439,8 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
     says(
         &d,
         "t_2",
-        &format!("等「{title}」的测试跑完"),
-        &format!("Waits for the tests of “{title}”"),
+        &format!("排队测试 · 等「{title}」"),
+        &format!("In line for tests · after “{title}”"),
     );
     assert_eq!(word(&d, get(&d, "t_2"), Status::Running), "等待中");
     // The person runs them.
@@ -449,8 +449,8 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
     says(
         &d,
         "t_2",
-        "等 bbtest-v1 空出来",
-        "Waits until bbtest-v1 is free",
+        "排队测试 · bbtest-v1",
+        "In line for tests · bbtest-v1",
     );
     // Its turn is over, and a loop of its own sleeps until a port is free.
     let mut own = WaitsFor {
@@ -492,7 +492,7 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
     says(
         &d,
         "t_2",
-        "等 bbtest-v1 空出来",
-        "Waits until bbtest-v1 is free",
+        "排队测试 · bbtest-v1",
+        "In line for tests · bbtest-v1",
     );
 }

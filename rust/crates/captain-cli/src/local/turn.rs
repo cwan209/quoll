@@ -9,9 +9,9 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::os::unix::process::ExitStatusExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use captain_client::{CallOptions, Env};
 use captain_protocol::{CaptainError, ErrorCode};
@@ -63,7 +63,7 @@ fn io(what: &str, e: &std::io::Error) -> CaptainError {
 
 /// Who has a turn, as its file says it: the run on the first line, empty for a person, then the
 /// command.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Holder {
     run: Option<String>,
     command: String,
@@ -82,8 +82,64 @@ impl Holder {
     }
 }
 
+/// A place in the line for a turn. Whoever happened to look first got it, and one agent waited almost
+/// seven minutes while three that came later went before it (real Claude, 12/29). The file is locked
+/// as long as its process waits, so one that was killed holds up nobody.
+#[derive(Debug)]
+struct Place {
+    file: PathBuf,
+    _lock: File,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
+    }
+}
+
+impl Place {
+    fn take(turn: &Path) -> std::io::Result<Self> {
+        let name = turn.file_name().unwrap_or_default().to_string_lossy();
+        // No turn has a name that starts with a dot.
+        let line = turn.with_file_name(format!(".{name}.line"));
+        fs::create_dir_all(&line)?;
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let own = format!("{:030}-{}", now.as_nanos(), std::process::id());
+        // Under its name only once it is locked: unlocked it would count as left behind.
+        let unready = line.join(format!(".{own}"));
+        let lock = File::create(&unready)?;
+        lock.lock()?;
+        let file = line.join(own);
+        fs::rename(&unready, &file)?;
+        Ok(Self { file, _lock: lock })
+    }
+
+    /// Whether nobody who waits came earlier.
+    fn is_first(&self) -> bool {
+        let Some(entries) = self.file.parent().and_then(|d| fs::read_dir(d).ok()) else {
+            return true;
+        };
+        let earlier = entries.flatten().map(|e| e.path()).filter(|p| {
+            let hidden = |n: &std::ffi::OsStr| n.to_string_lossy().starts_with('.');
+            *p < self.file && !p.file_name().is_some_and(hidden)
+        });
+        // One that is gone by now had its turn.
+        let waits = |p: &PathBuf| match File::open(p).map(|f| f.try_lock()) {
+            Ok(Ok(())) => {
+                let _ = fs::remove_file(p);
+                false
+            }
+            Ok(Err(_)) => true,
+            Err(_) => false,
+        };
+        !earlier.into_iter().any(|p| waits(&p))
+    }
+}
+
 /// The turn, or `None` when it did not come within `patience`. `waiting` is told who has it, again
-/// after every [`TELL_EVERY`]; `true` says that it is the first time.
+/// after every [`TELL_EVERY`] and when another one has it; `true` says that it is the first time.
 fn take(
     file: &Path,
     patience: Duration,
@@ -96,17 +152,21 @@ fn take(
         .truncate(false)
         .open(file)
         .map_err(|e| io(&file.display().to_string(), &e))?;
+    let place = Place::take(file).map_err(|e| io("the line for the turn", &e))?;
     let since = Instant::now();
-    let mut told: Option<Instant> = None;
+    let mut told: Option<(Instant, Holder)> = None;
     loop {
-        match f.try_lock() {
-            Ok(()) => return Ok(Some(f)),
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(e)) => return Err(io(&file.display().to_string(), &e)),
+        if place.is_first() {
+            match f.try_lock() {
+                Ok(()) => return Ok(Some(f)),
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(e)) => return Err(io(&file.display().to_string(), &e)),
+            }
         }
-        if told.is_none_or(|at| at.elapsed() >= TELL_EVERY) {
-            waiting(&Holder::read(&mut f), told.is_none());
-            told = Some(Instant::now());
+        let who = Holder::read(&mut f);
+        if (told.as_ref()).is_none_or(|(at, was)| at.elapsed() >= TELL_EVERY || *was != who) {
+            waiting(&who, told.is_none());
+            told = Some((Instant::now(), who));
         }
         if since.elapsed() >= patience {
             return Ok(None);
@@ -229,5 +289,36 @@ mod tests {
         // With patience: a child that another test starts right now has a copy of the lock until its exec.
         let next = take(&file, Duration::from_secs(10), |_, _| {});
         assert!(next.unwrap().is_some());
+    }
+
+    #[test]
+    fn who_came_first_goes_first_and_the_dead_hold_up_nobody() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("bbtest");
+        let dead = Place::take(&file).unwrap();
+        let left = dead.file.clone();
+        // Killed: its lock is gone and its file is not.
+        let copy = d.path().join("copy");
+        fs::rename(&left, &copy).unwrap();
+        drop(dead);
+        fs::rename(&copy, &left).unwrap();
+        let first = Place::take(&file).unwrap();
+        let second = Place::take(&file).unwrap();
+        let soon = |p: &Place| {
+            // As above: a child of another test may have a copy of a lock for a moment.
+            (0..100).any(|_| {
+                p.is_first() || {
+                    std::thread::sleep(Duration::from_millis(100));
+                    false
+                }
+            })
+        };
+        assert!(soon(&first));
+        assert!(!left.exists());
+        assert!(!second.is_first());
+        // Nobody has the turn, and still a third one waits behind the two.
+        assert!(take(&file, Duration::ZERO, |_, _| {}).unwrap().is_none());
+        drop(first);
+        assert!(soon(&second));
     }
 }
