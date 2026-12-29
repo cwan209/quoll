@@ -4,6 +4,8 @@ Prompt files come from prompt.py. Needs a signed-in Claude; nothing real is touc
 import json, os, re, stat, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from cases import CASES, DIGEST, FILES
+from long import MORE
+CASES = {**CASES, **MORE}
 args = sys.argv[1:]; only = args[args.index("--") + 1:] if "--" in args else list(CASES)
 args = args[:args.index("--")] if "--" in args else args
 out, n = args[0], int(args[1]); variants = dict(a.split("=", 1) for a in args[2:])
@@ -33,12 +35,13 @@ def one(job):
         json.dump(c.get("capi", []), open(b + "/answers.json", "w"))
         env = {k: x for k, x in os.environ.items() if not k.startswith(("GIT_", "CAPTAIN_"))}
         env["PATH"] = b + ":" + env["PATH"]
-        system = open(variants[v] + "." + lang).read().replace("$WS", ws)
+        system = open(variants[v] + ("." + c["role"] if "role" in c else "") + "." + lang).read().replace("$WS", ws)
         p = subprocess.Popen(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", MODEL,
             "--setting-sources", "project", "--strict-mcp-config", "--tools", "Bash,Read,Glob", "--allowedTools", "Bash(capi:*),Bash(ls:*),Bash(cat:*),Read,Glob",
             "--no-session-persistence", "--append-system-prompt", system], cwd=ws, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        killer = threading.Timer(240, p.kill); killer.start()
-        seen, turn, texts, cost, err = [], 0, [], 0, ""
+        killer = threading.Timer(1500 if c.get('long') else 240, p.kill); killer.start()
+        seen, turn, texts, cost, err = [], 0, [], 0, ""; upto = []
+        count = lambda: sum(1 for _ in open(b + "/calls.jsonl")) if os.path.exists(b + "/calls.jsonl") else 0
         def send():
             t = c["say"][turn]
             t = t if isinstance(t, str) else t[lang] + "\n\n" + (DIGEST + "\n\n" if turn == 0 else "") + NUDGE[lang]
@@ -50,7 +53,7 @@ def one(job):
             if e.get("type") == "assistant": texts += [x["text"] for x in e["message"]["content"] if x.get("type") == "text"]
             if e.get("type") == "result":
                 cost = e.get("total_cost_usd", 0); err = str(e.get("result"))[:200] if e.get("is_error") else ""
-                seen.append(texts[-1].strip() if texts else ""); texts = []; turn += 1
+                seen.append(texts[-1].strip() if texts else ""); texts = []; turn += 1; upto.append(count())
                 if err or turn == len(c["say"]): break
                 send()
         try: p.stdin.close()
@@ -62,9 +65,16 @@ def one(job):
     asks = [" ".join(a[2:]) for a in calls if a[:2] == ["ask", "create"]]
     # The app hides what answers an [agent] message; only `captain say` reaches the person then.
     read += [("reply", t) for t, m in zip(seen, c["say"]) if not (isinstance(m, str) and m.startswith("[agent]")) and t and t.lower().strip(".") not in ("ok", "好的")]
+    turns, low = [], 0
+    for m, t, hi in zip(c["say"], seen, upto):
+        r = [said(a) for a in calls[low:hi] if a[:2] == ["captain", "say"]]; low = hi
+        if not (isinstance(m, str) and m.startswith("[agent]")) and t and t.lower().strip(".") not in ("ok", "好的"): r.append(("reply", t))
+        turns.append(dict(said=(m if isinstance(m, str) else m[lang])[:90], read=r, size=sum(size(x) for _, x in r)))
+    if c.get("role"):  # an agent of a task: the person reads its cards, its verdict and its last words
+        read = [("card", " ".join(a[2:])) for a in calls if a[:2] in (["ask", "create"], ["verdict", "record"])] + [("last", t) for t in seen[-1:]]
     whole = "\n".join(t for _, t in read)
     missing = [g[0] for g in c["must"] if not any(w.lower() in whole.lower() for w in g)]
-    return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err)
+    return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err, turns=turns)
 def size(t):
     """What the eye reads: Chinese characters plus words of other scripts; no code block, no address behind a link."""
     t = re.sub(r"```.*?```", " ", t, flags=re.S); t = re.sub(r"\]\([^)]*\)", "]", t)

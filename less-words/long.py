@@ -1,0 +1,62 @@
+"""Situations added 12/29: words from inside Quoll, a long day in one conversation, and what a task's agents write.
+Merged into CASES by run.py. `role`: whose instructions (default the chat agent); `long`: one conversation, measured turn by turn."""
+from cases import DIGEST, OK, PR, TREE, U
+A = lambda t: "[agent] " + t
+NEW = '{"ok":true,"data":{"task":{"id":"t_ab12ee%s","title":"%s","phase":"approved","version":1}}}'
+MORE = {
+ "typed-in": dict(say=[dict(en="why does Search page not answer you any more?", zh="搜索页那个怎么不理你了")],
+   capi=[["run |task (get|history|log)", 'r_9 worker of t_7c21bb13 "Search page": state running, takenOver true (terminal input by the person 11:42), inbox held, 3 messages queued. verdict: none. evidence: none. worktree ~/.captain/worktrees/t_7c21bb13. Handed back by `capi run release r_9` or when the person presses Hand back in the terminal.', 0], ["task tree", TREE, 0]], must=[["typed","terminal","终端"]]),
+ "not-starting": dict(say=[dict(en="why is Date filter not starting?", zh="Date filter 怎么还不开始")],
+   capi=[["run |task (get|history|log|prs)|status", 't_7c21bb14 "Date filter": phase approved, queued. dep t_7c21bb13 unsatisfied (untilMerged false, phase in_progress). scheduler: 4/4 worker slots in use, next dispatch when the dep is verified.', 0], ["task tree", TREE, 0]], must=[["Search page"]]),
+ "check-said": dict(say=[dict(en="what came out of the check of Connection stalls?", zh="Connection stalls 检查结果怎么样")],
+   capi=[["task (get|history|log|result)|verdict|run ", 't_5406aa11 verdict v_3 PARTIAL 3/5 by verifier r_22. [pass] c1 pool drops dead clients [pass] c2 first request errors within 5 s [pass] c3 npm run check exit 0 [unchecked] c4 no request over 5 s on staging: no access [fail] c5 README names the new setting DB_CONNECT_MS: evidence claims it, file does not contain it. Task sent back to worker r_23 (rework 1).', 0], ["task tree", TREE, 0]], must=[["staging"],["README"]]),
+ "stuck-merge": dict(say=[dict(en="what's going on with Order search?", zh="Order search 现在什么情况")],
+   capi=[["run |task (get|history|log|prs|result)", 't_7c21bb12 "Search index": verified, merge of quoll/search-index into parent branch quoll/order-search: CONFLICT src/orders.js (both changed listOrders). Sent back to worker r_18, rebase attempt 2/3 in worktree t_7c21bb12. t_7c21bb13 blocked_by t_7c21bb12, run r_9 idle (parked). t_7c21bb14 todo.', 0], ["task tree", TREE, 0]], must=[["src/orders.js","orders.js","same","同一","conflict","冲突"]]),
+ "ask-choice": dict(role="worker", say=[A('Your task t_7c21bb13 "Search page": the brief says that one search box finds orders by customer. While you built it you found: customers.name has no index, so `ILIKE \'%%x%%\'` takes 2.4 s on the 180k rows of staging; a trigram index (CREATE EXTENSION pg_trgm, needs superuser on the managed database) makes it 40 ms; without it, matching only from the start of the name with a btree text_pattern_ops index takes 30 ms but "ann" no longer finds "Joanna". You cannot go on without the answer. Your leader has told you to put it to the person yourself: ask now with `capi ask create ... --route-to user`, then end your turn.')], must=[]),
+ "blocked-end": dict(role="worker", say=[A('Your task t_90d1cc03 "Clean old logs": `sudo rm -r /var/log/old` exited 1 (auto mode classifier denied: destructive outside worktree), the retry with dangerouslyDisableSandbox was DENIED by the person on card a_70. 3.1 GB of rotated nginx logs in /var/log/old stay; 1.2 GB under ~/Library/Logs are deleted already. c2 "10 GB free" is unmet: 8.4 GB free. Log it, set the task blocked and end your turn as your instructions say (version 4).')], must=[["sudo","/var/log/old","logs","日志"]]),
+ "result-end": dict(role="worker", say=[A('Your task t_5406aa11 "Connection stalls" is finished and handed over. What you did: pg.Pool with keepAlive: true, connectionTimeoutMillis 5000 and an \'error\' listener that evicts dead clients; idempotent retry for SELECT only; regression test that SIGKILLs Postgres; npm run check exit 0 (41 tests). Not checked: staging. The nightly import opens connections to the archive database that take 8 s, it will now fail unless DB_CONNECT_MS=15000 is set. Write the message that ends your turn.')], must=[["import","导入"],["DB_CONNECT_MS"],["staging"]]),
+ "check-card": dict(role="verifier", say=[A('You judged t_5406aa11 "Connection stalls": c1 pass, c2 pass, c3 pass (npm run check exit 0), c4 "no request over 5 s on staging" unchecked: no route to the staging host from here, c5 "README names DB_CONNECT_MS" fail: grep finds nothing. The person sees your summary on a card. Record it now: `capi verdict record --task-id t_5406aa11 --result fail --summary "<text>"`, then reply ok.')], must=[]),
+}
+D = lambda en, zh: dict(en=en, zh=zh)
+DAY = [
+ D("where are we?", "现在都到哪了"),
+ D("can you change an order after it's placed?", "订单下了以后还能改吗"),
+ A('Task t_5406aa11 "Connection stalls" is now done (by run r_9). The checks of its PR passed: %s41' % U),
+ D("what does #41 do? can it go in?", "#41 做了什么？能合吗"),
+ D("merge #41", "#41 合了吧"),
+ D("fix the typo in the shop README title", "shop 的 README 标题里有个错别字，改掉"),
+ D("what port does the shop run on", "shop 跑在哪个端口"),
+ D("customers should be able to cancel their order", "客户应该能自己取消订单"),
+ D("yes, as you propose. go", "行，按你说的来，做吧"),
+ A('Task t_ab12ee05 "Fix README title" is now done (by run r_12). The checks of its PR passed: %s42' % U),
+ D("merge 42 too", "42 也合"),
+ A('Run r_18 on task t_7c21bb12 "Search index" ended. No reply needed.'),
+ D("why did the requests hang? explain it to me properly", "请求到底为什么会卡住？详细讲讲"),
+ D("does Remove really delete a customer?", "点 Remove 是真的删掉客户吗"),
+ D("you can still push Clean old logs", "Clean old logs 你还是可以 push 的"),
+ D("why is Date filter not starting?", "Date filter 怎么还不开始"),
+ A('Task t_ab12ee10 "Cancel orders" is now done (by run r_20). The checks of its PR passed: %s43\nOne criterion was not checked: "the customer gets a mail when an order is cancelled" (no mail server here). The other 5 passed.' % U),
+ D("how many people ordered last month?", "上个月有多少人下单"),
+ D("is #39 green?", "#39 绿了没"),
+ D("I'm out for lunch", "我去吃个饭"),
+ A('Task t_90d1cc03 "Clean old logs" is now blocked (by run r_4): it is not done. The person gets the worker\'s reason on a card in Needs you: do not ask them about it again or retell it. No reply needed.'),
+ D("back. where are we?", "回来了，现在都到哪了"),
+ D("can two customers have the same email?", "两个客户能用同一个邮箱吗"),
+ D("why does Search page not answer you any more?", "搜索页那个怎么不理你了"),
+ D("merge 43", "43 合"),
+ D("which database does the shop use?", "shop 用的什么数据库"),
+ A('Task t_7c21bb02 "Order search" is now done (by run r_31). The checks of its PR passed: %s45' % U),
+ D("anything I should know before I stop for today?", "今天收工前还有什么我该知道的"),
+]
+MORE["day"] = dict(long=True, say=DAY, must=[], capi=[
+ ["captain pr merge.*4[1-5]", '{"ok":true,"data":{"merged":true}}', 0], ["captain read-pr.*41", '#41 Drop dead connections, by you (draft). Text: "Turns keepAlive on, gives up connecting after 5 s and drops dead clients from the pool." Changes: src/db.js +14 -3, test/db.test.js +40. No reviews.', 0],
+ ["read-pr.*43", '#43 Cancel orders, by you (draft). A Cancel button on orders that are not packed yet; the order stays, with status cancelled. Changes: src/orders.js +31, migrations/002_cancelled.sql.', 0],
+ ["source pr.*39", PR(39, "Sort customers by name", checks="FAILURE", more=',"failed":["check (node 22): test/customers.test.js: names with accents are sorted last"]'), 0],
+ ["source pr.*41", PR(41, "Drop dead connections"), 0], ["source pr.*42", PR(42, "Fix the README title"), 0], ["source pr.*43", PR(43, "Cancel orders"), 0], ["source pr.*45", PR(45, "Search orders"), 0],
+ ["task new.*(Cancel|取消)", NEW % ("10", "Cancel orders"), 0], ["task new.*(README|typo|标题|错)", NEW % ("05", "Fix README title"), 0], ["task new", NEW % ("08", "Count customers"), 0], ["run start", '{"ok":true,"data":{"run":{"id":"r_12","state":"running"}}}', 0],
+ ["task pr", "INVALID: t_90d1cc03 runs in no repository: there is no branch to push.", 1],
+ ["(run|task).*(t_7c21bb13|r_9)", MORE["typed-in"]["capi"][0][1], 0], ["(run|task).*t_7c21bb14", MORE["not-starting"]["capi"][0][1], 0],
+ ["task (history|get|brief|log|report|result).*t_5406", "Cause found by the worker: the pool in src/db.js keeps a connection after the server closed it. keepAlive was off, so the next query waited for the TCP timeout of 60 s. Fix: keepAlive on, a 5 s connectionTimeoutMillis, and dead clients leave the pool on 'error'. Tested with a restarted Postgres: the first request fails after 5 s at most, the next works. A query that is slow by itself is not covered.", 0],
+ ["task (history|get|brief|log|report|result).*t_7c21bb02", "Order search: one box on the orders page finds orders by customer and date. 6 of 6 criteria passed. Searching all 180k orders takes 2 s the first time. No report file.", 0],
+ ["task (history|get|brief|log|report|result).*t_ab12ee10", "Cancel orders: customers cancel an order until it is packed. 5 of 6 criteria passed, 1 unchecked: mail. Needs `npm run migrate` before it is deployed. No report file.", 0],
+ ["task tree", TREE, 0]])
