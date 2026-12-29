@@ -10,8 +10,8 @@ use super::pr_waits::{is_free, typed, waits};
 use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, Said, card_refusal, holds_up, is_named, is_of_others, is_the_yes, is_the_yes_to_close,
-    refusal, speaks_of_merging, takes_back, undoes,
+    Action, Said, card_refusal, holds_up, is_a_choice_to_close, is_named, is_of_others, is_the_yes,
+    is_the_yes_to_close, refusal, speaks_of_merging, takes_back, undoes,
 };
 use crate::run_control::short_id;
 
@@ -30,7 +30,10 @@ fn is_clicked(card: &Ask, answer: &str, p: &PrOrder, text: Option<&str>) -> bool
     let (question, options) = (&card.body, &card.options);
     match p.action {
         Action::Comment => text.is_some_and(|t| is_the_yes(question, options, answer, &p.url, t)),
-        Action::Close => is_the_yes_to_close(question, options, answer, &p.url),
+        Action::Close => {
+            is_the_yes_to_close(question, options, answer, &p.url)
+                || is_a_choice_to_close(question, options, answer, &p.url)
+        }
         _ => false,
     }
 }

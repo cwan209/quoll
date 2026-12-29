@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::several::{answered, is_list, is_named, names_only_this_or_its};
-use super::{Action, NOT, UNMERGED, is_card_of, matches, regex, replaced};
+use super::{Action, NOT, UNMERGED, is_card_of, matches, regex, replaced, urls};
 
 /// "都留着", "keep both".
 static KEEPS: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"留|开着|放着"));
@@ -42,12 +42,66 @@ pub fn is_the_yes_to_close(question: &str, options: &[String], answer: &str, url
     !no.is_empty() && matches(&CLOSES, &answer) && yes == [answer] && of_all
 }
 
+/// Whether the choice `answer` of the card `question` says in a clause of its own that the PR at `url` is to be
+/// closed: "推到 #63，关掉 #65" pushed, and then a second card asked about #65 (real Claude, 12/29).
+#[must_use]
+pub fn is_a_choice_to_close(question: &str, options: &[String], answer: &str, url: &str) -> bool {
+    static CLOSE_ONE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(
+            r"(?i)^(?:再|并|并且|然后|也|就|then\s)?\s*(?:关闭|关掉|关|close)\s*#(\d+)(?:\s*了)?$",
+        )
+    });
+    let end = |u: &str| u.rsplit('/').next().map(str::to_owned);
+    let ours = end(url);
+    // Two repositories may have the same number.
+    let of_that_number: Vec<String> = (urls(question).into_iter())
+        .filter(|u| end(u) == ours)
+        .collect();
+    let answer = answer.trim();
+    let chosen = options.len() > 1 && options.iter().any(|o| o.trim() == answer);
+    let closes = |part: &str| {
+        let hit = CLOSE_ONE.as_ref().and_then(|r| r.captures(part.trim()));
+        hit.is_some_and(|c| ours.as_deref() == Some(&c[1]))
+    };
+    let mut parts = answer
+        .split(['，', ',', '；', ';'])
+        .flat_map(|p| p.split(" and "));
+    chosen && of_that_number == [url] && parts.any(closes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::PR;
     use super::*;
 
     const OTHER: &str = "https://github.com/acme/site/pull/42";
+
+    #[test]
+    fn a_choice_may_close_one_beside_something_else() {
+        let card = format!(
+            "改动推到你的 #42 上吗？{OTHER} 现在它另外开成了 #41：{PR} ，内容包含整个 #42。"
+        );
+        let all = ["推到 #42，关掉 #41", "不推，留 #41，关掉 #42"].map(str::to_owned);
+        let click = |answer: &str, url: &str| is_a_choice_to_close(&card, &all, answer, url);
+        assert!(click(&all[0], PR));
+        assert!(!click(&all[0], OTHER));
+        assert!(click(&all[1], OTHER));
+        assert!(!click(&all[1], PR));
+        assert!(!click("关掉 #41", PR), "no choice of the card");
+        for no in [
+            "推到 #42，不关 #41",
+            "推到 #42，先别关掉 #41",
+            "关掉 #41 的检查",
+            "推到 #42，以后关掉 #41",
+        ] {
+            let all = [no.to_owned(), "先不推".to_owned()];
+            assert!(!is_a_choice_to_close(&card, &all, no, PR), "{no}");
+        }
+        let two = format!("{card} https://github.com/acme/shop/pull/41");
+        assert!(!is_a_choice_to_close(&two, &all, &all[0], PR));
+        let all = ["Push to #42 and close #41", "Leave both"].map(str::to_owned);
+        assert!(is_a_choice_to_close(&card, &all, &all[0], PR));
+    }
 
     #[test]
     fn the_only_yes_of_a_card_closes_what_it_asks_for() {

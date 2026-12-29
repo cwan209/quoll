@@ -45,7 +45,7 @@ pub use solve::{
 };
 pub use theirs::NOT_YOURS;
 use these::{asks_for_these, without_their_yes};
-pub use to_close::is_the_yes_to_close;
+pub use to_close::{is_a_choice_to_close, is_the_yes_to_close};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
 use usual::in_known_words;

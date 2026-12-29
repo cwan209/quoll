@@ -32,6 +32,7 @@ use crate::run_control::short_id;
 use named::is_named;
 pub use pushed::went_by_us;
 pub(super) use read_wish::WishRead;
+use read_wish::told_change;
 
 /// In the note about the PR a task's commits went to; shipping finds that PR by it.
 const WENT: &str = "its commits went there, as the person asked";
@@ -245,7 +246,8 @@ impl ShipTrees {
             (Some(words), _) => words,
             (None, Some(words)) => {
                 let pr = format!("#{number} {title}");
-                if !self.wish_read.wants(&self.rt, &pr, task, &words).await {
+                let change = self.store.query(|c| told_change(c, task))?;
+                if !self.wish_read.wants(&self.rt, &pr, &change, &words).await {
                     return Ok(false);
                 }
                 words
