@@ -16,6 +16,14 @@ use super::merge::Conflict;
 pub const ONE_NAME: &str =
     "Only upper and lower case tell these names apart, so on this disk they are one file: ";
 
+/// What the agent does before it merges `at`, which goes through without a conflict and leaves both.
+#[must_use]
+pub fn another_name(at: &str) -> String {
+    format!(
+        "Before any merge, look at the other file (`git show {at}:<its name>`). If both are meant to be the same file, give this branch's one exactly the other's name (`git mv`). If not, give it a name that differs in more than upper and lower case. Change what refers to it, and commit. Then run `git merge {at}`, and if files conflict, solve them so both sides' work survives, `git add` them and `git commit --no-edit`."
+    )
+}
+
 impl Worktrees {
     /// The files `from` adds beside one that differs in case only, on a disk where both are one.
     pub(super) async fn one_name(
@@ -58,7 +66,7 @@ impl Worktrees {
         }
         let pairs: Vec<String> = twice
             .iter()
-            .map(|(f, other)| format!("{f} (this task's) and {other} (already there)"))
+            .map(|(f, other)| format!("{f} and {other}"))
             .collect();
         let files = twice.iter().map(|(f, _)| (*f).to_owned()).collect();
         Ok(Some((files, format!("{ONE_NAME}{}", pairs.join(", ")))))

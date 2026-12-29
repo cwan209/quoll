@@ -29,7 +29,7 @@ use crate::domains::git::land::{
     LANDED_NOTE, Landing, by_hand, checkout_on, kept, land, no_host, ready,
 };
 use crate::domains::git::send_back::{SendBack, after_conflict, logged};
-use crate::domains::git::worktrees::{CatchUp, lock_for};
+use crate::domains::git::worktrees::{CatchUp, another_name, lock_for};
 use crate::domains::verify::service::worker_jail;
 use crate::domains::verify::shell::{CommandResult, shell_command};
 use crate::domains::workspace_config;
@@ -47,6 +47,8 @@ pub(super) const STOP_WAIT: Duration = Duration::from_secs(15);
 /// Why a tree goes back to its agent.
 enum Problem {
     Conflicts(Vec<String>),
+    /// Which names are one file on this disk.
+    OneName(String),
     Failed(CommandResult),
 }
 
@@ -119,6 +121,7 @@ impl ShipTrees {
                     return Ok(None);
                 }
                 Some(CatchUp::Conflicts(_, files)) => return Ok(Some(Problem::Conflicts(files))),
+                Some(CatchUp::OneName(_, names)) => return Ok(Some(Problem::OneName(names))),
             }
             // `tip` is what lands: a commit made from here on is not in it.
             if self.late(task, repo, tip.trim(), base, MERGE).await? {
@@ -277,6 +280,7 @@ impl ShipTrees {
                 Problem::Conflicts(files) => {
                     format!("{branch} conflicts with {base} in {}", files.join(", "))
                 }
+                Problem::OneName(names) => format!("{branch} can't go into {base}. {names}"),
                 Problem::Failed(r) => {
                     format!("`{}` fails once {base} is merged into {branch}", r.command)
                 }
@@ -303,7 +307,7 @@ impl ShipTrees {
         };
         // Trying again only meets the same conflict.
         let options: &[&str] = match problem {
-            Problem::Conflicts(_) => &[],
+            Problem::Conflicts(_) | Problem::OneName(_) => &[],
             Problem::Failed(_) => &[RETRY],
         };
         let why = match problem {
@@ -312,6 +316,10 @@ impl ShipTrees {
                 files.join(", "),
                 kept(branch, base),
                 by_hand(repo, branch)
+            ),
+            Problem::OneName(names) => format!(
+                "other work that landed there first has a file of almost the same name. {names}.{after} {} Reopen the task and say which name to use.",
+                kept(branch, base)
             ),
             Problem::Failed(r) => format!(
                 "together with the other work that landed there first, `{}` fails.{after} {} Reopen the task and say what to do. The command said:\n{}",
@@ -349,6 +357,10 @@ fn agent_note(task: &Task, role: RunRole, base: &str, problem: &Problem) -> Stri
                 "Run `git merge {at}`, fix every conflicted file so both sides' work survives (see what landed with `git log HEAD..{at}` and `git diff HEAD...{at}`), remove the markers, `git add` the files and `git commit --no-edit`. Never `git merge --abort` and leave it."
             ),
         ),
+        Problem::OneName(names) => (
+            format!("its branch can't go into {base} yet: other work landed there first. {names}."),
+            another_name(&at),
+        ),
         Problem::Failed(r) => (
             format!(
                 "other work landed on {base} first, and with it merged into this branch (Quoll did that already) `{}` fails:\n{}\n",
@@ -366,7 +378,7 @@ fn agent_note(task: &Task, role: RunRole, base: &str, problem: &Problem) -> Stri
             "Add one subtask for it (`capi task new <title> --parent {id} --phase draft …`, then `capi plan approve` the new one: this task is approved already) with this brief: \"{fix}\" Quoll starts it and has the task verified once it is done."
         )
     } else {
-        let then = if matches!(problem, Problem::Conflicts(_)) {
+        let then = if matches!(problem, Problem::Conflicts(_) | Problem::OneName(_)) {
             after_conflict(id)
         } else {
             format!(

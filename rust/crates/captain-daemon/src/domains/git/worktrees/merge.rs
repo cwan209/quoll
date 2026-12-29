@@ -22,6 +22,8 @@ pub enum CatchUp {
     Merged(String),
     /// The default branch and the files in conflict: the merge was undone.
     Conflicts(String, Vec<String>),
+    /// The default branch and which names are one file on this disk (`one_name.rs`): not merged.
+    OneName(String, String),
 }
 
 /// The files in conflict, and git's output.
@@ -61,6 +63,9 @@ impl Worktrees {
             return Ok(Some(CatchUp::Merged(base.to_owned())));
         }
         drop(aside);
+        if let Some((_, detail)) = self.one_name(cwd, &default).await? {
+            return Ok(Some(CatchUp::OneName(base.to_owned(), detail)));
+        }
         Ok(Some(
             match self.merge_one(task_id, cwd, base, &default).await? {
                 None => CatchUp::Merged(base.to_owned()),
