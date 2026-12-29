@@ -109,6 +109,20 @@ async fn a_pass_starts_the_leader_and_the_ready_leaf_once() {
     assert_eq!(starts(&h).len(), 2);
 }
 
+/// A new task waited 113 s for its agent while five others worked (real Claude, 12/29).
+#[tokio::test]
+async fn events_without_a_pause_do_not_put_a_start_off_for_good() {
+    let h = Harness::new(true).await;
+    plan(&h).await;
+    let s = scheduler(&h, 3);
+    let begun = Instant::now();
+    while starts(&h).is_empty() && begun.elapsed() < Duration::from_secs(5) {
+        s.poke();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(!starts(&h).is_empty());
+}
+
 #[tokio::test]
 async fn no_free_slot_no_start() {
     let h = Harness::new(true).await;

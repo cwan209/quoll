@@ -101,6 +101,8 @@ struct State {
     failed: HashMap<String, String>,
     /// Worker runs of split tasks already decided on (split.rs).
     split_seen: HashSet<String>,
+    /// The first poke that no pass has followed yet.
+    poked_at: Option<Instant>,
     /// Origin did not answer whether a merge brought its work: asked again then.
     ask_origin_at: Option<Instant>,
     subs: Vec<Subscription>,
@@ -127,6 +129,10 @@ pub struct Scheduler {
     passing: tokio::sync::Mutex<()>,
     state: Mutex<State>,
 }
+
+/// A pass is put off for this many settle delays at most. Put off by every event, it did not come for
+/// 100 s while five agents worked: a new task just waited (real Claude, 12/29).
+const PUT_OFF: u32 = 5;
 
 /// Worker states that take a slot. An idle worker waits for input and costs nothing; a finished
 /// worker sits idle until someone stops it, so counting idle ones would stall the queue for good.
@@ -163,13 +169,20 @@ impl Scheduler {
         own_lock::lock(&self.state)
     }
 
-    /// Schedule a pass after the settle delay; events inside it push it back.
+    /// Schedule a pass after the settle delay; events inside it push it back, for a while.
     pub fn poke(self: &Arc<Self>) {
         let n = self.pokes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.lock().poked_at.get_or_insert_with(Instant::now);
         let me = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(me.config.settle).await;
-            if me.pokes.load(Ordering::Relaxed) == n {
+            let newest = me.pokes.load(Ordering::Relaxed) == n;
+            let due = me
+                .lock()
+                .poked_at
+                .take_if(|at| newest || at.elapsed() >= me.config.settle * PUT_OFF)
+                .is_some();
+            if newest || due {
                 me.passed.store(n, Ordering::Relaxed);
                 me.turn().await;
             }
@@ -354,6 +367,9 @@ impl Scheduler {
     }
 }
 
+/// What an agent does at the moment and what it has used: with several at work, there is always one.
+const NOT_FOR_A_PASS: [&str; 2] = ["run.activity_changed", "run.usage"];
+
 /// Events a pass reacts to.
 fn relevant(e: &crate::events::PublishedEvent) -> bool {
     // A closed card may be what held a start.
@@ -364,7 +380,7 @@ fn relevant(e: &crate::events::PublishedEvent) -> bool {
         || e.json
             .get("type")
             .and_then(Value::as_str)
-            .is_some_and(|t| t.starts_with("run."))
+            .is_some_and(|t| t.starts_with("run.") && !NOT_FOR_A_PASS.contains(&t))
 }
 
 impl Domain for Scheduler {
