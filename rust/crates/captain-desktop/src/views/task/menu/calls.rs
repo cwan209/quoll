@@ -514,6 +514,17 @@ pub fn ui_menu(d: &Data, n: &Node) -> UiMenu {
     m
 }
 
+/// Whether archiving `n` breaks nothing off: all of it is done or cancelled, no agent runs and no
+/// question waits.
+#[must_use]
+pub fn nothing_open(d: &Data, n: &Node) -> bool {
+    subtree(d, &n.id)
+        .iter()
+        .all(|x| matches!(x.display_state.as_str(), "done" | "cancelled"))
+        && subtree_live_runs(d, n).is_empty()
+        && unanswered(d, n).is_empty()
+}
+
 /// Uncommitted work is kept by the daemon and comes back with the task.
 fn archive(n: &Node) -> Call {
     Call::new(

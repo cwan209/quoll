@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::{Icon, IconName, h_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, FontWeight, Hsla, MouseButton, SharedString, TestSupportExt as _, TextRun,
@@ -23,7 +23,8 @@ use crate::store::model::{Data, Node, usd};
 use crate::t;
 use crate::ui::activity::Activity;
 use crate::ui::activity_mark::ActivityMark;
-use crate::ui::menu::MenuExt;
+use crate::ui::glyph::Glyph;
+use crate::ui::menu::{MenuExt, Pick};
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
@@ -49,6 +50,8 @@ const MARK: f32 = 14.;
 const MAIN_MARK: f32 = 22.;
 const STILL: f32 = 18.;
 const TRIANGLE: f32 = 18.;
+/// The archive button, an extra small one.
+const ARCHIVE: f32 = 20.;
 const BAR: f32 = 4.;
 /// A subtask's row, and what a main task's has around its title: over it, under it, and over and
 /// under its bar.
@@ -269,13 +272,13 @@ impl Sidebar {
         if r.depth > 0 {
             return SUBTASK + words.map_or(0., |_| UNDER);
         }
-        let title = Self::title_lines(r, width, window) * LINE;
+        let title = Self::title_lines(r, words.is_some(), width, window) * LINE;
         MAIN_PAD + title + words.map_or(0., |_| UNDER) + bar(r.has_children) + MAIN_PAD
     }
 
     /// One or two.
-    fn title_lines(r: &Row, width: f32, window: &Window) -> f32 {
-        let room = title_room(r.depth, r.has_children, width);
+    fn title_lines(r: &Row, words: bool, width: f32, window: &Window) -> f32 {
+        let room = title_room(r.depth, r.has_children, width) - archive_room(r.depth, words);
         let title = measure(&r.node.title, TITLE, FontWeight::MEDIUM, window);
         if title > room - 1. { 2. } else { 1. }
     }
@@ -316,11 +319,13 @@ impl Sidebar {
         &self,
         n: &Node,
         row: &Shown,
+        words: bool,
         (status, label): (Status, &'static str),
         width: f32,
         window: &Window,
     ) -> (Option<&'static str>, Option<String>) {
         let mut room = title_room(row.depth, row.has_children, width) - 1.;
+        room -= archive_room(row.depth, words);
         let weight = if row.depth == 0 {
             FontWeight::MEDIUM
         } else {
@@ -366,8 +371,8 @@ impl Sidebar {
         let main = row.depth == 0;
         let open_id = id.clone();
         let label = word(d, n, status);
-        let (word, cost) = self.right(n, row, (status, label), width, window);
         let under = self.under(d, n, row.depth, below);
+        let (word, cost) = self.right(n, row, under.is_some(), (status, label), width, window);
         // What a screen reader says is what stands there.
         let read = match &under {
             Some(words) if self.namesakes.contains(&id) && status == Status::Done => {
@@ -380,6 +385,8 @@ impl Sidebar {
         let words = under.as_ref().map_or(0., |_| UNDER);
         let title = row.place.height - words - bar(row.has_children) - 2. * MAIN_PAD;
         let two = main && title > 1.5 * LINE;
+        let pick = self.pick(&id, cx);
+        let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
         let head = h_flex()
             .items_start()
             .gap(sized(GAP))
@@ -397,11 +404,13 @@ impl Sidebar {
             )
             .children(word.map(|w| small(format!("task-state-{id}"), w.into(), tone(status), cx)))
             .children(cost.map(|c| small(format!("task-cost-{id}"), c.into(), Tone::Muted, cx)))
+            .children(archive.take_if(|_| under.is_none()))
             .when(row.has_children, |h| {
                 h.child(self.triangle(&id, row.open, cx))
             });
         let line = div()
             .id(SharedString::from(format!("task-{id}")))
+            .group(group(&id))
             .test_support()
             .aria_label(SharedString::from(format!("{} · {read}", n.title)))
             .w_full()
@@ -424,19 +433,7 @@ impl Sidebar {
                 nav::go(to, cx);
             }))
             .child(head)
-            .children(under.map(|text| {
-                // 刚完成: the tick has the colour, the word stays quiet.
-                let tone = if status == Status::Done {
-                    Tone::Muted
-                } else {
-                    tone(status)
-                };
-                small(format!("task-standing-{id}"), text.into(), tone, cx)
-                    .h(sized(UNDER))
-                    .line_height(sized(UNDER))
-                    .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
-                    .truncate()
-            }))
+            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
             .when(main && row.has_children, |l| {
                 let bar = SharedString::from(format!("bar-{id}"));
                 l.child(
@@ -446,7 +443,7 @@ impl Sidebar {
                         .child(progress::segments(bar, steps(d, &id), px(BAR * scale))),
                 )
             });
-        let line = self.with_menu(&id, Self::pointed(&id, line, cx), cx);
+        let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()
                 .absolute()
@@ -541,25 +538,78 @@ impl Sidebar {
         }))
     }
 
-    fn with_menu<E>(&self, id: &str, line: E, cx: &Context<Self>) -> impl IntoElement + use<E>
-    where
-        E: MenuExt + Element,
-    {
+    /// Archives the task, under the pointer only (Luke 12/29). Its room is always kept: a name must
+    /// not move or lose a letter when the pointer comes.
+    fn archive(
+        &self,
+        id: &str,
+        status: Status,
+        pick: &Pick,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (store, task, pick) = (self.store.clone(), id.to_owned(), Rc::clone(pick));
+        let button = (status != Status::Archiving).then(|| {
+            let at = SharedString::from(format!("archive-{id}"));
+            let button = parts::icon(at, Glyph::Archive, t!("归档", "Archive"), cx);
+            parts::on_hover(button, group(id))
+                .xsmall()
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    menu::archive(&store, &task, &pick, window, cx);
+                })
+        });
+        h_flex()
+            .flex_none()
+            .justify_center()
+            .w(sized(ARCHIVE))
+            .h(sized(LINE))
+            .children(button)
+    }
+
+    /// Runs what is picked for task `id`, in its menu or by its button.
+    fn pick(&self, id: &str, cx: &Context<Self>) -> Pick {
         let this = cx.entity().downgrade();
         let about = id.to_owned();
         let say: menu::Say = Rc::new(move |text, failed, cx| {
             let _ = this.update(cx, |s, cx| s.say(&about, text, failed, cx));
         });
-        let (store, menu_id) = (self.store.clone(), id.to_owned());
-        line.captain_menu_with(
-            menu::of(&self.store, id),
-            Rc::new(move |picked, window, cx| {
-                if let Some(item) = Item::from_id(picked) {
-                    menu::pick(&say, &store, &menu_id, item, window, cx);
-                }
-            }),
-        )
+        let (store, id) = (self.store.clone(), id.to_owned());
+        Rc::new(move |picked, window, cx| {
+            if let Some(item) = Item::from_id(picked) {
+                menu::pick(&say, &store, &id, item, window, cx);
+            }
+        })
     }
+
+    fn with_menu<E>(&self, id: &str, line: E, pick: Pick) -> impl IntoElement + use<E>
+    where
+        E: MenuExt + Element,
+    {
+        line.captain_menu_with(menu::of(&self.store, id), pick)
+    }
+}
+
+/// The line of words under a name.
+fn beneath(id: &str, text: String, status: Status, main: bool, cx: &App) -> gpui_kit::Div {
+    // 刚完成: the tick has the colour, the word stays quiet.
+    let tone = if status == Status::Done {
+        Tone::Muted
+    } else {
+        tone(status)
+    };
+    let words = small(format!("task-standing-{id}"), text.into(), tone, cx)
+        .flex_1()
+        .min_w_0()
+        .h(sized(UNDER))
+        .line_height(sized(UNDER))
+        .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
+        .truncate();
+    h_flex().w_full().h(sized(UNDER)).child(words)
+}
+
+/// What a row and its button share, so that the pointer on one shows the other.
+fn group(id: &str) -> SharedString {
+    format!("row-{id}").into()
 }
 
 /// The small words of a row, which tests find by `id`.
@@ -630,6 +680,16 @@ fn title_room(depth: usize, has_children: bool, width: f32) -> f32 {
     let triangle = if has_children { TRIANGLE + GAP } else { 0. };
     let mark = if depth == 0 { MAIN_MARK } else { MARK };
     width - indent(depth) - SIDE - mark - GAP - triangle
+}
+
+/// What a main task's archive button takes of the title's line: nothing where a line of words under
+/// it has the button.
+fn archive_room(depth: usize, words: bool) -> f32 {
+    if depth == 0 && !words {
+        ARCHIVE + GAP
+    } else {
+        0.
+    }
 }
 
 fn indent(depth: usize) -> f32 {
