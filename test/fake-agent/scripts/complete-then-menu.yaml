@@ -1,0 +1,22 @@
+# complete-task whose terminal then shows a picker, as after `/model`, for 12 s at the words
+# "open menu". Anything else is answered at once.
+steps:
+  - sh: |
+      set -e
+      J="node $FAKE_AGENT_DIR/jget.ts"
+      TASK=$(capi whoami --json | $J data.taskId)
+      VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+      capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+  - stop: 'Handed over.'
+  - repeat:
+      steps:
+        - branch:
+            cases:
+              - contains: open menu
+                steps:
+                  - stop: 'Opened.'
+                  - screen: "Select model\n❯ 1. Opus\n  2. Haiku\nEnter to confirm · Esc to cancel"
+                  - sleep: 12s
+                  - screen: '> '
+            default:
+              - stop: 'Answered.'
