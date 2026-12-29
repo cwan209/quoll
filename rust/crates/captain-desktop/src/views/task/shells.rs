@@ -58,9 +58,10 @@ pub fn running(cx: &mut App) -> usize {
 
 /// The tasks with a shell that is not over, or only those where one runs a program now. Lets go of
 /// none: it is asked on every change of the store, also while that has no tasks yet.
-pub fn tasks(at_work: bool, cx: &mut App) -> Vec<String> {
-    let kept = &cx.default_global::<Kept>().0;
-    let kept: Vec<_> = kept.iter().map(|(t, a)| (t.clone(), a.clone())).collect();
+pub fn tasks(at_work: bool, cx: &App) -> Vec<String> {
+    let Some(Kept(kept)) = cx.try_global::<Kept>() else {
+        return Vec::new();
+    };
     let holds = |a: &Entity<TermSplits>| {
         if at_work {
             let panes = a.read(cx).panes();
@@ -68,9 +69,9 @@ pub fn tasks(at_work: bool, cx: &mut App) -> Vec<String> {
         }
         a.read(cx).others().any(|p| !p.read(cx).ended())
     };
-    kept.into_iter()
+    kept.iter()
         .filter(|(_, area)| holds(area))
-        .map(|(task, _)| task)
+        .map(|(task, _)| task.clone())
         .collect()
 }
 
@@ -93,17 +94,19 @@ fn factory(task: String, dir: String) -> Factory {
     })
 }
 
-/// Lets go of areas whose shells are all closed or over, and of tasks that are archived or deleted:
-/// nobody could get to those any more.
-fn prune(cx: &mut App) {
+/// Lets go of areas whose shells are all closed or over, and ends the shells of tasks that are
+/// archived or deleted: nobody could get to those any more, and their folder is gone. The task's
+/// page, kept for going back, held them alive (exploratory HS259, 12/29).
+pub fn prune(cx: &mut App) {
     let store = nav::store(cx);
     let areas = std::mem::take(&mut cx.default_global::<Kept>().0);
-    let left = areas
-        .into_iter()
-        .filter(|(task, area)| {
-            store.read(cx).data().node(task).is_some()
-                && area.read(cx).others().any(|p| !p.read(cx).ended())
-        })
-        .collect();
+    let mut left = BTreeMap::new();
+    for (task, area) in areas {
+        if store.read(cx).data().node(&task).is_none() {
+            area.update(cx, TermSplits::end_shells);
+        } else if area.read(cx).others().any(|p| !p.read(cx).ended()) {
+            left.insert(task, area);
+        }
+    }
     cx.default_global::<Kept>().0 = left;
 }

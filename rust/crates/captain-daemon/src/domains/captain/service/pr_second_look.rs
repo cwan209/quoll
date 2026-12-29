@@ -23,8 +23,8 @@ use super::pr_solved::says_nothing;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, is_named, is_plain_hold, names, promises_to_solve, says_to_solve,
-    sets_a_wait, urls,
+    Action, holds_by_name, is_named, is_plain_hold, names, promises_to_solve, says_number,
+    says_to_solve, sets_a_wait, urls,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -270,7 +270,11 @@ fn stands<'a>(
         let hold = &chat[i].text;
         came.is_some_and(|(_, c)| sets_a_wait(hold, url) || is_of_the_same(hold, &c.text))
     };
+    // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
+    // and so may the word that lifts it (real Claude, 12/29).
+    let bare_yes = says_number(&line.text, url);
     let before = !named
+        && !bare_yes
         && (0..at).any(|i| {
             chat[i].source.is_some() && holds_by_name(&chat[i].text, url, known) && !ended(i)
         });
@@ -286,7 +290,9 @@ fn stands<'a>(
     // So is one that they held up by its number, once that hold has ended: "#50 先别动，Petra 还没看".
     let held = (0..at).any(|i| {
         let t = &chat[i].text;
-        chat[i].source.is_some() && holds_by_name(t, url, known) && names(t, url, known) && ended(i)
+        chat[i].source.is_some()
+            && holds_by_name(t, url, known)
+            && (bare_yes || names(t, url, known) && ended(i))
     });
     let in_wait = held || set.is_some_and(|w| names(&chat[w].text, url, known));
     let now = |l: &Line| l.source.is_some() && bare(&l.text).contains(&bare(words));

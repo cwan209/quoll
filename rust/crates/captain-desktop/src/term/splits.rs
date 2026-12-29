@@ -147,6 +147,26 @@ impl TermSplits {
         !self.panes.contains_key(&id)
     }
 
+    /// Ends the person's shells and what runs in them, though a page may still hold this area.
+    pub fn end_shells(&mut self, cx: &mut Context<Self>) {
+        let shells: Vec<_> = self
+            .panes
+            .keys()
+            .filter(|id| **id != FIRST)
+            .copied()
+            .collect();
+        for id in shells {
+            if let Some(pane) = self.panes.get(&id) {
+                pane.read(cx).hang_up();
+            }
+            // The last one of an area stays.
+            if self.layout.close(id) {
+                self.panes.remove(&id);
+            }
+        }
+        cx.notify();
+    }
+
     fn focused(&self, window: &Window, cx: &App) -> Option<PaneId> {
         self.panes
             .iter()

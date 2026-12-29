@@ -240,6 +240,9 @@ impl Runs {
             } = event
             {
                 self.note_turn_end(&id, *background_work, &at);
+                if matches!(raw, RawSignal::Hook { .. }) {
+                    self.heard_end(&id);
+                }
                 self.no_activity(&id);
                 if let Some(wait) = waits {
                     self.follow_own_wait(&id, &at, wait.clone());

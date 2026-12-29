@@ -149,3 +149,22 @@ fn an_entry_says_its_repository_where_there_are_several() {
     assert_eq!(said(&all), two);
     assert!(entries(&all)[0].meta(0).contains(" · north/web · 4 "));
 }
+
+#[test]
+fn restoring_a_finished_main_task_says_where_it_went() {
+    let mut nodes = nodes();
+    for n in &mut nodes {
+        n.intent = "done".into();
+    }
+    let mut a = Archive::default();
+    a.set(entries(&nodes));
+    assert!(a.restored("old").contains("「已完成」"));
+    assert_eq!(
+        a.restored("lone"),
+        "已恢复「lone 任务」",
+        "a subtask is in its tree"
+    );
+    nodes[1].intent = "todo".into();
+    a.set(entries(&nodes));
+    assert_eq!(a.restored("old"), "已恢复「old 任务」");
+}

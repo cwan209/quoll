@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use super::broken::Failures;
-use super::pace::{PrMoved, QUICK_MS, is_awaited};
+use super::pace::{AFTER_A_MOVE_MS, PrMoved, QUICK_MS, is_awaited};
 use super::service::{Sources, waits_for_a_look};
 use crate::bus::Subscription;
 use crate::events::Committed;
@@ -38,6 +38,8 @@ struct State {
     timers: HashMap<String, (u64, AbortHandle)>,
     generation: u64,
     failures: HashMap<String, Failures>,
+    /// Until when GitHub is looked at often, since Quoll changed something there.
+    moved_until: i64,
     subs: Vec<Subscription>,
     worker: Option<JoinHandle<()>>,
 }
@@ -124,7 +126,12 @@ impl SourceScheduler {
                     // Not at one that cannot be read: a refusal asks for longer pauses.
                     Poke::Moved => {
                         // Never both locks at once.
-                        let failing: HashSet<String> = me.lock().failures.keys().cloned().collect();
+                        let until = me.service.now_ms() + AFTER_A_MOVE_MS;
+                        let failing: HashSet<String> = {
+                            let mut st = me.lock();
+                            st.moved_until = until;
+                            st.failures.keys().cloned().collect()
+                        };
                         me.look_soon(|_, s| {
                             Ok(!failing.contains(&s.id) && s.kind == SourceKindName::GithubPr)
                         });
@@ -252,11 +259,15 @@ impl SourceScheduler {
     fn delay(&self, s: &Source) -> u64 {
         #[allow(clippy::cast_precision_loss)]
         let mut base = s.interval_sec as f64 * 1000.0;
-        let failures = self.lock().failures.get(&s.id).copied();
+        let (failures, moved_until) = {
+            let st = self.lock();
+            (st.failures.get(&s.id).copied(), st.moved_until)
+        };
+        let moved = s.kind == SourceKindName::GithubPr && self.service.now_ms() < moved_until;
         let fails = failures.map_or(0, |f| f.slower);
         // Not while it cannot be read: a refusal asks for longer pauses, and the tries without
         // network are counted before the person hears of it.
-        if failures.is_none() && base > QUICK_MS && self.is_awaited(s) {
+        if failures.is_none() && base > QUICK_MS && (moved || self.is_awaited(s)) {
             base = QUICK_MS;
         }
         let backoff = if fails == 0 {
