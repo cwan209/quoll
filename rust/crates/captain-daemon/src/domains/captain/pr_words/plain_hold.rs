@@ -65,6 +65,17 @@ pub fn names(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
     urls(text).contains(url) || prs_by_number(&in_full(&sharp, known)).contains(number)
 }
 
+/// Whether `text` speaks of the PR at `url` by its number without a `#`: "22 可以，合吧". Not "22 个订单" or "21:22".
+#[must_use]
+pub fn says_number(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let alone = Regex::new(&format!(
+        r"(?:^|[^0-9A-Za-z.:：/$¥_-]){number}\s*(?:$|\.(?:\D|$)|[^\s0-9A-Za-z.:：/%_个份条点分岁元块天页行次单月日年秒-])"
+    ));
+    let own = own_lines(text);
+    alone.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
+}
+
 /// Whether `text` holds up the PR at `url` by its number, also one without a `#`: "41、42 先别合" was
 /// forgotten once "都送走吧" came (exploratory TQ150, 12/28).
 #[must_use]
@@ -85,6 +96,30 @@ mod tests {
     use super::*;
 
     const PR: &str = "https://github.com/acme/app/pull/41";
+
+    #[test]
+    fn a_number_alone_is_no_amount_and_no_time() {
+        for t in [
+            "41 可以，合吧",
+            "发货的人说 41 可以",
+            "合了41吧",
+            "merge 41.",
+            "41、42 都行",
+            "41 和 42 进",
+        ] {
+            assert!(says_number(t, PR), "{t}");
+        }
+        for t in [
+            "41 个订单都对，合吧",
+            "21:41 前都合了",
+            "$41 没错，合吧",
+            "141 可以",
+            "都合了吧",
+            "v0.41 发了，合吧",
+        ] {
+            assert!(!says_number(t, PR), "{t}");
+        }
+    }
 
     #[test]
     fn a_plain_hold_is_seen_for_its_pr() {
