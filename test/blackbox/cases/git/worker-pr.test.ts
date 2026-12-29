@@ -226,17 +226,21 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       );
       w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes', headSha: at }]);
 
-      // Nor when nobody pushed before it ended: a second PR with all of #6 in it came of that (12/29).
+      // Nor when it never pushed before it ended, and somebody else did: a second PR with all of #6 in it
+      // came of that (12/29).
       const ended = await start('Say good day in #6 too, no PR of its own');
       git(ended.dir, 'merge', '-q', '--no-edit', 'origin/notes');
       writeFileSync(join(ended.dir, 'ended.md'), 'ended\n');
       git(ended.dir, 'add', 'ended.md');
       git(ended.dir, 'commit', '-qm', 'ended.md');
+      git(w.repo, 'fetch', '-q', 'origin');
+      theirs('e.md');
       await w.capJson`task verify ${ended.id}`;
       await until('it to ship', async () =>
         (await notes(w, ended.id)).some((t) => t.includes('gets no PR of its own')),
       );
       expect(there()).toContain('ended.md');
+      expect(there()).toContain('e.md\n');
       expect(await push(ended.id)).toContain('Quoll itself puts its commits on');
 
       // Nor when somebody was faster there: both are on it then, and nobody is asked.
