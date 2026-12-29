@@ -11,7 +11,7 @@ fn meta_lists_verdict_phase_run_and_where_it_works() {
     d.nodes[0].model = Some("opus".into());
     d.nodes[0].effort = Some("high".into());
     // Progress is a tile now, not part of the grey line.
-    assert_eq!(meta(&d, get(&d, "t_1")), "opus · high");
+    assert_eq!(meta(&d, get(&d, "t_1")), "opus · 思考力度 high");
     let repo = |id: &str| detail(&d, get(&d, id)).repo;
     assert_eq!(repo("t_1").as_deref(), Some("仓库 captain"));
     assert_eq!(repo("t_3"), None);
@@ -126,7 +126,15 @@ fn deps_wave_run_cost_and_text() {
         [("t_3".to_owned(), "任务t_3（合并后开始）".to_owned())]
     );
     // The batch joins the meta line; the cost is a tile, said once.
-    assert_eq!(x.meta, "批次 2 · 关键路径");
+    assert_eq!(x.meta, "第 2 步 · 它晚了，整个任务就晚");
+    // Changed while its agent works (exploratory 12/29): no line named the new model.
+    d.nodes[1].model = Some("haiku".into());
+    d.nodes[1].effort = Some("high".into());
+    d.nodes[1].on_critical_path = false;
+    assert_eq!(
+        detail(&d, get(&d, "t_2")).meta,
+        "重跑时用 haiku · 思考力度 high · 第 2 步"
+    );
     let tile = |id: &str| {
         x.tiles
             .iter()
@@ -141,7 +149,7 @@ fn deps_wave_run_cost_and_text() {
     assert_eq!(x.brief, "做这个");
     // The root has no batch even when the scheduler gave it one.
     d.nodes[0].wave = Some(0);
-    assert!(!detail(&d, get(&d, "t_1")).meta.contains("批次"));
+    assert!(!detail(&d, get(&d, "t_1")).meta.contains("步"));
 }
 
 #[test]

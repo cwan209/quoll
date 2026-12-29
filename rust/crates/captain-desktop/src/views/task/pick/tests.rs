@@ -29,6 +29,20 @@ fn move_greys_itself_its_subtree_and_its_parent() {
     assert_eq!(depths, [0, 1, 2, 1]);
 }
 
+/// Exploratory 12/29: the list offered it, and the refusal spoke of a subtask that waits for its
+/// parent, which was not so.
+#[test]
+fn move_greys_a_task_tied_by_a_dependency() {
+    for (first, then) in [("t_2", "t_3"), ("t_3", "t_2"), ("t_4", "t_3")] {
+        let mut d = tree();
+        d.deps.push(dep(first, then));
+        let why = refused(&d, "t_2", Pick::Move).pop().unwrap().1;
+        assert!(why.unwrap().contains("先去掉"), "{first} {then}");
+        d.nodes[3].intent = "cancelled".into();
+        assert_eq!(refused(&d, "t_2", Pick::Move).pop().unwrap().1, None);
+    }
+}
+
 #[test]
 fn dep_greys_itself_and_its_ancestors() {
     let d = tree();

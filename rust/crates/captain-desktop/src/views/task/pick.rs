@@ -70,6 +70,22 @@ fn waits_on(d: &Data, task: &str, first: &str) -> bool {
         .any(|x| x.blocker_id == first && x.blocked_id == task)
 }
 
+/// Whether `n`, or a task in it, waits for `to` or a task above it, or the other way round. A task
+/// waits for its subtasks and they for all it waits for, so under `to` neither would ever start.
+fn tied(d: &Data, n: &str, to: &str) -> bool {
+    let live = |id: &str| {
+        d.node(id)
+            .is_some_and(|x| x.archived_at.is_none() && x.intent != "cancelled")
+    };
+    // What is above `n` already stays so.
+    let above = |id: &str| is_under(d, to, id) && !is_under(d, n, id);
+    d.deps.iter().any(|x| {
+        let (a, b) = (x.blocker_id.as_str(), x.blocked_id.as_str());
+        let across = is_under(d, a, n) && above(b) || is_under(d, b, n) && above(a);
+        across && live(a) && live(b)
+    })
+}
+
 /// What the picker for `n` lists.
 #[must_use]
 pub fn choices(d: &Data, n: &Node, pick: Pick) -> Vec<Choice> {
@@ -85,6 +101,10 @@ pub fn choices(d: &Data, n: &Node, pick: Pick) -> Vec<Choice> {
                 Pick::Move if n.parent_id.as_deref() == Some(c.id.as_str()) => {
                     Some(t!("已经在它下面了", "already under it"))
                 }
+                Pick::Move if tied(d, &n.id, &c.id) => Some(t!(
+                    "其中一个在等另一个，先去掉这个依赖",
+                    "one of them waits for the other; remove that dependency first"
+                )),
                 // Other deadlocks (§5.2) need the scheduler's view: the daemon refuses those.
                 Pick::Dep if is_under(d, &n.id, &c.id) => Some(t!(
                     "不能等自己的上级：会卡死",
@@ -189,7 +209,12 @@ pub fn refusal(message: &str, pick: Pick) -> String {
         Pick::Move => t!("移不了", "Can't move"),
         Pick::Dep => t!("加不了依赖", "Can't add the dependency"),
     };
-    if message.contains("deadlock") {
+    if message.contains("deadlock") && pick == Pick::Move {
+        tf!(
+            "{verb}：会卡死，它和那边的任务有先后。先去掉这个依赖",
+            "{verb}: it would deadlock, as it and a task there wait for one another. Remove that dependency first"
+        )
+    } else if message.contains("deadlock") {
         tf!(
             "{verb}：会卡死，上级要等子任务都做完，子任务就不能再等上级",
             "{verb}: it would deadlock; a parent waits for all its subtasks, so a subtask can't wait for its parent"
