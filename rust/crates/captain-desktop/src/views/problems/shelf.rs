@@ -11,9 +11,9 @@ use crate::app::nav;
 use crate::app::routes::Route;
 use crate::app::shell::KEYS;
 use crate::problems::store::{Problem, Problems};
-use crate::t;
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
+use crate::{t, tf};
 
 #[derive(Debug)]
 pub struct Shelf {
@@ -98,7 +98,7 @@ pub fn buttons(cx: &mut App) -> impl IntoElement + use<> {
         ))
         .when(n > 0, |b| {
             b.child(
-                parts::secondary("problem-count", n.to_string(), cx)
+                parts::secondary("problem-count", tf!("{n} 个问题", "{n} noted"), cx)
                     .tooltip(t!("看记下的问题", "See the noted problems"))
                     .on_click(|_, _, cx| nav::go(Route::Problems, cx)),
             )

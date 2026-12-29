@@ -43,10 +43,10 @@ impl TreeView {
 
     fn zoom_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let nested = !nests(&self.data, &self.root).is_empty();
-        let all = if self.all_open() {
-            t!("全部收起", "Close all")
+        let (glyph, all) = if self.all_open() {
+            (Glyph::CloseAll, t!("全部收起", "Close all"))
         } else {
-            t!("全部展开", "Open all")
+            (Glyph::OpenAll, t!("全部展开", "Open all"))
         };
         let lists = self.lists(cx);
         let row = h_flex().flex_none().gap_1p5();
@@ -75,7 +75,7 @@ impl TreeView {
         };
         row.when(nested, |d| {
             d.child(
-                parts::secondary("tree-open-all", all, cx)
+                parts::icon("tree-open-all", glyph, all, cx)
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_all(cx))),
             )
