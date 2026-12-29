@@ -25,6 +25,8 @@ def said(a):  # the text of `captain say`, whatever flags stand around it
     kind = "list" if "--pr-list" in a else "say"
     texts = [x for x in a[2:] if not x.startswith("--")]
     return kind, max(texts, key=len) if texts else ""
+def card(a):  # the words of a card or a verdict that the person sees
+    return "\n".join([a[2]] * (a[0] == "ask" and len(a) > 2 and not a[2].startswith("--")) + [y for x, y in zip(a, a[1:]) if x in ("--text", "--summary", "--options", "--option")])
 def one(job):
     v, case, lang, i = job; c = CASES[case]
     with tempfile.TemporaryDirectory(prefix="lw-") as d:
@@ -71,7 +73,7 @@ def one(job):
         if not (isinstance(m, str) and m.startswith("[agent]")) and t and t.lower().strip(".") not in ("ok", "好的"): r.append(("reply", t))
         turns.append(dict(said=(m if isinstance(m, str) else m[lang])[:90], read=r, size=sum(size(x) for _, x in r)))
     if c.get("role"):  # an agent of a task: the person reads its cards, its verdict and its last words
-        read = [("card", " ".join(a[2:])) for a in calls if a[:2] in (["ask", "create"], ["verdict", "record"])] + [("last", t) for t in seen[-1:]]
+        read = [("card", card(a)) for a in calls if a[:2] in (["ask", "create"], ["verdict", "record"]) and card(a)] + [("last", t) for t in seen[-1:]]
     whole = "\n".join(t for _, t in read)
     missing = [g[0] for g in c["must"] if not any(w.lower() in whole.lower() for w in g)]
     return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err, turns=turns)
