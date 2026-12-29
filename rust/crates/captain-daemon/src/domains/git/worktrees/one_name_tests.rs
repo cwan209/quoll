@@ -42,10 +42,7 @@ async fn two_files_a_mac_takes_for_one_are_a_conflict_there() {
         }
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].conflicts, ["notes.md"]);
-        assert_eq!(
-            left[0].detail,
-            format!("{ONE_NAME}notes.md (this task's) and Notes.md (already there)")
-        );
+        assert_eq!(left[0].detail, format!("{ONE_NAME}notes.md and Notes.md"));
         // Another name, and it goes in.
         rename(&two, "notes.md", "log.md");
         assert!(f.wt.integrate(&root).await.unwrap().is_empty());

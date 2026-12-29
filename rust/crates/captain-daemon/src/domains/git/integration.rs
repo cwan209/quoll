@@ -15,7 +15,7 @@ use captain_core::{AskKind, CreateAskParams, Run, Task, TaskIntent};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::send_back::{SendBack, after_conflict, logged};
-use super::worktrees::{MergeProblem, ONE_NAME, Worktrees};
+use super::worktrees::{MergeProblem, ONE_NAME, Worktrees, another_name};
 use crate::archiving::Held;
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
@@ -447,15 +447,8 @@ fn one_name_note(task: &Task, p: &MergeProblem) -> String {
             p.into,
             p.detail
         ),
-        format!(
-            "1. Before any merge, look at the other file (`git show {}:<its name>`). If both are meant to be the same file, give yours exactly the other's name (`git mv <yours> <other>`). If not, give yours a name that differs in more than upper and lower case. Change what refers to it, and commit.",
-            p.into
-        ),
-        format!(
-            "2. Run `git merge {}`, and if files conflict, solve them so both sides' work survives, `git add` them and `git commit --no-edit`.",
-            p.into
-        ),
-        format!("3. {}", after_conflict(&task.id)),
+        format!("1. {}", another_name(&p.into)),
+        format!("2. {}", after_conflict(&task.id)),
     ]
     .join("\n")
 }

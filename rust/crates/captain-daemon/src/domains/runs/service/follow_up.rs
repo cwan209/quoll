@@ -17,7 +17,7 @@ use captain_protocol::CaptainError;
 
 use super::resume_again::Again;
 use super::{Runs, conflict, lock, task_brief};
-use crate::domains::git::worktrees::CatchUp;
+use crate::domains::git::worktrees::{CatchUp, another_name};
 use crate::domains::policies::typed_input::note_relayed_request;
 use crate::run_control::{Resume, SendOutcome, StartRunRequest, StopOptions};
 
@@ -71,6 +71,17 @@ pub(super) fn caught_up(up: &CatchUp, role: RunRole) -> String {
         CatchUp::Merged(base) => format!(
             "[capi] Other work landed on {base} since this task was done: Quoll merged it into this branch."
         ),
+        CatchUp::OneName(base, names) => {
+            let who = if role == RunRole::Leader {
+                "Give a subtask this job: "
+            } else {
+                ""
+            };
+            format!(
+                "[capi] Other work landed on {base} since this task was done, and this branch can't take it in as it is. {names}. The branch cannot land before that is solved. {who}{}",
+                another_name(&format!("refs/heads/{base}"))
+            )
+        }
         CatchUp::Conflicts(base, files) => {
             let who = if role == RunRole::Leader {
                 "Give a subtask the job to run"

@@ -31,6 +31,7 @@ async fn both(file: &str, ours: &str, theirs: &str) -> Result<String, Vec<String
             assert_eq!(same.trim(), now.trim(), "without a working tree too");
             Ok(now)
         }
+        CatchUp::OneName(_, names) => panic!("{names}"),
         CatchUp::Conflicts(_, files) => {
             assert_eq!(tried.unwrap().unwrap_err(), files);
             Err(files)

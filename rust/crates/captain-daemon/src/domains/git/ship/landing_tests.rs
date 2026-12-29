@@ -331,3 +331,22 @@ async fn a_task_archived_before_its_turn_says_so_and_lands_once_it_is_back() {
     assert_eq!(s.on_main("a.txt"), "a");
     assert_eq!(s.on_main("b.txt"), "b");
 }
+
+/// Round 220: main had both, and in the person's checkout one had overwritten the other.
+#[tokio::test]
+async fn two_names_that_are_one_file_on_this_disk_do_not_both_land() {
+    let s = Setup::new();
+    sh_git(&s.ws, &["config", "core.ignorecase", "true"]);
+    let a = s.work("a", "Notes.md", "a\n").await;
+    let b = s.work("b", "notes.md", "b\n").await;
+    s.pass(&a).await;
+    s.pass(&b).await;
+    assert_eq!(s.on_main("Notes.md"), "a");
+    let files = sh_git(&s.ws, &["ls-tree", "--name-only", "main"]);
+    assert!(!files.contains("notes.md"), "{files}");
+    assert_eq!(s.intent(&b), TaskIntent::Todo);
+    let started = s.started();
+    let note = &started[0].brief;
+    assert!(note.contains("one file: Notes.md and notes.md."), "{note}");
+    assert!(note.contains("git show refs/heads/main:"), "{note}");
+}
