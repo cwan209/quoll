@@ -10,6 +10,7 @@ use gpui_kit::{AnyElement, App, ClickEvent, SharedString, TestSupportExt as _, W
 
 use super::attach;
 use super::chat::{Line, Sent};
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -62,19 +63,26 @@ impl Recall {
         }
         let (at, text) = self.at.clone()?;
         let on = Arc::clone(&self.on);
-        let label = if self.busy {
-            t!("撤回中…", "Taking back…").to_owned()
+        // A picture only right under its own message; from further down it has to say which.
+        let button = if self.busy {
+            parts::secondary("captain-recall", t!("撤回中…", "Taking back…"), cx)
         } else if at == i {
-            t!("撤回", "Take back").to_owned()
+            parts::icon(
+                "captain-recall",
+                Glyph::TakeBack,
+                t!("撤回", "Take back"),
+                cx,
+            )
         } else {
-            tf!("撤回「{}」", "Take back “{}”", start_of(&text))
+            let label = tf!("撤回「{}」", "Take back “{}”", start_of(&text));
+            parts::secondary("captain-recall", label, cx)
         };
         Some(
             h_flex()
                 .w_full()
                 .justify_end()
                 .child(
-                    parts::secondary("captain-recall", label, cx)
+                    button
                         .xsmall()
                         .disabled(self.busy)
                         .tooltip(t!(

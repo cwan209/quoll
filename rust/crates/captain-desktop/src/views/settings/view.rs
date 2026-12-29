@@ -19,6 +19,7 @@ use crate::app::permission;
 use crate::app::routes::Route;
 use crate::app::shell::{DarkMode, LargerText, LightMode, NormalText, SmallerText, SystemMode};
 use crate::ui::appearance::{self, Appearance};
+use crate::ui::glyph::Glyph;
 use crate::ui::launch::{Job, launcher};
 use crate::ui::mono;
 use crate::ui::parts;
@@ -229,7 +230,7 @@ impl SettingsPage {
         h_flex()
             .gap_1()
             .child(
-                parts::secondary("text-smaller", "−", cx)
+                parts::icon("text-smaller", Glyph::Minus, t!("缩小", "Smaller"), cx)
                     .disabled(text_size::smaller(now) == now)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(SmallerText), cx)),
             )
@@ -238,7 +239,7 @@ impl SettingsPage {
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(NormalText), cx)),
             )
             .child(
-                parts::secondary("text-larger", "+", cx)
+                parts::icon("text-larger", Glyph::Plus, t!("放大", "Larger"), cx)
                     .disabled(text_size::larger(now) == now)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(LargerText), cx)),
             )
@@ -389,8 +390,13 @@ impl SettingsPage {
             .child(div().text_sm().text_color(Tone::Muted.hsla(cx)).child(said));
         let open = parts::primary("settings-open", t!("在编辑器里打开", "Open in editor"))
             .on_click(cx.listener(|p, _, _, cx| p.open_file(cx)));
-        let reload = parts::secondary("settings-reload", t!("重新读取", "Reload"), cx)
-            .on_click(cx.listener(|p, _, _, cx| p.reload(cx)));
+        let reload = parts::icon(
+            "settings-reload",
+            Glyph::Refresh,
+            t!("重新读取", "Reload"),
+            cx,
+        )
+        .on_click(cx.listener(|p, _, _, cx| p.reload(cx)));
         div()
             .flex()
             .gap_3()

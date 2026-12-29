@@ -26,6 +26,7 @@ use crate::term::pane::{Connect, TermPane};
 use crate::term::source::Source;
 use crate::term::split::Axis;
 use crate::term::splits::TermSplits;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{open_path, parts};
 use crate::{t, tf};
@@ -337,7 +338,7 @@ impl Dock {
             .when(open, |b| {
                 b.child(parts::with_keys(
                     "home-shell-split-keys",
-                    parts::secondary("home-shell-split", t!("分屏", "Split"), cx)
+                    parts::icon_for_keys("home-shell-split", Glyph::Split, t!("分屏", "Split"), cx)
                         .xsmall()
                         .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
@@ -349,8 +350,13 @@ impl Dock {
             })
             .child(parts::with_keys(
                 "home-shell-toggle-keys",
-                parts::secondary(
+                parts::icon_for_keys(
                     "home-shell-toggle",
+                    if open {
+                        Glyph::PanelHide
+                    } else {
+                        Glyph::PanelShow
+                    },
                     if open {
                         t!("收起", "Hide")
                     } else {

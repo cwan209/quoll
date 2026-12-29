@@ -12,6 +12,7 @@ use gpui_kit::{AnyElement, Context, Entity, SharedString, TestSupportExt as _, W
 use super::actions::{Action, toggle_resolved};
 use super::model::Card;
 use super::page::PlanPage;
+use crate::ui::glyph::Glyph;
 use crate::ui::menu::{Menu, MenuExt as _};
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -124,23 +125,22 @@ impl PlanPage {
 
     /// To the comment before or after this one, wherever in the plan its words are.
     pub(super) fn steps(cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let step = |id, mark, tip, back| {
-            parts::secondary(id, mark, cx)
+        let step = |id, glyph, name, back| {
+            parts::icon(id, glyph, name, cx)
                 .xsmall()
-                .tooltip(tip)
                 .on_click(cx.listener(move |p, _, window, cx| p.step_thread(back, window, cx)))
         };
         h_flex()
             .gap_1()
             .child(step(
                 "plan-prev-comment",
-                "↑",
+                Glyph::Up,
                 t!("上一条评论", "Previous comment"),
                 true,
             ))
             .child(step(
                 "plan-next-comment",
-                "↓",
+                Glyph::Down,
                 t!("下一条评论", "Next comment"),
                 false,
             ))
