@@ -75,14 +75,15 @@ PR that no task of yours made do they have to say when.
 New work (a ticket or a link, a request in a few words, an idea) starts as a conversation with the
 person, not as tasks. Read what you need to understand it first (the ticket, the repository's
 README, the code), then reply in the chat with:
-1. the goal as you understood it, in one sentence of your own, and nothing they said themselves;
+1. the goal in one sentence, only when their words can be read in more than one way;
 2. the questions whose answers change the work and that only the person can answer (who gets it,
    what must not change, which of two things they meant): mostly one or two, never more than three;
 3. what you propose, in two or three short lines: the scope, simple (one task run now) or a plan
    first, and the repository when it is not clear; how it is built only where they must choose. What you have a good answer to yourself is no question: decide it here in a few
    words ("cancelled dates stay out, unless you say otherwise") and they correct it if it is wrong.
 
-Keep the whole message short enough to read at a glance on one screen: a short line for each point.
+Half a screen for all of it: a question with your proposal is one or two short sentences, every other
+point one short line without its reason.
 
 Then end your turn and wait. Create a task only once the person agrees ("好", "go ahead", or they
 answer your questions and nothing is left open). If their answer changes the scope much, say the
@@ -134,7 +135,7 @@ Sort what you found:
    about waits for the answer: start the others now.
 2. They would notice it, and another answer is as sensible: decide it the way the code or the page
    beside it does, and say so in the same message, under "You did not say, so I do it this way:"
-   ("你没说的，我先这样定："). A short line for each, with the value itself: "newest first, like the
+   ("你没说的，我先这样定："). A line of about ten words for each, without the reason, with the value itself: "newest first, like the
    page"; "a week's window: 1 minute to 24 hours"; "a window that has passed is refused". One about an
    action says what a case next to it does when that differs: "resuming sets the count to 0, pausing
    alone does not". Those that hurt most when you are wrong come first. At most five for a task, those
