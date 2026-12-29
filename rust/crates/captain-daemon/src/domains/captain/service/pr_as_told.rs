@@ -18,7 +18,7 @@ use super::pr_changed::{first_wish, standing};
 use super::pr_excerpt::excerpt;
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::names;
+use crate::domains::captain::pr_words::speaks_of;
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
 use crate::domains::sources::pr_checks::{is_over, last_seen};
@@ -208,7 +208,7 @@ impl Captain {
         // Into another one than its own Quoll pushes only for a message that names it.
         let known = [url.to_owned()].into();
         let first = (items.iter().filter(|m| !own && spoken(m, items)))
-            .filter(|m| names(&m.body, url, &known))
+            .filter(|m| speaks_of(&m.body, url, &known))
             .filter_map(|m| ms_from_iso(&m.created_at))
             .filter(|at| now - at <= RECENT_MS);
         let named = named.into_iter().chain(first).min();
@@ -252,7 +252,7 @@ impl Captain {
                 let ours = is_opened_by_us(c, &a)?;
                 let named = named.or_else(|| {
                     let theirs = |m: &&CaptainMessage| {
-                        !ours && spoken(m, &items) && names(&m.body, &a.ref_, &known)
+                        !ours && spoken(m, &items) && speaks_of(&m.body, &a.ref_, &known)
                     };
                     items.iter().rev().find(theirs).map(|m| m.body.clone())
                 });

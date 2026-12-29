@@ -31,6 +31,7 @@ use crate::views::settings::browser;
 use crate::{t, tf};
 
 mod done;
+mod pr_list;
 mod prs;
 mod tasks;
 
@@ -64,6 +65,7 @@ pub struct Sidebar {
     rows: Rows,
     unseen: Unseen,
     prs: prs::TaskPrs,
+    pr_list: pr_list::PrList,
     /// The main task of the page, and whether it was news when the page opened: it keeps its place
     /// until the person leaves, or its row would go from under the pointer.
     page: Option<(String, bool)>,
@@ -148,9 +150,11 @@ impl Sidebar {
                 }
                 this.sort_done(cx);
                 this.read_prs(cx);
+                this.refresh_prs(cx);
                 cx.notify();
             }),
             cx.observe(&nav, |this, nav, cx| {
+                this.drop_prs();
                 this.turn_page(nav.read(cx).current().clone(), cx);
                 if let Route::Task { id, .. } = nav.read(cx).current().clone() {
                     this.follow(&id, cx);
@@ -182,6 +186,7 @@ impl Sidebar {
             rows,
             unseen,
             prs: prs::TaskPrs::default(),
+            pr_list: pr_list::PrList::default(),
             page: None,
             lessons_at: None,
             notice: None,
@@ -452,6 +457,7 @@ impl Render for Sidebar {
                             ),
                     ),
             )
+            .children(self.draw_prs(cx))
             .children(self.notice(cx))
             .child(Self::pages(&route, cx))
     }

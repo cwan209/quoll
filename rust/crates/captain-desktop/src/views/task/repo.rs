@@ -44,6 +44,40 @@ impl Place {
     }
 }
 
+/// Where a task works: the nearest place named on it or above it.
+#[must_use]
+pub fn place_in(d: &Data, id: &str) -> Place {
+    let mut at = d.node(id);
+    while let Some(n) = at {
+        let above = n.parent_id.as_deref().and_then(|p| d.node(p));
+        if n.repo.is_some() || n.no_repo || above.is_none() {
+            return Place::of(n);
+        }
+        at = above;
+    }
+    Place::Workspace
+}
+
+/// The repository of `id` when it is another one than that of `from`, a task above it.
+#[must_use]
+pub fn elsewhere(d: &Data, id: &str, from: &str) -> Option<String> {
+    let place = place_in(d, id);
+    (place != place_in(d, from)).then(|| place.label())
+}
+
+/// The parts of `top` whose work is in another repository than that of the task right above them:
+/// what they made is not in its folder nor in its diff.
+#[must_use]
+pub fn apart<'a>(d: &'a Data, top: &str) -> Vec<&'a Node> {
+    let named = |n: &&Node| n.repo.is_some() && !n.is_option && n.intent != "cancelled";
+    let mut parts: Vec<&Node> = d.nodes.iter().filter(named).collect();
+    parts.retain(|n| {
+        let above = n.parent_id.as_deref().filter(|_| n.id != top);
+        above.is_some_and(|p| d.is_under(p, top) && elsewhere(d, &n.id, p).is_some())
+    });
+    parts
+}
+
 /// Where each of these top-level tasks works, by its id; nothing while all are in one place, which
 /// needs no saying. Two folders of the same name are told apart by the one they are in.
 #[must_use]
@@ -234,6 +268,31 @@ mod tests {
         d.nodes[0].intent = "done".into();
         let c = change(&d, get(&d, "t_1"), &repo("api"));
         assert!(matches!(c, Some(Change::Tell { pause: None, .. })), "{c:?}");
+    }
+
+    #[test]
+    fn a_part_in_another_repository_is_told_from_the_rest() {
+        let mut d = tree();
+        let at = |d: &mut Data, id: &str, repo: &str| {
+            let n = d.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            n.repo = Some(repo.into());
+        };
+        at(&mut d, "t_1", "web");
+        at(&mut d, "t_2", "/w/api");
+        // The same one named again is no other.
+        at(&mut d, "t_3", "web");
+        assert_eq!(elsewhere(&d, "t_2", "t_1").as_deref(), Some("api"));
+        assert_eq!(elsewhere(&d, "t_3", "t_1"), None);
+        assert_eq!(elsewhere(&d, "t_2", "t_2"), None);
+        let ids = |d: &Data| {
+            let parts = apart(d, "t_1").into_iter();
+            parts.map(|n| n.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&d), ["t_2"]);
+        assert!(apart(&d, "t_2").is_empty());
+        let n = d.nodes.iter_mut().find(|n| n.id == "t_2").unwrap();
+        n.intent = "cancelled".into();
+        assert!(ids(&d).is_empty());
     }
 
     #[test]

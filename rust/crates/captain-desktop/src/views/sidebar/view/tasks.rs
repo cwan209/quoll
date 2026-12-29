@@ -178,6 +178,12 @@ impl Sidebar {
         self.places = (places.into_iter())
             .map(|(id, place)| (id.to_owned(), place))
             .collect();
+        for top in d.top_level() {
+            let parts = repo::apart(d, &top.id).into_iter();
+            let parts =
+                parts.filter_map(|n| Some((n.id.clone(), repo::elsewhere(d, &n.id, &top.id)?)));
+            self.places.extend(parts);
+        }
         let layout = self.rows.layout(
             d,
             &mut |r| self.height(d, r, &below, width, window),
@@ -442,7 +448,9 @@ impl Sidebar {
             }))
             .child(head)
             .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
-            .children(prs.map(|line| prs::draw(&id, line, MAIN_MARK + GAP, cx)));
+            .children(
+                prs.map(|line| Self::opens_prs(&id, prs::draw(&id, line, MAIN_MARK + GAP, cx), cx)),
+            );
         let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()

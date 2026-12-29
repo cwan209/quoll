@@ -31,6 +31,13 @@ fn data(why: &str) -> Data {
 
 const OFFLINE: &str = "fatal: unable to access 'https://github.com/acme/shop.git/': Could not resolve host: github.com";
 
+fn result() -> Route {
+    Route::Task {
+        id: "t_root".into(),
+        tab: TaskTab::Result,
+    }
+}
+
 fn open(cx: &mut TestAppContext, answers: bool) -> support::TestApp {
     open_with(cx, OFFLINE, answers)
 }
@@ -50,7 +57,7 @@ fn open_with(cx: &mut TestAppContext, why: &'static str, answers: bool) -> suppo
             });
         });
     });
-    app.go(cx, Route::task("t_root"));
+    app.go(cx, result());
     app
 }
 
@@ -96,7 +103,6 @@ fn an_answer_that_fails_brings_the_buttons_back(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn details_bring_the_card_and_leave_a_line(cx: &mut TestAppContext) {
     let app = open(cx, true);
-    app.window(cx, |w, cx| w.click("tab-plan", cx));
     app.window(cx, |w, cx| w.click("pr-details-0", cx));
     let work = Route::Task {
         id: "t_root".into(),
@@ -104,6 +110,7 @@ fn details_bring_the_card_and_leave_a_line(cx: &mut TestAppContext) {
     };
     assert_eq!(app.route(cx), work);
     assert!(there(&app, cx, "ask-a_9"));
+    app.go(cx, result());
     let said = label(&app, cx, "pr-row-0");
     assert_eq!(said, "没推上去 · 重写登录流程 · 连不上 GitHub · 等你处理");
 }
@@ -142,7 +149,7 @@ fn a_reason_the_card_folds_away_is_named_in_a_few_words(cx: &mut TestAppContext)
 fn pages_opened_before_leave_the_strip_its_cards(cx: &mut TestAppContext) {
     let app = open(cx, true);
     app.go(cx, Route::task("t_b"));
-    app.go(cx, Route::task("t_root"));
+    app.go(cx, result());
     assert!(there(&app, cx, "pr-again-0"));
     assert!(!there(&app, cx, "ask-a_9"), "said twice");
     app.window(cx, |w, cx| w.click("pr-details-0", cx));

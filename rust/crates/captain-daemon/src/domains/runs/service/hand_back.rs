@@ -90,7 +90,7 @@ impl Runs {
         for run in runs.into_iter().map(|r| r.run).filter(|r| r.taken_over) {
             // Its process was started again since: nobody has the new one's terminal.
             let Some(untouched) = self.sup.untouched(&run.id) else {
-                self.give_back(&run.id);
+                self.give_back(&run.id, Duration::ZERO);
                 continue;
             };
             // They read what it answered before they go on.
@@ -100,7 +100,7 @@ impl Runs {
             match then(untouched, quiet, rests(&run), self.shows(&run)) {
                 Then::Keep => {}
                 Then::Tell => self.tell_what_waits(&run),
-                Then::GiveBack => self.give_back(&run.id),
+                Then::GiveBack => self.give_back(&run.id, quiet),
             }
         }
     }
@@ -125,12 +125,16 @@ impl Runs {
         }
     }
 
-    /// The run is Quoll's again, and what waited for it goes.
-    pub(super) fn give_back(&self, run_id: &str) {
-        tracing::info!(run_id, "a taken-over run goes back to Quoll");
+    /// The run is Quoll's again, and what waited for it goes; unless the person typed within
+    /// `quiet`, since the look that found them gone.
+    pub(super) fn give_back(&self, run_id: &str, quiet: Duration) {
         // The row first: a key right after the other counts as taking it over again.
         self.set_theirs(run_id, false);
-        self.sup.lend(run_id);
+        if !self.sup.lend(run_id, quiet) {
+            self.set_theirs(run_id, true);
+            return;
+        }
+        tracing::info!(run_id, "a taken-over run goes back to Quoll");
         self.waits_no_more(run_id);
         self.spawn_flush(run_id);
     }
@@ -164,7 +168,7 @@ impl Runs {
         let Ok(run) = self.get(run_id) else { return };
         let left = self.sup.untouched(&run.id).is_none_or(|t| t >= FOR_QUOLL);
         if run.taken_over && rests(&run) && left && self.shows(&run) != Shows::Other {
-            self.give_back(&run.id);
+            self.give_back(&run.id, FOR_QUOLL);
         }
     }
 

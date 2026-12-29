@@ -380,7 +380,7 @@ fn what_it_made_stands_above_its_words(cx: &mut TestAppContext) {
     });
     assert_eq!(cx.opened_url(), Some(format!("http://localhost:{port}")));
 
-    // On every other page the PRs stand across the top.
+    // The other pages leave the PRs to the sidebar.
     app.go(
         cx,
         Route::Task {
@@ -389,9 +389,49 @@ fn what_it_made_stands_above_its_words(cx: &mut TestAppContext) {
         },
     );
     app.window(cx, |w, _| {
-        assert!(w.try_find("pr-row-0").is_some());
+        assert!(w.try_find("pr-row-0").is_none());
         assert!(w.try_find("result-made").is_none());
     });
+}
+
+/// A part in another repository: what it made is in no diff of the whole task.
+#[gpui_kit::test]
+fn what_a_part_made_in_another_repository_is_listed_too(cx: &mut TestAppContext) {
+    let (web, api) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(web.path().join("SITE.md"), "x").unwrap();
+    std::fs::write(api.path().join("API.html"), "<h1>x</h1>").unwrap();
+    let app = open(cx, json!({}));
+    let roots = [web.path().to_owned(), api.path().to_owned()];
+    cx.update(|cx| {
+        app.store.update(cx, |s, cx| {
+            s.answer_with(move |method, params| {
+                let part = params["taskId"] == "t_b";
+                Ok(match method {
+                    "task.result" => json!({"reply": reply("t_a", "做好了。"), "subtasks": []}),
+                    "code.dir" => json!({"path": roots[usize::from(part)], "kind": "worktree",
+                        "taskId": params["taskId"]}),
+                    "code.diff" => json!({"files": [{"status": "added",
+                        "path": if part { "API.html" } else { "SITE.md" }}]}),
+                    _ => json!({"items": []}),
+                })
+            });
+            let mut data = s.data().clone();
+            data.nodes[1].repo = Some("web".into());
+            data.nodes[2].parent_id = Some("t_a".into());
+            data.nodes[2].repo = Some("/w/api".into());
+            s.set_data(data, cx);
+        });
+    });
+    show(&app, cx, |_| {});
+    support::wait(cx, 3_000);
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("task-file-0").label(), Some("API.html"));
+        assert_eq!(w.find("task-file-1").label(), Some("SITE.md"));
+    });
+    app.window(cx, |w, cx| w.click("task-file-open-0", cx));
+    let path = api.path().canonicalize().unwrap().join("API.html");
+    let path = path.to_str().unwrap().to_owned();
+    assert_eq!(app.route(cx), Route::Reader { path, line: None });
 }
 
 #[gpui_kit::test]
