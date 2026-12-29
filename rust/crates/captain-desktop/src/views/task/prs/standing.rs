@@ -185,6 +185,17 @@ pub(super) fn why_failed(reason: &str) -> String {
     if offline.iter().any(|w| low.contains(w)) {
         return t!("连不上 GitHub", "can't reach GitHub").to_owned();
     }
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    if has(&["gh auth login", "bad credentials", "http 401"]) {
+        return t!("gh 没有登录", "gh is not signed in").to_owned();
+    }
+    if has(&[
+        "permission denied (publickey",
+        "authentication failed",
+        "could not read username",
+    ]) {
+        return t!("git 没能登录", "git could not sign in").to_owned();
+    }
     let line = reason.lines().find(|l| !l.trim().is_empty());
     let line = line.unwrap_or_default().trim();
     let said = ["fatal: ", "error: ", "remote: "]

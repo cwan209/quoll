@@ -100,11 +100,9 @@ pub(super) fn draw(
                 .flex_none()
                 .size(sized(WORDS + 1.)),
         )
-        .child(
-            div()
-                .flex_none()
-                .ml(sized(5.))
-                .child(format!("{} ·", line.which)),
+        .children(
+            line.which
+                .map(|which| div().flex_none().ml(sized(5.)).child(format!("{which} ·"))),
         )
         .child(
             div()

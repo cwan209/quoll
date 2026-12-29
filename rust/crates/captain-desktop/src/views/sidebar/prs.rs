@@ -9,20 +9,24 @@ use serde_json::Value;
 
 use crate::store::model::Data;
 use crate::ui::tone::Tone;
-use crate::views::task::prs::{self, Look, Prs, Row, Words};
+use crate::views::task::prs::{self, Act, Look, Prs, Row, Words};
 use crate::{t, tf};
 
 /// `5 PRs · 1 failed`, or `#88 · Checks running` for a single one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
-    pub which: String,
+    /// None for finished work that got no PR, which the words say.
+    pub which: Option<String>,
     pub said: Words,
 }
 
 impl Line {
     #[must_use]
     pub fn text(&self) -> String {
-        format!("{} · {}", self.which, self.said.0)
+        match &self.which {
+            Some(which) => format!("{which} · {}", self.said.0),
+            None => self.said.0.clone(),
+        }
     }
 }
 
@@ -55,11 +59,17 @@ impl Known {
         line(&rows)
     }
 
-    /// One of its PRs is open on GitHub: the work is not in yet.
+    /// The work is not in yet, as far as anyone knows: a PR is open on GitHub or could not be read,
+    /// or there is none because it could not be opened.
     #[must_use]
     pub fn is_open(&self, root: &str) -> bool {
-        let state = |p: &prs::Pr| p.status.as_ref().is_some_and(|s| s.state == "OPEN");
-        self.0.get(root).is_some_and(|p| p.items.iter().any(state))
+        // One that is not on github.com is never read.
+        let open = |p: &prs::Pr| match &p.status {
+            Some(s) => s.state == "OPEN",
+            None => p.key.is_some(),
+        };
+        let of = |p: &Prs| !p.failed.is_empty() || p.items.iter().any(open);
+        self.0.get(root).is_some_and(of)
     }
 }
 
@@ -69,7 +79,8 @@ const URGENT: [Tone; 4] = [Tone::Failed, Tone::Waiting, Tone::Caution, Tone::Run
 fn line(rows: &[Row]) -> Option<Line> {
     let quiet = |r: &Row| (r.state.0.clone(), Tone::Muted);
     if let [one] = rows {
-        let which = one.number.as_ref().map_or("PR".into(), |n| format!("#{n}"));
+        let number = one.number.as_ref().map_or("PR".into(), |n| format!("#{n}"));
+        let which = matches!(one.act, Act::Open(_)).then_some(number);
         let said = if one.ended() {
             quiet(one)
         } else {
@@ -90,7 +101,7 @@ fn line(rows: &[Row]) -> Option<Line> {
     } else {
         most_pressing(&open)
     };
-    let which = tf!("{} 个 PR", "{} PRs", rows.len());
+    let which = Some(tf!("{} 个 PR", "{} PRs", rows.len()));
     Some(Line { which, said })
 }
 
@@ -194,6 +205,29 @@ mod tests {
             assert_eq!(said(&items), Some((text.to_owned(), tone)));
         }
         assert_eq!(said(&json!([])), None);
+    }
+
+    #[test]
+    fn work_is_open_until_every_pr_is_known_to_be_over() {
+        let known = |items: Value, failed: Value| {
+            Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": failed}]}))
+        };
+        let open = |items: Value| known(items, json!([])).is_open("t_1");
+        assert!(open(json!([pr(1, "OPEN", &json!({}))])));
+        assert!(!open(json!([pr(1, "MERGED", &json!({}))])));
+        // GitHub did not answer: that is not the same as merged.
+        let mut unread = pr(2, "OPEN", &json!({}));
+        unread["status"] = Value::Null;
+        assert!(open(json!([unread])));
+        unread["key"] = Value::Null;
+        assert!(!open(json!([unread])));
+
+        let none = json!([{"taskId": "t_1", "askId": "a_1", "step": "open", "branch": "b",
+            "reason": "please run:  gh auth login"}]);
+        let none = known(json!([]), none);
+        assert!(none.is_open("t_1"));
+        let line = none.line(&Data::default(), "t_1").unwrap();
+        assert_eq!(line.text(), "PR 没开成");
     }
 
     #[test]

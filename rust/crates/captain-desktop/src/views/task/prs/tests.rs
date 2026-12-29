@@ -340,3 +340,12 @@ fn the_pr_to_merge_first_is_not_folded_away() {
     );
     assert_eq!(shown(&rows), 3);
 }
+
+#[test]
+fn a_missing_sign_in_is_named_in_a_few_words() {
+    let why = |s: &str| standing::why_failed(s);
+    let gh = "To get started with GitHub CLI, please run:  gh auth login";
+    assert_eq!(why(gh), "gh 没有登录");
+    let git = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote";
+    assert_eq!(why(git), "git 没能登录");
+}
