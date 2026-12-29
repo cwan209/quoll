@@ -161,6 +161,15 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await merge()).toContain('已合并');
     });
 
+    test('a solution made before the order and pushed after it needs no new word', async () => {
+      const { w, conflicts, solved, pushed, merge } = await ordered();
+      await conflicts();
+      await asQuoll(w, MERGE);
+      await solved();
+      await pushed({ checks: 'SUCCESS', headAt: '2026-01-02T00:00:00Z' });
+      expect(await merge()).toContain('已合并');
+    });
+
     // Real Claude, 12/28: "its checks have passed, do what else they asked for", two minutes after a "wait".
     test('is not brought up again when it is green after a "wait"', async () => {
       const { w, conflicts, solved, pushed, merge } = await ordered();

@@ -81,7 +81,9 @@ pub fn says_number(text: &str, url: &str) -> bool {
 #[must_use]
 pub fn lets_number_go(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
-    let listed = format!(r"{number}(?:\s*(?:[、,，和跟与]|and)\s*\d{{1,7}})*\s*");
+    // "63 64 68 都合了吧" has only spaces between them (real Claude, 12/29).
+    let and = r"(?:\s*(?:[、,，和跟与]|and)\s*|\s+)";
+    let listed = format!(r"(?:\d{{1,7}}{and})*{number}(?:{and}\d{{1,7}})*\s*");
     let known = Regex::new(&format!(
         concat!(
             r"(?i)(?:^|[^0-9a-z.:：/$¥_第约到成是于天周期本分剩数\s-]\s*|\b(?:says?|said|and|then|so|ok|yes)\s+){listed}",
@@ -204,6 +206,9 @@ mod tests {
             "ok merge 3 now",
             "3 批了，合",
             "问过了，3 好了",
+            "3 4 5 都合了吧",
+            "1 3 5 都合了吧",
+            "1 2 3 也合了吧",
         ] {
             assert!(lets_number_go(t, &three), "{t}");
         }
@@ -234,6 +239,9 @@ mod tests {
             "周 3 能合",
             "只剩 3 没改，合吧",
             "版本 3 可以，合吧",
+            "1 2 都合了吧",
+            "13 2 都合了吧",
+            "2 3 件事都好了，合吧",
         ] {
             assert!(!lets_number_go(t, &three), "{t}");
         }

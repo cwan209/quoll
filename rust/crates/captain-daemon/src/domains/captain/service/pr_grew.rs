@@ -37,16 +37,13 @@ impl<'a> Main<'a> {
         Some(out.ok()?.stdout.trim().to_owned())
     }
 
-    /// The commit under `sha`, when `sha` is a merge of this branch with it made after `since_ms`.
-    async fn brought_into(&self, sha: &str, since_ms: i64) -> Option<String> {
+    /// The commit under `sha`, when `sha` is a merge of this branch with it.
+    async fn brought_into(&self, sha: &str) -> Option<String> {
         let what = "[.commit.committer.date, .parents[].sha] | join(\" \")";
         let said = self.ask(&format!("commits/{sha}"), what).await?;
-        let [at, first, second] = said.split(' ').collect::<Vec<_>>()[..] else {
+        let [_, first, second] = said.split(' ').collect::<Vec<_>>()[..] else {
             return None;
         };
-        if ms_from_iso(at)? <= since_ms {
-            return None;
-        }
         // Another branch would bring in work that they have not seen there. A task that solves the
         // conflicts of the person's own PR starts from main and merges the PR in: its parents stand
         // the other way round, and the person was asked again (real Claude, 12/26).
@@ -70,26 +67,37 @@ pub(super) async fn grew(
     (since_ms, solves): (i64, bool),
 ) -> Result<bool, CaptainError> {
     let main = Main::of(url, &head.base_ref_name)?;
-    let (host, repo) = (main.host, main.repo);
     let mut sha = before_main_came_in(home, &head.head_ref_oid, since_ms);
     for _ in 0..MOST_SOLVED {
-        if !solves {
+        // Made before the words and pushed 12 s after them, a solution cost one more click (real Claude,
+        // 12/29): its date alone does not say that they saw it.
+        if !solves || !is_later(&main, head, &sha, since_ms).await? {
             break;
         }
-        let Some(before) = main.brought_into(&sha, since_ms).await else {
-            break;
+        let Some(before) = main.brought_into(&sha).await else {
+            return Ok(true);
         };
         sha = before_main_came_in(home, &before, since_ms);
     }
-    let sha = &sha;
-    let passed_over = *sha != head.head_ref_oid;
-    let path = format!("repos/{repo}/commits/{sha}");
+    is_later(&main, head, &sha, since_ms).await
+}
+
+/// Whether `sha`, the newest commit of the PR or one under it, came after `since_ms`.
+async fn is_later(
+    main: &Main<'_>,
+    head: &Seen,
+    sha: &str,
+    since_ms: i64,
+) -> Result<bool, CaptainError> {
+    let path = format!("repos/{}/commits/{sha}", main.repo);
     let date = ".commit.committer.date";
-    let out = gh(&["api", &path, "--hostname", host, "--jq", date]).await?;
-    let made_later = ms_from_iso(out.stdout.trim()).is_none_or(|t| t > since_ms);
-    let pushed = pushed(host, head, sha).await;
+    let out = gh(&["api", &path, "--hostname", main.host, "--jq", date]).await?;
+    if ms_from_iso(out.stdout.trim()).is_none_or(|t| t > since_ms) {
+        return Ok(true);
+    }
     // Under such a merge, one GitHub never had as the newest went out along with it.
-    Ok(made_later || pushed.map_or(passed_over, |t| t > since_ms))
+    let pushed = pushed(main.host, head, sha).await;
+    Ok(pushed.map_or(*sha != *head.head_ref_oid, |t| t > since_ms))
 }
 
 /// When `sha` was pushed as the PR's newest commit. An agent commits, tests and only then pushes, so a

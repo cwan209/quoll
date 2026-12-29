@@ -24,6 +24,7 @@ use several::{
 pub use after_checks::{asks_for_later, once_passed};
 pub use agreed::{about, agrees_to, only_merges};
 pub use awaits::awaits_checks;
+pub use bare_topic::with_sharp;
 use both::only_about;
 pub use both::{agrees_in_chat, is_aside, offers};
 pub use corrected::{corrected, is_same_too};
@@ -58,6 +59,7 @@ mod agreed;
 mod all_told;
 mod as_told;
 mod awaits;
+mod bare_topic;
 mod beside;
 mod both;
 mod by_title;

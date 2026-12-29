@@ -24,7 +24,7 @@ use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_by_name, holds_only_others, is_named, is_plain_hold, lets_number_go, names,
-    promises_to_solve, says_to_solve, sets_a_wait, urls,
+    promises_to_solve, says_to_solve, sets_a_wait, urls, with_sharp,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -92,19 +92,29 @@ struct Read {
 }
 
 /// The last answer, and the person's words it was for: five PRs of one sentence are one question, and
-/// asking again until the answer is yes gets nowhere.
+/// asking again until the answer is yes gets nowhere. With what was open then: "49 前面的都合完了就把它也合了" was a
+/// "no" still, 8 s after the last of those was merged (real Claude, 12/29).
 #[derive(Debug, Default)]
-pub(super) struct Looked(Mutex<Option<(String, Vec<Verdict>)>>);
+pub(super) struct Looked(Mutex<Option<Answer>>);
+
+#[derive(Debug)]
+struct Answer {
+    words: String,
+    open: BTreeSet<String>,
+    all: Vec<Verdict>,
+}
 
 impl Looked {
-    fn at(&self, words: &str, name: &str) -> Option<Verdict> {
+    fn at(&self, words: &str, name: &str, open: &BTreeSet<String>) -> Option<Verdict> {
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let (_, all) = kept.as_ref().filter(|(w, _)| w == words)?;
-        all.iter().find(|v| v.pr == name).cloned()
+        let kept = kept.as_ref().filter(|a| a.words == words)?;
+        let found = kept.all.iter().find(|v| v.pr == name)?;
+        (found.say != Say::No || kept.open == *open).then(|| found.clone())
     }
 
-    fn keep(&self, words: String, all: Vec<Verdict>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words, all));
+    fn keep(&self, words: String, open: BTreeSet<String>, all: Vec<Verdict>) {
+        let answer = Answer { words, open, all };
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
     }
 }
 
@@ -266,9 +276,15 @@ fn stands<'a>(
     let click = line.source.as_ref().is_some_and(|s| s.starts_with("a_"));
     let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
     let asked = asked.filter(|q| click || alone(q));
-    let named = by_number.is_some() || names(&line.text, url, known) || asked.is_some();
+    // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
+    // and so may the word that lifts it (real Claude, 12/29).
+    let bare_yes = lets_number_go(&line.text, url);
+    let by_name = bare_yes || names(&line.text, url, known);
+    let named = by_number.is_some() || by_name || asked.is_some();
     let mine = |l: &&Line| {
-        l.source.is_some() && is_plain_hold(&l.text, url) && !holds_only_others(&l.text, url, known)
+        l.source.is_some()
+            && is_plain_hold(&with_sharp(&l.text, known), url)
+            && !holds_only_others(&l.text, url, known)
     };
     let since = chat[at..].iter().any(|l| mine(&l));
     // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，
@@ -278,11 +294,7 @@ fn stands<'a>(
         let hold = &chat[i].text;
         came.is_some_and(|(_, c)| sets_a_wait(hold, url) || is_of_the_same(hold, &c.text))
     };
-    // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
-    // and so may the word that lifts it (real Claude, 12/29).
-    let bare_yes = lets_number_go(&line.text, url);
     let before = !named
-        && !bare_yes
         && (0..at).any(|i| {
             chat[i].source.is_some() && holds_by_name(&chat[i].text, url, known) && !ended(i)
         });
@@ -307,7 +319,7 @@ fn stands<'a>(
     let older = chat.iter().rposition(now).is_some_and(|n| at < n);
     let enough = in_wait
         || if older {
-            names(&line.text, url, known) || click && asked.is_some()
+            by_name || click && asked.is_some()
         } else {
             own || named
         };
@@ -393,7 +405,8 @@ impl Captain {
         let head = change.as_ref().map_or("", |c| &c.head);
         let (key, name) = (format!("{} {head}", said.join(" ")), name_of(&p.url));
         let (open, prs) = self.open_now(&p.url, &own).await?;
-        let kept = self.looked.at(&key, &name);
+        let known: BTreeSet<String> = open.keys().cloned().collect();
+        let kept = self.looked.at(&key, &name, &known);
         let verdict = if let Some(v) = kept {
             v
         } else {
@@ -404,13 +417,12 @@ impl Captain {
                     change.as_ref().map(|c| (p.url.as_str(), c)),
                 ))
                 .await?;
-            self.looked.keep(key.clone(), all);
-            let Some(v) = self.looked.at(&key, &name) else {
+            self.looked.keep(key.clone(), known.clone(), all);
+            let Some(v) = self.looked.at(&key, &name, &known) else {
                 return Ok(None);
             };
             v
         };
-        let known: BTreeSet<String> = open.keys().cloned().collect();
         let line = stands(
             &chat,
             &verdict,
