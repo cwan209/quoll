@@ -19,6 +19,8 @@ pub(super) struct WentInto {
     pub through: Vec<String>,
     /// The last commit of each of their merged PRs.
     pub heads: Vec<String>,
+    /// What the first of them became where it was merged.
+    pub became: Option<String>,
 }
 
 impl ShipTrees {
@@ -35,6 +37,7 @@ impl ShipTrees {
             into: branch.to_owned(),
             through: Vec::new(),
             heads: Vec::new(),
+            became: pr.merge_commit.as_ref().map(|c| c.oid.clone()),
         };
         loop {
             self.fetch_head(repo, &pr).await;
