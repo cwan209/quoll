@@ -66,7 +66,7 @@ describe.skipIf(!realDaemonAvailable())('agent launch (#181)', { timeout: 120_00
     expect(enPrompt).toContain("language of your task's title and brief");
   });
 
-  test('Quoll’s guesses: task addDep / update run the real commands; a subtask may repeat its tree’s repo', async () => {
+  test('Quoll’s guesses: task addDep / update run the real commands; a subtask’s unknown repo is refused', async () => {
     const w = await world({});
     const { task: a } = await w.capJson<{ task: Task }>`task new ${'A'}`;
     const { task: b } = await w.capJson<{ task: Task }>`task new ${'B'}`;
@@ -89,10 +89,11 @@ describe.skipIf(!realDaemonAvailable())('agent launch (#181)', { timeout: 120_00
     const unknown = await w.cap`task frobnicate ${a.id}`;
     expect(unknown.code).toBe(2);
 
-    // The world's repository is the workspace (repo null): naming any repo on a subtask is refused
-    // with the reason and what to run instead.
+    // A subtask may name a repository of its own: one that is not there is refused with what to
+    // run instead.
     const refused = await w.cap`task new ${'kid'} --parent ${a.id} --repo ${'elsewhere'}`;
     expect(refused.code).toBe(7);
-    expect(refused.stderr).toContain('leave --repo and --no-repo off subtasks');
+    expect(refused.stderr).toContain('elsewhere does not exist');
+    expect(refused.stderr).toContain('`capi repos` lists the repositories');
   });
 });
