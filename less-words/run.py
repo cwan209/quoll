@@ -62,7 +62,7 @@ def one(job):
     asks = [" ".join(a[2:]) for a in calls if a[:2] == ["ask", "create"]]
     read += [("reply", t) for t in seen if t and t.lower().strip(".") not in ("ok", "好的")]
     whole = "\n".join(t for _, t in read)
-    missing = [g[0] for g in c["must"] if not any(w in whole for w in g)]
+    missing = [g[0] for g in c["must"] if not any(w.lower() in whole.lower() for w in g)]
     return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err)
 def size(t):
     """What the eye reads: Chinese characters plus words of other scripts; no code block, no address behind a link."""
