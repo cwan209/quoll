@@ -18,8 +18,26 @@ use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::last_look;
 use crate::domains::sources::pr_status::{PrStatus, pr_key_of};
 
-/// A card is read at a glance; the whole of it is in the task's report.
-const SAID: usize = 400;
+/// A card is read at a glance; the whole of it is in the task's report. One with 400 characters of
+/// an agent's notes was the longest text of a day (real Claude, 12/29).
+const SAID: usize = 140;
+
+/// The first sentence of what the agent said, on one line, and no more than [`SAID`] of it.
+fn in_short(said: &str) -> String {
+    let line = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let ends = |(at, c): (usize, char)| match c {
+        '。' | '！' | '？' => Some(at + c.len_utf8()),
+        '.' | '!' | '?' if line.get(at + 1..).is_some_and(|r| r.starts_with(' ')) => Some(at + 1),
+        _ => None,
+    };
+    if let Some(first) = line.char_indices().take(SAID).find_map(ends) {
+        return line.get(..first).unwrap_or_default().to_owned();
+    }
+    match line.char_indices().nth(SAID) {
+        Some((end, _)) => format!("{}…", line.get(..end).unwrap_or_default()),
+        None => line,
+    }
+}
 
 /// How long to wait for a new look at the PR.
 const LOOKS: u32 = 60;
@@ -59,13 +77,7 @@ fn last_back(log: &[String]) -> Option<Back> {
         what: what.to_owned(),
         from: from.to_owned(),
         conflict: kind == "conflict",
-        said: said.map(|s| {
-            let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
-            match line.char_indices().nth(SAID) {
-                Some((end, _)) => format!("{}…", line.get(..end).unwrap_or_default()),
-                None => line,
-            }
-        }),
+        said: said.map(in_short),
     })
 }
 
@@ -167,6 +179,17 @@ impl ShipTrees {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_has_one_sentence_of_what_the_agent_said() {
+        assert_eq!(
+            in_short("I disagree:\n  names are never empty. See src/a.rs:3"),
+            "I disagree: names are never empty."
+        );
+        assert_eq!(in_short("已推送。冲突只在一处"), "已推送。");
+        assert_eq!(in_short("see v1.2"), "see v1.2");
+        assert_eq!(in_short(&"好".repeat(300)).chars().count(), SAID + 1);
+    }
 
     #[test]
     fn the_last_trouble_and_what_its_agent_said_until_the_person_was_asked() {
