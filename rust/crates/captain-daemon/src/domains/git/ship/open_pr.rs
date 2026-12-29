@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::pr_refresh::{By, signed};
 use super::{NewPr, ShipTrees, is_offline};
-use crate::domains::captain::service::push_second_look::Going;
+use crate::domains::captain::service::push_second_look::{Going, PUSH};
 use crate::domains::captain::service::push_told::{UNCLEAR, not_told_to_push};
 use crate::domains::git::land::has_no_origin;
 use crate::domains::git::worktrees::{OnBranch, Remote};
@@ -142,6 +142,7 @@ impl ShipTrees {
             .collect();
         others.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         let going = Going {
+            rules: &PUSH,
             what: format!("push the task \"{}\" and open its draft PR", task.title),
             others: others.into_iter().map(|t| t.title.clone()).collect(),
         };
