@@ -7,10 +7,13 @@ use captain_protocol::CaptainError;
 use regex::Regex;
 
 use super::Captain;
-use super::pr::{PrOrder, Seen, conflict, row_of, spoken, squeezed};
+use super::pr::{Given, PrOrder, Seen, conflict, row_of, spoken, squeezed};
+use super::pr_agreed::is_read;
+use super::pr_green::since;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, asks_for_later, corrected, is_same_too, once_passed, speaks_of_merging,
+    Action, asks_about_checks, asks_for_later, corrected, is_same_too, once_passed,
+    speaks_of_merging,
 };
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::sources::pr_status::pr_key_of;
@@ -36,6 +39,28 @@ pub(super) fn waits_for_checks(card: &Ask) -> Option<String> {
     let answer = card.answer.as_deref().unwrap_or_default();
     let at_once = AT_ONCE.as_ref().is_none_or(|re| re.is_match(answer));
     (!at_once && asks_for_later(&card.body)).then(|| answer.to_owned())
+}
+
+/// The person's words `source`, a message or a card, when Quoll asked right before whether to merge the
+/// PR at `url` after its checks, and they do not say to do it now.
+fn asked_after_checks(
+    items: &[CaptainMessage],
+    cards: &[Ask],
+    source: &str,
+    url: &str,
+) -> Option<String> {
+    let (question, words) = if let Some(card) = cards.iter().find(|a| a.id == source) {
+        (card.body.as_str(), card.answer.as_deref()?)
+    } else {
+        let at = items.iter().position(|m| m.id == source)?;
+        let before = items[..at].iter().rev();
+        let asked = before
+            .take_while(|m| !spoken(m, items))
+            .find(|m| is_read(m, items))?;
+        (asked.body.as_str(), items[at].body.as_str())
+    };
+    let at_once = AT_ONCE.as_ref().is_none_or(|re| re.is_match(words));
+    (!at_once && asks_about_checks(question, url)).then(|| words.to_owned())
 }
 
 /// Whether they say themselves that the number was wrong.
@@ -137,6 +162,23 @@ pub(super) fn after_checks(
 }
 
 impl Captain {
+    /// Has `given` wait for the checks when it is their yes to a question about a merge after them, and
+    /// Quoll has seen that they have not passed.
+    pub(super) fn wait_as_asked(&self, url: &str, given: &mut Given) -> Result<(), CaptainError> {
+        if given.condition.is_some() || given.as_told.is_some() {
+            return Ok(());
+        }
+        let key = pr_key_of(url).unwrap_or_default();
+        let checks = self.store.query(|c| last_seen(c, &key))?;
+        let checks = checks.and_then(|s| s.checks);
+        if checks.is_none_or(|c| c == "SUCCESS") {
+            return Ok(());
+        }
+        let (items, cards) = self.store.query(since)?;
+        given.condition = asked_after_checks(&items, &cards, &given.source, url);
+        Ok(())
+    }
+
     /// Refuses while the checks of the commit that `seen` has as its newest have not passed.
     pub(super) fn passed_as_asked(&self, url: &str, seen: &Seen) -> Result<(), CaptainError> {
         let key = pr_key_of(url).unwrap_or_default();

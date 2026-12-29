@@ -117,6 +117,44 @@ pub fn asks_for_later(question: &str) -> bool {
     said.any(waits) || waits_for_checks(question)
 }
 
+/// Whether `text`, which Quoll wrote before their yes, asks to merge the PR at `url` and speaks of its
+/// checks. "#55 检查过了也合并吗？", "嗯，55 也合": merged 11 s before the checks were through, since the order was
+/// read without its question (real Claude, 12/29). Whether they have passed already ("检查过了，合并吗？")
+/// only GitHub knows.
+#[must_use]
+pub fn asks_about_checks(text: &str, url: &str) -> bool {
+    static CHECKS: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"(?i)检查|测试|\b(?:ci|checks?|tests?)\b"));
+    static MERGES: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"(?i)合(?:并|掉|进|了|吗|吧|\s*$)|就合|\bmerg(?:e|ed|ing)\b"));
+    // The question says that they do not wait for them.
+    static NOW: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(concat!(
+            r"(?i)现在|马上|立刻|仍|还是|照样|还在|还没|没[有跑通过]|不[用再]?等|失败|",
+            r"\b(?:now|anyway|right away|all the same|still|without|not|failed)\b"
+        ))
+    });
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let of_it = |s: &str| {
+        let plain = replaced(&URL, s, "$0 ");
+        let mut named = [&URL, &NUMBER]
+            .into_iter()
+            .flat_map(|re| all(re).into_iter().flat_map(|r| r.find_iter(&plain)))
+            .map(|m| m.as_str().trim_end_matches(|c: char| !c.is_ascii_digit()))
+            .peekable();
+        named.peek().is_none()
+            || named.any(|n| n.rsplit(|c: char| !c.is_ascii_digit()).next() == Some(number))
+    };
+    text.split_inclusive(['。', '！', '!', '；', ';', '\n', '?', '？'])
+        .filter(|s| s.ends_with(['?', '？']))
+        .any(|s| {
+            matches(&CHECKS, s)
+                && matches(&MERGES, s.trim_end_matches(['?', '？']))
+                && !matches(&NOW, s)
+                && of_it(s)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Action, Said, card_refusal, refusal};
@@ -136,6 +174,32 @@ mod tests {
             };
             refusal(&said, Action::Merge, PR, None).is_none()
         })
+    }
+
+    #[test]
+    fn a_question_about_the_checks_is_known_in_any_words() {
+        for yes in [
+            "两个都还没合。\n\n珠子店的 #41（旧订单收起来）检查过了也合并吗？",
+            "检查一过我就合并 #41，好吗？",
+            "Shall I merge #41 when CI is green?",
+            "等检查跑完，#40 和 #41 都合掉吗？",
+            "检查过了就都合吗？",
+            "Merge https://github.com/acme/app/pull/41 after its checks?",
+        ] {
+            assert!(asks_about_checks(yes, PR), "{yes}");
+        }
+        for no in [
+            "#40 检查过了也合并吗？",
+            "#41 的检查还在跑，现在就合并吗？",
+            "不等检查，直接合并 #41 吗？",
+            "要合并 #41 吗？",
+            "检查还在跑。要合并 #41 吗？",
+            "#41 检查过了我就合。",
+            "#41 的检查要我重跑吗？",
+            "Merge #41 without waiting for the checks?",
+        ] {
+            assert!(!asks_about_checks(no, PR), "{no}");
+        }
     }
 
     #[test]
