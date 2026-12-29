@@ -2,6 +2,7 @@
 //! comes. Nothing told them that a part was ready: Captain hears only of the whole tree, and the PR
 //! was seen by whoever happened to look (one big task with real Claude, 12/23).
 
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::domains::wiki::ArtifactListParams;
 use captain_core::{Core, Task};
 use captain_protocol::CaptainError;
@@ -67,8 +68,13 @@ fn part_pr(c: &Core, event: &Value) -> Result<Option<FirstPr>, CaptainError> {
     let Some((task, top)) = part(c, task_id)? else {
         return Ok(None);
     };
+    let why = if in_another_repo(&task) {
+        "It works in another repository, so it has a PR of its own beside the task's:"
+    } else {
+        "The person asked for a PR per part, so"
+    };
     let text = format!(
-        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\nThe person asked for a PR per part, so add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). No other step.",
+        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\n{why} add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). No other step.",
         task.title, top.title
     );
     Ok(Some(FirstPr {
@@ -146,7 +152,18 @@ mod tests {
         assert_eq!(news(&step, "pr"), None);
         assert_eq!(news(&top, "pr"), None);
         assert_eq!((again(&step), again(&top)), (None, None));
+        assert!(told.contains("asked for a PR per part"));
         let whole = new("One PR", None, false);
         assert_eq!(news(&new("Half", Some(&whole), false), "pr"), None);
+        // Nobody asked for more than one PR there (real Claude, 12/29).
+        let flag =
+            json!({"title": "Flag", "phase": "approved", "parentId": whole, "repo": "/w/flags"});
+        let flag = serde_json::from_value(flag).unwrap();
+        let flag = store
+            .command_as("user", |c, ctx| c.task_create(ctx, &flag))
+            .unwrap();
+        let told = news(&flag.task.id, "pr").unwrap();
+        assert!(told.contains("works in another repository"));
+        assert!(!told.contains("The person asked"));
     }
 }
