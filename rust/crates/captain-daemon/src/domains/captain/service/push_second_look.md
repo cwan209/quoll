@@ -9,6 +9,7 @@ Quoll, an assistant, wants to push finished work to GitHub, or to open a draft p
   - they said yes to something else, or Quoll asked more than one thing and it is not clear which one they mean;
   - they want it pushed to the main branch, to a server or to production, by force, or into a PR that is there already: that is not what Quoll is about to do;
   - it is a plan, a hope or a rule for later;
+  - "push" or "推" means something else than sending this work to GitHub: "推一把进度" (get things moving), "push the deadline", "push harder on this";
   - they mean other work than what Quoll wants to send, or it is not clear which work they mean.
 - Look at "What Quoll wants to do":
   - "push the task … and open its draft PR": an order to push is enough, also when it says nothing of a PR ("push it", "推吧", "别忘了推", "传上去"). Pushing here always comes with a draft PR.
