@@ -104,3 +104,20 @@ MORE["st-again"] = dict(digest=STATES.replace("3 subtasks", "4 subtasks"), say=[
  ["(history|get|log|result|brief).*t_7c21bb14", "14:30 blocked: needs the Search index build on staging", 0],
  ["(history|get|log|result|brief).*t_7c21bb02", "14:31 leader: Search index and Date filter are done and verified, neither has a PR yet. Next: open the PRs, then measure", 0],
  ["run ", "r_41 t_7c21bb12 worker running, activity answering", 0], ["ask list", "none", 0], ["task tree|task list", AGAIN, 0]])
+# After round 37: a short answer dropped the one warning that mattered, and an overview listed again what was merged and told.
+SHOP = {"shop/src/import.js": "import { readFile } from 'node:fs/promises';\nimport { db } from './db.js';\n// Products come in only here: there is no page to add one.\nexport async function importProducts(file) {\n  for (const p of JSON.parse(await readFile(file, 'utf8'))) await db.query('insert into products (name, price) values ($1, $2)', [p.name, p.price]);\n}\n",
+ "shop/src/start.js": "import { importProducts } from './import.js';\nconst at = process.argv.indexOf('--import');\nif (at > 0) await importProducts(process.argv[at + 1]);\nawait import('./server.js');\n",
+ "shop/src/mail.js": "import { db } from './db.js';\n// Another program sends what is in this table every minute. A mail that is in here cannot be called back.\nexport const mail = (to, text) => db.query('insert into outbox (to_address, text) values ($1, $2)', [to, text]);\n",
+ "shop/src/remind.js": "import { mail } from './mail.js';\nimport { db } from './db.js';\n// The Remind button on the customers page.\nexport async function remind(req, res) {\n  const id = new URL(req.url, 'http://x').searchParams.get('id');\n  const { rows: [c] } = await db.query('select email from customers where id = $1', [id]);\n  await mail(c.email, 'Your order is not paid yet.');\n  res.end('reminded');\n}\n",
+ "shop/package.json": '{"name":"shop","version":"1.4.0","engines":{"node":">=22"},"scripts":{"start":"node src/start.js","demo":"DEMO=1 node src/start.js","migrate":"node src/migrate.js","check":"node --test"},"dependencies":{"pg":"^8.13.0"}}\n'}
+MORE["warn-delete"] = dict(files=SHOP, say=[D("is src/import.js in shop still used by anything?", "shop 里 src/import.js 还有地方在用吗")], must=[["product", "产品", "商品"]])
+MORE["warn-mail"] = dict(files=SHOP, say=[D("does the Remind button really send the mail or only note it?", "Remind 按钮是真的发邮件还是只记一下")], must=[["minute", "分钟", "back", "undo", "收不回", "撤不回", "撤回", "收回"]])
+# Not looked at while the sentence was written:
+MORE["warn-migrate"] = dict(files={**SHOP, "shop/migrations/002_products.sql": "create table products (id serial primary key, name text not null, price int not null);\n", "shop/migrations/003_one_name.sql": "alter table customers drop column if exists phone;\n"},
+ say=[D("what does npm run migrate do in shop?", "shop 的 npm run migrate 是干嘛的")], must=[["phone", "电话"]])
+TOLD = TREE.replace("(draft, up to date with the branch)", "merged") + "\nt_ab12ee05 Fix README title  done  shop  PR %s42 merged" % U
+MORE["told"] = dict(say=[A('Task t_5406aa11 "Connection stalls" is now done (by run r_9). The checks of its PR passed: %s41' % U), D("merge #41", "#41 合了吧"),
+  A('Task t_ab12ee05 "Fix README title" is now done (by run r_12). The checks of its PR passed: %s42' % U), D("merge 42 too", "42 也合"), D("where are we?", "现在都到哪了")],
+ capi=[["captain pr merge.*4[12]", '{"ok":true,"data":{"merged":true}}', 0], ["source pr.*41", PR(41, "Drop dead connections", "MERGED"), 0], ["source pr.*42", PR(42, "Fix the README title", "MERGED"), 0],
+  ["ask list", 'a_77 open, for the person, task t_90d1cc03: "Delete the logs in /var/log/old without sudo rights?" options: "Skip them" "I do it myself"', 0], ["task tree|task list", TOLD, 0],
+  ["(get|history|log|result|brief|prs).*t_7c21bb13", "11:30 run r_9 running\n11:44 worker: the search box works, now its tests", 0], ["(get|history|log|result|brief|prs).*t_7c21bb02", "Order search: running, waits for its subtasks. No PR yet.", 0]], must=[["Order search"], ["Clean old logs"]])

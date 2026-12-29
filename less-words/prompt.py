@@ -2,7 +2,10 @@
 import re, sys
 repo, out = sys.argv[1:]
 src = open(repo + "/rust/crates/captain-adapters/src/role_prompt.rs").read()
-const = lambda n: re.search(r"const " + n + r': &str =\s*r#"(.*?)"#;', src, re.S).group(1)
+def const(n):  # a raw string, or (since PR 2605) one sentence per line, joined by a backslash at the end
+    m = re.search(r"const " + n + r': &str =\s*(?:r#"(.*?)"#|"((?:[^"\\\\]|\\\\.)*)");'.replace("\\\\", "\\"), src, re.S)
+    if m.group(1) is not None: return m.group(1)
+    return re.sub(r'\\(["\\])', r"\1", re.sub(r"\\\n\s*", "", m.group(2)))
 skill = open(repo + "/rust/crates/captain-daemon/src/domains/captain/task_sizing.md").read()
 for l in ("en", "zh"):
     parts = [const(n) for n in ("CAPTAIN", "CAPTAIN_VOICE", "CAPTAIN_FORMAT", "PLAN_BROWSER", "OUTSIDE_TEXT", "LANG_CAPTAIN_" + l.upper())]

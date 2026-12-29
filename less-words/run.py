@@ -31,7 +31,7 @@ def one(job):
     v, case, lang, i = job; c = CASES[case]
     with tempfile.TemporaryDirectory(prefix="lw-") as d:
         d = os.path.realpath(d); ws = d + "/w"; b = d + "/bin"; os.mkdir(b)
-        for f, t in FILES.items():
+        for f, t in {**FILES, **c.get("files", {})}.items():
             os.makedirs(os.path.dirname(f"{ws}/{f}"), exist_ok=True); open(f"{ws}/{f}", "w").write(t)
         open(b + "/capi", "w").write(CAPI); os.chmod(b + "/capi", 0o755)
         json.dump(c.get("capi", []), open(b + "/answers.json", "w"))
