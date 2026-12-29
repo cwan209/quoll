@@ -35,6 +35,10 @@ glyphs! {
     /// Leaves the app: a pull request in the browser, a file in its own program.
     External = "external-link",
     Quote = "quote",
+    Library = "book-open",
+    Connectors = "plug",
+    Archive = "archive",
+    Settings = "settings",
     New = "square-pen",
     Code = "square-code",
     Tree = "list-tree",

@@ -109,6 +109,37 @@ pub fn icon_for_keys(
     bare(id, cx).icon(glyph.icon()).accessibility_label(name)
 }
 
+/// A page of the app as a picture, `on` while it is open. Its name shows as soon as the pointer is
+/// there: a place to go to is looked for, where an action's tooltip only explains. `count` is what
+/// waits there. The button has `id`; what is given back is the box around it.
+pub fn page_icon(
+    id: &'static str,
+    glyph: Glyph,
+    name: impl Into<SharedString>,
+    count: usize,
+    on: bool,
+    cx: &App,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let mut name: SharedString = name.into();
+    if count > 0 {
+        name = format!("{name} {count}").into();
+    }
+    let button = if on { tinted(id, cx) } else { bare(id, cx) };
+    let button = button
+        .icon(glyph.icon())
+        .when(count > 0, |b| b.label(count.to_string()))
+        .accessibility_label(name.clone())
+        .aria_selected(on)
+        .w_full()
+        .on_click(open);
+    div()
+        .id(SharedString::from(format!("{id}-named")))
+        .child(button)
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        .tooltip_show_delay(std::time::Duration::ZERO)
+}
+
 /// Seen while the pointer is on `group` (the message or the row it belongs to), and when the
 /// keyboard gets to it: one on every row at once is a wall of buttons. It keeps its place, so
 /// nothing moves under the pointer.
