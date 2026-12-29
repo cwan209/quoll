@@ -81,6 +81,23 @@ impl Leaders {
         }
     }
 
+    /// A subtask that was reopened can be done again before the next pass as well: the person changed
+    /// one more thing in it. What was finished above stood at "todo" then, and its new commits were
+    /// neither checked nor delivered (random test, 12/29).
+    fn opened_below(&self, nodes: &HashMap<String, TaskNode>, events: &[Arc<Value>]) {
+        for e in events.iter().filter(|e| e["type"] == "task.updated") {
+            let over = |side: &str| {
+                let intent = e["payload"][side]["intent"].as_str();
+                intent.map(|i| matches!(i, "done" | "cancelled"))
+            };
+            if (over("before"), over("after")) == (Some(true), Some(false)) {
+                let id = e["entityId"].as_str().unwrap_or_default();
+                let parent = nodes.get(id).and_then(|n| n.task.parent_id.as_deref());
+                self.checked_no_more(nodes, parent);
+            }
+        }
+    }
+
     /// The trees `events` are about; `None` when a leader has nothing to hear from them.
     fn concerned(&self, events: &[Arc<Value>]) -> Result<Option<TaskNodes>, CaptainError> {
         let mut ids: Vec<String> = Vec::new();
@@ -204,6 +221,8 @@ impl Leaders {
                 self.keep(&root.task.id, News { line, wakes });
             }
         }
+        // Last: with it those above were reopened, which alone is no news (`taken_up`).
+        self.opened_below(&nodes, events);
         Ok(())
     }
 }
