@@ -344,7 +344,7 @@ impl Sidebar {
             ))
             .child(page(
                 "sidebar-archive",
-                Glyph::Archive,
+                Glyph::Past,
                 t!("归档", "Archive"),
                 0,
                 *route == Route::Archive,
