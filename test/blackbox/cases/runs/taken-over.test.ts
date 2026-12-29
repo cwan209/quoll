@@ -59,7 +59,7 @@ describe.skipIf(!realDaemonAvailable())('a run the person typed into', { timeout
     verdict();
     const cards = async () =>
       (await w.capJson<{ items: Ask[] }>`ask list --state open`).items.filter(
-        (a) => a.reason === 'not_delivered' && a.body.includes(SAID),
+        (a) => a.reason === 'not_delivered' && a.body.includes('Verification of'),
       );
     await until('a card', async () => (await cards()).length === 1);
     expect(inputs(w, SAID)).toBe(0);

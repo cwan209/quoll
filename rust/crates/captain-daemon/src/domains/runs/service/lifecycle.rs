@@ -309,7 +309,7 @@ impl Runs {
             self.hold(&run.id, m, aside);
             return SendOutcome::Queued;
         }
-        let short: String = text.chars().take(200).collect();
+        let short = super::drafts::excerpt(text);
         self.needs_user(
             run,
             NeedsUser::MessageNotDelivered,
