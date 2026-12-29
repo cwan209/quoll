@@ -773,5 +773,6 @@ mod too_large;
 mod trials;
 mod unchanged;
 mod undo;
+mod usable;
 mod venv;
 mod waited_for;

@@ -26,7 +26,8 @@ impl Texts {
     pub fn markdown(&mut self, text: &str, cx: &mut Context<Cards>) -> TextView {
         let entry = self.seen.entry(text.to_owned()).or_insert_with(|| {
             // An agent's text must not make the app fetch a picture.
-            let words = rich::sanitize(text, &Known::default()).replace("![", "!\\[");
+            let words = rich::sanitize(&captain_protocol::with_command(text), &Known::default())
+                .replace("![", "!\\[");
             let state = cx.new(|cx| TextViewState::markdown(&as_meant(&words), cx));
             cx.observe(&state, |_, _, cx| cx.notify()).detach();
             (state, true)

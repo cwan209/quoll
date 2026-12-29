@@ -86,4 +86,10 @@ fi
 sh "$root/scripts/refresh-icon.sh" "$icon" "$app" || true
 
 echo "installed $app (build $hash)"
+# The app shows commands as `quoll …` and its Run button runs them so. An install from before 12/24
+# has only `capi`: the same shim under the new name, where no other program has it.
+bin="$HOME/.local/bin"
+if [ ! -e "$bin/quoll" ] && grep -q 'CAPTAIN_HOME=".*" exec' "$bin/capi" 2>/dev/null; then
+  cp -p "$bin/capi" "$bin/quoll" && echo "added the command $bin/quoll (the same as capi)"
+fi
 echo "Quit Quoll if it is open, then: open '$app'"

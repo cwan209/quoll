@@ -61,8 +61,8 @@ fn known(text: &str) -> Option<(String, String)> {
                 "Quoll's folder was moved from {was} to {is}, and git still knows the old place; nothing is lost"
             ),
             tf!(
-                "在旧位置放一个链接，再重启后台。在终端里运行：\n{link} && capi daemon restart",
-                "Make a link at the old place, then restart the daemon. Run in a terminal:\n{link} && capi daemon restart"
+                "在旧位置放一个链接，再重启后台。在终端里运行：\n{link} && quoll daemon restart",
+                "Make a link at the old place, then restart the daemon. Run in a terminal:\n{link} && quoll daemon restart"
             ),
         ));
     }
@@ -160,7 +160,7 @@ mod tests {
             card(
                 "Quoll's folder was moved from /a/old to /a/new: this task's work is there, but git knows it at the old place. Nothing is lost. Fix: make a link at the old place, then restart the daemon: ln -s '/a/new' '/a/old'."
             ),
-            "原因：Quoll 的文件夹从 /a/old 移到了 /a/new，git 还记着旧位置；什么都没丢。\n在旧位置放一个链接，再重启后台。在终端里运行：\nln -s '/a/new' '/a/old' && capi daemon restart\n然后点「重试」。"
+            "原因：Quoll 的文件夹从 /a/old 移到了 /a/new，git 还记着旧位置；什么都没丢。\n在旧位置放一个链接，再重启后台。在终端里运行：\nln -s '/a/new' '/a/old' && quoll daemon restart\n然后点「重试」。"
         );
         assert_eq!(
             card(

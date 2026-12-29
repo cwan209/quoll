@@ -66,7 +66,7 @@ impl CodeView {
             t!("隐藏测试文件", "Hide test files").to_owned()
         };
         Some(
-            parts::choice("code-hide-tests", label, on, cx)
+            parts::toggle("code-hide-tests", label, on, cx)
                 .small()
                 .on_click(cx.listener(move |this, _, _, cx| this.hide_tests(!on, cx))),
         )

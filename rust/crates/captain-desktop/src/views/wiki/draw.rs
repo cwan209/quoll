@@ -11,6 +11,7 @@ use super::model::{Link, Summary, Target, link_groups, superseded_banner};
 use super::view::WikiView;
 use crate::app::nav;
 use crate::app::routes::Route;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::library::keys::{Rows, keys};
@@ -83,7 +84,7 @@ impl WikiView {
         };
         let p = &s.page.summary;
         let edit = self.editing.is_none().then(|| {
-            parts::secondary("wiki-edit", t!("编辑", "Edit"), cx)
+            parts::icon("wiki-edit", Glyph::Edit, t!("编辑", "Edit"), cx)
                 .flex_none()
                 .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx)))
                 .into_any_element()

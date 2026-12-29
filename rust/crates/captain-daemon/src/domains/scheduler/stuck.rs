@@ -5,11 +5,16 @@ use captain_core::domains::asks::DismissParams;
 use captain_core::{Ask, AskKind, AskListParams, AskState, Core, CreateAskParams};
 use captain_protocol::{AskReason, CaptainError};
 
+use crate::domains::git::worktrees::Worktrees;
 use crate::run_control::{cut_off, stopped_early};
 use crate::store::Store;
 
+const ONLY_THEN: &str = " Fix it and change the task (or start it by hand); Quoll tries again only then, or after a daemon restart.";
+/// See `repo_back.rs`.
+const BY_ITSELF: &str = " Once the repository can be used, Quoll starts the task by itself.";
+
 /// Every ask this module raises starts so: how one from before 1.50.0 is known.
-const LEAD: &str = "Quoll could not start";
+pub(super) const LEAD: &str = "Quoll could not start";
 
 fn start_failures(c: &Core, task_id: &str) -> Result<Vec<Ask>, CaptainError> {
     Ok(c.ask_all(&AskListParams {
@@ -47,8 +52,13 @@ pub fn raise_start_failure(
     } else {
         format!("{what} ")
     };
+    let next = if Worktrees::is_about_the_repo(&err.body.message) {
+        BY_ITSELF
+    } else {
+        ONLY_THEN
+    };
     let body = format!(
-        "{LEAD} {what}\"{title}\": {}.{hint} Fix it and change the task (or start it by hand); Quoll tries again only then, or after a daemon restart.",
+        "{LEAD} {what}\"{title}\": {}.{hint}{next}",
         err.body.message
     );
     let open = store.query(|c| start_failures(c, task_id))?;

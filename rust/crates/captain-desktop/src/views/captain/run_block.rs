@@ -9,7 +9,7 @@ use std::sync::Arc;
 use captain_protocol::ran::Ran;
 use gpui_kit::base::MarkdownExtensions;
 use gpui_kit::base::text::{MarkdownNode, markdown_ast::Node};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Entity, EntityId, MouseButton, SharedString,
@@ -20,6 +20,7 @@ use super::ran::{self, Runs, Told};
 use super::still::{Key, Still};
 use crate::app::strip;
 use crate::term::pane::TermPane;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -107,6 +108,8 @@ fn block_key(node: &MarkdownNode) -> usize {
 fn render(b: &Block, key: usize, at: &Place, cx: &mut App) -> AnyElement {
     let cmd = command(&b.lang, &b.code).unwrap_or_default();
     let copy = b.code.clone();
+    // The message above it has a group of its own; these buttons wait for this block.
+    let group = SharedString::from(format!("run-block-group-{key}"));
     let runs = ran::runs(cx);
     let of = (at.turn.clone(), cmd.text.clone());
     let out = output(key, &of, &runs, at.past.get(&of), cx);
@@ -114,10 +117,11 @@ fn render(b: &Block, key: usize, at: &Place, cx: &mut App) -> AnyElement {
     let press = if running {
         stop_button(key, of, runs, cx)
     } else {
-        run_button(key, of, cmd, at, cx)
+        run_button(key, of, cmd, at, group.clone(), cx)
     };
     v_flex()
         .id(SharedString::from(format!("run-block-{key}")))
+        .group(group.clone())
         .test_support()
         .aria_label(SharedString::from(b.code.clone()))
         .my_1()
@@ -140,11 +144,16 @@ fn render(b: &Block, key: usize, at: &Place, cx: &mut App) -> AnyElement {
                         .child(b.lang.clone()),
                 )
                 .child(
-                    parts::secondary(
-                        SharedString::from(format!("run-block-{key}-copy")),
-                        t!("复制", "Copy"),
-                        cx,
+                    parts::on_hover(
+                        parts::icon(
+                            SharedString::from(format!("run-block-{key}-copy")),
+                            Glyph::Copy,
+                            t!("复制", "Copy"),
+                            cx,
+                        ),
+                        group,
                     )
+                    .small()
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                     }),
@@ -163,48 +172,56 @@ fn render(b: &Block, key: usize, at: &Place, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn run_button(key: usize, of: ran::Key, cmd: Command, at: &Place, cx: &App) -> AnyElement {
+fn run_button(
+    key: usize,
+    of: ran::Key,
+    cmd: Command,
+    at: &Place,
+    group: SharedString,
+    cx: &App,
+) -> AnyElement {
     let id: Key = (at.message.as_u64(), key);
     let (place, still) = (at.still.clone(), at.still.clone());
     let on_run = Arc::clone(&at.on_run);
-    parts::secondary(
-        SharedString::from(format!("run-block-{key}-run")),
-        t!("▶ 运行", "▶ Run"),
-        cx,
-    )
-    .on_click(move |_, window, cx| {
-        if still.takes_press(id, cx.background_executor().now()) {
-            on_run(of.clone(), cmd.clone(), window, cx);
-        } else {
-            strip::say(
-                t!(
-                    "对话刚刚动了，没有运行。看清命令再点一次。",
-                    "The chat just moved, so nothing ran. Check the command and press again."
-                ),
-                cx,
-            );
-        }
-    })
-    .child(
-        canvas(
-            move |b, _, cx| {
-                let now = cx.background_executor().now();
-                place.drawn(id, f32::from(b.top()), now);
-            },
-            |_, (), _, _| {},
+    let name = SharedString::from(format!("run-block-{key}-run"));
+    let run = parts::icon(name, Glyph::Run, t!("运行", "Run"), cx);
+    parts::on_hover(run, group)
+        .small()
+        .on_click(move |_, window, cx| {
+            if still.takes_press(id, cx.background_executor().now()) {
+                on_run(of.clone(), cmd.clone(), window, cx);
+            } else {
+                strip::say(
+                    t!(
+                        "对话刚刚动了，没有运行。看清命令再点一次。",
+                        "The chat just moved, so nothing ran. Check the command and press again."
+                    ),
+                    cx,
+                );
+            }
+        })
+        .child(
+            canvas(
+                move |b, _, cx| {
+                    let now = cx.background_executor().now();
+                    place.drawn(id, f32::from(b.top()), now);
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_0(),
         )
-        .absolute()
-        .size_0(),
-    )
-    .into_any_element()
+        .into_any_element()
 }
 
 fn stop_button(key: usize, of: ran::Key, runs: Entity<Runs>, cx: &App) -> AnyElement {
     parts::secondary(
         SharedString::from(format!("run-block-{key}-stop")),
-        t!("■ 停止", "■ Stop"),
+        t!("停止", "Stop"),
         cx,
     )
+    // As high as the ▶ it stands in for, so that the block does not jump.
+    .small()
     .on_click(move |ev: &ClickEvent, _, cx| {
         // It takes the place of ▶: the second half of a double click there is not for it.
         if ev.click_count() == 1 {

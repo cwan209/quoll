@@ -19,6 +19,7 @@ use crate::app::routes::Route;
 use crate::t;
 use crate::ui::diagram::Drawing;
 use crate::ui::diagram::page::{PictureFile, PicturePage};
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::paths::Found;
 use crate::ui::tone::Tone;
@@ -235,8 +236,13 @@ impl Render for Beside {
                         )
                         .child(parts::with_keys(
                             "beside-close-keys",
-                            parts::quiet("beside-close", "✕")
-                                .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                            parts::icon_for_keys(
+                                "beside-close",
+                                Glyph::Close,
+                                t!("关闭", "Close"),
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                             t!("关掉，回到对话", "Close and return to the chat"),
                             parts::key("escape"),
                         )),
