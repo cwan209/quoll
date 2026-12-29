@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::app::{Ctx, connect};
 use crate::args::{GlobalOpts, usage};
+use crate::output::for_terminal;
 
 pub const USAGE: &str = "capi turn <name> -- <command> [args…]";
 
@@ -140,7 +141,8 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _: &GlobalOpts) -> Result<i32, Ca
     let turn = take(&dir.join(name), PATIENCE, |who, first| {
         waited = true;
         if first {
-            let _ = writeln!(err, "capi turn {name}: waiting for {}", who.command);
+            let line = format!("capi turn {name}: waiting for {}", who.command);
+            let _ = writeln!(err, "{}", for_terminal(&line));
         }
         let mut waits = json!({ "waitsFor": name });
         if let Some(run) = &who.run {
@@ -152,10 +154,8 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _: &GlobalOpts) -> Result<i32, Ca
         tell(env, &json!({}));
     }
     let Some(mut turn) = turn else {
-        let _ = writeln!(
-            ctx.err,
-            "capi turn {name}: not free after an hour; the command did not run"
-        );
+        let line = format!("capi turn {name}: not free after an hour; the command did not run");
+        let _ = writeln!(ctx.err, "{}", for_terminal(&line));
         return Ok(TIMED_OUT);
     };
     // Only for the message.

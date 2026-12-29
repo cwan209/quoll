@@ -1,5 +1,5 @@
 {
-  "version": "1.99.0",
+  "version": "1.100.0",
   "methods": {
     "system.whoami": {
       "mutates": false,
@@ -11983,22 +11983,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -12398,22 +12382,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -12757,22 +12725,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -13117,22 +13069,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -13502,22 +13438,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "waitsFor": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "runId": {
-                      "pattern": "^r_[0-9a-f]{32}$",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -14197,15 +14117,6 @@
         "properties": {
           "note": {
             "maxLength": 200,
-            "type": "string"
-          },
-          "waitsFor": {
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "waitsForRun": {
-            "pattern": "^[a-z]{1,2}_[0-9a-f]{4,32}$",
             "type": "string"
           }
         },
@@ -16579,22 +16490,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "waitsFor": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "runId": {
-                        "pattern": "^r_[0-9a-f]{32}$",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name"
-                    ],
-                    "type": "object"
                   }
                 },
                 "required": [
@@ -17199,6 +17094,83 @@
         "type": "object"
       }
     },
+    "captain.openPr": {
+      "mutates": true,
+      "destructive": false,
+      "perm": {
+        "captain": "own_run"
+      },
+      "cli": {
+        "path": [
+          "captain",
+          "open-pr"
+        ],
+        "positional": [
+          "branch"
+        ],
+        "fileArgs": [
+          "body"
+        ],
+        "aliases": {}
+      },
+      "params": {
+        "properties": {
+          "body": {
+            "maxLength": 60000,
+            "type": "string"
+          },
+          "branch": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "repo": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "words": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch",
+          "words"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "created",
+          "branch",
+          "base"
+        ],
+        "type": "object"
+      }
+    },
     "captain.history": {
       "mutates": false,
       "destructive": false,
@@ -17681,22 +17653,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [

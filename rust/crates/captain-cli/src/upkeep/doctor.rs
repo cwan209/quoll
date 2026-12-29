@@ -25,7 +25,7 @@ use super::layout::{CLI_NAME, LEGACY_CLI_NAMES, install_layout, installed_build,
 use super::{Env, call_daemon, probe_daemon};
 use crate::app::Ctx;
 use crate::args::{GlobalOpts, usage};
-use crate::output::print_result;
+use crate::output::{for_terminal, print_result};
 
 pub const DOCTOR_USAGE: &str = "capi doctor [--json]";
 
@@ -647,7 +647,7 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, Ca
         );
     } else {
         for line in render(&checks) {
-            let _ = writeln!(ctx.out, "{line}");
+            let _ = writeln!(ctx.out, "{}", for_terminal(&line));
         }
     }
     Ok(i32::from(failed))

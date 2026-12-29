@@ -1,5 +1,5 @@
 {
-  "protocol": "1.99.0",
+  "protocol": "1.101.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -279,6 +279,13 @@
       "examples": [
         "capi captain merge-when-done t_1a2b --words \"when it is done, merge it without asking me\"",
         "capi captain merge-when-done t_1a2b --off"
+      ],
+      "hidden": false
+    },
+    "captain.openPr": {
+      "summary": "Quoll only: open a draft PR from a branch that is on origin already: one the person named, or pushed with Run just now. Pushes and merges nothing. Refused unless their own recent words, or their answer to a card naming the branch, ask for a PR.",
+      "examples": [
+        "capi captain open-pr fix/login --repo app --words \"I've pushed fix/login, raise the PR\" --title \"Fix the login redirect\" --body \"Keeps the page they came from.\""
       ],
       "hidden": false
     },
