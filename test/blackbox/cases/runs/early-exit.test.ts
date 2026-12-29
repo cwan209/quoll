@@ -63,7 +63,7 @@ const start = (entry: string) =>
       CAPTAIN_SCHEDULER: '1',
       CAPTAIN_AUTO_VERIFY: '1',
       CAPTAIN_STALL_WATCH: '1',
-      CAPTAIN_STALL_SECONDS: '2',
+      CAPTAIN_STALL_SECONDS: '5',
     },
   });
 

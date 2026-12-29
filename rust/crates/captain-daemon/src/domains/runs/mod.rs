@@ -390,6 +390,9 @@ impl RunsDomain {
         let Some(run) = &call.caller.run else {
             return Err(forbidden("run.signal is for agent runs only"));
         };
+        if self.runs.is_from_disk(&run.id, &p.event, &p.at) {
+            return Ok(json!({}));
+        }
         let unasked = self.runs.allow_unasked(&run.id, &p.event, &p.payload);
         if let Some(reply) = unasked.await {
             return Ok(json!({ "reply": reply }));
@@ -612,6 +615,7 @@ impl Domain for RunsDomain {
                 self.start_reaper();
             }
             self.runs.watch_taken_over();
+            self.runs.watch_spool();
             Ok(())
         })
     }

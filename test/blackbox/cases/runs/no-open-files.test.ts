@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Ask, Task } from '@captain/protocol';
+import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 import { checkInvariants } from '../../invariants.ts';
@@ -57,6 +57,30 @@ describe.skipIf(!realDaemonAvailable() || process.platform !== 'linux')(
       await until('done', async () => (await now()).intent === 'done', 40_000);
       expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
       expect((await checkInvariants(w)).violations).toEqual([]);
+    });
+
+    test('agents that a new daemon resumes meanwhile start later, without a card', async () => {
+      const w = await world({ agents: { worker: 'idle' } });
+      const ids: string[] = [];
+      for (const title of ['One', 'Two', 'Three']) {
+        const { task } = await w.capJson<{ task: Task }>`task new ${title} --brief ${'b'}`;
+        await w.capJson`run start ${task.id}`;
+        ids.push(task.id);
+      }
+      const atWork = async () => {
+        const runs = (await w.capJson<{ items: Run[] }>`run list`).items;
+        return ids.filter((id) => runs.some((r) => r.taskId === id && r.state === 'working'))
+          .length;
+      };
+      await until('all at work', async () => (await atWork()) === 3, 30_000);
+      await w.daemon.kill9();
+      await w.daemon.start();
+      // They start one after another.
+      noFiles(w, 2);
+      await sleep(4000);
+      limit(w, 4096);
+      await until('all back', async () => (await atWork()) === 3, 30_000);
+      expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
     });
   },
 );

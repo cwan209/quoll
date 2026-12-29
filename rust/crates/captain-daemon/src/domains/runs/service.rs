@@ -39,6 +39,7 @@ mod follow_up;
 mod hand_back;
 mod held;
 mod last_answer;
+mod late_hooks;
 mod lifecycle;
 mod limit;
 mod lost_stop;
@@ -367,6 +368,8 @@ struct State {
     /// Runs whose last turn ended without their hooks, which nobody has heard since
     /// (`unheard_end.rs`).
     deaf: HashSet<String>,
+    /// Which hooks were heard, for those that come late (`late_hooks.rs`).
+    heard: late_hooks::Heard,
     /// Runs whose `queued` messages are being given to them: the person's next words go behind.
     flushing: HashSet<String>,
     /// The person's answer per run and host on a network card (#603): `true` = allowed.
