@@ -127,18 +127,19 @@ impl Scheduler {
                         lines,
                         "split: worker stopped, subtasks take over"
                     );
+                    // Now: a stop takes seconds, and by then the subtasks may all be done.
+                    self.keep_left(&task, &run).await;
                 }
                 Err(err) => {
                     tracing::warn!(task, run, error = %err, "split: could not stop the worker");
                 }
             }
         }
-        self.keep_left().await;
+        self.keep_all_left().await;
     }
 
-    /// Before the subtasks start: what the worker had not committed goes on its branch, once per run.
-    async fn keep_left(&self) {
-        let Some(wt) = &self.worktrees else { return };
+    /// The same for workers that ended by themselves or that somebody else stopped.
+    async fn keep_all_left(&self) {
         let found = match self.store.query(split_after_its_worker) {
             Ok(f) => f,
             Err(err) => {
@@ -147,15 +148,21 @@ impl Scheduler {
             }
         };
         for (task, run) in found {
-            if !self.lock().split_seen.insert(format!("left {run}")) {
-                continue;
-            }
-            match wt.commit_left(&task).await {
-                Ok(files) if files.is_empty() => {}
-                Ok(files) => tracing::info!(task, run, ?files, "split: unfinished work committed"),
-                Err(err) => {
-                    tracing::warn!(task, run, error = %err, "split: could not commit what was left");
-                }
+            self.keep_left(&task, &run).await;
+        }
+    }
+
+    /// Before the subtasks start: what the worker had not committed goes on its branch, once per run.
+    async fn keep_left(&self, task: &str, run: &str) {
+        let Some(wt) = &self.worktrees else { return };
+        if !self.lock().split_seen.insert(format!("left {run}")) {
+            return;
+        }
+        match wt.commit_left(task).await {
+            Ok(files) if files.is_empty() => {}
+            Ok(files) => tracing::info!(task, run, ?files, "split: unfinished work committed"),
+            Err(err) => {
+                tracing::warn!(task, run, error = %err, "split: could not commit what was left");
             }
         }
     }
