@@ -332,6 +332,7 @@ impl Captain {
                 if me.news_waits() {
                     continue;
                 }
+                me.say_list_later();
                 me.say_done_news().await;
                 me.say_list_moved().await;
                 me.say_merge_now().await;

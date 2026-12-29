@@ -17,14 +17,15 @@ describe.skipIf(!realDaemonAvailable())('the list of PRs in the chat', { timeout
     await expect
       .poll(async () => (await history()).some((m) => m.body === 'Up.'), { timeout: 30_000 })
       .toBe(true);
+    // Of the lists written before the answer only the last is shown, after it.
+    const lists = async () => (await history()).filter((m) => m.body.startsWith('pr-list '));
+    await expect.poll(async () => (await lists()).length, { timeout: 30_000 }).toBe(1);
+    writeFileSync(join(w.home, 'later'), '');
+    await expect.poll(async () => (await lists()).length, { timeout: 30_000 }).toBe(2);
     const items = await history();
     const said = items.filter((m) => m.origin === 'captain_say' && m.kind === 'assistant_text');
-    expect(said.map((m) => m.body)).toEqual([
-      '1. PR 7, 2. PR 8 after it',
-      'Something else.',
-      '1. PR 8',
-    ]);
-    const [first, , second] = said.map((m) => m.id);
+    expect(said.map((m) => m.body)).toEqual(['Something else.', '1. PR 8', '1. PR 9']);
+    const [, first, second] = said.map((m) => m.id);
     expect(items.filter((m) => m.body.startsWith('pr-list ')).map((m) => m.body)).toEqual([
       `pr-list ${String(first)} -`,
       `pr-list ${String(second)} ${String(first)}`,

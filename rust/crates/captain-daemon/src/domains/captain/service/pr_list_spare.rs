@@ -127,7 +127,7 @@ fn wrote_since(items: &[CaptainMessage], turn: &str) -> Option<(String, String)>
     let new = items.iter().rev().find(theirs)?;
     at(new).is_some_and(|t| t > began).then(|| {
         let text = format!(
-            "Not sent: the person wrote this after you began, and it comes to you next:\n{}\nWhen it orders or puts off what the list offers, send no list now. Otherwise send it again.",
+            "Not sent: the person wrote this after you began, and it comes to you next:\n{}\nWhen it orders or puts off what the list offers, send no list now. Otherwise send it again: it is shown right after your answer.",
             fence("the person", &new.body, 600)
         );
         (new.id.clone(), text)

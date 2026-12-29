@@ -158,6 +158,7 @@ struct State {
     style_note: Option<(String, String)>,
     /// Since when news waits for an answer to the person (`answer_first`).
     news_waits_since: Option<i64>,
+    list_later: Option<answer_first::ListLater>,
 }
 
 enum Inbound {
@@ -264,6 +265,7 @@ impl Captain {
                 mentions: Vec::new(),
                 style_note: None,
                 news_waits_since: None,
+                list_later: None,
             }),
             serial: tokio::sync::Mutex::new(()),
             me: me.clone(),
@@ -690,7 +692,11 @@ impl Captain {
         for row in &rows {
             self.record_logged(&m.run_id, row);
         }
-        if matches!(m.event, captain_adapters::AgentEvent::TurnEnded { .. })
+        let ended = matches!(m.event, captain_adapters::AgentEvent::TurnEnded { .. });
+        if ended {
+            self.say_list_later();
+        }
+        if ended
             && self.lock().rotate_after.as_deref() == Some(m.run_id.as_str())
             && let Some(me) = self.me.upgrade()
         {
