@@ -75,6 +75,41 @@ describe.skipIf(!realDaemonAvailable())('workspace of repositories', { timeout: 
     expect(report.violations).toEqual([]);
   });
 
+  test('a subtask in another repository lands there, and its tree without it', async () => {
+    const ws = workspace();
+    const w = await world({
+      agents: { worker: 'commit-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_WORKSPACE: ws, CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    });
+    const { task: root } = await w.capJson<{ task: Task }>`task new ${'Checkout'} --repo alpha`;
+    const under = async (title: string, repo: string) => {
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${title} --parent ${root.id} --repo ${repo} --brief ${'b'} --acceptance ${'a'}`;
+      return task;
+    };
+    // The tree's own repository, said again, makes no task of another one.
+    const form = await under('Form', join(ws, 'alpha'));
+    expect(form.repo).toBeNull();
+    const flag = await under('Flag', 'beta');
+    expect(flag.repo).toBe('beta');
+    for (const t of [form, flag]) {
+      const { run } = await w.capJson<{ run: Run }>`run start ${t.id}`;
+      await w.capJson`wait --any ${run.id}:idle,exited --timeout 60s`;
+    }
+    const subjects = (repo: string) => git(join(ws, repo), 'log', '--format=%s', 'main');
+    await expect.poll(() => subjects('beta'), { timeout: 30_000 }).toContain(`work on ${flag.id}`);
+    const intent = async (id: string) =>
+      (await w.capJson<{ task: Task }>`task get ${id}`).task.intent;
+    await expect.poll(() => intent(form.id), { timeout: 30_000 }).toBe('done');
+    if ((await intent(root.id)) !== 'done') await w.cap`task verify ${root.id}`;
+    await expect.poll(() => subjects('alpha'), { timeout: 30_000 }).toContain(`work on ${form.id}`);
+    expect(subjects('alpha')).not.toContain(flag.id);
+    expect(subjects('beta')).not.toContain(form.id);
+    const report = await checkInvariants(w);
+    expect(report.violations).toEqual([]);
+  });
+
   test('a repository in a folder is listed by the name a task takes', async () => {
     const ws = workspace();
     execFileSync('mkdir', ['-p', join(ws, 'acme')]);

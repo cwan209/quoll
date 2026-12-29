@@ -13,3 +13,6 @@ pub mod view;
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod menu;
+
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod kept;

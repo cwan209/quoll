@@ -264,6 +264,11 @@ fn a_card_about_the_network_says_that_captain_keeps_trying() {
         "{text}"
     );
     assert!(details.starts_with("git@github.com"), "{details}");
+    let (text, _) = shown(&format!(
+        "Task t_2 \"子任务\" passed verification. Could not push quoll/t_2 to origin: GitHub refuses it by a rule: Your push would publish a private email address. Change that at https://github.com/settings/emails, then try again.\n{}",
+        super::super::daemon_text::KEEPS_TRYING
+    ));
+    assert!(text.contains("再点「再试一次」。不点也行"), "{text}");
 }
 
 /// Exploratory round 126: the card said "npm install fails here." and folded the question away.

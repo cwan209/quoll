@@ -15,13 +15,13 @@ use gpui_kit::{
 use std::collections::{HashMap, HashSet};
 
 use self::tasks::{Pill, Place};
+use super::kept;
 use super::rows::Rows;
 use super::unseen::Unseen;
 use crate::app::nav::{self, Nav};
 use crate::app::routes::Route;
 use crate::store::Store;
 use crate::ui::glyph::Glyph;
-use crate::ui::language::english;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::lessons::waiting;
@@ -30,6 +30,7 @@ use crate::views::problem::was_offline;
 use crate::views::settings::browser;
 use crate::{t, tf};
 
+mod done;
 mod tasks;
 
 /// How long a menu pick's outcome stays under the tasks.
@@ -61,6 +62,9 @@ pub struct Sidebar {
     nav: Entity<Nav>,
     rows: Rows,
     unseen: Unseen,
+    /// The main task of the page, and whether it was news when the page opened: it keeps its place
+    /// until the person leaves, or its row would go from under the pointer.
+    page: Option<(String, bool)>,
     /// The news the number of waiting lessons was last read for.
     lessons_at: Option<u64>,
     /// How the last menu pick went: the text, and whether it failed.
@@ -140,12 +144,15 @@ impl Sidebar {
                         waiting::load(cx);
                     }
                 }
+                this.sort_done(cx);
                 cx.notify();
             }),
             cx.observe(&nav, |this, nav, cx| {
+                this.turn_page(nav.read(cx).current().clone(), cx);
                 if let Route::Task { id, .. } = nav.read(cx).current().clone() {
                     this.follow(&id, cx);
                 }
+                this.sort_done(cx);
                 cx.notify();
             }),
             cx.observe_global::<waiting::Waiting>(|_, cx| cx.notify()),
@@ -161,13 +168,17 @@ impl Sidebar {
             }),
         ];
         crate::app::task_keys::follow(cx.entity().downgrade(), cx);
-        let mut unseen = Unseen::default();
+        let kept = kept::load(cx);
+        let mut unseen = kept.seen.map_or_else(Unseen::default, Unseen::since);
         unseen.update(store.read(cx).data());
-        Self {
+        let mut rows = Rows::default();
+        rows.done.open = kept.open;
+        let mut this = Self {
             store,
             nav,
-            rows: Rows::default(),
+            rows,
             unseen,
+            page: None,
             lessons_at: None,
             notice: None,
             notice_about: None,
@@ -183,7 +194,9 @@ impl Sidebar {
             on: None,
             reveal: false,
             _subs: subs,
-        }
+        };
+        this.sort_done(cx);
+        this
     }
 
     fn notice(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
@@ -305,64 +318,57 @@ impl Sidebar {
             })
     }
 
-    /// The fixed pages under the task list, side by side; a second line only where they don't fit.
+    /// The fixed pages under the task list, as pictures side by side (Luke 12/29): four names were
+    /// as wide as the sidebar.
     fn pages(route: &Route, cx: &App) -> impl IntoElement {
-        let page = |id: &'static str, label: SharedString, chosen: bool, to: Route| {
-            h_flex()
-                .id(id)
-                .test_support()
-                .aria_label(label.clone())
-                .flex_grow(1.)
-                .flex_shrink_0()
-                .justify_center()
-                .h(sized(34.))
-                // The four English names stand in one row at the default width.
-                .px(sized(if english() { 1. } else { 2. }))
-                .rounded_md()
-                .text_size(sized(13.))
-                .cursor_pointer()
-                .hover(|s| s.bg(Tone::Selected.hsla(cx).opacity(0.5)))
-                .when(chosen, |r| r.bg(Tone::Selected.hsla(cx)))
-                // Not in English: the bold name was too wide for the row, so the buttons moved
-                // from under the pointer whenever a page opened.
-                .when(chosen && !english(), |r| {
-                    r.font_weight(FontWeight::SEMIBOLD)
-                })
-                .on_click(move |_, _, cx| nav::go(to.clone(), cx))
-                .child(label)
+        let page = |id: &'static str, glyph: Glyph, name: &'static str, count, on, to: Route| {
+            parts::page_icon(id, glyph, name, count, on, cx, move |_, _, cx| {
+                nav::go(to.clone(), cx);
+            })
+            .flex_1()
         };
-        let (library, shelf) = match waiting::count(cx) {
-            0 => (library::name().into(), Shelf::Knowledge),
-            // Straight to what waits.
-            n => (format!("{} {n}", library::name()).into(), Shelf::Lessons),
+        let waiting = waiting::count(cx);
+        // Straight to what waits.
+        let shelf = if waiting == 0 {
+            Shelf::Knowledge
+        } else {
+            Shelf::Lessons
         };
         h_flex()
             .flex_none()
-            .flex_wrap()
+            .gap_1()
             .border_t_1()
             .border_color(Tone::Border.hsla(cx))
             .pt_1()
             .child(page(
                 "sidebar-library",
-                library,
+                Glyph::Library,
+                library::name(),
+                waiting,
                 Shelf::of(route).is_some(),
                 shelf.route(),
             ))
             .child(page(
                 "sidebar-connectors",
-                t!("连接器", "Connectors").into(),
+                Glyph::Connectors,
+                t!("连接器", "Connectors"),
+                0,
                 *route == Route::Connectors,
                 Route::Connectors,
             ))
             .child(page(
                 "sidebar-archive",
-                t!("归档", "Archive").into(),
+                Glyph::Past,
+                t!("归档", "Archive"),
+                0,
                 *route == Route::Archive,
                 Route::Archive,
             ))
             .child(page(
                 "sidebar-settings",
-                t!("设置", "Settings").into(),
+                Glyph::Settings,
+                t!("设置", "Settings"),
+                0,
                 *route == Route::Settings,
                 Route::Settings,
             ))

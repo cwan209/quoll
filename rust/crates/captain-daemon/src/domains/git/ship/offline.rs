@@ -312,15 +312,15 @@ impl ShipTrees {
         };
         let pause = match (by, own) {
             (LockedOut::Gh, true) => SIGN_IN,
-            (LockedOut::Gh, false) | (LockedOut::Git(_), true) => BEHIND_THE_CARD,
-            (LockedOut::Git(_), false) => GIT_BEHIND,
+            (LockedOut::Gh, false) | (_, true) => BEHIND_THE_CARD,
+            (_, false) => GIT_BEHIND,
         };
         self.waits.plan_sign_in(&task.id, Instant::now() + pause);
         if first && !own {
             self.note(
                 &task.id,
                 format!(
-                    "{}Quoll delivers it by itself after the sign-in. {why}",
+                    "{}Quoll delivers it by itself once it can. {why}",
                     by.note()
                 ),
             )?;
@@ -330,8 +330,21 @@ impl ShipTrees {
 
     /// Asks for the sign-in unless the person knows. Whether the open card is this task's.
     fn sign_in_card(&self, task: &Task, why: &str, by: &LockedOut) -> Result<bool, CaptainError> {
-        let cards =
+        let repo =
+            |task: &str| Ok::<_, CaptainError>(self.worktrees.record_of(task)?.map(|r| r.repo));
+        let here = repo(&task.id)?;
+        let mut cards =
             self.cards_where(|a| gives_reason(a, |why| LockedOut::of(why).as_ref() == Some(by)))?;
+        if by.is_of_one_repo() {
+            // Another repository's card says nothing about this one.
+            let mut same = Vec::new();
+            for a in cards {
+                if repo(a.task_id.as_deref().unwrap_or_default())? == here {
+                    same.push(a);
+                }
+            }
+            cards = same;
+        }
         if !self.knows(task, &cards)? {
             self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))?;
             return Ok(true);

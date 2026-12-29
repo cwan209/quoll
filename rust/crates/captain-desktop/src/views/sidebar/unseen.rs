@@ -1,5 +1,6 @@
 //! Main tasks that finished since the person last looked: the sidebar marks them "刚完成" (a neutral
 //! mark: green is for success itself, and the row's shape already says done) until they are opened.
+//! What was seen is kept (`super::kept`), so that what finished while the app was closed is news.
 
 use std::collections::HashSet;
 
@@ -13,8 +14,28 @@ pub struct Unseen {
 }
 
 impl Unseen {
-    /// Takes in a new snapshot. The first loaded one only takes stock: what was done before the app
-    /// opened is not news. Returns the finished trees that are at work again.
+    /// With what the person had seen finished when the app last ran.
+    #[must_use]
+    pub fn since(seen: HashSet<String>) -> Self {
+        Self {
+            seeded: true,
+            done: seen,
+            news: HashSet::new(),
+        }
+    }
+
+    /// The finished ones that are no news.
+    pub fn all_seen(&self) -> impl Iterator<Item = &String> {
+        self.done.difference(&self.news)
+    }
+
+    #[must_use]
+    pub fn is_seeded(&self) -> bool {
+        self.seeded
+    }
+
+    /// Takes in a new snapshot. The first loaded one ever only takes stock: what was done before the
+    /// app first ran is not news. Returns the finished trees that are at work again.
     pub fn update(&mut self, d: &Data) -> Vec<String> {
         let mut again = Vec::new();
         if !d.loaded {

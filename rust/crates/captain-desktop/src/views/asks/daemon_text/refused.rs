@@ -5,7 +5,7 @@ use crate::tf;
 
 const SECRET: &str = "GitHub found in its commits what looks like a secret: ";
 const ALLOW: &str = " allow it at ";
-const RULE: &str = "GitHub refuses it by a rule: ";
+pub const RULE: &str = "GitHub refuses it by a rule: ";
 const CHANGE: &str = ". Change that at ";
 const THEN: &str = ", then try again.";
 

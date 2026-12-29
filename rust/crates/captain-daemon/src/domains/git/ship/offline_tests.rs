@@ -291,3 +291,42 @@ async fn a_full_computer_is_waited_for_and_then_one_card_speaks_for_every_task()
     s.ship.close_offline_cards(&a).unwrap();
     assert!(s.open_cards().is_empty());
 }
+
+#[tokio::test]
+async fn one_card_for_a_repository_the_account_may_not_push_to() {
+    one_card_each("Could not push x to origin: ERROR: Permission to acme/app.git denied to me.")
+        .await;
+}
+
+#[tokio::test]
+async fn one_card_for_a_rule_that_stops_every_branch() {
+    one_card_each("Could not push x to origin: GitHub refuses it by a rule: Branch name must match a given regex: ^fix/. Change that at https://github.com/acme/app/rules, then try again.")
+        .await;
+}
+
+/// One for the tasks of a repository, however many, and one for another repository.
+async fn one_card_each(why: &str) {
+    let s = Setup::new();
+    let one = s.work("a", "a.txt", "a\n").await;
+    let two = s.work("b", "b.txt", "b\n").await;
+    let away = s.work("c", "c.txt", "c\n").await;
+    s.ship.not_sent(&one, why).unwrap();
+    s.ship.not_sent(&two, why).unwrap();
+    assert_eq!(s.open_cards().len(), 1);
+    // The third works in another repository.
+    let had =
+        s.st.query(|q| q.worktree_for_task(&away.id))
+            .unwrap()
+            .unwrap();
+    let p = captain_core::RecordWorktreeParams {
+        task_id: away.id.clone(),
+        repo: "/elsewhere".into(),
+        path: had.path,
+        branch: had.branch,
+        base_sha: had.base_sha,
+    };
+    s.st.command_as("system", |q, ctx| q.worktree_record(ctx, &p))
+        .unwrap();
+    s.ship.not_sent(&away, why).unwrap();
+    assert_eq!(s.open_cards().len(), 2);
+}

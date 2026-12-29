@@ -64,6 +64,8 @@ mod open_pr;
 mod other_captain;
 pub mod outgrown;
 #[cfg(test)]
+mod own_repo_tests;
+#[cfg(test)]
 mod own_work_tests;
 pub mod pr_buttons;
 mod pr_checked;

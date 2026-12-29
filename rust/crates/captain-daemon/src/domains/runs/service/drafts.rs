@@ -20,6 +20,14 @@ const BACK_BY_ITSELF: Duration = Duration::from_millis(1000);
 /// A picker someone is just using closes by then: no card for that.
 const CARD_AFTER: Duration = Duration::from_secs(3);
 
+/// What a card says of a message that waits. A message of Quoll's own begins with what it is about;
+/// more of it, cut off, showed only the points of a check that had passed (real Claude, 12/29).
+pub(super) fn excerpt(text: &str) -> String {
+    let own = text.strip_prefix("[capi] ").and_then(|t| t.lines().next());
+    let about = own.map_or(text, |line| line.trim_end_matches(':'));
+    about.chars().take(200).collect()
+}
+
 impl Runs {
     /// True when the box held unsent text and the keys that set it aside were pressed.
     pub(super) async fn set_draft_aside(&self, run_id: &str, adapter: &Arc<dyn Adapter>) -> bool {
@@ -121,7 +129,7 @@ impl Runs {
                 && started.elapsed() >= CARD_AFTER
                 && run.state != RunState::WaitingPermission
             {
-                let short: String = text.chars().take(200).collect();
+                let short = excerpt(&text);
                 let body = format!(
                     "{NOT_DELIVERED} yet (the agent's terminal has a question, a menu or unsent text open; the message goes by itself once that is closed): {short}"
                 );
@@ -178,5 +186,17 @@ mod tests {
         put_back(&mut queue, sent[1].clone());
         let texts: Vec<&str> = queue.iter().map(|q| q.text.as_str()).collect();
         assert_eq!(texts, ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn a_card_says_what_the_message_is_about() {
+        let check =
+            "[capi] Verification of \"A\" partial (2/3):\n1. passed\n2. passed\n\nFix this.";
+        assert_eq!(super::excerpt(check), "Verification of \"A\" partial (2/3)");
+        assert_eq!(
+            super::excerpt("Use tabs\nnot spaces"),
+            "Use tabs\nnot spaces"
+        );
+        assert_eq!(super::excerpt(&"x".repeat(300)).len(), 200);
     }
 }

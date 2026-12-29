@@ -67,6 +67,9 @@ fn open_main_window() {
         cx.set_global(sidebar_width::File(sidebar_width::path(
             &env.captain_home(),
         )));
+        cx.set_global(crate::views::sidebar::kept::File::at(
+            crate::views::sidebar::kept::path(&env.captain_home()),
+        ));
         cx.set_global(crate::views::home::shell_place::File(
             crate::views::home::shell_place::path(&env.captain_home()),
         ));

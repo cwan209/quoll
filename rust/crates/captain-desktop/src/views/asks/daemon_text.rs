@@ -23,6 +23,7 @@ mod undelivered;
 mod unfinished;
 mod work;
 
+pub use refused::RULE;
 pub use standing::GO_ON;
 pub(super) use start::cause;
 pub use stray::stray;

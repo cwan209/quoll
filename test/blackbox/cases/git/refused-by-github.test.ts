@@ -1,7 +1,7 @@
 // Exploratory test, 12/27: GitHub refuses a push with a secret in any commit, or one against a rule
 // of the repository. The person got all of git's output and a "Try again" that could not work.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ask, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -96,7 +96,27 @@ describe.skipIf(!realDaemonAvailable())('a push GitHub refuses', { timeout: 120_
     await until('the card', async () => (await cards(w)).length > 0, 60_000);
     const [card] = await cards(w);
     expect(card).toMatch(
-      /GitHub refuses it by a rule: Branch name must match a given regex: \^fix\/\. Change that at https:\/\/github\.com\/acme\/app\/rules\?ref=x, then try again\.$/,
+      /GitHub refuses it by a rule: Branch name must match a given regex: \^fix\/\. Change that at https:\/\/github\.com\/acme\/app\/rules\?ref=x, then try again\.\n/,
     );
+  });
+
+  // Exploratory round 204 (12/29): GitHub's setting about private emails stops every task alike.
+  test('one card for a setting that stops every task, and all go out once it is changed', async () => {
+    const w = await setup();
+    atGithub(w, 'the work', 'error: GH007: Your push would publish a private email address.\n');
+    const tasks = [await start(w), await start(w), await start(w)];
+    const waits = async () => {
+      const said = await Promise.all(tasks.map((t) => w.cap`task history ${t.id}`));
+      return said.filter((h) => h.stdout.includes('private email')).length;
+    };
+    await until('all three to be refused', async () => (await waits()) === 3, 60_000);
+    expect(await cards(w)).toHaveLength(1);
+    rmSync(join(w.remote, 'hooks/pre-receive'));
+    const { items } = await w.capJson<{ items: Ask[] }>`ask list --state open`;
+    await w.cap`ask answer ${items[0]?.id ?? ''} --text ${'Try again'}`;
+    const prs = () =>
+      (w.github?.calls() ?? []).filter((a) => a[0] === 'pr' && a[1] === 'create').length;
+    await until('three PRs', () => Promise.resolve(prs() === 3), 60_000);
+    await until('no card', async () => (await cards(w)).length === 0, 30_000);
   });
 });
