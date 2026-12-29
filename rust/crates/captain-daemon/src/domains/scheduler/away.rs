@@ -1,13 +1,14 @@
 //! Making a worktree downloads what the repository does not hold (Git LFS, a partial clone). With
 //! the network away for a moment that failed, and the task and all behind it stood still until
-//! somebody touched it (round 151, 12/26). Such a start is tried again by itself, as a push is.
+//! somebody touched it (round 151, 12/26). Such a start is tried again by itself, as a push is, and
+//! so is one on a computer with no room for another program or open file.
 
 use std::collections::HashMap;
 use std::time::Instant;
 
 use captain_protocol::CaptainError;
 
-use crate::domains::git::ship::{PAUSES, is_offline};
+use crate::domains::git::ship::{PAUSES, is_no_room, is_offline};
 
 /// Starts that wait for the network, by task: how often tried again, and when next.
 #[derive(Debug, Default)]
@@ -18,7 +19,9 @@ impl Away {
     /// last pause it is a failure like any other, and the person hears of it.
     pub(super) fn again(&mut self, task: &str, err: &CaptainError, now: Instant) -> bool {
         let tried = self.0.remove(task).map_or(0, |(n, _)| n);
-        let pause = PAUSES.get(tried).filter(|_| is_offline(&err.body.message));
+        let pause = PAUSES
+            .get(tried)
+            .filter(|_| is_offline(&err.body.message) || is_no_room(&err.body.message));
         if let Some(pause) = pause {
             self.0.insert(task.to_owned(), (tried + 1, now + *pause));
         }
@@ -69,6 +72,10 @@ mod tests {
             assert!(!a.waits("t", now));
         }
         assert!(!a.again("t", &gone, now));
+        let full =
+            err("git worktree add failed (127): Too many open files in system (os error 23)");
+        assert!(a.again("u", &full, now));
+        a.over("u");
         // Changed by the person after the card: it begins anew.
         assert!(a.again("t", &gone, now));
         a.over("t");

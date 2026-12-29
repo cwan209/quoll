@@ -264,6 +264,35 @@ async fn one_card_for_an_ssh_key_that_is_not_loaded_and_another_for_another_serv
 }
 
 #[tokio::test]
+async fn a_full_computer_is_waited_for_and_then_one_card_speaks_for_every_task() {
+    const FULL: &str = "Could not push x to origin: Too many open files in system (os error 23)";
+    let s = Setup::new();
+    let [a, b] = [
+        s.work("a", "a.txt", "a\n").await,
+        s.work("b", "b.txt", "b\n").await,
+    ];
+    for _ in &PAUSES {
+        s.ship.not_sent(&a, FULL).unwrap();
+        s.ship.not_sent(&b, FULL).unwrap();
+    }
+    assert!(s.open_cards().is_empty(), "{:?}", s.open_cards());
+    for t in [&a, &b] {
+        let past = s.st.query(|c| c.task_past(&t.id)).unwrap();
+        assert!(past.iter().any(|i| waits_for_network(&i.text)), "{past:?}");
+    }
+    s.ship.not_sent(&a, FULL).unwrap();
+    s.ship.not_sent(&b, FULL).unwrap();
+    let cards = s.open_cards();
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!(cards[0].task_id.as_ref(), Some(&a.id));
+    assert!(cards[0].body.ends_with(KEEPS_TRYING));
+    assert!(s.ship.waits.is_waiting(&b.id), "the tries go on");
+
+    s.ship.close_offline_cards(&a).unwrap();
+    assert!(s.open_cards().is_empty());
+}
+
+#[tokio::test]
 async fn one_card_for_a_repository_the_account_may_not_push_to() {
     one_card_each("Could not push x to origin: ERROR: Permission to acme/app.git denied to me.")
         .await;
