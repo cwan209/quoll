@@ -65,7 +65,7 @@ pub struct Detail {
     /// `等你处理 · 看计划`, the words under its title in the sidebar, less the count, which has a
     /// tile here; None when another line says it.
     pub standing: Option<String>,
-    /// `草稿 · sonnet · high · 大小 M · 批次 2 · 关键`: the grey line of what matters
+    /// `草稿 · sonnet · 思考力度 high · 大小 M · 第 2 步`: the grey line of what matters
     /// less; the verdict, progress, cost and run are the badge and tiles above it (Luke 12/21).
     pub meta: String,
     /// `仓库 x`, on a top-level task and on a subtask in another repository.
@@ -132,16 +132,30 @@ fn verdict(d: &Data, n: &Node) -> Option<String> {
     Some(score::words(&got.result, got.passed, got.total))
 }
 
-/// `批次 2 · 关键`, for a subtask the scheduler placed.
+/// Where a subtask that is still to be done stands in the order, in words nobody has to learn.
 fn wave(n: &Node) -> Option<String> {
-    n.wave.filter(|_| n.parent_id.is_some()).map(|w| {
+    let over = matches!(n.intent.as_str(), "done" | "cancelled");
+    n.wave.filter(|_| n.parent_id.is_some() && !over).map(|w| {
         let crit = if n.on_critical_path {
-            t!(" · 关键路径", " · critical path")
+            t!(
+                " · 它晚了，整个任务就晚",
+                " · if it is late, the whole task is"
+            )
         } else {
             ""
         };
-        tf!("批次 {}{crit}", "batch {}{crit}", w + 1)
+        tf!("第 {} 步{crit}", "step {}{crit}", w + 1)
     })
+}
+
+/// The planned model where no other line has it: before a run, or changed since the run started.
+fn model(d: &Data, n: &Node) -> Option<String> {
+    let planned = n.model.as_ref()?;
+    match d.run_of(n) {
+        None => Some(planned.clone()),
+        Some(r) => (is_live(r) && !r.model.contains(planned.as_str()))
+            .then(|| tf!("重跑时用 {planned}", "{planned} when it is rerun")),
+    }
 }
 
 /// Who gave the newest verdict: the check commands, or the verifier agent (its model from its
@@ -182,11 +196,10 @@ pub fn meta(d: &Data, n: &Node) -> String {
     if n.phase == "draft" {
         parts.push(t!("草稿", "draft").into());
     }
-    // With a run, the run line names its agent and model; without, the planned model.
-    if d.run_of(n).is_none() {
-        parts.extend(n.model.clone());
+    parts.extend(model(d, n));
+    if let Some(e) = &n.effort {
+        parts.push(tf!("思考力度 {e}", "effort {e}"));
     }
-    parts.extend(n.effort.clone());
     if let Some(s) = &n.size {
         parts.push(tf!("大小 {s}", "size {s}"));
     }
