@@ -66,6 +66,7 @@ mod reviving;
 mod safe_mode;
 mod session_home;
 mod signals;
+mod signed_out;
 mod signing;
 mod start;
 mod start_again;

@@ -67,7 +67,13 @@ impl Runs {
     pub(super) fn on_failed_turn(&self, run: &Run, kind: ErrorKind, message: &str, passes: bool) {
         if kind == ErrorKind::RateLimit {
             self.outage_is_over(&run.id);
-            self.on_limit(run, message);
+            self.on_limit(run, message, false);
+            return;
+        }
+        if self.all_are_signed_out(run, kind) {
+            self.outage_is_over(&run.id);
+            self.close_failed_turn(&run.id);
+            self.on_limit(run, message, true);
             return;
         }
         // Captain has no task, a trial waits as long as it goes on (`trials/runner/pause.rs`).
