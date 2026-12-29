@@ -178,6 +178,12 @@ impl Sidebar {
         self.places = (places.into_iter())
             .map(|(id, place)| (id.to_owned(), place))
             .collect();
+        for top in d.top_level() {
+            let parts = repo::apart(d, &top.id).into_iter();
+            let parts =
+                parts.filter_map(|n| Some((n.id.clone(), repo::elsewhere(d, &n.id, &top.id)?)));
+            self.places.extend(parts);
+        }
         let layout = self.rows.layout(
             d,
             &mut |r| self.height(d, r, &below, width, window),

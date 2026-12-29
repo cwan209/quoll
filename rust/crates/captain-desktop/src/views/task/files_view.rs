@@ -3,9 +3,11 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use captain_client::{CallOptions, Env};
+use captain_protocol::CaptainError;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -17,8 +19,9 @@ use serde_json::{Value, json};
 
 use super::editor::Dir;
 use super::files::{self, File, SHOWN};
+use super::repo;
 use crate::store::Store;
-use crate::store::model::unix_seconds;
+use crate::store::model::{Node, unix_seconds};
 use crate::ui::open_path;
 use crate::ui::parts;
 use crate::ui::paths::Made;
@@ -30,12 +33,25 @@ use crate::{t, tf};
 /// Between two reads: news comes in bursts, and in a repository each read runs git.
 const PAUSE: Duration = Duration::from_secs(2);
 
+/// A folder files are in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Folder {
+    task: String,
+    dir: PathBuf,
+    /// The repository, when it is not the one the task on screen works in.
+    place: Option<String>,
+}
+
+type Found = Vec<(Arc<Folder>, File)>;
+type Answer = Task<Result<Value, CaptainError>>;
+
 pub struct FilesPanel {
     store: Entity<Store>,
     task: String,
-    /// Where `files` are.
+    /// The task's own folder.
     dir: PathBuf,
-    files: Vec<File>,
+    /// Its files, and those of its parts in other repositories.
+    files: Found,
     /// The web page among them to show as the result.
     page: Option<PathBuf>,
     all: bool,
@@ -130,6 +146,8 @@ impl FilesPanel {
             .cloned()
             .collect();
         let of_tree = (!beside.is_empty()).then(|| json!({ "rootId": root.id }));
+        let apart = self.ask_parts(task, cx);
+        let own = task.to_owned();
         let boxed = self.boxed;
         let store = self.store.read(cx);
         let opts = CallOptions::default();
@@ -143,7 +161,8 @@ impl FilesPanel {
                 Some(listed) => listed.await.unwrap_or_default(),
                 None => Value::Null,
             };
-            let found = match (list, dir.map(serde_json::from_value::<Dir>)) {
+            let parts = answers(apart).await;
+            let (dir, files, page) = match (list, dir.map(serde_json::from_value::<Dir>)) {
                 (Ok(list), Ok(Ok(dir))) => {
                     cx.background_spawn(async move {
                         let dir = PathBuf::from(dir.path);
@@ -154,11 +173,7 @@ impl FilesPanel {
                             names.retain(|n| !theirs.contains(Path::new(n)));
                             files::read(&dir, names, since)
                         } else {
-                            let mut names = files::documents(&list);
-                            if boxed {
-                                names.extend(files::pictures(&list));
-                            }
-                            files::read(&dir, names, None)
+                            added(&dir, &list, boxed)
                         };
                         let page = files::page(&dir, &files);
                         (dir, files, page)
@@ -167,6 +182,14 @@ impl FilesPanel {
                 }
                 _ => <(PathBuf, Vec<File>, Option<PathBuf>)>::default(),
             };
+            let here = Folder {
+                task: own,
+                dir,
+                place: None,
+            };
+            let found = cx
+                .background_spawn(async move { together(here, files, page, parts, boxed) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if (&this.dir, &this.files, &this.page) != (&found.0, &found.1, &found.2) {
                     // One drawn again has the old name: the old picture would stay.
@@ -186,6 +209,24 @@ impl FilesPanel {
                 }
             });
         }));
+    }
+
+    /// Whatever a part made in another repository is not in `task`'s diff.
+    fn ask_parts(&self, task: &str, cx: &App) -> Vec<(Folder, Answer, Answer)> {
+        let store = self.store.read(cx);
+        let data = store.data();
+        let opts = CallOptions::default();
+        let ask = |n: &Node| {
+            let folder = Folder {
+                task: n.id.clone(),
+                dir: PathBuf::new(),
+                place: repo::elsewhere(data, &n.id, task),
+            };
+            let (list, dir) = (files::diff_call(&n.id), files::dir_call(&n.id));
+            let list = store.call(list.method, &list.params, &opts, cx);
+            (folder, list, store.call(dir.method, &dir.params, &opts, cx))
+        };
+        repo::apart(data, task).into_iter().map(ask).collect()
     }
 
     #[must_use]
@@ -208,24 +249,25 @@ impl FilesPanel {
     #[must_use]
     pub fn lists(&self, made: &Made) -> bool {
         let path = Path::new(&made.path);
-        let here = match path.strip_prefix(&self.dir) {
-            Ok(inside) => inside,
-            Err(_) if path.is_relative() && made.task_id == self.task => path,
-            Err(_) => return false,
-        };
-        self.files.iter().any(|f| Path::new(&f.path) == here)
+        self.files.iter().any(|(at, f)| {
+            let here = match path.strip_prefix(&at.dir) {
+                Ok(inside) => inside,
+                Err(_) if path.is_relative() && made.task_id == at.task => path,
+                Err(_) => return false,
+            };
+            Path::new(&f.path) == here
+        })
     }
 
-    fn made(&self, f: &File) -> Made {
-        Made {
-            path: f.path.clone(),
-            task_id: self.task.clone(),
-        }
-    }
-
-    fn row(&self, i: usize, f: &File, now: i64, cx: &mut Context<Self>) -> AnyElement {
+    fn row(
+        i: usize,
+        (at, f): &(Arc<Folder>, File),
+        boxed: bool,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let name = f.name().0.to_owned();
-        let made = self.made(f);
+        let made = made(at, f);
         let this = cx.entity();
         let act = |reveal: bool| {
             let (made, this) = (made.clone(), this.clone());
@@ -251,9 +293,12 @@ impl FilesPanel {
             .truncate()
             .text_xs()
             .text_color(Tone::Muted.hsla(cx))
-            .child(f.note(now));
+            .child(match &at.place {
+                Some(place) => format!("{} · {place}", f.note(now)),
+                None => f.note(now),
+            });
         let finder = SharedString::from(format!("task-file-finder-{i}"));
-        if self.boxed {
+        if boxed {
             let open = SharedString::from(format!("task-file-open-{i}"));
             return h_flex()
                 .gap_2()
@@ -313,8 +358,8 @@ impl FilesPanel {
             .into_any_element()
     }
 
-    fn picture(&self, i: usize, f: &File, cx: &mut Context<Self>) -> AnyElement {
-        let (made, this) = (self.made(f), cx.entity());
+    fn picture(i: usize, (at, f): &(Arc<Folder>, File), cx: &mut Context<Self>) -> AnyElement {
+        let (made, this) = (made(at, f), cx.entity());
         div()
             .id(SharedString::from(format!("task-picture-{i}")))
             .test_support()
@@ -329,7 +374,7 @@ impl FilesPanel {
             .tooltip(parts::whole(f.path.clone()))
             .on_click(move |_, _, cx| this.update(cx, |t, cx| t.open(&made, false, cx)))
             .child(
-                img(pictures::file(cx.entity_id(), &self.dir.join(&f.path), cx))
+                img(pictures::file(cx.entity_id(), &at.dir.join(&f.path), cx))
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(|| not_drawn().into_any_element()),
@@ -353,8 +398,62 @@ impl FilesPanel {
     }
 }
 
-fn pictures_in(files: &[File]) -> impl Iterator<Item = &File> {
-    files.iter().filter(|f| files::is_picture(&f.path))
+fn pictures_in(files: &Found) -> impl Iterator<Item = &(Arc<Folder>, File)> {
+    files.iter().filter(|(_, f)| files::is_picture(&f.path))
+}
+
+fn made(at: &Folder, f: &File) -> Made {
+    Made {
+        path: f.path.clone(),
+        task_id: at.task.clone(),
+    }
+}
+
+fn placed(folder: Folder, files: Vec<File>) -> Found {
+    let folder = Arc::new(folder);
+    files.into_iter().map(|f| (folder.clone(), f)).collect()
+}
+
+/// The parts whose folder and diff could be read.
+async fn answers(apart: Vec<(Folder, Answer, Answer)>) -> Vec<(Folder, Value)> {
+    let mut parts = Vec::new();
+    for (folder, list, dir) in apart {
+        if let (Ok(list), Ok(dir)) = (list.await, dir.await)
+            && let Ok(dir) = serde_json::from_value::<Dir>(dir)
+        {
+            let dir = PathBuf::from(dir.path);
+            parts.push((Folder { dir, ..folder }, list));
+        }
+    }
+    parts
+}
+
+/// The task's own files and those of its `parts` elsewhere, and the page to show as the result.
+fn together(
+    here: Folder,
+    files: Vec<File>,
+    mut page: Option<PathBuf>,
+    parts: Vec<(Folder, Value)>,
+    pictures: bool,
+) -> (PathBuf, Found, Option<PathBuf>) {
+    let dir = here.dir.clone();
+    let mut found = placed(here, files);
+    for (folder, list) in parts {
+        let files = added(&folder.dir, &list, pictures);
+        page = page.or_else(|| files::page(&folder.dir, &files));
+        found.extend(placed(folder, files));
+    }
+    found.sort_by_key(|(_, f)| files::rank(&f.path));
+    (dir, found, page)
+}
+
+/// What a diff in a repository added for a person to look at.
+fn added(dir: &Path, diff: &Value, pictures: bool) -> Vec<File> {
+    let mut names = files::documents(diff);
+    if pictures {
+        names.extend(files::pictures(diff));
+    }
+    files::read(dir, names, None)
 }
 
 /// Half written, or no picture whatever its name says.
@@ -386,13 +485,15 @@ impl Render for FilesPanel {
             .unwrap_or_default();
         let files = self.files.iter().enumerate();
         let (pictures, files): (Vec<_>, Vec<_>) =
-            files.partition(|(_, f)| self.boxed && files::is_picture(&f.path));
+            files.partition(|(_, (_, f))| self.boxed && files::is_picture(&f.path));
         let most = if self.all { usize::MAX } else { SHOWN };
         let left = pictures.len().saturating_sub(most) + files.len().saturating_sub(most);
         let rows = files.into_iter().take(most);
-        let rows: Vec<_> = rows.map(|(i, f)| self.row(i, f, now, cx)).collect();
+        let rows: Vec<_> = rows
+            .map(|(i, f)| Self::row(i, f, self.boxed, now, cx))
+            .collect();
         let pictures = pictures.into_iter().take(most);
-        let pictures: Vec<_> = pictures.map(|(i, f)| self.picture(i, f, cx)).collect();
+        let pictures: Vec<_> = pictures.map(|(i, f)| Self::picture(i, f, cx)).collect();
         col.when(!self.boxed, |c| {
             c.child(
                 div()

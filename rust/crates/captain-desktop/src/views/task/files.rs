@@ -328,7 +328,7 @@ fn seconds(t: SystemTime) -> i64 {
 const NOTES: u8 = 1;
 
 /// What a person opens to read comes before notes, then pictures and data, then scripts and logs.
-fn rank(path: &str) -> u8 {
+pub(super) fn rank(path: &str) -> u8 {
     match extension(path).as_str() {
         "html" | "htm" | "pdf" | "docx" | "pptx" | "xlsx" => 0,
         "md" => NOTES,
