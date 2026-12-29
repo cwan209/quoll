@@ -35,12 +35,10 @@ impl ShipTrees {
                 continue;
             }
             let mine = format!("refs/heads/{}", self.worktrees.branch_of(&task.id));
-            let sha = self.commit_at(repo_p, &mine).await?;
             let there = self.worktrees.fetch_branch(repo_p, theirs).await?;
-            let there = self.commit_at(repo_p, &there).await?;
             // Pushed to since, by them or by another task for the same PR, it is still the PR this one was
             // made for: it got a second one with their commits in it (12/29).
-            if self.stand(repo_p, &sha, &there, &default).await? != Stand::Apart
+            if self.stand(repo_p, &mine, &there, &default).await? != Stand::Apart
                 && self.may_go_there(task, repo_p, &pr.url).await?
             {
                 return Ok(Some(pr.url));

@@ -297,17 +297,27 @@ impl Worktrees {
 
     /// Whether `mine` has commits that `theirs` had once and lacks now: somebody took them out.
     pub async fn lost_there(&self, repo: &Path, mine: &str, theirs: &str) -> bool {
+        // Nothing may say what was there before.
+        !matches!(self.taken_out_there(repo, mine, theirs).await, Some(None))
+    }
+
+    /// The last of those commits, or `None` when nothing says what was there before.
+    pub async fn taken_out_there(
+        &self,
+        repo: &Path,
+        mine: &str,
+        theirs: &str,
+    ) -> Option<Option<String>> {
         let seen = self
             .raw(repo, &["log", "-g", "--format=%H", theirs, "--"])
             .await;
         for sha in seen.stdout.lines() {
             if self.is_ancestor(repo, sha, mine).await && !self.is_ancestor(repo, sha, theirs).await
             {
-                return true;
+                return Some(Some(sha.to_owned()));
             }
         }
-        // Nothing says what was there before.
-        seen.code != 0 || seen.stdout.trim().is_empty()
+        (seen.code == 0 && !seen.stdout.trim().is_empty()).then_some(None)
     }
 
     /// Merges `theirs`, which is `branch` on origin, into `unit`'s branch, which is at `old`.
