@@ -130,6 +130,21 @@ async fn a_rewrite_is_noticed_when_it_was_fetched_already() {
     rewritten_branch(true).await;
 }
 
+/// The branch on origin is then only older than the task's, and git took the push (12/29).
+#[tokio::test]
+async fn a_commit_dropped_on_origin_does_not_come_back() {
+    let r = reviewed().await;
+    sh_git(&r.reviewer, &["reset", "-q", "--hard", "HEAD~1"]);
+    sh_git(&r.reviewer, &["push", "-q", "-f"]);
+    let theirs = sh_git(&r.reviewer, &["rev-parse", "HEAD"]);
+    assert!(!r.push().await);
+    let origin = r.s.home.join("origin.git");
+    assert_eq!(sh_git(&origin, &["rev-parse", &r.branch]), theirs);
+    let asks = r.s.asks();
+    assert_eq!(asks.len(), 1);
+    assert!(asks[0].contains("somebody rewrote that branch"), "{asks:?}");
+}
+
 /// Black-box run, 12/23: called "somebody's commits", and merged back in.
 #[tokio::test]
 async fn what_the_agent_took_out_of_its_own_pushed_commit_stays_out() {

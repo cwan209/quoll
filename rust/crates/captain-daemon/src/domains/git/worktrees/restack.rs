@@ -295,6 +295,30 @@ impl Worktrees {
         self.merge_in(repo, unit, &old, branch, &theirs).await
     }
 
+    /// Where `branch` is on origin now, when somebody only took its last commits out there. A push of `branch`
+    /// would put them back, and git does not refuse that (12/29).
+    pub async fn dropped_on_origin(&self, repo: &Path, branch: &str) -> Option<String> {
+        let (full, theirs) = (
+            format!("refs/heads/{branch}"),
+            self.remote_ref(repo, branch).await,
+        );
+        let known = ["rev-parse", "--verify", "--quiet", &theirs];
+        if self.raw(repo, &known).await.code != 0 {
+            return None;
+        }
+        let spec = format!("+{full}:{theirs}");
+        if self.fetch(repo, &spec, None).await.code != 0 {
+            return None;
+        }
+        let dropped = self.is_ancestor(repo, &theirs, &full).await
+            && matches!(
+                self.taken_out_there(repo, &full, &theirs).await,
+                Some(Some(_))
+            );
+        let now = self.raw(repo, &known).await;
+        dropped.then(|| now.stdout.trim().to_owned())
+    }
+
     /// Whether `mine` has commits that `theirs` had once and lacks now: somebody took them out.
     pub async fn lost_there(&self, repo: &Path, mine: &str, theirs: &str) -> bool {
         // Nothing may say what was there before.
