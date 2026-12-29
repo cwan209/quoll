@@ -323,6 +323,7 @@ class FakeAgent {
     extra: Record<string, unknown> = {},
     kill?: AbortSignal,
   ): Promise<string[]> {
+    if (this.script.lost_hooks.includes(event)) return [];
     const payload = {
       session_id: this.sessionId,
       transcript_path: this.transcriptPath(),

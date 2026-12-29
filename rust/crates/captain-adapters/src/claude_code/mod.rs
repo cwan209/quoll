@@ -35,6 +35,7 @@ mod shell_words;
 pub mod tool_summary;
 mod tool_talk;
 pub mod translate;
+mod turn_in_log;
 pub mod unchecked;
 
 use std::borrow::Cow;
