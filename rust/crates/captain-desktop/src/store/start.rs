@@ -125,8 +125,8 @@ fn through_launchd(env: &Env, verb: &str) -> Result<(), String> {
         .unwrap_or("")
         .trim();
     Err(tf!(
-        "capi daemon {verb} 失败：{first}",
-        "capi daemon {verb} failed: {first}"
+        "quoll daemon {verb} 失败：{first}",
+        "quoll daemon {verb} failed: {first}"
     ))
 }
 
@@ -198,8 +198,8 @@ fn run_detached(
         .map(drop)
         .map_err(|e| {
             tf!(
-                "capi daemon run 启动失败：{e}",
-                "capi daemon run failed to start: {e}"
+                "quoll daemon run 启动失败：{e}",
+                "quoll daemon run failed to start: {e}"
             )
         })
 }

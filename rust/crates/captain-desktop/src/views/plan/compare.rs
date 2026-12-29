@@ -241,7 +241,7 @@ impl PlanPage {
                 t!("选这个", "Pick this")
             };
             let d = d.clone();
-            parts::choice(
+            parts::toggle(
                 SharedString::from(format!("plan-pick-{i}-{k}")),
                 label,
                 on,

@@ -1,0 +1,78 @@
+//! The pictures on icon buttons ([`super::parts::icon`]), from Lucide 1.43.0 as gpui-kit bundles it
+//! (`icons/LICENSE-LUCIDE`). Our own copies: gpui-kit embeds a hundred of them by default, and only
+//! some of these are among them.
+
+use gpui_kit::component::Icon;
+
+macro_rules! glyphs {
+    ($($(#[$doc:meta])* $name:ident = $file:literal,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Glyph { $($(#[$doc])* $name,)* }
+
+        impl Glyph {
+            #[cfg(test)]
+            const ALL: &[Self] = &[$(Self::$name,)*];
+
+            const fn svg(self) -> &'static [u8] {
+                match self {
+                    $(Self::$name => include_bytes!(concat!("icons/", $file, ".svg")),)*
+                }
+            }
+        }
+    };
+}
+
+glyphs! {
+    Bug = "bug",
+    Terminal = "square-terminal",
+    Chat = "message-circle",
+    Copy = "copy",
+    Run = "play",
+    AddImage = "image-plus",
+    Split = "square-split-horizontal",
+    PanelHide = "panel-bottom-close",
+    PanelShow = "panel-bottom-open",
+    /// Leaves the app: a pull request in the browser, a file in its own program.
+    External = "external-link",
+    Quote = "quote",
+    New = "square-pen",
+    Code = "square-code",
+    Tree = "list-tree",
+    BreakDown = "split",
+    Edit = "pencil",
+    Restore = "archive-restore",
+    Delete = "trash",
+    Refresh = "refresh-cw",
+    Fit = "maximize",
+    TakeBack = "undo-2",
+    Close = "x",
+    Plus = "plus",
+    Minus = "minus",
+    Up = "arrow-up",
+    Down = "arrow-down",
+    Check = "check",
+    OpenAll = "unfold-vertical",
+    CloseAll = "fold-vertical",
+}
+
+impl Glyph {
+    #[must_use]
+    pub fn icon(self) -> Icon {
+        Icon::default().data(self.svg())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Glyph;
+
+    /// One in a fixed colour would not show on the other theme.
+    #[test]
+    fn every_glyph_takes_the_colour_of_its_button() {
+        for g in Glyph::ALL {
+            let svg = String::from_utf8_lossy(g.svg());
+            assert!(svg.starts_with("<svg"), "{g:?}");
+            assert!(svg.contains(r#"stroke="currentColor""#), "{g:?}");
+        }
+    }
+}

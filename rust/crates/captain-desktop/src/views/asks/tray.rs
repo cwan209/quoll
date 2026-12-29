@@ -14,6 +14,7 @@ use super::review_line::ReviewLine;
 use super::view::Cards;
 use crate::app::nav;
 use crate::store::Store;
+use crate::ui::glyph::Glyph;
 use crate::ui::motion;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -160,8 +161,7 @@ impl Render for Tray {
                     }),
             )
             .child(
-                parts::quiet("tray-close", "✕")
-                    .tooltip(t!("收起", "Close"))
+                parts::icon("tray-close", Glyph::Close, t!("收起", "Close"), cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed))),
             );
         let cards = div()

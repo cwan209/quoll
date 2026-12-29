@@ -11,6 +11,7 @@ use super::quote::QuoteBar;
 use super::tray::Tray;
 use crate::store::Store;
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 
 pub fn render(
@@ -38,7 +39,7 @@ pub fn render(
                 .items_end()
                 .child(Picker::around(picker, text))
                 .child(
-                    parts::secondary("captain-image", t!("图片", "Image"), cx)
+                    parts::icon("captain-image", Glyph::AddImage, t!("图片", "Image"), cx)
                         .tooltip(t!(
                             "加图片：也可以直接 ⌘V 粘贴截图，或把图片拖进来",
                             "Add images. You can also paste a screenshot with ⌘V or drop images here"

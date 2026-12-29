@@ -240,7 +240,10 @@ fn restored(cx: &mut TestAppContext, listed: bool) -> (TestApp, async_channel::S
         });
     });
     app.go(cx, Route::Archive);
-    app.window(cx, |w, cx| w.click("restore-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("restore-t_old", cx);
+    });
     if listed {
         app.set_data(cx, back());
     }

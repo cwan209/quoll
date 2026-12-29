@@ -12,6 +12,7 @@ use crate::app::routes::{Route, TaskTab};
 use crate::app::tab_keys;
 use crate::store::model::usd;
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::menu::{Pick, choose};
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -36,7 +37,7 @@ impl TaskPage {
                 let id = sel.clone();
                 let id_ = SharedString::from(format!("tab-{t:?}").to_lowercase());
                 let b = if t == self.tab.in_bar() {
-                    parts::primary(id_, t.label())
+                    parts::secondary(id_, t.label(), cx)
                 } else {
                     parts::quiet(id_, t.label())
                 };
@@ -67,8 +68,9 @@ impl TaskPage {
                     .ml_auto()
                     .children(self.stop_button(&sel, cx))
                     .child(
-                        parts::secondary(
+                        parts::icon(
                             "task-editor",
+                            Glyph::Code,
                             t!("在编辑器打开", "Open in editor"),
                             cx,
                         )
@@ -82,7 +84,7 @@ impl TaskPage {
             // of it from here (#604).
             .children((!self.is_main()).then(|| {
                 let id = sel.clone();
-                parts::secondary("task-tree", t!("在任务树里看", "Show in tree"), cx)
+                parts::icon("task-tree", Glyph::Tree, t!("在任务树里看", "Show in tree"), cx)
                     .on_click(move |_, _, cx| tree::picture::show(&id, cx))
             }))
             )
