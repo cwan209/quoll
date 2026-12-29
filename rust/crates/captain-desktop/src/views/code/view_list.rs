@@ -20,6 +20,7 @@ use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::views::task::repo;
 use crate::{t, tf};
 
 impl CodeView {
@@ -243,27 +244,36 @@ impl CodeView {
                 task_id,
                 title,
                 files,
-            } => {
-                let meta = tf!(
-                    "还没合并 · {}",
-                    "Not merged yet · {}",
-                    crate::ui::language::files(files as u64)
-                );
-                Self::row(("code-row", i), 0, "⏳", &title, &meta, cx)
-                    .test_support()
-                    .aria_label(format!("⏳ {title}"))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        nav::go(
-                            Route::Task {
-                                id: task_id.clone(),
-                                tab: TaskTab::Code,
-                            },
-                            cx,
-                        );
-                    }))
-                    .into_any_element()
-            }
+            } => self.pending(i, task_id, &title, files, cx),
         }
+    }
+
+    /// A subtask that is not merged yet: a click goes to its own changes.
+    fn pending(
+        &self,
+        i: usize,
+        id: String,
+        title: &str,
+        files: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let files = crate::ui::language::files(files as u64);
+        let mut label = format!("⏳ {title}");
+        let mut meta = tf!("还没合并 · {files}", "Not merged yet · {files}");
+        // One in another repository never comes to this branch: it goes out from there.
+        let data = nav::store(cx).read(cx).data();
+        if let Some(place) = repo::elsewhere(data, &id, &self.task_id) {
+            label = format!("{label} · {place}");
+            meta = format!("{place} · {meta}");
+        }
+        Self::row(("code-row", i), 0, "⏳", title, &meta, cx)
+            .test_support()
+            .aria_label(label)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                let (id, tab) = (id.clone(), TaskTab::Code);
+                nav::go(Route::Task { id, tab }, cx);
+            }))
+            .into_any_element()
     }
 
     /// The parts every line has: its mark or arrow, its name, and the grey words at the right.

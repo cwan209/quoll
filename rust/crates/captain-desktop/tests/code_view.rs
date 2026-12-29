@@ -93,6 +93,22 @@ fn a_file_opens_its_diff_and_an_unmerged_subtask_opens_that_task(cx: &mut TestAp
         assert_eq!(w.find(("code-row", 0usize)).label(), Some("M src/a.rs"));
         assert_eq!(w.find(("code-row", 1usize)).label(), Some("⏳ 写测试"));
     });
+    // One in another repository is not merged into this one: it says where it is.
+    let set = |cx: &mut TestAppContext, repo: Option<&str>| {
+        cx.update(|cx| {
+            app.store.update(cx, |s, cx| {
+                let mut data = s.data().clone();
+                data.nodes[2].repo = repo.map(Into::into);
+                s.set_data(data, cx);
+            });
+        });
+    };
+    set(cx, Some("api"));
+    with(cx, h, |w, _| {
+        let row = w.find(("code-row", 1usize));
+        assert_eq!(row.label(), Some("⏳ 写测试 · api"));
+    });
+    set(cx, None);
     let before = app.calls(cx).len();
     with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
     // The file first, then the list again: the daemon answers in order.
