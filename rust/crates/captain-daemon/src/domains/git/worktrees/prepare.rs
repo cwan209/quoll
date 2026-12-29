@@ -207,7 +207,7 @@ impl Worktrees {
         }
         self.neighbours(path, repo).await;
         // First: an install may need an ignored `.npmrc`.
-        if let Some(n) = self.copy_included(path, repo).await {
+        if let Some(n) = self.copy_included(path, repo).await.unwrap_or_else(Some) {
             notes.push(n);
         }
         let plan = self.setup_plan(repo);

@@ -1,4 +1,4 @@
-//! The last check of work where a mistake costs a lot (`careful.rs`), by two verifiers at the same
+//! The last check of big work, or where a mistake costs a lot (`careful.rs`), by two verifiers at the same
 //! time: one goes through the criteria, one only makes things go wrong. One verifier that did both
 //! found one fault a round, three rounds long, all of them there from the start; asked again on the
 //! same commit it found none, twice, and one that only broke things found real ones four times out of
@@ -264,8 +264,14 @@ impl Verify {
         if self.only_took_in(task)? {
             return Ok(None);
         }
-        let marked = self.store.query(|c| careful::marked(c, task))?;
-        Ok(careful::to_break(task, &marked))
+        self.store.query(|c| {
+            let marked = careful::marked(c, task)?;
+            Ok(if marked.is_empty() {
+                careful::to_break_together(&careful::many_parts(c, task)?)
+            } else {
+                careful::to_break(task, &marked)
+            })
+        })
     }
 }
 

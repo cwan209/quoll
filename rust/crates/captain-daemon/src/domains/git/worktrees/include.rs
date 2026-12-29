@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use super::Worktrees;
 use super::aside::copy;
+use super::copied::Copied;
 
-const LIST: &str = ".worktreeinclude";
+pub const LIST: &str = ".worktreeinclude";
 /// More are a tool's output that a pattern caught by mistake.
 const MAX_FILES: usize = 2000;
 /// A settings file; a larger one is something else.
@@ -20,46 +21,58 @@ const MAX_ENV: u64 = 64 * 1024;
 const MIN_KEY: usize = 6;
 
 impl Worktrees {
-    /// Copies what `.worktreeinclude` in the person's checkout names; what to note about it.
-    pub(super) async fn copy_included(&self, path: &Path, repo: &Path) -> Option<String> {
-        if !repo.join(LIST).is_file() {
-            return None;
+    /// Copies what `.worktreeinclude` in the person's checkout names and the worktree lacks, or has
+    /// from before the person changed it; what to note about it. Not only for a new worktree: a check
+    /// that fails for want of such a file says to list it, and its task never got it (exploratory
+    /// test, 12/28).
+    pub async fn copy_included(&self, path: &Path, repo: &Path) -> Result<Option<String>, String> {
+        if path == repo || !repo.join(LIST).is_file() {
+            return Ok(None);
         }
         let from = format!("--exclude-from={LIST}");
         let listed = ["ls-files", "-z", "--others", "--ignored", &from];
         let files = match self.g(repo, &listed).await {
             Ok(f) => f,
-            Err(e) => return Some(format!("could not read `{LIST}`: {e}.")),
+            Err(e) => return Err(format!("could not read `{LIST}`: {e}.")),
         };
-        let files = self.missing_and_ignored(path, repo, &files).await;
+        let mut before = Copied::read(self.git_dir_of(path));
+        let files = files.split('\0');
+        let files = files.filter(|f| is_free(path, f) || before.outdated(repo, path, f));
+        let files = self.ignored_twice(path, repo, files).await;
         if files.len() > MAX_FILES {
             let n = files.len();
-            return Some(format!(
+            return Err(format!(
                 "`{LIST}` names {n} files, more than {MAX_FILES}: none copied."
             ));
         }
         let mut done = Vec::new();
         for f in files {
             if let Err(e) = copy(&repo.join(&f), &path.join(&f)) {
-                return Some(format!("could not copy `{f}` of `{LIST}`: {e}."));
+                return Err(format!("could not copy `{f}` of `{LIST}`: {e}."));
             }
+            before.note(path, &f);
             done.push(f);
+        }
+        if !done.is_empty() {
+            before.write();
         }
         let first: Vec<_> = done.iter().take(5).map(|f| format!("`{f}`")).collect();
         let more = match done.len().saturating_sub(5) {
             0 => String::new(),
             n => format!(" and {n} more"),
         };
-        (!done.is_empty()).then(|| format!("copied {}{more} (`{LIST}`).", first.join(", ")))
+        Ok((!done.is_empty()).then(|| format!("copied {}{more} (`{LIST}`).", first.join(", "))))
     }
 
-    /// Those of `files` that git ignores in both places, so that no agent commits one, and that the
-    /// worktree does not have.
-    async fn missing_and_ignored(&self, path: &Path, repo: &Path, files: &str) -> Vec<String> {
+    /// Those of `files` that git ignores in both places, so that no agent commits one.
+    async fn ignored_twice<'a>(
+        &self,
+        path: &Path,
+        repo: &Path,
+        files: impl Iterator<Item = &'a str>,
+    ) -> Vec<String> {
         let mut out: Vec<String> = files
-            .split('\0')
             .filter(|f| !f.is_empty() && !f.split('/').any(|p| p == "node_modules"))
-            .filter(|f| is_free(path, f))
             .map(str::to_owned)
             .collect();
         for dir in [repo, path] {
@@ -96,7 +109,8 @@ impl Worktrees {
             ":(glob)**/.env*",
         ];
         let files = self.g(repo, &listed).await.ok()?;
-        for f in self.missing_and_ignored(path, repo, &files).await {
+        let missing = files.split('\0').filter(|f| is_free(path, f));
+        for f in self.ignored_twice(path, repo, missing).await {
             let at = repo.join(&f);
             if !at.metadata().is_ok_and(|m| m.len() <= MAX_ENV) {
                 continue;
@@ -116,7 +130,7 @@ impl Worktrees {
                 format!("`{name}` is set in {at}")
             };
             return Some(format!(
-                "{what}, which git ignores, so this worktree has no copy of it. Quoll copies such files into new worktrees when the repository lists them in `{LIST}`."
+                "{what}, which git ignores, so this worktree has no copy of it. Quoll copies such files when the repository lists them in `{LIST}`, and then checks again by itself."
             ));
         }
         None
@@ -125,10 +139,13 @@ impl Worktrees {
 
 /// Nothing is at `file`, and no link on the way there: it can lead out of the worktree.
 fn is_free(dir: &Path, file: &str) -> bool {
+    !through_a_link(dir, file) && std::fs::symlink_metadata(dir.join(file)).is_err()
+}
+
+pub(super) fn through_a_link(dir: &Path, file: &str) -> bool {
     let is_link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
     let up = Path::new(file).ancestors().skip(1);
-    !up.map(|p| dir.join(p)).any(|p| p != dir && is_link(&p))
-        && std::fs::symlink_metadata(dir.join(file)).is_err()
+    up.map(|p| dir.join(p)).any(|p| p != dir && is_link(&p))
 }
 
 fn keys(env: &str) -> impl Iterator<Item = &str> {
@@ -202,6 +219,38 @@ mod tests {
             assert!(!p.join(file).exists(), "{file}");
         }
         assert_eq!(sh_git(p, &["status", "--porcelain"]), "");
+    }
+
+    /// Exploratory test, 12/28.
+    #[tokio::test]
+    async fn what_is_listed_or_changed_later_comes_too() {
+        let f = fx();
+        let ws = f.tmp.path().join("ws");
+        commit_file(&ws, ".gitignore", ".env*\n");
+        let t = create(&f.store, json!({"title": "t"}));
+        let w = f.wt.ensure(&t.id).await.unwrap();
+        let p = Path::new(&w.path);
+        let bring = async || f.wt.copy_included(p, &ws).await.unwrap();
+        let text = |file: &str| read_to_string(p.join(file)).unwrap();
+        for file in [".env", ".env.test"] {
+            write(ws.join(file), "A=1\n").unwrap();
+        }
+        assert_eq!(bring().await, None, "nobody listed them");
+        write(ws.join(LIST), ".env*\n").unwrap();
+        assert!(bring().await.unwrap().contains("`.env`, `.env.test`"));
+        assert_eq!(bring().await, None, "there already");
+        // The agent has its own by now; the person adds a line to both.
+        write(p.join(".env.test"), "A=mine\n").unwrap();
+        for file in [".env", ".env.test"] {
+            write(ws.join(file), "A=1\nB=2\n").unwrap();
+        }
+        assert_eq!(
+            bring().await.as_deref(),
+            Some("copied `.env` (`.worktreeinclude`).")
+        );
+        assert_eq!(text(".env"), "A=1\nB=2\n");
+        assert_eq!(text(".env.test"), "A=mine\n");
+        assert_eq!(bring().await, None);
     }
 
     #[tokio::test]

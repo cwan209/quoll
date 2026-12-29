@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::super::tests::{config, record, started};
 use super::*;
-use crate::testkit::Harness;
+use crate::testkit::{Harness, commit_file, set_intent_as};
 
 fn pass(summary: &str) -> RecordParams {
     serde_json::from_value(json!({"result": "pass", "summary": summary})).unwrap()
@@ -83,6 +83,51 @@ async fn work_that_can_lose_something_gets_a_stronger_check() {
         assert_eq!(run.model, "haiku");
         assert!(!run.brief.contains("make it go wrong"), "{}", run.brief);
     }
+}
+
+/// Nobody marked a part of three features built side by side: haiku passed them, and three exports at
+/// once stopped the program that sends the alarms (real Claude, 12/28).
+#[tokio::test]
+async fn the_last_check_of_a_big_tree_is_careful_too() {
+    let h = Harness::new(true).await;
+    let root = new(&h, "alarms", None, false).await;
+    let group = new(&h, "group", Some(&root), false).await;
+    for (title, under) in [("export", &root), ("page", &group)] {
+        new(&h, title, Some(under), false).await;
+    }
+    let gone = new(&h, "gone", Some(&root), false).await;
+    set_intent_as(&h.store, "user", &gone, TaskIntent::Cancelled);
+    assert_eq!(check_of(&h, &root).await.model, "haiku", "two are few");
+    h.domains.verify.lock().in_flight.remove(&root);
+
+    let rules = new(&h, "rules", Some(&group), false).await;
+    let at = h.domains.worktrees.ensure(&root).await.unwrap().path;
+    commit_file(std::path::Path::new(&at), "app.py", "print(1)\n");
+    let run = check_of(&h, &root).await;
+    assert_eq!(run.model, "opus");
+    let told = run.brief.split(TOGETHER).nth(1);
+    let told = told.unwrap_or_else(|| panic!("{}", run.brief));
+    assert!(
+        told.trim_start()
+            .starts_with("- export\n- page\n- rules\n\nTake"),
+        "{told}"
+    );
+    // One that lands under it is still finished as before.
+    assert_eq!(check_of(&h, &rules).await.model, "haiku");
+}
+
+#[tokio::test]
+async fn nobody_makes_texts_go_wrong() {
+    let h = Harness::new(true).await;
+    let root = new(&h, "handbook", None, false).await;
+    for title in ["a", "b", "c"] {
+        new(&h, title, Some(&root), false).await;
+    }
+    let at = h.domains.worktrees.ensure(&root).await.unwrap().path;
+    commit_file(std::path::Path::new(&at), "a.md", "one\n");
+    let run = check_of(&h, &root).await;
+    assert_eq!(run.model, "opus");
+    assert!(run.brief.contains("# Verify: handbook"), "{}", run.brief);
 }
 
 #[tokio::test]
