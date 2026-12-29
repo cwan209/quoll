@@ -13,7 +13,7 @@ use crate::domains::captain::pr_words::{says_push, stops_push};
 use crate::run_control::short_id;
 
 /// How many of the person's newest messages can hold the order.
-const NEWEST: usize = 5;
+pub(super) const NEWEST: usize = 5;
 
 /// Why nothing the person said sends `task` out, `None` when their `words` do.
 pub(in crate::domains) fn not_told_to_push(

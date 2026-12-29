@@ -8,6 +8,7 @@ const AGENT_ONLY = new Set([
   'run.heartbeat',
   'run.signal',
   'captain.say',
+  'captain.openPr',
   'captain.pr',
   'captain.mergeWhenDone',
   'captain.readPr',
