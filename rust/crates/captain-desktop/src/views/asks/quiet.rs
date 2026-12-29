@@ -288,9 +288,11 @@ pub fn in_terminal(body: &str) -> (Option<&str>, &str) {
 }
 
 /// How what git, ssh, gh and GitHub say begins, where the daemon quotes it.
-const QUOTED: [&str; 11] = [
+const QUOTED: [&str; 13] = [
     "git@",
     "Host key verification failed",
+    "ERROR: ",
+    "GraphQL: ",
     "fatal: ",
     "error: ",
     "remote: ",
@@ -324,7 +326,8 @@ const SIGN_IN: &str = "gh auth login";
 const NO_KEY: &str = "permission denied (publickey";
 const NO_NAME: &str = "could not read username for";
 const UNKNOWN_HOST: &str = "host key verification failed";
-const GIT_SIGN_IN: [&str; 3] = [NO_KEY, NO_NAME, UNKNOWN_HOST];
+const COMPANY: &str = "saml";
+const GIT_SIGN_IN: [&str; 4] = [NO_KEY, NO_NAME, UNKNOWN_HOST, COMPANY];
 
 fn has_any(low: &str, all: &[&str]) -> bool {
     all.iter().any(|w| low.contains(w))
@@ -353,6 +356,11 @@ fn plainly(words: &str) -> Option<&'static str> {
         Some(t!(
             "这台电脑还没有确认过远程服务器，在终端里 git fetch 一次就会问你",
             "this computer has not confirmed the remote server yet; a git fetch in a terminal asks for it"
+        ))
+    } else if has(&[COMPANY]) {
+        Some(t!(
+            "公司的单点登录（SAML SSO）没有授权这个登录或钥匙，在 GitHub 上重新授权",
+            "your company's single sign-on (SAML SSO) has not authorized this sign-in or key; authorize it on GitHub again"
         ))
     } else if has(&["(fetch first)", "(non-fast-forward)"]) {
         Some(t!(
@@ -607,6 +615,10 @@ mod tests {
             (
                 "fatal: git@github.com: Permission denied (publickey)",
                 "：远程不认你的 SSH 钥匙。电脑重启后常要重新加载，在终端里运行 ssh-add",
+            ),
+            (
+                "GraphQL: Resource protected by organization SAML enforcement",
+                "：公司的单点登录（SAML SSO）没有授权这个登录或钥匙，在 GitHub 上重新授权",
             ),
             (
                 "GitHub did not say which PRs there are: HTTP 502: Bad Gateway",

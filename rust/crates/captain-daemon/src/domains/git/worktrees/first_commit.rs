@@ -97,8 +97,6 @@ impl Worktrees {
             return None;
         }
         let files = [
-            "-c",
-            "core.quotePath=false",
             "ls-files",
             "--cached",
             "--others",

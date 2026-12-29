@@ -50,6 +50,15 @@ fn git(line: &str) -> Option<String> {
     if let Some((_, rest)) = line.split_once("could not read username for '") {
         return Some(rest.split('\'').next()?.to_owned());
     }
+    // "ERROR: The 'acme' organization has enabled or enforced SAML SSO.", and from gh "Resource
+    // protected by organization SAML enforcement. You must grant your … token access": a company's
+    // sign-in runs out after a day or so.
+    if line.contains("saml") {
+        let named = line
+            .split_once("the '")
+            .and_then(|(_, w)| w.split_once('\''));
+        return Some(named.map_or("saml", |(org, _)| org).to_owned());
+    }
     // It names no server.
     let unknown = "host key verification failed";
     line.contains(unknown).then(|| unknown.to_owned())
@@ -80,6 +89,14 @@ mod tests {
                 git("host key verification failed"),
             ),
             ("please run:  gh auth login", Some(LockedOut::Gh)),
+            (
+                "Could not push x to origin: ERROR: The 'acme' organization has enabled or enforced SAML SSO.\nTo access this repository, you must use the HTTPS remote",
+                git("acme"),
+            ),
+            (
+                "Pushed x, but gh could not open a PR: GraphQL: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.",
+                git("saml"),
+            ),
             (
                 "sign_and_send_pubkey: signing failed for ED25519 \"k\" from agent: agent refused operation\ngit@github.com: Permission denied (publickey).",
                 None,
