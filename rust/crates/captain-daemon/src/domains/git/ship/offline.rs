@@ -43,7 +43,7 @@ const GIT_BEHIND: Duration = Duration::from_secs(30 * 60);
 
 /// How git, ssh and gh say that they did not get through to the other side, or that it is down or
 /// wants to be left alone for a while, in lower case.
-const OFFLINE: [&str; 24] = [
+const OFFLINE: [&str; 35] = [
     "could not resolve host",
     "could not resolve proxy",
     "temporary failure in name resolution",
@@ -68,6 +68,18 @@ const OFFLINE: [&str; 24] = [
     "returned error: 50",
     "rate limit exceeded",
     "secondary rate limit",
+    // Cut off on the way, by a bad line or a firewall: git over https, ssh, gh.
+    "ssl_error_syscall",
+    "unexpected eof while reading",
+    "empty reply from server",
+    "early eof",
+    "curl 56",
+    "curl 92",
+    "connection closed by",
+    "closed by remote host",
+    "send disconnect: broken pipe",
+    "\": eof",
+    "\": unexpected eof",
 ];
 
 /// Words of an answer from the other side: it was reached, so trying again changes nothing.

@@ -21,7 +21,7 @@ const HOLDS: Duration = Duration::from_secs(5 * 60);
 const FROM: &str = "captain-env-from";
 const TO: &str = "captain-env-to";
 /// What git, ssh and gh say, in lower case, when they did not get to the other side.
-const NO_WAY_OUT: [&str; 12] = [
+const NO_WAY_OUT: [&str; 14] = [
     "could not resolve host",
     "could not resolve proxy",
     "temporary failure in name resolution",
@@ -34,6 +34,9 @@ const NO_WAY_OUT: [&str; 12] = [
     "dial tcp",
     "network is unreachable",
     "no route to host",
+    // A firewall cuts the way without the proxy off.
+    "ssl_connect: ssl_error_syscall",
+    "recv failure: connection reset",
 ];
 
 type Vars = BTreeMap<String, String>;
