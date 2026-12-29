@@ -25,6 +25,10 @@ async fn two_files_a_mac_takes_for_one_are_a_conflict_there() {
     for blind in [true, false] {
         let f = fx();
         let ws = f.wt.workspace();
+        // A Mac's disk takes them for one whatever git is told: both can't be there.
+        if !blind && ws.join(".GIT").exists() {
+            continue;
+        }
         sh_git(ws, &["config", "core.ignorecase", &blind.to_string()]);
         let root = create(&f.store, json!({"title": "root"})).id;
         // Both began before either was done.
