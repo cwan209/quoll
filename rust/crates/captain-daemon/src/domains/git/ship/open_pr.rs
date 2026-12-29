@@ -76,6 +76,10 @@ impl ShipTrees {
                     .with_hint(ask_first(&task)),
             );
         }
+        // Quoll may be at this task itself, just finished: sending it out, or only looking whether to
+        // offer that. Their words then were turned away as "the PR is being opened", when none was.
+        self.settled(&task.id).await;
+        let task = self.store.query(|c| c.task_get(&p.id))?.task.task;
         let worker = by == Role::Worker;
         if task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)? {
             return Err(refuse(
@@ -107,8 +111,9 @@ impl ShipTrees {
         if !fresh {
             return Err(CaptainError::new(
                 ErrorCode::Conflict,
-                "this task's PR is being opened right now",
-            ));
+                "Quoll is still busy with this task's work",
+            )
+            .with_hint("nothing was pushed by this call: run it again in a minute"));
         }
         let out = match self.all_on_branch(&task, done).await {
             Ok(()) => self.open_now(&task, Path::new(&rec.repo), p, worker).await,

@@ -74,6 +74,16 @@ describe.skipIf(!realDaemonAvailable())('push when told to', { timeout: 120_000 
     });
   });
 
+  // Quoll looks at a task that was just finished, to offer its work: told to push in that moment, it
+  // answered that the PR was being opened, and none was (12/29).
+  test('told so the moment it is finished, while Quoll still looks at it', async () => {
+    const { w, task, created, heads } = await finished();
+    const words = 'push it to github';
+    await say(w, words, `capi task pr ${task.id} --words '${words}'`);
+    expect(created()).toHaveLength(1);
+    expect(heads()).toContain(branchOf(task));
+  });
+
   test('a plain yes right after its own question is enough', async () => {
     const { w, task, created, heads } = await finished();
     const offered = async (times: number) => {
