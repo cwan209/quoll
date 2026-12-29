@@ -348,7 +348,7 @@ fn the_daemon_still_writes_every_marker() {
         ),
         ("verify/service/recovery.rs", &[CUT_SHORT, CUT_SHORT_WHY]),
         ("trials/carry_on.rs", &[PICK, PICK_END]),
-        ("git/ship.rs", &[PUSH, " to origin: ", NO_PR]),
+        ("git/ship/opening.rs", &[PUSH, " to origin: ", NO_PR]),
         (
             "git/land.rs",
             &[
