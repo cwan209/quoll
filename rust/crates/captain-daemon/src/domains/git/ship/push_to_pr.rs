@@ -38,6 +38,7 @@ use read_wish::told_change;
 /// In the note about the PR a task's commits went to; shipping finds that PR by it.
 const WENT: &str = "its commits went there, as the person asked";
 const MOVED: &str = "somebody pushed to";
+const APART: &str = "this task's branch does not have the commits of";
 
 /// Whether Quoll opened the PR `a`. One it only pushed to is attached to that task just the same: the person's
 /// own PR counted as Quoll's from the first push on, and the change they had asked for in it was no
@@ -80,11 +81,11 @@ struct Open {
 enum Stand {
     /// The PR has all of the task's commits.
     There,
-    /// The task's branch has all of the PR's, and more.
+    /// The task's branch has all of the PR's, and more, and nothing that was taken out of it.
     Ahead,
     /// The task never took the PR's commits in.
     Apart,
-    /// It did, and others came to the PR since.
+    /// It did, and others came to the PR since, or were taken out of it.
     Moved,
 }
 
@@ -405,15 +406,22 @@ impl ShipTrees {
                 return Ok(None);
             };
             tries += 1;
-            if tries > TRIES || !e.body.message.starts_with(MOVED) {
+            let apart = e.body.message.starts_with(APART);
+            if tries > TRIES || !(apart || e.body.message.starts_with(MOVED)) {
                 return Err(e);
             }
             match self.worktrees.take_from(repo_p, task, theirs).await? {
                 Theirs::Merged(n) => self.note(
                     &task.id,
-                    format!(
-                        "Somebody pushed {n} commit(s) to {theirs} on origin: merged them into {branch}. They were not verified."
-                    ),
+                    if apart {
+                        format!(
+                            "{branch} did not have the {n} commit(s) of #{number} yet: merged them in. The two were not verified together."
+                        )
+                    } else {
+                        format!(
+                            "Somebody pushed {n} commit(s) to {theirs} on origin: merged them into {branch}. They were not verified."
+                        )
+                    },
                 )?,
                 Theirs::Conflicts(files) => return Ok(Some(files)),
                 _ => return Err(e),
@@ -479,9 +487,7 @@ impl ShipTrees {
             Stand::Apart => {
                 return Err(refuse(
                     ErrorCode::Conflict,
-                    format!(
-                        "this task's branch does not have the commits of #{number} yet: nothing was pushed"
-                    ),
+                    format!("{APART} #{number} yet: nothing was pushed"),
                     format!(
                         "in the task's worktree run `git merge {there}`, check the result, then run this again"
                     ),
@@ -558,21 +564,30 @@ impl ShipTrees {
         if within(mine, theirs).await {
             return Ok(Stand::There);
         }
+        let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
+        let lost = matches!(lost, Some(Some(_)));
         if within(theirs, mine).await {
-            return Ok(Stand::Ahead);
+            // They dropped its last commit: a push would put that back without a word (12/29).
+            return Ok(if lost { Stand::Moved } else { Stand::Ahead });
         }
         let base = Box::pin(git(repo_p, &["merge-base", mine, theirs], &opts)).await;
         let base = base.stdout.trim();
         let main = self.worktrees.fetch_branch(repo_p, default).await?;
         // What both have is on the default branch: the task never took in what is the PR's own.
-        if base.is_empty() || within(base, &main).await {
-            // Or it did, and they rewrote the PR since: told to merge it, an agent would bring back what
-            // they took out.
-            let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
-            return Ok(match lost {
-                Some(Some(_)) => Stand::Moved,
-                _ => Stand::Apart,
-            });
+        // Unless they rewrote the PR since: told to merge it, an agent would bring back what they took out.
+        if !lost && (base.is_empty() || within(base, &main).await) {
+            return Ok(Stand::Apart);
+        }
+        // They rebased it, or took out what others made: that was a card, though all of the task's own
+        // changes are there (12/29).
+        let other = Box::pin(git(repo_p, &["cherry", theirs, mine], &opts)).await;
+        let own = ["rev-list", "--first-parent", mine, "--not", &main];
+        let own = Box::pin(git(repo_p, &own, &opts)).await;
+        let missing = (other.stdout.lines())
+            .filter_map(|l| l.strip_prefix("+ "))
+            .any(|sha| own.stdout.lines().any(|o| o == sha));
+        if other.code == 0 && own.code == 0 && !missing {
+            return Ok(Stand::There);
         }
         Ok(Stand::Moved)
     }

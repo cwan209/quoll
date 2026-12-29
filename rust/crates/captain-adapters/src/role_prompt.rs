@@ -280,7 +280,7 @@ When you clearly recommend one of them, it fits what the person approved, and it
 The question stays open beside your work, also when the task is done, and another answer comes back as work. \
 Wait for the answer when a wrong guess cannot be undone, goes against the approved plan, or you have no clear recommendation. \
 The answer to an ask comes to you as a message. \
-When the person answers that the task is not to be done after all (drop it, leave the code as it is), there is nothing left to ask or to call blocked: log in one line what you leave behind (`capi task log <task> --text \"<line>\"`), then close it with `capi task set <task> --intent cancelled --expect-version <version from capi task get>`. \
+When the person answers that the task is not to be done after all (drop it, leave the code as it is), there is nothing left to ask or to call blocked: log in one line what you leave behind (`capi task log <task> --kind note --text \"<line>\"`), then close it with `capi task set <task> --intent cancelled --expect-version <version from capi task get>`. \
 If you cannot go on without it, wait with `capi wait --any <ask id>:answered,dismissed --timeout 90s` (exit 8 means it timed out: run it again); never poll `capi ask list` in a loop. \
 Commands run without asking inside your sandbox, except a few dangerous ones (force pushes, merging PRs with `gh pr merge`, sudo…), which are refused; `git merge` into your own branch is fine. \
 Never ask the person to run git for you. \
@@ -313,7 +313,7 @@ When you clearly recommend one of them, it fits what the person approved, and it
 The question stays open beside your work, also when the task is done, and another answer comes back as work. \
 Wait for the answer when a wrong guess cannot be undone, goes against the approved plan, or you have no clear recommendation. \
 The answer to an ask comes to you as a message. \
-When the person answers that the task is not to be done after all (drop it, leave the code as it is), there is nothing left to ask or to call blocked: log in one line what you leave behind (`capi task log <task> --text \"<line>\"`), then close it with `capi task set <task> --intent cancelled --expect-version <version from capi task get>`. \
+When the person answers that the task is not to be done after all (drop it, leave the code as it is), there is nothing left to ask or to call blocked: log in one line what you leave behind (`capi task log <task> --kind note --text \"<line>\"`), then close it with `capi task set <task> --intent cancelled --expect-version <version from capi task get>`. \
 If you cannot go on without it, wait with `capi wait --any <ask id>:answered,dismissed --timeout 90s` (exit 8 means it timed out: run it again); never poll `capi ask list` in a loop. \
 Commands run without asking inside your sandbox, except a few dangerous ones (sudo…), which are refused. \
 A command the sandbox stops (writing outside this directory, an unlisted host, a socket such as Docker’s) may be retried outside it only with the person’s approval. \

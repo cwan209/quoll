@@ -7,15 +7,15 @@ use std::path::Path;
 use captain_core::{Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 
-use super::{Stand, WENT, refuse, speaks_of};
+use super::{Stand, WENT, is_named, refuse, speaks_of};
 use crate::domains::git::ship::ShipTrees;
 use crate::domains::git::worktrees::is_task_branch;
 use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
 use crate::run_control::short_id;
 
 impl ShipTrees {
-    /// The person's open PR that `task` names, that its branch is built on, and that their words send its
-    /// commits to.
+    /// The person's open PR that `task` names and that their words send its commits to: one that its branch
+    /// is built on, or that they name in so many words.
     pub(super) async fn built_on(
         &self,
         task: &Task,
@@ -38,9 +38,13 @@ impl ShipTrees {
             let there = self.worktrees.fetch_branch(repo_p, theirs).await?;
             // Pushed to since, by them or by another task for the same PR, it is still the PR this one was
             // made for: it got a second one with their commits in it (12/29).
-            if self.stand(repo_p, &mine, &there, &default).await? != Stand::Apart
-                && self.may_go_there(task, repo_p, &pr.url).await?
-            {
+            let goes = if self.stand(repo_p, &mine, &there, &default).await? == Stand::Apart {
+                // Its agent never took the PR in. Only their plain words count then.
+                is_named(&self.store.query(|c| c.persons_words(&task.id))?, &pr.url)
+            } else {
+                self.may_go_there(task, repo_p, &pr.url).await?
+            };
+            if goes {
                 return Ok(Some(pr.url));
             }
         }

@@ -280,6 +280,25 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(writes(w).map((a) => a.slice(0, 3))).toEqual([['pr', 'merge', PR]]);
   });
 
+  // Real Claude, 12/29: "嗯，55 也合" to this question merged it 11 s before the checks were through.
+  test('a yes to a question of Quoll about the checks waits for them', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const seen = async (checks: 'PENDING' | 'SUCCESS') => {
+      w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks }]);
+      await w.capJson`source poll gh-mine`;
+    };
+    await seen('PENDING');
+    await say(w, `${PR} 做完了吗`);
+    await asCaptain(w, `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`);
+    await say(w, '好，合吧');
+    const merge = () => order(w, `merge ${PR} --words '好，合吧'`);
+    expect(await merge()).toContain('You get a message');
+    expect(writes(w)).toEqual([]);
+    await seen('SUCCESS');
+    expect(await merge()).toContain('已合并');
+  });
+
   // Real Claude, 12/26: both were no order, and a card asked for each again.
   test.each([
     '#41 是网络问题，重跑一下，过了就合',
