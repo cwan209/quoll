@@ -137,6 +137,8 @@ export const ScriptSchema = z.strictObject({
    * the error is shown, StopFailure fires, and the session waits at its prompt.
    */
   known_models: z.array(z.string()).optional(),
+  /** Events whose hooks do not start, as Claude's with no open file left (2.1.358, 12/29). */
+  lost_hooks: z.array(z.string()).default([]),
   steps: z.array(StepSchema).default([]),
 });
 export type Script = z.infer<typeof ScriptSchema>;

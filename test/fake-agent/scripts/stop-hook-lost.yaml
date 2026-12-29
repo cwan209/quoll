@@ -1,0 +1,8 @@
+# The computer has no open file left, so Claude cannot start the hook that says its turn ended. Its
+# own status and its session log still say it.
+lost_hooks: [Stop]
+steps:
+  - print: "\e]7501;state=working:app=claude-code\a"
+  - sleep: 300ms
+  - print: "\e]7501;state=done:app=claude-code\a"
+  - stop: 'All written.'
