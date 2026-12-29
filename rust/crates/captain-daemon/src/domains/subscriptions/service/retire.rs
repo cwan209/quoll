@@ -8,9 +8,9 @@ use captain_protocol::{AskReason, CaptainError};
 use super::escalate::NO_SIGN;
 use super::unheard::news_on;
 use super::{Observed, Subscriptions, ci_failed_line, pr_key_in_body};
+use crate::domains::git::ship::other_branch::task_of_pr;
 use crate::domains::git::ship::outgrown::{CONFLICTS, NEEDS_YOU};
 use crate::domains::subscriptions::answered::has_answer;
-use crate::domains::subscriptions::pr_links::task_of_branch;
 
 /// The trouble `a` tells of, when it is a card about the PR at `url`.
 fn trouble<'a>(a: &'a Ask, source_id: &str, url: &str) -> Option<&'a str> {
@@ -97,11 +97,8 @@ impl Subscriptions {
 
     /// A task taken up again hears of its PR's conflict itself: the card from when nobody was on it
     /// asked the person for what the agent was already doing (real Claude, 12/23).
-    fn has_agent(&self, head: Option<&str>) -> Result<bool, CaptainError> {
-        let Some(head) = head else {
-            return Ok(false);
-        };
-        let Some(id) = self.store.query(|c| task_of_branch(c, head))? else {
+    fn has_agent(&self, key: &str, head: Option<&str>) -> Result<bool, CaptainError> {
+        let Some(id) = self.store.query(|c| task_of_pr(c, key, head))? else {
             return Ok(false);
         };
         let live = captain_core::RunListParams {
@@ -194,7 +191,7 @@ impl Subscriptions {
                 _ if of("mergeable") == Some("MERGEABLE") => "has no conflict any more".to_owned(),
                 // It was filed because its agent, which can still be there, did not help.
                 _ if shipping || silent.is_some() || unheard.is_some() => continue,
-                _ if self.has_agent(of("headRef"))? => "is with its agent again".to_owned(),
+                _ if self.has_agent(key, of("headRef"))? => "is with its agent again".to_owned(),
                 _ => continue,
             };
             self.dismiss(&a.id, format!("PR {key} {why} (closed by the daemon)"))?;

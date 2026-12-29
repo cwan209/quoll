@@ -206,7 +206,12 @@ impl ShipTrees {
         let onto = self.worktrees.fetch_branch(repo_p, into).await?;
         let mark = format!("{BACK_NOTE} conflict:");
         let (failed, all) = self
-            .tries(&now, repo_p, &self.worktrees.branch_of(&now.id), &mark)
+            .tries(
+                &now,
+                repo_p,
+                &format!("refs/heads/{}", self.worktrees.branch_of(&now.id)),
+                &mark,
+            )
             .await?;
         if failed >= MAX_FIXES || all >= MAX_ROUNDS {
             return Ok(false);

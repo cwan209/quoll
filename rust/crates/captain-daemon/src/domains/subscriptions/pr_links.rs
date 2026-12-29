@@ -95,6 +95,10 @@ fn id_in_branch(head: &str) -> Option<&str> {
     (hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then_some(id)
 }
 
+/// Why a PR is a task's, in the note that says so: `ship/other_branch.rs` reads it.
+pub const BY_ITS_AGENT: &str = "PR attached (opened by its agent)";
+const ITS_AGENT: &str = "opened by its agent";
+
 /// What a task's agents hear about its PR (§14.4): they handle it, its leader is told.
 pub const WAKE_KINDS: [&str; 4] = [
     "pr.ci_failed",
@@ -175,7 +179,7 @@ impl PrLinks {
             return Ok(());
         };
         for (key, url) in prs_in(url) {
-            self.attach(&task_id, &key, &url, "opened by its agent")?;
+            self.attach(&task_id, &key, &url, ITS_AGENT)?;
         }
         Ok(())
     }
