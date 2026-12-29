@@ -51,6 +51,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
     "1c643c8672e4a27d8d0c725c17da8448f9dadc49ebb932ebd5820f9fd4f4b329",
     "c675fae5927e273174fac21e6485397a9f75f3745e932015a55401377dff0aef",
+    "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -474,7 +475,7 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
+            "5ed1c1f2a9a292df5a8fe0b3a0aeaf58a87434c66139b91a68fe4e655cdc9a7d",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [

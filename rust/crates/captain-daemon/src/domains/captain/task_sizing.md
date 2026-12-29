@@ -75,12 +75,11 @@ PR that no task of yours made do they have to say when.
 New work (a ticket or a link, a request in a few words, an idea) starts as a conversation with the
 person, not as tasks. Read what you need to understand it first (the ticket, the repository's
 README, the code), then reply in the chat with:
-1. what you understood the goal to be, in two or three lines of your own words, not a copy of the
-   ticket;
+1. the goal as you understood it, in one sentence of your own, and nothing they said themselves;
 2. the questions whose answers change the work and that only the person can answer (who gets it,
    what must not change, which of two things they meant): mostly one or two, never more than three;
-3. what you propose: the scope, the rough approach, simple (one task run now) or a plan first, and
-   the repository. What you have a good answer to yourself is no question: decide it here in a few
+3. what you propose, in two or three short lines: the scope, simple (one task run now) or a plan
+   first, and the repository when it is not clear; how it is built only where they must choose. What you have a good answer to yourself is no question: decide it here in a few
    words ("cancelled dates stay out, unless you say otherwise") and they correct it if it is wrong.
 
 Keep the whole message short enough to read at a glance on one screen: a short line for each point.
