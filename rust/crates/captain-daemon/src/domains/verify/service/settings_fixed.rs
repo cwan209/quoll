@@ -23,6 +23,7 @@ impl Verify {
         tokio::spawn(async move {
             let mut seen = None;
             let mut lacked = HashSet::new();
+            let mut without_repo = HashSet::new();
             loop {
                 let now = self.settings_changed_at();
                 if seen != Some(now) {
@@ -31,6 +32,7 @@ impl Verify {
                 }
                 self.check_with_files().await;
                 self.check_what_came_back(&mut lacked).await;
+                self.check_with_repo(&mut without_repo).await;
                 tokio::select! {
                     () = self.rt.shutdown.cancelled() => return,
                     () = tokio::time::sleep(EVERY) => {}

@@ -10,6 +10,8 @@ use crate::{t, tf};
 
 const START: &str = "Quoll could not start ";
 const START_END: &str = " Fix it and change the task (or start it by hand)";
+/// Instead of [`START_END`] where the repository could not be used.
+const BY_ITSELF: &str = " Once the repository can be used, Quoll starts the task by itself";
 const LEADER_OF: &str = "the leader of ";
 const MERGE: &str = " does not merge into ";
 /// Two subtasks with a PR each, and the upper of two stacked ones (`git/integration.rs`).
@@ -81,20 +83,33 @@ fn got_nowhere(b: &str) -> String {
         .unwrap_or_default()
 }
 
+fn not_started(why: &str) -> String {
+    let (why, by_itself) = match why.split_once(BY_ITSELF) {
+        Some((why, _)) => (why, true),
+        None => (why.split_once(START_END).map_or(why, |(w, _)| w), false),
+    };
+    match cause(why) {
+        (why, how) if by_itself => {
+            let how = how.map_or_else(String::new, |h| format!("\n{h}"));
+            tf!(
+                "原因：{why}。{how}\n仓库能用了，任务会自己开始。",
+                "Why: {why}.{how}\nOnce the repository can be used, the task starts by itself."
+            )
+        }
+        (why, Some(how)) => tf!(
+            "原因：{why}。\n{how}\n然后点「重试」。",
+            "Why: {why}.\n{how}\nThen click “Try again”."
+        ),
+        (why, None) => tf!(
+            "原因：{why}。\n在任务页改好，再点「重试」。",
+            "Why: {why}.\nFix it on the task page, then click “Try again”."
+        ),
+    }
+}
+
 pub(super) fn work(b: &str) -> Option<Said> {
     if let Some(rest) = b.strip_prefix(START) {
-        let why = rest.split_once("\": ")?.1;
-        let why = why.split_once(START_END).map_or(why, |(w, _)| w);
-        let text = match cause(why) {
-            (why, Some(how)) => tf!(
-                "原因：{why}。\n{how}\n然后点「重试」。",
-                "Why: {why}.\n{how}\nThen click “Try again”."
-            ),
-            (why, None) => tf!(
-                "原因：{why}。\n在任务页改好，再点「重试」。",
-                "Why: {why}.\nFix it on the task page, then click “Try again”."
-            ),
-        };
+        let text = not_started(rest.split_once("\": ")?.1);
         return some(
             t!("启动不了", "Couldn't start"),
             text,

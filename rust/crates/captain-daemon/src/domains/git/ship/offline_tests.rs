@@ -235,3 +235,30 @@ async fn the_card_about_the_sign_in_moves_on_when_its_task_is_put_away() {
     assert!(s.open_cards().is_empty());
     assert!(s.ship.waits.is_waiting(&a.id), "the tries go on");
 }
+
+const NO_KEY: &str = "Could not push x to origin: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.";
+
+#[tokio::test]
+async fn one_card_for_an_ssh_key_that_is_not_loaded_and_another_for_another_server() {
+    let s = Setup::new();
+    let tasks = [
+        s.work("a", "a.txt", "a\n").await,
+        s.work("b", "b.txt", "b\n").await,
+        s.work("c", "c.txt", "c\n").await,
+    ];
+    let [a, b, c] = &tasks;
+    s.ship.not_sent(a, NO_KEY).unwrap();
+    s.ship.not_sent(b, NO_KEY).unwrap();
+    let cards = s.open_cards();
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert!(cards[0].body.ends_with(KEEPS_TRYING));
+    let past = s.st.query(|c| c.task_past(&b.id)).unwrap();
+    assert!(past.iter().any(|i| waits_for_network(&i.text)), "{past:?}");
+
+    let other = NO_KEY.replace("github.com", "git.acme.test");
+    s.ship.not_sent(c, &other).unwrap();
+    assert_eq!(s.open_cards().len(), 2);
+    for t in &tasks {
+        assert!(s.ship.waits.is_waiting(&t.id));
+    }
+}

@@ -2,7 +2,7 @@
 //! woke up) is not the person's to solve: Captain tries again by itself, and says so on a card when
 //! that has not helped for about half an hour. It goes on trying behind the card, which closes once
 //! the work is out: a network that came back needed the person's click (Luke, 12/24). Without gh
-//! signed in the card comes at once, but one for all tasks, and they all go out after the sign-in:
+//! or git signed in (`locked_out.rs`) the card comes at once, but one for all tasks, and they all go out after the sign-in:
 //! each had its own card and wanted its own click (exploratory 12/26). Anything else, such as a
 //! refused push, raises its card at once.
 
@@ -16,6 +16,7 @@ use captain_core::{Ask, AskListParams, AskState, Task};
 use captain_protocol::CaptainError;
 
 use super::ShipTrees;
+use super::locked_out::{LockedOut, NOTES};
 use super::sent_by_hand::is_card;
 use super::unfinished::BROKE_OFF;
 use crate::own_lock::{self, OwnGuard};
@@ -34,6 +35,9 @@ pub(crate) const PAUSES: [Duration; 7] = [
 pub(super) const BEHIND_THE_CARD: Duration = Duration::from_secs(5 * 60);
 /// The same for the task whose card asks to sign in: the others follow it at once.
 const SIGN_IN: Duration = Duration::from_secs(60);
+/// For the others where git is not let in: many servers shut out who fails five times in ten
+/// minutes.
+const GIT_BEHIND: Duration = Duration::from_secs(30 * 60);
 
 /// How git, ssh and gh say that they did not get through to the other side, or that it is down or
 /// wants to be left alone for a while, in lower case.
@@ -78,22 +82,17 @@ pub(crate) fn is_offline(why: &str) -> bool {
     OFFLINE.iter().any(|w| why.contains(w)) && !ANSWERED.iter().any(|w| why.contains(w))
 }
 
-/// gh names the command in each of its refusals: no account, an expired one, a wrong token.
-fn is_signed_out(why: &str) -> bool {
-    why.contains("gh auth login")
-}
-
 /// Starts the note on a finished task that could not be delivered for now.
 const AWAY_NOTE: &str = "GitHub did not answer, or the network was away: ";
-/// The same on a task that waits for the sign-in another task's card asks for.
-const SIGNED_OUT_NOTE: &str = "gh is not signed in to GitHub: ";
 
 /// Whether a history entry says that a task is delivered later, by itself.
 pub(crate) fn waits_for_network(note: &str) -> bool {
     let note = note.strip_prefix("note: ");
     note.is_some_and(|n| {
         // The last is what a card says that Quoll goes on trying behind.
-        n.starts_with(AWAY_NOTE) || n.starts_with(SIGNED_OUT_NOTE) || n.ends_with(KEEPS_TRYING)
+        n.starts_with(AWAY_NOTE)
+            || NOTES.iter().any(|w| n.starts_with(w))
+            || n.ends_with(KEEPS_TRYING)
     })
 }
 
@@ -107,10 +106,10 @@ fn is_offline_card(ask: &Ask) -> bool {
 }
 
 fn is_sign_in_card(ask: &Ask) -> bool {
-    gives_reason(ask, is_signed_out)
+    gives_reason(ask, |why| LockedOut::of(why).is_some())
 }
 
-fn gives_reason(ask: &Ask, is: fn(&str) -> bool) -> bool {
+fn gives_reason(ask: &Ask, is: impl Fn(&str) -> bool) -> bool {
     let body = ask.text();
     is_card(ask)
         && [
@@ -232,8 +231,8 @@ impl Waits {
 impl ShipTrees {
     /// A push or a PR that failed: later again when only the network was away, else a card.
     pub(super) fn not_sent(&self, task: &Task, why: &str) -> Result<(), CaptainError> {
-        if is_signed_out(why) {
-            return self.signed_out(task, why);
+        if let Some(by) = LockedOut::of(why) {
+            return self.signed_out(task, why, &by);
         }
         if !is_offline(why) {
             return self.ask(task, why);
@@ -266,7 +265,7 @@ impl ShipTrees {
     }
 
     /// One sign-in helps every task, so one card asks for it.
-    fn signed_out(&self, task: &Task, why: &str) -> Result<(), CaptainError> {
+    fn signed_out(&self, task: &Task, why: &str, by: &LockedOut) -> Result<(), CaptainError> {
         if task.archived_at.is_some() {
             self.waits.stop(&task.id);
             return Ok(());
@@ -275,25 +274,35 @@ impl ShipTrees {
         let own = if self.waits.asking.swap(true, Ordering::SeqCst) {
             false
         } else {
-            let own = self.sign_in_card(task, why);
+            let own = self.sign_in_card(task, why, by);
             self.waits.asking.store(false, Ordering::SeqCst);
             own?
         };
-        let pause = if own { SIGN_IN } else { BEHIND_THE_CARD };
+        let pause = match (by, own) {
+            (LockedOut::Gh, true) => SIGN_IN,
+            (LockedOut::Gh, false) | (LockedOut::Git(_), true) => BEHIND_THE_CARD,
+            (LockedOut::Git(_), false) => GIT_BEHIND,
+        };
         self.waits.plan_sign_in(&task.id, Instant::now() + pause);
         if first && !own {
             self.note(
                 &task.id,
-                format!("{SIGNED_OUT_NOTE}Quoll delivers it by itself after the sign-in. {why}"),
+                format!(
+                    "{}Quoll delivers it by itself after the sign-in. {why}",
+                    by.note()
+                ),
             )?;
         }
         Ok(())
     }
 
     /// Asks for the sign-in unless the person knows. Whether the open card is this task's.
-    fn sign_in_card(&self, task: &Task, why: &str) -> Result<bool, CaptainError> {
+    fn sign_in_card(&self, task: &Task, why: &str, by: &LockedOut) -> Result<bool, CaptainError> {
         let asks = self.store.query(|c| c.ask_all(&AskListParams::default()))?;
-        let cards: Vec<Ask> = asks.into_iter().filter(is_sign_in_card).collect();
+        let cards: Vec<Ask> = asks
+            .into_iter()
+            .filter(|a| gives_reason(a, |why| LockedOut::of(why).as_ref() == Some(by)))
+            .collect();
         if !self.knows(task, &cards)? {
             self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))?;
             return Ok(true);
@@ -326,7 +335,7 @@ impl ShipTrees {
             let why = if is_offline_card(&ask) {
                 "the network is back"
             } else if is_sign_in_card(&ask) {
-                "gh is signed in again"
+                "signed in again"
             } else {
                 continue;
             };

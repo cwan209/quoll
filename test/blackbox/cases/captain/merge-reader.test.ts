@@ -251,8 +251,10 @@ test.each([
   ['in the order', ['备份那页可以进，不过保留天数先从七天改成十四天']],
   // Known without a model, and older than the change.
   ['after the order', ['#1 合吧', '啊，保留天数先从七天改成十四天']],
+  // Its own task changed it, and nothing asked GitHub what had (real Claude, 12/29).
+  ['in a line of a list', ['1 #7 进\n2 #1 能合，不过那句太啰嗦，就写 fourteen days.']],
 ])(
-  "a change wanted %s, with no number, is known by the task put below that PR's",
+  "a change wanted %s is known by its words, or by the task put below that PR's",
   { timeout: 90_000 },
   async (_, said) => {
     rmSync(asked, { force: true });
@@ -293,12 +295,20 @@ test.each([
     for (const m of said) await say(w, m);
     const promise = await run(w, `capi captain merge-when-done ${task.id} --words '${wish}'`);
     expect(promise).toContain('announce no card');
-    const { task: below } = await w.capJson<{
-      task: Task;
-    }>`task new Fourteen --parent ${task.id} --phase approved --brief hi --acceptance ok`;
-    await w.capJson`run start ${below.id}`;
-    await until('the change', () => isDone(below.id));
-    await w.capJson`run start ${task.id}`;
+    if (words.includes('#1 能合')) {
+      // Taken up again itself, and done.
+      for (const intent of ['todo', 'done']) {
+        const v = (await w.capJson<{ task: Task }>`task get ${task.id}`).task.version;
+        await w.capJson`task set ${task.id} --intent ${intent} --expect-version ${String(v)}`;
+      }
+    } else {
+      const { task: below } = await w.capJson<{
+        task: Task;
+      }>`task new Fourteen --parent ${task.id} --phase approved --brief hi --acceptance ok`;
+      await w.capJson`run start ${below.id}`;
+      await until('the change', () => isDone(below.id));
+      await w.capJson`run start ${task.id}`;
+    }
     const file = (t: string) => [{ filename: 'backup.md', patch: `@@ -0,0 +1 @@\n+${t}` }];
     const [old, now] = ['1111111aaaa', '2222222bbbb'];
     const at = new Date(Date.now() + 1000).toISOString();
@@ -319,7 +329,7 @@ test.each([
     // Quoll is told, so that it tries.
     const told = async () =>
       (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some(
-        (m) => m.body.includes('is now done') && m.body.includes(`"${wish}"`),
+        (m) => m.body.includes('is now done') && m.body.includes(`"${wish.replace('\n', ' ')}"`),
       );
     await until('the news with their words', told);
     expect((await nodes()).find((t) => t.title === 'Slow')?.intent).toBe('todo');
