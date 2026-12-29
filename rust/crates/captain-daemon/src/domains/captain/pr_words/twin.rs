@@ -3,8 +3,11 @@
 //! a day with real Claude, 12/29).
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
-use super::{Said, urls};
+use regex::Regex;
+
+use super::{Said, all, regex, urls};
 
 /// How many of the newest texts may not speak of the other PR, unless the newest one asks about this one.
 const RECENT: usize = 4;
@@ -19,6 +22,46 @@ fn says_number_only(text: &str, url: &str) -> bool {
     numbers.any(|n| n == number) && !text.contains(name)
 }
 
+/// What Quoll calls a repository: "夜校 [#88 退课按钮](https://github.com/acme/evening-school/pull/88)".
+static CALLED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(\p{Han}{2,8})(?:的|\s)*(?:PR\s*)?(?:\[[^\]\n]{0,80}\]\(|[（(]?)(https://github\.com/[\w.-]+/[\w.-]+)/pull/",
+    )
+});
+/// The word before a number: "夜校的 90", "珠子店 #90".
+static PLACED: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(\p{Han}{2,8}?)(?:的|\s)*#?(\d{1,7})"));
+
+/// The repository whose name in Chinese stands before the number of the PR at `url` in `text`, by what the texts
+/// `before` call it; None when they call two so, or none. The news of bead-shop's #90 quoted "夜校的 90 要等多久"
+/// (real Claude, 12/29).
+fn placed_in<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -> Option<&'a str> {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let hit = (all(&PLACED)?.captures_iter(text))
+        .find(|c| c.get(2).is_some_and(|n| n.as_str() == number))?;
+    let place = hit.get(1)?.as_str();
+    let called = all(&CALLED)?;
+    let mut repos: BTreeSet<&str> = BTreeSet::new();
+    for text in before {
+        for c in called.captures_iter(text) {
+            let (Some(name), Some(repo)) = (c.get(1), c.get(2)) else {
+                continue;
+            };
+            // "还有夜校", "那夜校的 90".
+            let is_it = |name: &str| name.ends_with(place) || place.ends_with(name);
+            if is_it(name.as_str().trim_end_matches('的')) {
+                repos.insert(repo.as_str());
+            }
+        }
+    }
+    repos.first().copied().filter(|_| repos.len() == 1)
+}
+
+/// Whether `text` says in Quoll's word for it, by the texts `before`, that its number is of the repository of `url`.
+pub fn is_placed_here<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -> bool {
+    placed_in(text, before, url).is_some_and(|repo| url.starts_with(&format!("{repo}/pull/")))
+}
+
 /// Whether `other` is a PR with the number of the one at `url`, in another repository.
 fn is_twin(other: &str, url: &str) -> bool {
     let number = |u: &str| u.rsplit('/').next().map(str::to_owned);
@@ -27,10 +70,19 @@ fn is_twin(other: &str, url: &str) -> bool {
 
 /// Whether the number in `text` is the one of a PR in another repository: the newest of the texts `before`
 /// it, newest first, that names either one names that one alone.
-pub fn is_of_a_twin<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -> bool {
+pub fn is_of_a_twin<'a>(
+    text: &str,
+    before: impl Iterator<Item = &'a str> + Clone,
+    url: &str,
+) -> bool {
+    if !says_number_only(text, url) {
+        return false;
+    }
+    if let Some(repo) = placed_in(text, before.clone(), url) {
+        return !url.starts_with(&format!("{repo}/pull/"));
+    }
     let is_either = |prs: &BTreeSet<String>| prs.iter().any(|u| u == url || is_twin(u, url));
-    says_number_only(text, url)
-        && (before.map(urls).find(is_either)).is_some_and(|prs| !prs.contains(url))
+    (before.map(urls).find(is_either)).is_some_and(|prs| !prs.contains(url))
 }
 
 /// Whether the number in the person's words may be the one of a PR in another repository. It is this one's
@@ -38,6 +90,9 @@ pub fn is_of_a_twin<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: 
 pub(super) fn is_unclear(said: &Said<'_>, url: &str) -> bool {
     if !says_number_only(said.words, url) {
         return false;
+    }
+    if let Some(repo) = placed_in(said.words, said.before.iter().copied(), url) {
+        return !url.starts_with(&format!("{repo}/pull/"));
     }
     let is_twin = |u: &String| is_twin(u, url);
     let named: Vec<BTreeSet<String>> = said.before.iter().rev().map(|t| urls(t)).collect();
@@ -55,7 +110,7 @@ pub(super) fn is_unclear(said: &Said<'_>, url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::{Action, Said, refusal};
-    use super::is_of_a_twin;
+    use super::{is_of_a_twin, is_placed_here};
 
     const SITE: &str = "https://github.com/acme/site/pull/41";
     const API: &str = "https://github.com/acme/api/pull/41";
@@ -114,5 +169,43 @@ mod tests {
         assert!(!of_api("41 你解决吧", &[&asks, &news], SITE));
         assert!(!of_api("site 41 你解决吧", &[&news, &asks], SITE));
         assert!(!of_api("41 你解决吧", &[], SITE));
+    }
+
+    /// The news of bead-shop's #90 quoted "65 合。夜校的 90 要等多久，需要我做什么？" (real Claude, 12/29).
+    #[test]
+    fn what_quoll_calls_a_repository_says_which() {
+        let list =
+            format!("- 夜校 [#41 退课按钮]({SITE})：能合\n- 珠子店 [#41 数钱箱]({API})：能合");
+        let news = format!("{API} 已改好");
+        let of_other = |text: &str, before: &[&str], url: &str| {
+            is_of_a_twin(text, before.iter().rev().copied(), url)
+        };
+        for text in [
+            "65 合。夜校的 41 要等多久",
+            "那夜校的 #41 呢",
+            "夜校 41 也合",
+        ] {
+            assert!(of_other(text, &[&list, &news], API), "{text}");
+            assert!(!of_other(text, &[&list, &news], SITE), "{text}");
+        }
+        // Never called so, or both are.
+        let both = format!("夜校 {SITE} 和夜校 {API}");
+        for before in [&news, &both] {
+            assert!(
+                !of_other("夜校的 41 也合", &[before, &news], API),
+                "{before}"
+            );
+        }
+        assert!(is_placed_here(
+            "夜校的 41 合了吧",
+            [&*list].into_iter(),
+            SITE
+        ));
+        assert!(!is_placed_here(
+            "夜校的 41 合了吧",
+            [&*list].into_iter(),
+            API
+        ));
+        assert!(!merged("夜校的 #41 合了吧", &[&list, &news])[1]);
     }
 }

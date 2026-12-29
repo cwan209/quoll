@@ -49,7 +49,7 @@ use these::{asks_for_these, without_their_yes};
 pub use to_close::{is_a_choice_to_close, is_the_yes_to_close};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
-pub use twin::is_of_a_twin;
+pub use twin::{is_of_a_twin, is_placed_here};
 use usual::in_known_words;
 use waits_for::without_the_wait;
 pub use waits_for::{click_waits, counts_right, sets_a_wait, since_agreed, still_waits};
