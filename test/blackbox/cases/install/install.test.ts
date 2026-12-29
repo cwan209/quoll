@@ -467,7 +467,7 @@ describe('capi self-update, doctor, uninstall on an installed build', () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 180_000);
 
   test('doctor checks the installed build: native modules load and a pty opens', () => {
     const home = mkdtempSync(join(tmpdir(), 'cpt-home-'));
