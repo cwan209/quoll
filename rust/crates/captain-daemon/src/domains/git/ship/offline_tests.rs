@@ -280,12 +280,16 @@ async fn a_full_computer_is_waited_for_and_then_one_card_speaks_for_every_task()
         let past = s.st.query(|c| c.task_past(&t.id)).unwrap();
         assert!(past.iter().any(|i| waits_for_network(&i.text)), "{past:?}");
     }
+    while s.ship.rt.most_files().is_none() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     s.ship.not_sent(&a, FULL).unwrap();
     s.ship.not_sent(&b, FULL).unwrap();
     let cards = s.open_cards();
     assert_eq!(cards.len(), 1, "{cards:?}");
     assert_eq!(cards[0].task_id.as_ref(), Some(&a.id));
     assert!(cards[0].body.ends_with(KEEPS_TRYING));
+    assert!(cards[0].body.contains("\nMost open files: "));
     assert!(s.ship.waits.is_waiting(&b.id), "the tries go on");
 
     s.ship.close_offline_cards(&a).unwrap();
