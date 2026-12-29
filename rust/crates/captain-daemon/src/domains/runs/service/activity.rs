@@ -57,12 +57,17 @@ impl Runs {
             }
         };
         let activity = next.map(|(a, _)| a);
-        if was.map(|(a, _)| a) == activity {
-            return;
+        // Work, or its end, also shows or hides that it waits (`turns.rs`).
+        if was.map(|(a, _)| a) != activity || was != next && self.is_waiting(run_id) {
+            self.tell_activity(run_id);
         }
+    }
+
+    /// Clients read the run again.
+    pub(super) fn tell_activity(&self, run_id: &str) {
         let p = ActivityParams {
             id: run_id.to_owned(),
-            activity,
+            activity: lock(&self.activities).get(run_id).map(|(a, _)| *a),
         };
         if let Err(e) = self
             .store

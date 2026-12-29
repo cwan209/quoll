@@ -457,6 +457,7 @@ impl Core {
                     agent_status: None,
                     agent_status_kind: None,
                     activity: None,
+                    waits_for: None,
                 },
                 pid: None,
                 pgid: None,

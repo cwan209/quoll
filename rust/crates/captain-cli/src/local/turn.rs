@@ -3,7 +3,8 @@
 //! port. Agents of parallel tasks each looked once a minute whether it was free, and two that looked
 //! at the same moment ran into each other (Luke, 12/28).
 //!
-//! The turn is a lock on an open file, so the system gives it back however this process ends.
+//! The turn is a lock on an open file, so the system gives it back however this process ends. While
+//! an agent waits, the daemon is told, for the app to say so.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read as _, Seek as _, Write as _};
@@ -12,15 +13,19 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use captain_client::{CallOptions, Env};
 use captain_protocol::{CaptainError, ErrorCode};
+use serde_json::{Value, json};
 
-use crate::app::Ctx;
+use crate::app::{Ctx, connect};
 use crate::args::{GlobalOpts, usage};
 use crate::output::for_terminal;
 
 pub const USAGE: &str = "capi turn <name> -- <command> [args…]";
 
 const LOOK_EVERY: Duration = Duration::from_millis(500);
+/// The daemon forgets a wait that it does not hear of for a minute.
+const TELL_EVERY: Duration = Duration::from_secs(20);
 /// Longer than any suite, so that one that hangs does not hold up the others without a word.
 const PATIENCE: Duration = Duration::from_secs(60 * 60);
 /// As `capi wait` says it.
@@ -56,11 +61,33 @@ fn io(what: &str, e: &std::io::Error) -> CaptainError {
     CaptainError::new(ErrorCode::Internal, format!("{what}: {e}"))
 }
 
-/// The turn, or `None` when it did not come within `patience`. `waiting` is told once who has it.
+/// Who has a turn, as its file says it: the run on the first line, empty for a person, then the
+/// command.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Holder {
+    run: Option<String>,
+    command: String,
+}
+
+impl Holder {
+    fn read(f: &mut File) -> Self {
+        let mut text = String::new();
+        // Only for a message: a file that says nothing will do.
+        let _ = f.rewind().and_then(|()| f.read_to_string(&mut text));
+        let (run, command) = text.split_once('\n').unwrap_or_default();
+        Self {
+            run: Some(run.to_owned()).filter(|r| !r.is_empty()),
+            command: command.trim().to_owned(),
+        }
+    }
+}
+
+/// The turn, or `None` when it did not come within `patience`. `waiting` is told who has it, again
+/// after every [`TELL_EVERY`]; `true` says that it is the first time.
 fn take(
     file: &Path,
     patience: Duration,
-    mut waiting: impl FnMut(&str),
+    mut waiting: impl FnMut(&Holder, bool),
 ) -> Result<Option<File>, CaptainError> {
     let mut f = OpenOptions::new()
         .read(true)
@@ -70,19 +97,16 @@ fn take(
         .open(file)
         .map_err(|e| io(&file.display().to_string(), &e))?;
     let since = Instant::now();
-    let mut told = false;
+    let mut told: Option<Instant> = None;
     loop {
         match f.try_lock() {
             Ok(()) => return Ok(Some(f)),
             Err(TryLockError::WouldBlock) => {}
             Err(TryLockError::Error(e)) => return Err(io(&file.display().to_string(), &e)),
         }
-        if !told {
-            told = true;
-            let mut who = String::new();
-            // Only for the message.
-            let _ = f.rewind().and_then(|()| f.read_to_string(&mut who));
-            waiting(who.trim());
+        if told.is_none_or(|at| at.elapsed() >= TELL_EVERY) {
+            waiting(&Holder::read(&mut f), told.is_none());
+            told = Some(Instant::now());
         }
         if since.elapsed() >= patience {
             return Ok(None);
@@ -92,29 +116,54 @@ fn take(
 }
 
 /// Who has the turn, for those who wait.
-fn sign(f: &mut File, command: &[String]) -> std::io::Result<()> {
+fn sign(f: &mut File, run: &str, command: &[String]) -> std::io::Result<()> {
     let at = std::env::current_dir().unwrap_or_default();
     f.set_len(0)?;
     f.rewind()?;
-    writeln!(f, "`{}` in {}", command.join(" "), at.display())
+    writeln!(f, "{run}\n`{}` in {}", command.join(" "), at.display())
+}
+
+/// Tells the daemon that this run waits, or no longer. Without a daemon it waits all the same.
+fn tell(env: &Env, waits: &Value) {
+    if env.get("CAPTAIN_RUN_ID").is_some()
+        && let Ok(conn) = connect(env)
+    {
+        let _ = conn.call("run.heartbeat", waits, &CallOptions::default());
+    }
 }
 
 pub fn run(args: &[String], ctx: &mut Ctx<'_>, _: &GlobalOpts) -> Result<i32, CaptainError> {
     let (name, command) = parse(args)?;
     let dir = ctx.env.captain_home().join("turns");
     fs::create_dir_all(&dir).map_err(|e| io(&dir.display().to_string(), &e))?;
-    let err = &mut *ctx.err;
-    let turn = take(&dir.join(name), PATIENCE, |who| {
-        let line = format!("capi turn {name}: waiting for {who}");
-        let _ = writeln!(err, "{}", for_terminal(&line));
+    let (env, err) = (&ctx.env, &mut *ctx.err);
+    let mut waited = false;
+    let turn = take(&dir.join(name), PATIENCE, |who, first| {
+        waited = true;
+        if first {
+            let line = format!("capi turn {name}: waiting for {}", who.command);
+            let _ = writeln!(err, "{}", for_terminal(&line));
+        }
+        let mut waits = json!({ "waitsFor": name });
+        if let Some(run) = &who.run {
+            waits["waitsForRun"] = run.as_str().into();
+        }
+        tell(env, &waits);
     })?;
+    if waited {
+        tell(env, &json!({}));
+    }
     let Some(mut turn) = turn else {
         let line = format!("capi turn {name}: not free after an hour; the command did not run");
         let _ = writeln!(ctx.err, "{}", for_terminal(&line));
         return Ok(TIMED_OUT);
     };
     // Only for the message.
-    let _ = sign(&mut turn, command);
+    let _ = sign(
+        &mut turn,
+        ctx.env.get("CAPTAIN_RUN_ID").unwrap_or_default(),
+        command,
+    );
     let [program, rest @ ..] = command else {
         return Err(usage(USAGE));
     };
@@ -163,15 +212,22 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("bbtest");
         let none = Duration::ZERO;
-        let mut first = take(&file, none, |_| unreachable!()).unwrap().unwrap();
-        sign(&mut first, &words("make bbtest")).unwrap();
-        let mut heard = String::new();
-        let second = take(&file, none, |who| who.clone_into(&mut heard)).unwrap();
-        assert!(second.is_none());
-        assert!(heard.starts_with("`make bbtest` in /"), "{heard}");
-        let other = take(&d.path().join("other"), none, |_| unreachable!()).unwrap();
+        let mut first = take(&file, none, |_, _| unreachable!()).unwrap().unwrap();
+        sign(&mut first, "r_1", &words("make bbtest")).unwrap();
+        let mut heard = Holder::default();
+        let second = take(&file, none, |who, first| {
+            assert!(first);
+            heard.run.clone_from(&who.run);
+            heard.command.clone_from(&who.command);
+        });
+        assert!(second.unwrap().is_none());
+        assert_eq!(heard.run.as_deref(), Some("r_1"));
+        assert!(heard.command.starts_with("`make bbtest` in /"), "{heard:?}");
+        let other = take(&d.path().join("other"), none, |_, _| unreachable!()).unwrap();
         assert!(other.is_some());
         drop(first);
-        assert!(take(&file, none, |_| unreachable!()).unwrap().is_some());
+        // With patience: a child that another test starts right now has a copy of the lock until its exec.
+        let next = take(&file, Duration::from_secs(10), |_, _| {});
+        assert!(next.unwrap().is_some());
     }
 }
