@@ -310,10 +310,14 @@ impl PrStrip {
         let under = (key.iter().chain([&r.state]).chain(why))
             .chain(trouble)
             .chain(&r.doing);
-        let under = under.enumerate().flat_map(|(i, w)| {
-            let dot = (i > 0).then(|| words(&("·".to_owned(), Tone::Muted), cx).flex_none());
-            dot.into_iter().chain([words(w, cx)])
-        });
+        // A dot stays with the words before it, also where the next ones have a line of their own.
+        let mut under = under.peekable();
+        let mut said = Vec::new();
+        while let Some(w) = under.next() {
+            let dot = under.peek().is_some();
+            let dot = dot.then(|| words(&("·".to_owned(), Tone::Muted), cx).flex_none());
+            said.push(h_flex().min_w_0().gap_1().child(words(w, cx)).children(dot));
+        }
         let known = v_flex()
             .id(id("known"))
             .flex_1()
@@ -333,7 +337,7 @@ impl PrStrip {
                     .test_support()
                     .flex_wrap()
                     .gap_x_1()
-                    .children(under),
+                    .children(said),
             );
         let refresh = (r.refresh && !r.busy).then(|| {
             parts::icon(

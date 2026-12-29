@@ -146,7 +146,7 @@ fn a_failure_in_the_list_leads_to_its_task(cx: &mut TestAppContext) {
     let app = beside(cx, json!({"items": [], "failed": failed}));
     assert_eq!(
         label(&app, cx, "task-prs-t_root").as_deref(),
-        Some("PR · 没推上去")
+        Some("没推上去")
     );
     app.window(cx, |w, cx| w.click("pr-handle-0", cx));
     assert_eq!(app.route(cx), Route::task("t_root"));
