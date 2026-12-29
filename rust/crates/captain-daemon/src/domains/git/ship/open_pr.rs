@@ -118,6 +118,9 @@ impl ShipTrees {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&task.id);
+        if out.is_ok() {
+            self.waits.sent_by_hand(&task.id, std::time::Instant::now());
+        }
         out
     }
 

@@ -233,6 +233,22 @@ impl Waits {
         }
     }
 
+    /// The person had it sent themselves (`task.openPr`): its own next try, which finds the PR and
+    /// ends the wait, comes at once, and so do those of the others that wait for the same sign-in.
+    pub(super) fn sent_by_hand(&self, task: &str, now: Instant) {
+        let sign_in = {
+            let mut all = self.lock();
+            let Some(w) = all.get_mut(task) else {
+                return;
+            };
+            w.at = w.at.map(|_| now);
+            w.sign_in
+        };
+        if sign_in {
+            self.signed_in(now);
+        }
+    }
+
     fn stop(&self, task: &str) {
         self.lock().remove(task);
     }
