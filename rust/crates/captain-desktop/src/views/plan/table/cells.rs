@@ -26,6 +26,7 @@ use super::view::{
 };
 use crate::t;
 use crate::ui::diagram::with_diagrams;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::status::Status;
@@ -56,6 +57,7 @@ impl TaskTable {
         // Facts on one line, done-when lines under the title: long checks get the full width.
         let line = v_flex()
             .id(id("row", &r.id))
+            .group(id("row", &r.id))
             .w_full()
             .test_support()
             .aria_label(SharedString::from(says))
@@ -501,20 +503,25 @@ impl TaskTable {
     fn down_button(&self, r: &TaskRow, cx: &mut Context<Self>) -> Option<AnyElement> {
         let n = self.data.node(&r.id)?;
         let asked = is_asked(&self.data, &r.id);
-        let label = if asked {
-            t!("已交给负责人拆", "The leader has it")
-        } else {
-            t!("继续拆分", "Break down")
-        };
         let tid = r.id.clone();
         can_break_down(&self.data, n).then(|| {
-            parts::secondary(id("down", &r.id), label, cx)
+            let own = id("down", &r.id);
+            let button = if asked {
+                // Not something to press but how it stands, so it shows without the pointer.
+                parts::secondary(own, t!("已交给负责人拆", "The leader has it"), cx).disabled(true)
+            } else {
+                let name = t!("继续拆分", "Break down");
+                parts::on_hover(
+                    parts::icon(own, Glyph::BreakDown, name, cx),
+                    id("row", &r.id),
+                )
+            };
+            button
                 .xsmall()
-                .disabled(asked)
                 .flex_none()
                 .tooltip(t!(
-                    "让负责人把它拆成几个子任务",
-                    "Have the leader split it into a few subtasks"
+                    "继续拆分：让负责人把它拆成几个子任务",
+                    "Break down: have the leader split it into a few subtasks"
                 ))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(TableEvent::BreakDown(tid.clone()));

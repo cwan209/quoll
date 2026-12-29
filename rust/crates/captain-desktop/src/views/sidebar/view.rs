@@ -20,6 +20,7 @@ use super::unseen::Unseen;
 use crate::app::nav::{self, Nav};
 use crate::app::routes::Route;
 use crate::store::Store;
+use crate::ui::glyph::Glyph;
 use crate::ui::language::english;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -286,9 +287,10 @@ impl Sidebar {
             .text_color(Tone::Muted.hsla(cx))
             .child(div().flex_1().child(t!("任务", "Tasks")))
             .map(|h| {
-                let new = parts::secondary("sidebar-new", t!("+ 新任务", "+ New task"), cx)
-                    .xsmall()
-                    .on_click(|_, _, cx| nav::go(Route::NewTask, cx));
+                let new =
+                    parts::icon_for_keys("sidebar-new", Glyph::New, t!("新任务", "New task"), cx)
+                        .xsmall()
+                        .on_click(|_, _, cx| nav::go(Route::NewTask, cx));
                 // On that page the tooltip lay over its box and said nothing new.
                 if *route == Route::NewTask {
                     h.child(new)

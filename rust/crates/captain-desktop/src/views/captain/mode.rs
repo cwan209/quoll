@@ -8,6 +8,7 @@ use gpui_kit::{App, BorrowAppContext as _, Global};
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::t;
+use crate::ui::glyph::Glyph;
 
 /// What the panel was asked for from outside it, until it takes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,12 +64,21 @@ pub fn label(terminal: bool) -> &'static str {
     }
 }
 
+#[must_use]
+pub fn glyph(terminal: bool) -> Glyph {
+    if terminal {
+        Glyph::Chat
+    } else {
+        Glyph::Terminal
+    }
+}
+
 /// The button's tooltip.
 #[must_use]
 pub fn tip(terminal: bool) -> &'static str {
     if terminal {
         t!("切换到对话", "Switch to the chat")
     } else {
-        t!("切换到终端", "Switch to the terminal")
+        t!("切换到 Quoll 终端", "Switch to Quoll's terminal")
     }
 }

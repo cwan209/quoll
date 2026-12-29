@@ -11,6 +11,17 @@ use super::{Action, NOT, UNMERGED, is_card_of, matches, regex, replaced};
 /// "都留着", "keep both".
 static KEEPS: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"留|开着|放着"));
 
+/// All that a yes to closing may say. "都合并", "问问 Rosa" and "稍后" beside "都留着" were such a yes too: what
+/// else a button may offer has no end (exploratory TQ159, 12/29).
+static CLOSES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)^(?:关闭|关掉|关|都|全部|全|这|那|[两二三四五六七八九十\d]+\s*个|好的?|可以|行|是的?|对|嗯|确认|确定|同意|",
+        r"现在|直接|一起|就|只|把|吧|了|它们|和|跟|与|及|\bprs?\b|#\d+|",
+        r"\b(?:close|both|all|two|three|four|five|of|them|these|the|it|only|just|yes|yep|ok|okay|sure|go ahead|confirm|and|please|now)\b|",
+        r"[\s，,、。.!！&])+$",
+    ))
+});
+
 /// Whether the person clicked the only choice of the card `question` that says yes to closing the PR at
 /// `url`, alone or with the others that the card names: every other choice says no.
 #[must_use]
@@ -28,7 +39,7 @@ pub fn is_the_yes_to_close(question: &str, options: &[String], answer: &str, url
     let answer = plainly(answer.trim());
     let of_all = answered(&question, &answer)
         .is_some_and(|words| names_only_this_or_its(&question, &words, url));
-    !no.is_empty() && yes == [answer] && of_all
+    !no.is_empty() && matches(&CLOSES, &answer) && yes == [answer] && of_all
 }
 
 #[cfg(test)]
@@ -70,6 +81,18 @@ mod tests {
         assert!(!click(q, &["两个都关"], "两个都关", PR));
         assert!(!click(q, &["两个都关", "都留着"], "嗯嗯", PR));
         assert!(!click(q, &["三个都关", "都留着"], "三个都关", PR));
+        // The other choice says no, and still this one is no yes.
+        for other in [
+            "都合并",
+            "Merge both",
+            "问问 Rosa",
+            "稍后",
+            "测试过了就关",
+            "只关第一个",
+            "Close Kettle only",
+        ] {
+            assert!(!click(q, &[other, "都留着"], other, PR), "{other}");
+        }
         // Only one of them.
         assert!(click(q, &["只关 #41", "都留着"], "只关 #41", PR));
         assert!(!click(q, &["只关 #41", "都留着"], "只关 #41", OTHER));

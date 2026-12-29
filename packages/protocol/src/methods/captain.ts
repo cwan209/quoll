@@ -220,6 +220,38 @@ export const captainMethods = defineMethods('captain', {
     },
   }),
 
+  /** 1.100. */
+  openPr: method({
+    summary:
+      'Quoll only: open a draft PR from a branch that is on origin already: one the person named, or pushed with Run just now. Pushes and merges nothing. Refused unless their own recent words, or their answer to a card naming the branch, ask for a PR.',
+    params: z.object({
+      branch: z.string().min(1).max(255),
+      /** A repository of the workspace, as `capi repos` names it; left out when it is the workspace. */
+      repo: z.string().min(1).max(500).optional(),
+      /** Copied from the person's message or answer: which of them this rests on. */
+      words: z.string().min(1).max(2000),
+      title: z.string().min(1).max(256).optional(),
+      body: z.string().max(60_000).optional(),
+    }),
+    result: z.object({
+      url: z.string(),
+      /** False: that branch had an open PR already, and this is it. */
+      created: z.boolean(),
+      branch: z.string(),
+      base: z.string(),
+    }),
+    mutates: true,
+    perm: { captain: 'own_run' },
+    cli: {
+      path: ['captain', 'open-pr'],
+      positional: ['branch'],
+      fileArgs: ['body'],
+      examples: [
+        `capi captain open-pr fix/login --repo app --words "I've pushed fix/login, raise the PR" --title "Fix the login redirect" --body "Keeps the page they came from."`,
+      ],
+    },
+  }),
+
   history: method({
     summary: 'Dock messages, oldest first. Pages go backwards: the cursor gives older messages.',
     params: PageParamsSchema,
