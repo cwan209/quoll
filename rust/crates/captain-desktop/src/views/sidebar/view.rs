@@ -15,6 +15,7 @@ use gpui_kit::{
 use std::collections::{HashMap, HashSet};
 
 use self::tasks::{Pill, Place};
+use super::kept;
 use super::rows::Rows;
 use super::unseen::Unseen;
 use crate::app::nav::{self, Nav};
@@ -30,6 +31,7 @@ use crate::views::problem::was_offline;
 use crate::views::settings::browser;
 use crate::{t, tf};
 
+mod done;
 mod tasks;
 
 /// How long a menu pick's outcome stays under the tasks.
@@ -61,6 +63,9 @@ pub struct Sidebar {
     nav: Entity<Nav>,
     rows: Rows,
     unseen: Unseen,
+    /// The main task of the page, and whether it was news when the page opened: it keeps its place
+    /// until the person leaves, or its row would go from under the pointer.
+    page: Option<(String, bool)>,
     /// The news the number of waiting lessons was last read for.
     lessons_at: Option<u64>,
     /// How the last menu pick went: the text, and whether it failed.
@@ -140,12 +145,15 @@ impl Sidebar {
                         waiting::load(cx);
                     }
                 }
+                this.sort_done(cx);
                 cx.notify();
             }),
             cx.observe(&nav, |this, nav, cx| {
+                this.turn_page(nav.read(cx).current().clone(), cx);
                 if let Route::Task { id, .. } = nav.read(cx).current().clone() {
                     this.follow(&id, cx);
                 }
+                this.sort_done(cx);
                 cx.notify();
             }),
             cx.observe_global::<waiting::Waiting>(|_, cx| cx.notify()),
@@ -161,13 +169,17 @@ impl Sidebar {
             }),
         ];
         crate::app::task_keys::follow(cx.entity().downgrade(), cx);
-        let mut unseen = Unseen::default();
+        let kept = kept::load(cx);
+        let mut unseen = kept.seen.map_or_else(Unseen::default, Unseen::since);
         unseen.update(store.read(cx).data());
-        Self {
+        let mut rows = Rows::default();
+        rows.done.open = kept.open;
+        let mut this = Self {
             store,
             nav,
-            rows: Rows::default(),
+            rows,
             unseen,
+            page: None,
             lessons_at: None,
             notice: None,
             notice_about: None,
@@ -183,7 +195,9 @@ impl Sidebar {
             on: None,
             reveal: false,
             _subs: subs,
-        }
+        };
+        this.sort_done(cx);
+        this
     }
 
     fn notice(&self, cx: &Context<Self>) -> Option<impl IntoElement> {

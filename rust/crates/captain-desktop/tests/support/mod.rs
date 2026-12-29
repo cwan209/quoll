@@ -108,6 +108,15 @@ pub fn wait(cx: &mut TestAppContext, ms: u64) {
     }
 }
 
+/// Opens the line over the finished tasks in the sidebar.
+pub fn open_done(app: &TestApp, cx: &mut TestAppContext) {
+    app.window(cx, |w, cx| w.click("sidebar-done", cx));
+    for _ in 0..30 {
+        app.window(cx, gpui_kit::Window::simulate_next_frame);
+        wait(cx, 50);
+    }
+}
+
 /// The second half of a double click on `id`, for a test that lets the first half take effect.
 pub fn second_click(window: &mut Window, id: &'static str, cx: &mut gpui_kit::App) {
     let position = window.find(id).bounds().center();
