@@ -487,7 +487,7 @@ export const taskMethods = defineMethods('task', {
     cli: { positional: ['id'], examples: ['capi task unarchive t_7f3a'] },
   }),
 
-  /** Since 1.99.0. Nothing is written: the daemon only waits with what it does by itself. */
+  /** Since 1.101.0. Nothing is written: the daemon only waits with what it does by itself. */
   onScreen: method({
     summary:
       'The person has this task open. A cancelled one is archived by itself, but not in the next minute after this.',

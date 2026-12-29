@@ -58,8 +58,8 @@ pub fn known(e: &CaptainError) -> Option<String> {
             program
         };
         return Some(tf!(
-            "没找到 {program}：先装 {what}；装过的话，在能用 {program} 的终端里跑 capi daemon install",
-            "{program} was not found: install {what}; if it is installed, run `capi daemon install` in a terminal where {program} works"
+            "没找到 {program}：先装 {what}；装过的话，在能用 {program} 的终端里跑 quoll daemon install",
+            "{program} was not found: install {what}; if it is installed, run `quoll daemon install` in a terminal where {program} works"
         ));
     }
     let first = e.body.data.as_ref().and_then(|d| d["mergeFirst"].as_str());

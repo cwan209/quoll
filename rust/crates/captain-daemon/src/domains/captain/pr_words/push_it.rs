@@ -32,6 +32,19 @@ static PUSH: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?:开|提|发|建|创建|提交)(?:[一两几]?个|一下|出|上|吧)*\s*(?:draft|草稿)?\s*的?\s*(?:prs?\b|pull request)",
     ))
 });
+static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)\b(?:open|raise|create|make|submit|file|put up|send)\b.{0,20}\b(?:prs?|pull requests?)\b|",
+        r"(?:开|提|发|建|创建|提交)(?:[一两几]?个|一下|出|上|吧)*\s*(?:draft|草稿)?\s*的?\s*(?:prs?\b|pull request)",
+    ))
+});
+/// "Once I've pushed": a PR is only opened from a branch that is on GitHub, so that has happened.
+static PUSHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)\b(?:once|when|after|as soon as) (?:i(?:['’]ve| have)?|it(?:['’]s| is| has been)?|that(?:['’]s| is)?) (?:been )?push(?:ed)?(?: (?:it|that|this))?(?: up)?\b[,，]?|",
+        r"等?我?(?:推|push)\s*(?:完了?|好了?|上去了?|了)(?:以后|之后|后)?[，,]?",
+    ))
+});
 /// Beside the push, in the same part of a sentence.
 static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
@@ -75,12 +88,12 @@ fn sentences(own: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The parts of `sentence` that speak of a push or a new PR, each with whether it says not to.
-fn pushes(sentence: &str) -> Vec<bool> {
+fn pushes(sentence: &str, what: &LazyLock<Option<Regex>>) -> Vec<bool> {
     let Some(but) = BUT.as_ref() else {
         return vec![true];
     };
     but.split(sentence)
-        .filter(|part| matches(&PUSH, part))
+        .filter(|part| matches(what, part))
         .map(|part| matches(&NOT, &without(&POLITE, part)))
         .collect()
 }
@@ -92,10 +105,19 @@ fn plain(text: &str) -> String {
 /// Whether `text` tells Quoll to push now, and says nothing against it.
 #[must_use]
 pub fn says_push(text: &str) -> bool {
-    let own = plain(text);
+    told(&plain(text), &PUSH)
+}
+
+/// Whether `text` tells Quoll to open a PR now from what is pushed already.
+#[must_use]
+pub fn says_open_pr(text: &str) -> bool {
+    told(&without(&PUSHED, &plain(text)), &OPEN)
+}
+
+fn told(own: &str, what: &LazyLock<Option<Regex>>) -> bool {
     let mut told = false;
-    for s in sentences(&own) {
-        let found = pushes(s);
+    for s in sentences(own) {
+        let found = pushes(s, what);
         if found.is_empty() {
             continue;
         }
@@ -114,7 +136,7 @@ pub fn stops_push(text: &str) -> bool {
     let own = plain(text);
     let mut all = sentences(&own);
     all.any(|s| {
-        let found = pushes(s);
+        let found = pushes(s, &PUSH);
         matches(&HOLD, s) || found.contains(&true) || (!found.is_empty() && matches(&LATER, s))
     })
 }
@@ -122,6 +144,32 @@ pub fn stops_push(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pr_from_what_they_pushed() {
+        for yes in [
+            "give me the push command and raise the PR then",
+            "I've pushed fix/login, raise the PR",
+            "I'll push it myself, then open a draft PR",
+            "once I've pushed, open the PR",
+            "给我 push 命令，推完再提个 PR",
+            "我推完后你开个 PR",
+            "Open the PR",
+        ] {
+            assert!(says_open_pr(yes), "{yes}");
+        }
+        for no in [
+            "push it",
+            "don't open a PR yet",
+            "先别开 PR",
+            "open a PR after the tests pass",
+            "should I open a PR?",
+            "I'll open the PR myself",
+            "the PR title is wrong",
+        ] {
+            assert!(!says_open_pr(no), "{no}");
+        }
+    }
 
     #[test]
     fn an_order_to_push_is_one_however_it_is_put() {
