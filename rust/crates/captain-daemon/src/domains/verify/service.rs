@@ -55,6 +55,7 @@ mod red_before;
 mod repo_back;
 mod reworded;
 mod rework;
+mod room_again;
 mod seen;
 mod settings_fixed;
 mod settle;
@@ -248,6 +249,8 @@ struct State {
     told: HashMap<String, i64>,
     /// What each verifier does, by its run.
     doing: HashMap<String, progress::Doing>,
+    /// Checks to try again once the computer has room, by task.
+    room: HashMap<String, room_again::Waiting>,
     subs: Vec<Subscription>,
 }
 

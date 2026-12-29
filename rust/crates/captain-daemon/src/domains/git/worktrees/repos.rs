@@ -11,6 +11,7 @@ use super::super::cmd::link_back;
 use super::super::hiccup;
 use super::super::land::has_no_origin;
 use super::super::repo_guard;
+use super::super::ship::is_no_room;
 use super::closed::check_open;
 
 pub(super) const REFUSED: &str = "git refuses the repository";
@@ -272,8 +273,12 @@ impl Worktrees {
         // Both look like "not a git repository" to the person, who then looks at the wrong thing.
         // Not `validation`: another --repo would not help, so the caller keeps these hints.
         if top.code == proc::NOT_STARTED && dir.is_dir() {
-            return Err(CaptainError::new(ErrorCode::Internal, top.stderr)
-                .with_hint("install git, then restart the daemon"));
+            let hint = if is_no_room(&top.stderr) {
+                "the computer has no room for another program right now: try again in a minute"
+            } else {
+                "install git, then restart the daemon"
+            };
+            return Err(CaptainError::new(ErrorCode::Internal, top.stderr).with_hint(hint));
         }
         if repo.is_none() && !dir.exists() {
             let said = format!("the workspace {} does not exist", dir.display());

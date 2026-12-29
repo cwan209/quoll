@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use super::checkout_state::{follow, half_way, only_submodules};
 use super::cmd::{GitOptions, GitPin, git};
 use super::fast_forward::Left;
+use super::ship::is_no_room;
 use super::worktrees::{Remote, Worktrees, untracked_added};
 
 /// What landing did.
@@ -214,6 +215,14 @@ pub(super) async fn ready(
     let head = Box::pin(git(repo, &head, &opts)).await;
     let on = head.stdout.trim();
     let on = on.strip_prefix("refs/heads/").unwrap_or(on);
+    // Read as a detached HEAD it sent the person to a checkout with nothing wrong.
+    if is_no_room(&head.stderr) {
+        return Err(format!(
+            "{start} git could not look at {}: {}. {kept} To merge it: {merge}",
+            repo.display(),
+            head.stderr.trim().trim_end_matches('.')
+        ));
+    }
     if head.code != 0 || on != base {
         let on = if on.is_empty() { "a detached HEAD" } else { on };
         return Err(format!(
