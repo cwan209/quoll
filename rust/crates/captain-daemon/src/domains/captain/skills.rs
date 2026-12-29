@@ -54,6 +54,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
     "36a694aa9d352ea39a90c87a78a7bdbbcc5bac734a5a631a4b8f0d4e1596fd75",
     "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
+    "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -198,9 +199,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when up to five choices of Quoll's were told for each task (12/29).
+    fn old_with_five_choices() -> String {
+        let was = include_str!("testdata/task_sizing_choices_1229.md");
+        let places = [
+            (
+                "1. It changes what the feature means",
+                "   What deletes something",
+            ),
+            (
+                "The lines of 2 are no question",
+                "## The person's word comes first",
+            ),
+        ];
+        let mut now = TASK_SIZING_SKILL.to_owned();
+        for ((start, end), was) in places.into_iter().zip(was.split("=====\n")) {
+            let start = now.find(start).unwrap();
+            let end = start + now[start..].find(end).unwrap();
+            now.replace_range(start..end, was);
+        }
+        now
+    }
+
     /// The default when a subtask could not be in another repository (Luke 12/29).
     fn old_with_one_repo() -> String {
-        let now = TASK_SIZING_SKILL;
+        let now = old_with_five_choices();
         let start = now
             .find("- The work is in another repository than the tree")
             .unwrap();
@@ -524,10 +547,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
+            "70815cb78595dbaf817b22d4c06617644cb21ecc8ee14a8aa35866a2c8d3eb44",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_with_five_choices(),
             old_with_one_repo(),
             old_long_talk(),
             old_without_turns(),
