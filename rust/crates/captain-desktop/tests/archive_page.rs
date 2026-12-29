@@ -68,7 +68,7 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     });
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |w, _| {
         let armed = w.find("armed-t_old").label().unwrap_or_default().to_owned();
@@ -89,12 +89,12 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     // The delete button again takes the question back; it never deletes.
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     folded(&app, cx);
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |_, _| ());
     settle(cx);
@@ -102,7 +102,7 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     folded(&app, cx);
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |_, _| ());
     settle(cx);
@@ -114,7 +114,7 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     assert!(deletes(&app, cx).iter().all(|c| c.dry_run));
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |_, _| ());
     settle(cx);
@@ -132,7 +132,7 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     });
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.double_click("restore-t_old", cx)
+        w.double_click("restore-t_old", cx);
     });
     let restored: Vec<_> = app
         .calls(cx)
@@ -173,7 +173,7 @@ fn a_delete_that_leaves_changes_behind_says_so(cx: &mut TestAppContext) {
     app.go(cx, Route::Archive);
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |_, _| ());
     settle(cx);
@@ -198,7 +198,7 @@ fn a_double_click_on_delete_only_asks(cx: &mut TestAppContext) {
     app.go(cx, Route::Archive);
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.double_click("delete-t_old", cx)
+        w.double_click("delete-t_old", cx);
     });
     app.window(cx, |_, _| ());
     settle(cx);
@@ -239,7 +239,7 @@ fn a_delete_names_the_uncommitted_files_before_they_go(cx: &mut TestAppContext) 
     app.go(cx, Route::Archive);
     app.window(cx, |w, cx| {
         w.hover("archived-t_old", cx);
-        w.click("delete-t_old", cx)
+        w.click("delete-t_old", cx);
     });
     app.window(cx, |w, cx| {
         let armed = w.find("armed-t_old").label().unwrap_or_default().to_owned();
