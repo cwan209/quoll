@@ -9,6 +9,8 @@ pub(super) enum LockedOut {
     Gh,
     /// The remote as git names it, which tells two servers apart.
     Git(String),
+    /// Signed in, and not allowed to push or to open a PR: true of one repository only.
+    NoRight,
 }
 
 /// A program asked the person and got a no, or nobody was there. Trying again by itself would ask
@@ -25,6 +27,9 @@ impl LockedOut {
         if ASKED.iter().any(|w| low.contains(w)) {
             return None;
         }
+        if low.lines().any(no_right) {
+            return Some(Self::NoRight);
+        }
         low.lines().find_map(git).map(Self::Git)
     }
 
@@ -33,13 +38,28 @@ impl LockedOut {
         match self {
             Self::Gh => GH_NOTE,
             Self::Git(_) => GIT_NOTE,
+            Self::NoRight => NO_RIGHT_NOTE,
         }
     }
 }
 
+/// GitHub's words for a token or an account that may not push ("ERROR: Permission to acme/app.git
+/// denied to me.") or open a PR, in lower case.
+const NO_RIGHT: [&str; 4] = [
+    ".git denied to ",
+    "resource not accessible by ",
+    "does not have the correct permissions to execute",
+    "must be a collaborator",
+];
+
 const GH_NOTE: &str = "gh is not signed in to GitHub: ";
 const GIT_NOTE: &str = "The remote does not let git in: ";
-pub(super) const NOTES: [&str; 2] = [GH_NOTE, GIT_NOTE];
+const NO_RIGHT_NOTE: &str = "This GitHub account may not deliver here: ";
+pub(super) const NOTES: [&str; 3] = [GH_NOTE, GIT_NOTE, NO_RIGHT_NOTE];
+
+fn no_right(line: &str) -> bool {
+    NO_RIGHT.iter().any(|w| line.contains(w))
+}
 
 fn git(line: &str) -> Option<String> {
     // "git@github.com: Permission denied (publickey)."
@@ -105,7 +125,14 @@ mod tests {
                 "fatal: Authentication failed for 'https://github.com/a/b.git/'",
                 None,
             ),
-            ("remote: Permission to a/b.git denied to me.", None),
+            (
+                "Could not push x to origin: remote: Permission to a/b.git denied to me.\nfatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403",
+                Some(LockedOut::NoRight),
+            ),
+            (
+                "Pushed x, but gh could not open a PR: pull request create failed: GraphQL: Resource not accessible by personal access token (createPullRequest)",
+                Some(LockedOut::NoRight),
+            ),
             ("open x: Permission denied", None),
         ] {
             assert_eq!(LockedOut::of(why), who, "{why}");
