@@ -243,6 +243,17 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       expect(there()).toContain('e.md\n');
       expect(await push(ended.id)).toContain('Quoll itself puts its commits on');
 
+      // Nor when its agent forgot that PR: "no PR of its own" was said (12/29).
+      const forgot = await start('Say good evening in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      const before = git(w.repo, 'rev-parse', 'origin/notes');
+      await w.capJson`task verify ${forgot.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, forgot.id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      git(w.remote, 'merge-base', '--is-ancestor', before, 'notes');
+      expect(there()).toContain(`work on ${forgot.id}`);
+
       // Nor when somebody was faster there: both are on it then, and nobody is asked.
       const late = await start('Say hi in #6 again, no PR of its own');
       git(late.dir, 'merge', '-q', '--no-edit', 'origin/notes');

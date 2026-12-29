@@ -38,6 +38,7 @@ use read_wish::told_change;
 /// In the note about the PR a task's commits went to; shipping finds that PR by it.
 const WENT: &str = "its commits went there, as the person asked";
 const MOVED: &str = "somebody pushed to";
+const APART: &str = "this task's branch does not have the commits of";
 
 /// Whether Quoll opened the PR `a`. One it only pushed to is attached to that task just the same: the person's
 /// own PR counted as Quoll's from the first push on, and the change they had asked for in it was no
@@ -405,15 +406,22 @@ impl ShipTrees {
                 return Ok(None);
             };
             tries += 1;
-            if tries > TRIES || !e.body.message.starts_with(MOVED) {
+            let apart = e.body.message.starts_with(APART);
+            if tries > TRIES || !(apart || e.body.message.starts_with(MOVED)) {
                 return Err(e);
             }
             match self.worktrees.take_from(repo_p, task, theirs).await? {
                 Theirs::Merged(n) => self.note(
                     &task.id,
-                    format!(
-                        "Somebody pushed {n} commit(s) to {theirs} on origin: merged them into {branch}. They were not verified."
-                    ),
+                    if apart {
+                        format!(
+                            "{branch} did not have the {n} commit(s) of #{number} yet: merged them in. The two were not verified together."
+                        )
+                    } else {
+                        format!(
+                            "Somebody pushed {n} commit(s) to {theirs} on origin: merged them into {branch}. They were not verified."
+                        )
+                    },
                 )?,
                 Theirs::Conflicts(files) => return Ok(Some(files)),
                 _ => return Err(e),
@@ -479,9 +487,7 @@ impl ShipTrees {
             Stand::Apart => {
                 return Err(refuse(
                     ErrorCode::Conflict,
-                    format!(
-                        "this task's branch does not have the commits of #{number} yet: nothing was pushed"
-                    ),
+                    format!("{APART} #{number} yet: nothing was pushed"),
                     format!(
                         "in the task's worktree run `git merge {there}`, check the result, then run this again"
                     ),
