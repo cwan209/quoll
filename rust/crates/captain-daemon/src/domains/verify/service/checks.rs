@@ -216,8 +216,13 @@ impl Live<'_> {
             // It may have passed on the other one's server.
             let ok = |r: &CommandResult| r.ok && !port_taken(&r.output);
             let turn = Turn::look(&self.all.home, &worktrees.turn_name(cwd).await);
+            let command = lock(&self.shown.checks).get(n).map(|c| c.command.clone());
+            let own = turn
+                .first(command.as_deref().unwrap_or_default(), cwd)
+                .await;
             let mut r = self.all.beside.or_alone(run, ok).await;
             if !ok(&r)
+                && own.is_none()
                 && let Some(_turn) = turn.next(&r.command, cwd).await
             {
                 r = self.all.beside.alone(run()).await;

@@ -1,7 +1,9 @@
 //! Agents run what works only once at a time under `capi turn <name>`, one after the other. A check
 //! did not ask whose turn it was: it met the same container or port, failed, and good work went back
 //! to its worker (exploratory 217, 12/29). It does not wait for every turn, since most checks collide
-//! with nothing: one that failed while an agent had the turn takes the next one and runs again.
+//! with nothing: one that failed while an agent had the turn takes the next one and runs again. A
+//! command that was the last to have the turn is known to need it, and waits before it runs: begun
+//! beside an agent's test it made that one fail.
 //!
 //! The files are those of `captain-cli/src/local/turn.rs`.
 
@@ -19,6 +21,8 @@ const PATIENCE: Duration = Duration::from_secs(60 * 60);
 pub(super) struct Turn {
     file: PathBuf,
     held: bool,
+    /// The command that had it last.
+    last: String,
     began: SystemTime,
 }
 
@@ -78,6 +82,7 @@ impl Turn {
         let file = home.join("turns").join(name);
         Self {
             held: is_locked(&file),
+            last: fs::read_to_string(&file).unwrap_or_default(),
             began: SystemTime::now(),
             file,
         }
@@ -89,12 +94,26 @@ impl Turn {
         self.held || written.is_ok_and(|at| at >= self.began)
     }
 
+    /// The next turn, if `command` is known to need one.
+    pub(super) async fn first(&self, command: &str, cwd: &Path) -> Option<Taken> {
+        // By itself, or behind `sh -c`: "`sh -c make test` in /…".
+        let known = [format!("`{command}`"), format!(" {command}`")];
+        if command.is_empty() || !known.iter().any(|k| self.last.contains(k)) {
+            return None;
+        }
+        self.take(command, cwd).await
+    }
+
     /// The next turn, if somebody had it while `command` ran.
     pub(super) async fn next(&self, command: &str, cwd: &Path) -> Option<Taken> {
         if !self.was_held() {
             return None;
         }
         tracing::info!(turn = %self.file.display(), "a check failed beside an agent whose turn it was");
+        self.take(command, cwd).await
+    }
+
+    async fn take(&self, command: &str, cwd: &Path) -> Option<Taken> {
         let place = Place::take(&self.file).ok()?;
         let since = Instant::now();
         while since.elapsed() < PATIENCE {
@@ -136,6 +155,11 @@ mod tests {
         assert!(tokio::join!(next(&met), took).0);
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(!next(&Turn::look(d.path(), "app")).await, "long over");
+        // The check had it last, so it needs it.
+        let known = Turn::look(d.path(), "app");
+        assert!(known.first("make", d.path()).await.is_some());
+        assert!(known.first("make lint", d.path()).await.is_none());
+        assert!(known.first("mak", d.path()).await.is_none());
         let line = d.path().join("turns/.app.line");
         assert_eq!(fs::read_dir(line).unwrap().count(), 0);
     }

@@ -1,6 +1,6 @@
 // `capi turn` (Luke 12/28): agents of parallel tasks waited for one set of Docker tests while the app
 // said "Working". The one that waits says for whom (protocol 1.98), until it has its turn.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -60,7 +60,9 @@ describe.skipIf(!realDaemonAvailable())(
       });
       // One container name for the whole machine.
       const container = join(w.home, 'container');
-      const suite = `mkdir '${container}' && rmdir '${container}'`;
+      const log = join(w.home, 'begun');
+      const begun = () => readFileSync(log, 'utf8').length;
+      const suite = `echo >> '${log}'; mkdir '${container}' && rmdir '${container}'`;
       const config = { verify: { commands: [suite] } };
       writeFileSync(join(w.home, 'config.json'), JSON.stringify(config));
       const name = basename(w.repo).replace(/[^A-Za-z0-9\-_.]/gu, '-');
@@ -79,6 +81,23 @@ describe.skipIf(!realDaemonAvailable())(
       await expect.poll(async () => (await now()).intent, { timeout: 30_000 }).toBe('done');
       const { items } = await w.capJson<{ items: { result: string }[] }>`verdict list ${task.id}`;
       expect(items.map((v) => v.result)).not.toContain('fail');
+
+      // Known by now to need its turn, it does not begin beside the next one.
+      rmSync(go);
+      const before = begun();
+      const next = w.capArgv(['turn', name, '--', 'sh', '-c', `${others}; ${suite}`]);
+      await expect.poll(() => existsSync(container), { timeout: 10_000 }).toBe(true);
+      const { task: second } = await w.capJson<{
+        task: Task;
+      }>`task new ${'Second'} --acceptance ok`;
+      await w.capJson`run start ${second.id}`;
+      const then = async () => (await w.capJson<{ task: Task }>`task get ${second.id}`).task;
+      await expect.poll(async () => (await then()).intent, { timeout: 30_000 }).toBe('verify');
+      await sleep(4000);
+      expect(begun()).toBe(before);
+      writeFileSync(go, '');
+      expect((await next).code).toBe(0);
+      await expect.poll(async () => (await then()).intent, { timeout: 30_000 }).toBe('done');
     });
   },
 );
