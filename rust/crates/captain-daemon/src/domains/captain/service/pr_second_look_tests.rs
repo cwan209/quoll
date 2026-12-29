@@ -34,7 +34,8 @@ fn goes_by(rows: &[(&str, &str)], words: &str, (quote, came): (&str, &str), own:
         why: String::new(),
     };
     let known = [PR.to_owned(), PR.replace("41", "42")].into();
-    stands(&chat(rows), &v, (PR, own, words), &known).is_some()
+    let seen = ["https://github.com/acme/door/pull/77".to_owned()];
+    stands(&chat(rows), &v, (PR, own, words), (&known, &seen)).is_some()
 }
 
 #[test]
@@ -382,6 +383,10 @@ fn a_hold_of_another_pr_beside_the_order_is_not_for_this_one() {
     let order = ("p", "41 合了吧");
     let wait = ("p", "珠子店的 42 等我看过再合");
     assert!(counts(&[order, wait], order.1, true));
+    // The one of another repository, after a click on a card (real Claude, 12/29).
+    for held in ["店里的 77 先别合", "店里的 77 等我看过再合"] {
+        assert!(counts(&[order, ("p", held)], order.1, true), "{held}");
+    }
     let too = ("p", "42 先别合，41 也是");
     assert!(!counts(&[order, too], order.1, true));
 }

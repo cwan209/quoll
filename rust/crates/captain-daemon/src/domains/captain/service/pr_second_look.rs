@@ -30,7 +30,7 @@ use crate::domains::captain::pr_words::{
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
-use crate::domains::sources::pr_checks::sees_only;
+use crate::domains::sources::pr_checks::{all_seen, sees_only};
 use crate::domains::text::clip;
 
 /// So many of the newest lines of the chat are shown to it, and so many older ones of the person that name
@@ -302,7 +302,7 @@ fn stands<'a>(
     chat: &'a [Line],
     v: &Verdict,
     (url, own, words): (&str, bool, &str),
-    known: &BTreeSet<String>,
+    (known, seen): (&BTreeSet<String>, &[String]),
 ) -> Option<(&'a Line, &'a str)> {
     let by_number = is_by_number(&v.quote, url);
     if v.say == Say::No || by_number == Some(false) {
@@ -322,7 +322,10 @@ fn stands<'a>(
     let by_name = bare_yes || names(&line.text, url, known);
     let led = is_led_by_number(&v.quote, url);
     let named = by_number.is_some() || by_name || led || asked.is_some();
-    let by_sharp = unlike_items(known.iter().cloned(), chat.iter().map(|l| l.text.as_str()));
+    let by_sharp = unlike_items(
+        known.iter().chain(seen).cloned(),
+        chat.iter().map(|l| l.text.as_str()),
+    );
     let of_this = |l: &Line| without_others(&l.text, url, &by_sharp);
     let mine = |l: &&Line| {
         l.source.is_some()
@@ -431,7 +434,7 @@ impl Captain {
         p: &PrOrder,
         settled: bool,
     ) -> Result<Option<Given>, CaptainError> {
-        let (items, cards) = self.store.query(since)?;
+        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_seen(c)?)))?;
         let chat = lines(&items, &cards);
         let words = bare(&p.words);
         let theirs = |l: &Line| l.source.is_some() && bare(&l.text).contains(&words);
@@ -475,7 +478,7 @@ impl Captain {
             &chat,
             &verdict,
             (&p.url, settled || mine || change.is_some(), &p.words),
-            &known,
+            (&known, &seen),
         );
         tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,
             came = verdict.came, stands = line.is_some(), "a model read the words for a merge");

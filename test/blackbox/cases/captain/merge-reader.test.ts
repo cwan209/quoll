@@ -332,14 +332,24 @@ test('a hold of another PR without a # holds up nothing else', async () => {
 
 test('a wait on another PR leaves an order for when the checks have passed', async () => {
   const w = await start();
-  const pr = { repo: 'acme/app', number: 41, title: 'Spacing' };
-  w.github?.set([{ ...pr, checks: 'PENDING' }]);
-  await say(w, `${url(43)} 是 Mara 的`);
+  // The chat has no link of #43 (real Claude, 12/29: such an order was forgotten, three of three).
+  const seen = async (checks: string) => {
+    w.github?.set([
+      { repo: 'acme/app', number: 41, title: 'Spacing', checks },
+      { repo: 'acme/app', number: 43, title: 'Fonts' },
+    ]);
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
   await say(w, '#41 绿了就合');
   expect(await merge(w, 41, '#41 绿了就合')).toContain('once its checks have passed');
   await say(w, '43 等我看过再合');
-  w.github?.set([{ ...pr, checks: 'SUCCESS' }]);
-  await w.capJson`source poll gh-mine`;
+  await seen('SUCCESS');
+  const told = async () =>
+    (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some((m) =>
+      m.body.includes('The checks of acme/app#41 have passed, and the person waits for that.'),
+    );
+  await until('the news of the checks', told);
   expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
 });
 
