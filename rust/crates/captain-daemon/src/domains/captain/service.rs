@@ -41,6 +41,7 @@ mod pr_as_told;
 pub(in crate::domains) mod pr_awaited;
 mod pr_begun;
 pub(in crate::domains) mod pr_changed;
+mod pr_close_look;
 mod pr_excerpt;
 mod pr_github;
 mod pr_green;
@@ -181,6 +182,7 @@ pub struct Captain {
     together: pr_together::Together,
     remarks_shown: pr_mended::Shown,
     looked: pr_second_look::Looked,
+    close_read: push_second_look::PushRead,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
     unrecorded: unrecorded::Rows,
@@ -272,6 +274,7 @@ impl Captain {
             together,
             remarks_shown: pr_mended::Shown::default(),
             looked: pr_second_look::Looked::default(),
+            close_read: push_second_look::PushRead::default(),
             untold,
             unrecorded,
             pr_orders,
