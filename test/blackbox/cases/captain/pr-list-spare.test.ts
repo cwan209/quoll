@@ -178,4 +178,17 @@ describe.skipIf(!realDaemonAvailable())('lists nobody needs', { timeout: 120_000
     expect(read('one')).toContain('41 合了');
     expect(read('two')).not.toContain('Not sent');
   });
+
+  // Real Claude, 12/29: three of three lists stood before the answer to what the person had just asked.
+  test('a list written while the person waits for an answer follows that answer', async () => {
+    const w = await world({ github: { viewer: 'luke' }, agents: { captain: 'captain-exec' } });
+    const list = `可以合 ${url(41)}`;
+    await w.capJson`captain send ${`RUN capi captain say --pr-list '${list}' >${w.home}/one 2>&1; sleep 7`}`;
+    await expect.poll(() => existsSync(join(w.home, 'one')), { timeout: 30_000 }).toBe(true);
+    await until(w, 'pr-list ');
+    expect(readFileSync(join(w.home, 'one'), 'utf8')).toContain('Kept, not shown yet');
+    const texts = (await history(w)).filter((m) => m.kind === 'assistant_text');
+    expect(texts.at(-1)?.body).toBe(list);
+    expect(texts.length).toBeGreaterThan(1);
+  });
 });

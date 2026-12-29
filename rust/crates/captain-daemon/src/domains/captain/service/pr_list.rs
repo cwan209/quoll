@@ -586,6 +586,12 @@ impl Captain {
                 ),
             ));
         }
+        self.list_waits(caller_run, text)?;
+        self.show_pr_list(caller_run, text)
+    }
+
+    pub(super) fn show_pr_list(&self, caller_run: &str, text: &str) -> Result<Value, CaptainError> {
+        let last = self.store.query(last_list)?;
         let said = self.say(caller_run, text)?;
         let of = |key: &str| said["message"][key].as_str().unwrap_or_default().to_owned();
         self.record_logged(
