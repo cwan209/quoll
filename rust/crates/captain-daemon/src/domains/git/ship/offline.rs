@@ -280,10 +280,8 @@ impl ShipTrees {
         };
         let pause = match (by, own) {
             (LockedOut::Gh, true) => SIGN_IN,
-            (LockedOut::Gh, false) | (LockedOut::Git(_) | LockedOut::NoRight, true) => {
-                BEHIND_THE_CARD
-            }
-            (LockedOut::Git(_) | LockedOut::NoRight, false) => GIT_BEHIND,
+            (LockedOut::Gh, false) | (_, true) => BEHIND_THE_CARD,
+            (_, false) => GIT_BEHIND,
         };
         self.waits.plan_sign_in(&task.id, Instant::now() + pause);
         if first && !own {
@@ -308,7 +306,7 @@ impl ShipTrees {
             .into_iter()
             .filter(|a| gives_reason(a, |why| LockedOut::of(why).as_ref() == Some(by)))
             .collect();
-        if *by == LockedOut::NoRight {
+        if by.is_of_one_repo() {
             // Another repository's card says nothing about this one.
             let mut same = Vec::new();
             for a in cards {

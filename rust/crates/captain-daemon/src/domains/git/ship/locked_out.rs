@@ -2,6 +2,8 @@
 //! to be loaded again after many a restart of the computer, and each finished task then had a card
 //! and a click of its own (exploratory test, 12/29).
 
+use super::refused::{BY_A_RULE, CHANGE_AT};
+
 /// Who does not let Quoll in, in the words of gh or git: the same for every task it keeps back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LockedOut {
@@ -11,6 +13,8 @@ pub(super) enum LockedOut {
     Git(String),
     /// Signed in, and not allowed to push or to open a PR: true of one repository only.
     NoRight,
+    /// The rule of the repository that `refused.rs` names: it stops every branch alike.
+    Rule(String),
 }
 
 /// A program asked the person and got a no, or nobody was there. Trying again by itself would ask
@@ -20,6 +24,9 @@ const ASKED: [&str; 3] = ["agent refused operation", "signing failed", "cancel"]
 impl LockedOut {
     /// Not a password that was refused: a server can lock an account that keeps sending it.
     pub(super) fn of(why: &str) -> Option<Self> {
+        if let Some(rule) = every_branch(why) {
+            return Some(Self::Rule(rule.to_owned()));
+        }
         if why.contains("gh auth login") {
             return Some(Self::Gh);
         }
@@ -33,12 +40,18 @@ impl LockedOut {
         low.lines().find_map(git).map(Self::Git)
     }
 
+    /// Whether it is true of one repository, and says nothing about the others.
+    pub(super) const fn is_of_one_repo(&self) -> bool {
+        matches!(self, Self::NoRight | Self::Rule(_))
+    }
+
     /// Starts the note on a task that waits for the sign-in another task's card asks for.
     pub(super) const fn note(&self) -> &'static str {
         match self {
             Self::Gh => GH_NOTE,
             Self::Git(_) => GIT_NOTE,
             Self::NoRight => NO_RIGHT_NOTE,
+            Self::Rule(_) => RULE_NOTE,
         }
     }
 }
@@ -55,7 +68,27 @@ const NO_RIGHT: [&str; 4] = [
 const GH_NOTE: &str = "gh is not signed in to GitHub: ";
 const GIT_NOTE: &str = "The remote does not let git in: ";
 const NO_RIGHT_NOTE: &str = "This GitHub account may not deliver here: ";
-pub(super) const NOTES: [&str; 3] = [GH_NOTE, GIT_NOTE, NO_RIGHT_NOTE];
+const RULE_NOTE: &str = "A rule on GitHub does not let it be pushed: ";
+pub(super) const NOTES: [&str; 4] = [GH_NOTE, GIT_NOTE, NO_RIGHT_NOTE, RULE_NOTE];
+
+/// Rules that are not about what a task's files or messages hold.
+const EVERY_BRANCH: [&str; 5] = [
+    "Your push would publish a private email",
+    "Commits must have verified signatures",
+    "Branch name must ",
+    "Cannot create ref due to creations being restricted",
+    "Changes must be made through a pull request",
+];
+
+/// The rules on the card of `refused.rs`, when each stops every branch.
+fn every_branch(why: &str) -> Option<&str> {
+    let (_, rest) = why.split_once(BY_A_RULE)?;
+    let (rules, _) = rest.split_once(CHANGE_AT)?;
+    rules
+        .split("; ")
+        .all(|r| EVERY_BRANCH.iter().any(|w| r.starts_with(w)))
+        .then_some(rules)
+}
 
 fn no_right(line: &str) -> bool {
     NO_RIGHT.iter().any(|w| line.contains(w))

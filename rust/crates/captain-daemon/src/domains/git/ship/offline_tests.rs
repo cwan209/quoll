@@ -265,11 +265,22 @@ async fn one_card_for_an_ssh_key_that_is_not_loaded_and_another_for_another_serv
 
 #[tokio::test]
 async fn one_card_for_a_repository_the_account_may_not_push_to() {
+    one_card_each("Could not push x to origin: ERROR: Permission to acme/app.git denied to me.")
+        .await;
+}
+
+#[tokio::test]
+async fn one_card_for_a_rule_that_stops_every_branch() {
+    one_card_each("Could not push x to origin: GitHub refuses it by a rule: Branch name must match a given regex: ^fix/. Change that at https://github.com/acme/app/rules, then try again.")
+        .await;
+}
+
+/// One for the tasks of a repository, however many, and one for another repository.
+async fn one_card_each(why: &str) {
     let s = Setup::new();
     let one = s.work("a", "a.txt", "a\n").await;
     let two = s.work("b", "b.txt", "b\n").await;
     let away = s.work("c", "c.txt", "c\n").await;
-    let why = "Could not push x to origin: ERROR: Permission to acme/app.git denied to me.";
     s.ship.not_sent(&one, why).unwrap();
     s.ship.not_sent(&two, why).unwrap();
     assert_eq!(s.open_cards().len(), 1);

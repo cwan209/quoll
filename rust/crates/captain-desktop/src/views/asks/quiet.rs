@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use super::card::{ANSWER_IN_TERMINAL, Card, Kind, OUTSIDE_SANDBOX, STOPPED};
-use super::daemon_text::KEEPS_TRYING;
+use super::daemon_text::{KEEPS_TRYING, RULE};
 use crate::store::model::{Ask, Data};
 use crate::{t, tf};
 
@@ -71,6 +71,11 @@ pub fn shorten(
             t!(
                 "登录后，Quoll 会自动交付所有做完的任务，这张卡片也会自己关掉。",
                 " Once you are signed in, Quoll delivers every finished task by itself, and this card closes."
+            )
+        } else if a.body.contains(RULE) {
+            t!(
+                "不点也行：Quoll 会自己再试，能推以后会交付所有做完的任务，这张卡片会自己关掉。",
+                " Or leave it: Quoll tries again by itself, delivers every finished task once it can, and this card closes."
             )
         } else if [&GIT_SIGN_IN[..], &NO_RIGHT]
             .iter()

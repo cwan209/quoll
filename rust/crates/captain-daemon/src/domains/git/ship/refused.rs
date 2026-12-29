@@ -18,6 +18,10 @@ const MAX_FIXES: usize = 2;
 /// Starts the note of each time.
 const BACK_NOTE: &str = "GitHub refused its commits:";
 
+/// Around the rule on the card (`locked_out.rs` reads it).
+pub(super) const BY_A_RULE: &str = "GitHub refuses it by a rule: ";
+pub(super) const CHANGE_AT: &str = ". Change that at ";
+
 /// What GitHub says about a push it refused.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Refused {
@@ -90,7 +94,7 @@ impl Refused {
         if self.secrets.is_empty() {
             let page = self.page.as_deref().unwrap_or("the repository's settings");
             return format!(
-                "Could not push {branch} to origin: GitHub refuses it by a rule: {what}. Change that at {page}, then try again."
+                "Could not push {branch} to origin: {BY_A_RULE}{what}{CHANGE_AT}{page}, then try again."
             );
         }
         format!(
@@ -159,7 +163,7 @@ impl ShipTrees {
                 }
             }
         }
-        self.ask(task, &refused.card(branch))?;
+        self.not_sent(task, &refused.card(branch))?;
         Ok(true)
     }
 }
