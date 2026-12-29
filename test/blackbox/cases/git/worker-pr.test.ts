@@ -305,6 +305,14 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       expect((await cards()).map((a) => a.body).join()).toContain('somebody pushed to notes');
       expect(there().split('\n')[0]).toBe('d.md');
 
+      // Also when nothing was pushed after: the task's branch then has all of the PR's and more.
+      const dropped = await start('Say good noon in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(dropped.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      git(w.repo, 'push', '-qf', 'origin', 'origin/notes~1:refs/heads/notes');
+      expect(await push(dropped.id)).toContain('took out');
+      expect(there()).not.toContain('d.md');
+
       // Nor those of a PR they rewrote from its first commit on: it got a second one that had them (12/29).
       const whole = await start('Say night in #6 too, no PR of its own');
       git(w.repo, 'fetch', '-q', 'origin');

@@ -81,11 +81,11 @@ struct Open {
 enum Stand {
     /// The PR has all of the task's commits.
     There,
-    /// The task's branch has all of the PR's, and more.
+    /// The task's branch has all of the PR's, and more, and nothing that was taken out of it.
     Ahead,
     /// The task never took the PR's commits in.
     Apart,
-    /// It did, and others came to the PR since.
+    /// It did, and others came to the PR since, or were taken out of it.
     Moved,
 }
 
@@ -564,25 +564,29 @@ impl ShipTrees {
         if within(mine, theirs).await {
             return Ok(Stand::There);
         }
+        let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
+        let lost = matches!(lost, Some(Some(_)));
         if within(theirs, mine).await {
-            return Ok(Stand::Ahead);
+            // They dropped its last commit: a push would put that back without a word (12/29).
+            return Ok(if lost { Stand::Moved } else { Stand::Ahead });
         }
         let base = Box::pin(git(repo_p, &["merge-base", mine, theirs], &opts)).await;
         let base = base.stdout.trim();
         let main = self.worktrees.fetch_branch(repo_p, default).await?;
         // What both have is on the default branch: the task never took in what is the PR's own.
-        if base.is_empty() || within(base, &main).await {
-            // Or it did, and they rewrote the PR since: told to merge it, an agent would bring back what
-            // they took out.
-            let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
-            if !matches!(lost, Some(Some(_))) {
-                return Ok(Stand::Apart);
-            }
+        // Unless they rewrote the PR since: told to merge it, an agent would bring back what they took out.
+        if !lost && (base.is_empty() || within(base, &main).await) {
+            return Ok(Stand::Apart);
         }
-        // They rebased it: the same changes under other names. That was a card (12/29).
+        // They rebased it, or took out what others made: that was a card, though all of the task's own
+        // changes are there (12/29).
         let other = Box::pin(git(repo_p, &["cherry", theirs, mine], &opts)).await;
-        let all_there = other.code == 0 && !other.stdout.is_empty();
-        if all_there && other.stdout.lines().all(|l| l.starts_with('-')) {
+        let own = ["rev-list", "--first-parent", mine, "--not", &main];
+        let own = Box::pin(git(repo_p, &own, &opts)).await;
+        let missing = (other.stdout.lines())
+            .filter_map(|l| l.strip_prefix("+ "))
+            .any(|sha| own.stdout.lines().any(|o| o == sha));
+        if other.code == 0 && own.code == 0 && !missing {
             return Ok(Stand::There);
         }
         Ok(Stand::Moved)
