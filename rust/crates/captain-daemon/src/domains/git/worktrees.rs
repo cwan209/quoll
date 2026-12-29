@@ -393,7 +393,10 @@ impl Worktrees {
         self.store().query(|c| c.task_row(id))
     }
 
-    pub(super) fn record_of(&self, task_id: &str) -> Result<Option<WorktreeRecord>, CaptainError> {
+    pub(in crate::domains::git) fn record_of(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<WorktreeRecord>, CaptainError> {
         self.store().query(|c| c.worktree_for_task(task_id))
     }
 

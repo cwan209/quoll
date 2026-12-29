@@ -209,3 +209,16 @@ fn one_of_a_thing_is_not_said_in_the_plural() {
         "{delete}"
     );
 }
+
+#[test]
+fn a_cancel_says_that_the_main_task_goes_to_the_archive() {
+    let d = tree();
+    let asks = |id| {
+        let c = confirm(&d, get(&d, id), Item::Cancel);
+        c.unwrap_or_else(|| unreachable!())
+            .text
+            .contains("自动归档")
+    };
+    assert!(asks("t_1"));
+    assert!(!asks("t_2"), "a subtask stays in its tree");
+}

@@ -285,6 +285,18 @@ impl Source {
         }
     }
 
+    /// As [`Self::input`], for a mouse report: the person looks, and takes nothing over.
+    pub fn look(&self, bytes: &[u8]) {
+        match self {
+            Self::Run {
+                hold: Some(hold), ..
+            } => {
+                let _ = hold.send(Cmd::Look(bytes.to_vec()));
+            }
+            _ => self.input(bytes),
+        }
+    }
+
     /// The pane parsed `bytes` of output: that much more may come.
     pub fn grant(&self, bytes: usize) {
         match self {

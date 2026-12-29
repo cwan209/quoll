@@ -266,6 +266,13 @@ const MEANT: [&str; 2] = [
     r#"fuzz-3.json: step 134 q:tasks.get [{"id":"t_0000000000000000000000000000101a"}]: .ok.task.displayState: TS "todo" vs Rust "ready""#,
 ];
 
+/// The TS core refused a subtask a repository of its own (Luke 12/29: it may have one now). What
+/// the recording does after such a step stands on the refusal, so here it is refused for its version.
+const OWN_REPO: &str = "a subtask works in its tree’s repository; set repo on the top-level task";
+
+/// Refused still, under a tree without a repository, in other words.
+const NO_REPO: &str = "a subtask works where its tree does (in no repository)";
+
 fn replay(file: &Path) -> Vec<String> {
     let golden: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let mut c = core();
@@ -273,15 +280,28 @@ fn replay(file: &Path) -> Vec<String> {
     for (i, step) in golden["steps"].as_array().unwrap().iter().enumerate() {
         let full = s(&step["op"]);
         let (kind, op) = full.split_once(':').unwrap();
+        let own_repo = step["expect"]["err"]["message"] == OWN_REPO;
+        let mut params = step["params"].clone();
+        if own_repo {
+            params["expectVersion"] = (-1).into();
+        }
         let got = if kind == "cmd" {
             let cx = &step["ctx"];
             let mut ctx = Ctx::new(s(&cx["actor"]), s(&cx["now"]));
             ctx.dry_run = cx["dryRun"].as_bool().unwrap_or(false);
             ctx.idempotency_key = cx["idempotencyKey"].as_str().map(str::to_owned);
-            command(&mut c, op, &ctx, &step["params"])
+            command(&mut c, op, &ctx, &params)
         } else {
-            query(&c, op, &step["params"])
+            query(&c, op, &params)
         };
+        if own_repo {
+            assert!(got["err"].is_object(), "step {i}: {got}");
+            continue;
+        }
+        let refused = step["expect"]["err"]["message"].as_str();
+        if refused.is_some_and(|m| m.starts_with(NO_REPO)) && got["err"].is_object() {
+            continue;
+        }
         if let Some(d) = first_diff("", &step["expect"], &got) {
             fails.push(format!("step {i} {full} {}: {d}", step["params"]));
         }

@@ -5,49 +5,14 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 use serde_json::json;
 
+use super::own_repo::refuse_part_with_own_repo;
 use crate::Result;
 use crate::domains::runs::runs_of_tasks;
 use crate::domains::tasks::derive::deadlocked;
-use crate::domains::tasks::rows::{all_deps, all_tasks, find_task, load_task, subtree_ids};
+use crate::domains::tasks::rows::{all_deps, all_tasks, find_task, subtree_ids};
 use crate::domains::worktrees::worktrees_of;
 use crate::error::{ErrorExt, conflict, forbidden, validation};
 use crate::model::{Task, TaskDep, TaskPhase};
-
-/// Where a task's tree works: its top-level task's repo (§15.1), the workspace, or no repository
-/// at all (§15.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum TreeRepo {
-    NoRepo,
-    Workspace,
-    Repo(String),
-}
-
-pub(super) fn root_of(conn: &Connection, task: &Task) -> Result<Task> {
-    let mut at = task.clone();
-    while let Some(p) = at.parent_id.clone() {
-        at = load_task(conn, &p)?;
-    }
-    Ok(at)
-}
-
-pub(super) fn tree_repo(conn: &Connection, task: &Task) -> Result<TreeRepo> {
-    let root = root_of(conn, task)?;
-    Ok(if root.no_repo {
-        TreeRepo::NoRepo
-    } else {
-        root.repo.map_or(TreeRepo::Workspace, TreeRepo::Repo)
-    })
-}
-
-pub(super) fn same_repo(a: &str, b: &str) -> bool {
-    let norm = |r: &str| {
-        r.strip_prefix("./")
-            .unwrap_or(r)
-            .trim_end_matches('/')
-            .to_owned()
-    };
-    norm(a) == norm(b)
-}
 
 /// A tree's repository is fixed once any of it has a worktree: branches live in that repository.
 pub(super) fn refuse_repo_change(conn: &Connection, task: &Task, what: &str) -> Result<()> {
@@ -89,6 +54,9 @@ pub(super) fn check_pr_per_subtask(
                 )));
             }
         }
+    }
+    if after.parent_id.is_some() && after.repo.is_some() {
+        refuse_part_with_own_repo(after)?;
     }
     if after.no_repo && after.pr_per_subtask == Some(true) {
         return Err(validation(
