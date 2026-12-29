@@ -77,3 +77,13 @@ fn status_is_stored_and_each_change_is_one_event() {
     assert_eq!(r.agent_status, Some(AgentStatus::Working));
     assert_eq!(r.agent_status_kind, None);
 }
+
+#[test]
+fn a_kind_that_is_gone_is_gone_in_the_log_too() {
+    let mut core = Core::open_in_memory().unwrap();
+    let id = run(&mut core);
+    let auth = Some(AgentStatusKind::Auth);
+    set(&mut core, &id, AgentStatus::Blocked, auth);
+    set(&mut core, &id, AgentStatus::Idle, None);
+    assert_eq!(core.check_state().unwrap().replay, Vec::<String>::new());
+}

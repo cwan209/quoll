@@ -520,12 +520,13 @@ fn apply(conn: &Connection, e: &Event) -> Result<()> {
             insert_row(conn, "runs", &cols)
         }
         "run.started" | "run.state_changed" | "run.updated" | "run.usage" | "run.ended" => {
-            update_row(
-                conn,
-                "runs",
-                &e.entity_id,
-                &to_columns(obj(p, "after")?, runs::COLUMNS)?,
-            )
+            let after = obj(p, "after")?;
+            let mut cols = to_columns(after, runs::COLUMNS)?;
+            // A diff cannot name a field that is gone: a new status without a kind has none.
+            if after.contains_key("agentStatus") && !after.contains_key("agentStatusKind") {
+                cols.push(("agent_status_kind".into(), SqlValue::Null));
+            }
+            update_row(conn, "runs", &e.entity_id, &cols)
         }
         "ask.created" => {
             let mut a = obj(p, "ask")?.clone();
