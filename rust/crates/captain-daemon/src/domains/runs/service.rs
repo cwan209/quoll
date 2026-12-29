@@ -36,6 +36,7 @@ mod early_signal;
 mod failed_in_log;
 mod failed_turn;
 mod follow_up;
+mod hand_back;
 mod held;
 mod last_answer;
 mod lifecycle;
@@ -299,6 +300,8 @@ struct State {
     allowed_calls: HashSet<(String, String)>,
     /// Runs taken over while a terminal-only permission ask was open: handed back once it closes.
     for_dialog: HashSet<String>,
+    /// Cards that say what waits for a taken-over run, by run (`hand_back.rs`).
+    waits_told: HashMap<String, String>,
     /// Last pty output per run (clock ms) and when it was last written to the row (§6.2).
     last_output: HashMap<String, (i64, i64)>,
     awake: Awake,
@@ -416,6 +419,11 @@ impl SupervisorHooks for Hooks {
     fn exited(&self, run_id: &str, info: ExitInfo) {
         if let Some(r) = self.0.upgrade() {
             r.on_exited(run_id, info);
+        }
+    }
+    fn taken_again(&self, run_id: &str) {
+        if let Some(r) = self.0.upgrade() {
+            r.taken_again(run_id);
         }
     }
     fn program_status(&self, run_id: &str, status: supervisor::ProgramStatus) {

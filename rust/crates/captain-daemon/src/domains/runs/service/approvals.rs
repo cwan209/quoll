@@ -66,6 +66,7 @@ impl Runs {
         }
         drop(st);
         if !on {
+            self.waits_no_more(&run.id);
             self.spawn_flush(&run.id);
         }
         self.get(&run.id)
@@ -80,16 +81,7 @@ impl Runs {
         if !run.taken_over || run.state.is_terminal() {
             return;
         }
-        let _ = self.update(
-            &UpdateRunParams {
-                id: run_id.to_owned(),
-                taken_over: Some(false),
-                ..UpdateRunParams::default()
-            },
-            "system",
-        );
-        self.sup.set_taken_over(run_id, false);
-        self.spawn_flush(run_id);
+        self.give_back(run_id);
     }
 
     pub(super) fn needs_user(
