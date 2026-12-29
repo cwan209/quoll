@@ -253,6 +253,28 @@ pub fn is_of_others(question: &str, url: &str) -> bool {
     !prs.is_empty() && !prs.contains(url)
 }
 
+/// Where the PRs are: "关闭珠子店的 #19 和 #20 吗？", whose click did nothing (real Claude, 12/29). Not what may be a
+/// condition.
+static WHERE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(关闭|关掉|合并|和|跟|与|、)\s*([^\s，,。；;：:#？?、和跟与]{1,12})的\s*#")
+});
+
+fn without_where(asked: &str) -> String {
+    let Some(re) = all(&WHERE) else {
+        return asked.to_owned();
+    };
+    let cut = |c: &regex::Captures<'_>| {
+        if c[2].contains([
+            '等', '后', '前', '先', '不', '别', '没', '未', '留', '再', '只',
+        ]) {
+            c[0].to_owned()
+        } else {
+            format!("{} #", &c[1])
+        }
+    };
+    re.replace_all(asked, cut).into_owned()
+}
+
 /// Whether `question` asks for `action` on several PRs and says which: how many, with as many listed
 /// (the list may be cut short where the card is shown, the number is not), or each by its number,
 /// "Merge #1 and #2?". What else the card says about them, before or after its question, does not
@@ -267,6 +289,7 @@ pub(super) fn is_list(question: &str, action: Action) -> bool {
     let asked = once_passed(&asked).unwrap_or(asked);
     // "只合并 #83 吗？": the click on it did nothing (real Claude, 12/27).
     let asked = asked.replace("只合", "合").replace("仅合", "合");
+    let asked = without_where(&asked);
     let asked = without(&MAY_I, &without(&URL, &asked));
     let asked =
         asked.trim_end_matches(|c: char| c.is_whitespace() || "-*、,，.。;；:：?？吗".contains(c));

@@ -183,7 +183,7 @@ test('a short order beside other talk counts, and one click closes the two PRs o
   expect(await merge(w, 41, words)).toContain('已合并');
   expect(questions()).toHaveLength(1);
 
-  const question = `关闭 #42 和 #43，不合并？ ${url(42)} ${url(43)}`;
+  const question = `关闭珠子店的 #42 和 #43 吗？ ${url(42)} ${url(43)}`;
   const card = `ask create '${question}' --route-to user --options 两个都关 --options 都留着`;
   const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
   await w.capJson`ask answer ${id} --text 两个都关`;
@@ -198,6 +198,8 @@ test('a hold without a # ends with a yes without one', async () => {
   await say(w, '先别让 41 进，发货的人还没问');
   const words = '发货的人说 41 可以，合吧';
   await say(w, words);
+  // Of another one: it held up all that was ordered before it.
+  await say(w, '先别让 42 进，我还没看');
   reads({ 41: 'merge' }, words, '发货的人说 41 可以');
   expect(await merge(w, 41, words)).toContain('已合并');
 });
@@ -360,77 +362,83 @@ test.each([
 );
 
 // From the first push on it counted as Quoll's own, and what they had asked for was not looked for.
-test('a change they wanted in their own PR is pushed there and merged as told', async () => {
-  rmSync(asked, { force: true });
-  const w = await world({
-    github: { viewer: 'luke' },
-    agents: { captain: 'captain-exec', worker: 'commit-once' },
-    env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model() },
-  });
-  await listens(w);
-  await w.capJson`source add gh-mine --kind github-pr`;
-  const git = (at: string, ...args: string[]) =>
-    execFileSync(
-      'git',
-      ['-C', at, '-c', 'user.name=me', '-c', 'user.email=me@example.com', ...args],
-      { encoding: 'utf8' },
-    ).trim();
-  git(w.repo, 'checkout', '-q', '-b', 'bus', 'main');
-  writeFileSync(
-    join(w.repo, 'bus.md'),
-    'The small bus leaves every morning at eight, as always.\n',
-  );
-  git(w.repo, 'add', 'bus.md');
-  git(w.repo, 'commit', '-qm', 'Bus');
-  git(w.repo, 'push', '-q', 'origin', 'bus');
-  git(w.repo, 'checkout', '-q', 'main');
-  const old = git(w.repo, 'rev-parse', 'bus');
-  const pr = { repo: 'acme/app', number: 41, title: 'Bus', headRef: 'bus' };
-  w.github?.set([{ ...pr, headSha: old }]);
-  await w.capJson`source poll gh-mine`;
+// The second is of 12/29: without a `#` the model was not shown the change, and a card asked.
+test.each(['#41 小巴那页可以进，不过太长了，先精简精简', '41 挺好，就是太长，精简了就合吧'])(
+  'a change they wanted in their own PR is pushed there and merged as told: %s',
+  async (words) => {
+    rmSync(asked, { force: true });
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { captain: 'captain-exec', worker: 'commit-once' },
+      env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model() },
+    });
+    await listens(w);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const git = (at: string, ...args: string[]) =>
+      execFileSync(
+        'git',
+        ['-C', at, '-c', 'user.name=me', '-c', 'user.email=me@example.com', ...args],
+        { encoding: 'utf8' },
+      ).trim();
+    git(w.repo, 'checkout', '-q', '-b', 'bus', 'main');
+    writeFileSync(
+      join(w.repo, 'bus.md'),
+      'The small bus leaves every morning at eight, as always.\n',
+    );
+    git(w.repo, 'add', 'bus.md');
+    git(w.repo, 'commit', '-qm', 'Bus');
+    git(w.repo, 'push', '-q', 'origin', 'bus');
+    git(w.repo, 'checkout', '-q', 'main');
+    const old = git(w.repo, 'rev-parse', 'bus');
+    const pr = { repo: 'acme/app', number: 41, title: 'Bus', headRef: 'bus' };
+    w.github?.set([{ ...pr, headSha: old }]);
+    await w.capJson`source poll gh-mine`;
 
-  // To look at #41 is no leave to push there.
-  await say(w, '参考 #41 的写法，再做一个库存页');
-  const other = await w.capJson<{
-    task: Task;
-  }>`task new Stock --phase approved --brief ${`A stock page like #41`} --acceptance ok`;
-  await w.capJson`run start ${other.task.id}`;
-  const stock = async () => (await w.capJson<{ task: Task }>`task get ${other.task.id}`).task;
-  await until('the stock page', async () => (await stock()).intent === 'verify');
-  const refused = await w.cap`task push-to-pr ${other.task.id} ${url(41)}`;
-  expect(refused.stderr).toContain('nothing the person said for this task names #41');
+    // To look at #41 is no leave to push there.
+    await say(w, '参考 #41 的写法，再做一个库存页');
+    const other = await w.capJson<{
+      task: Task;
+    }>`task new Stock --phase approved --brief ${`A stock page like #41`} --acceptance ok`;
+    await w.capJson`run start ${other.task.id}`;
+    const stock = async () => (await w.capJson<{ task: Task }>`task get ${other.task.id}`).task;
+    await until('the stock page', async () => (await stock()).intent === 'verify');
+    const refused = await w.cap`task push-to-pr ${other.task.id} ${url(41)}`;
+    expect(refused.stderr).toContain('nothing the person said for this task names #41');
 
-  const words = '#41 小巴那页可以进，不过太长了，先精简精简';
-  await say(w, words);
-  const { task } = await w.capJson<{
-    task: Task;
-  }>`task new Shorter --phase approved --brief ${`Shorten the page (PR: #41)`} --acceptance ok`;
-  const promise = await run(w, `capi captain merge-when-done ${task.id} --words '${words}'`);
-  expect(promise).toContain('announce no card');
-  await w.capJson`run start ${task.id}`;
-  const intent = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
-  await until('the work', async () => (await intent()) === 'verify');
-  const tree = `${w.home}/worktrees/${task.id}`;
-  git(tree, 'fetch', '-q', 'origin');
-  git(tree, 'merge', '-q', '--no-edit', 'origin/bus');
-  const pushed = await w.cap`task push-to-pr ${task.id} ${url(41)}`;
-  expect(pushed.stdout + pushed.stderr).toContain('bus');
-  const now = git(tree, 'rev-parse', 'HEAD');
-  const at = new Date(Date.now() + 1000).toISOString();
-  const file = (t: string) => [{ filename: 'bus.md', patch: `@@ -0,0 +1 @@\n+${t}` }];
-  w.github?.set([
-    {
-      ...pr,
-      headSha: now,
-      headAt: at,
-      pushedAt: at,
-      checks: 'SUCCESS',
-      earlier: [{ sha: old, at: '2026-01-01T00:00:00Z' }],
-      files: { [old]: file('It leaves every morning at eight.'), [now]: file('Daily at eight.') },
-    },
-  ]);
-  await w.capJson`source poll gh-mine`;
-  reads({ 41: 'merge' }, words);
-  expect(await merge(w, 41, words)).toContain('已合并');
-  expect(questions().at(-1)).toContain('bus.md, now:\n@@\n+Daily at eight.');
-});
+    await say(w, words);
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new Shorter --phase approved --brief ${`Shorten the page (PR: #41)`} --acceptance ok`;
+    const promise = await run(w, `capi captain merge-when-done ${task.id} --words '${words}'`);
+    expect(promise).toContain('announce no card');
+    await w.capJson`run start ${task.id}`;
+    const intent = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
+    await until('the work', async () => (await intent()) === 'verify');
+    const tree = `${w.home}/worktrees/${task.id}`;
+    git(tree, 'fetch', '-q', 'origin');
+    git(tree, 'merge', '-q', '--no-edit', 'origin/bus');
+    // The one that reads the wish for the push.
+    const result = JSON.stringify({ say: 'yes', quote: words });
+    writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+    const pushed = await w.cap`task push-to-pr ${task.id} ${url(41)}`;
+    expect(pushed.stdout + pushed.stderr).toContain('bus');
+    const now = git(tree, 'rev-parse', 'HEAD');
+    const at = new Date(Date.now() + 1000).toISOString();
+    const file = (t: string) => [{ filename: 'bus.md', patch: `@@ -0,0 +1 @@\n+${t}` }];
+    w.github?.set([
+      {
+        ...pr,
+        headSha: now,
+        headAt: at,
+        pushedAt: at,
+        checks: 'SUCCESS',
+        earlier: [{ sha: old, at: '2026-01-01T00:00:00Z' }],
+        files: { [old]: file('It leaves every morning at eight.'), [now]: file('Daily at eight.') },
+      },
+    ]);
+    await w.capJson`source poll gh-mine`;
+    reads({ 41: 'merge' }, words);
+    expect(await merge(w, 41, words)).toContain('已合并');
+    expect(questions().at(-1)).toContain('bus.md, now:\n@@\n+Daily at eight.');
+  },
+);

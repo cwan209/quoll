@@ -76,6 +76,49 @@ pub fn says_number(text: &str, url: &str) -> bool {
     alone.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
 }
 
+/// Whether `text` names the PR at `url`, with a `#` or without.
+#[must_use]
+pub fn speaks_of(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    names(text, url, known) || says_number(text, url)
+}
+
+/// A clause that holds up PRs by their numbers without a `#`, and says nothing else. Not "29 号先别合": that
+/// may be a day.
+static OF_NUMBERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)^(?:那|嗯|好|但|不过|还有)?\s*(?:",
+        r"(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:让|把|动|碰|合并?|并)?\s*(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:进去?|合并?|并|动|上)?|",
+        r"(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:都|也|还)?\s*(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:进去?|合并?|并|动|碰|上)?|",
+        r"(?:please\s+)?(?:don['’]?t|do not)\s+merge\s+(\d{1,7}(?:\s+and\s+\d{1,7})*)(?:\s+yet)?",
+        r")\s*(?:了|吧|啊|哦)?\.?$",
+    ))
+});
+
+/// Whether every hold in `text` is of other PRs in `known`, by numbers without a `#`: "先别让 29 进，发货的人还没问"
+/// held up each PR ordered before it (real Claude, 12/29).
+#[must_use]
+pub fn holds_only_others(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    let own = own_lines(text);
+    if speaks_of(text, url, known) || !prs_by_number(&own).is_empty() || !urls(&own).is_empty() {
+        return false;
+    }
+    let is_open = |n: &str| known.iter().any(|u| u.rsplit('/').next() == Some(n));
+    let of_others = |part: &str| {
+        let hit = OF_NUMBERS.as_ref().and_then(|r| r.captures(part.trim()));
+        let listed = hit.and_then(|c| c.iter().skip(1).flatten().next().map(|m| m.as_str()));
+        listed.is_some_and(|l| {
+            let mut all = l
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|n| !n.is_empty());
+            all.all(is_open)
+        })
+    };
+    let mut holds = (own.split(ENDS))
+        .filter(|part| is_plain_hold(part, url))
+        .peekable();
+    holds.peek().is_some() && holds.all(of_others)
+}
+
 /// Whether `text` holds up the PR at `url` by its number, also one without a `#`: "41、42 先别合" was
 /// forgotten once "都送走吧" came (exploratory TQ150, 12/28).
 #[must_use]
@@ -150,6 +193,42 @@ mod tests {
             "别的都合了吧",
         ] {
             assert!(!is_plain_hold(t, PR), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_hold_of_other_numbers_is_not_for_this_one() {
+        let known = [29, 30, 41]
+            .map(|n| PR.replace("41", &n.to_string()))
+            .into();
+        for t in [
+            "先别让 29 进，发货的人还没问",
+            "29 先别合",
+            "29、30 先别进",
+            "先别合 29",
+            "don't merge 29 yet",
+        ] {
+            assert!(
+                is_plain_hold(t, PR) && holds_only_others(t, PR, &known),
+                "{t}"
+            );
+        }
+        for t in [
+            "先别合",
+            "先别合，29 的人还没问",
+            "先别合，等 29 个人看过",
+            "29 号先别合",
+            "29 分钟内别合",
+            "先别让 28 进",
+            "41、29 先别合",
+            "41, 29 先别合",
+            "29 到 41 先别合",
+            "先别让 29 进，也先别合别的",
+            "先别让 29 进，都先别合",
+            "#29 先别合",
+            "29 可以",
+        ] {
+            assert!(!holds_only_others(t, PR, &known), "{t}");
         }
     }
 

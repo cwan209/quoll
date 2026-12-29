@@ -12,7 +12,9 @@ use regex::Regex;
 use super::pr::{FRESH_MS, spoken};
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{Said, ToMend, names, says_number, to_mend, urls};
+use crate::domains::captain::pr_words::{
+    Said, ToMend, names, says_number, speaks_of, to_mend, urls,
+};
 use crate::domains::sources::pr_checks::sees_only;
 
 /// Somebody else is to change it.
@@ -66,7 +68,9 @@ static BUT_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// 12/28).
 fn wants_it_first(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
-    let it = Regex::new(&format!(r"#{number}\b")).ok();
+    // "53 挺好，就是 found 多余，拿掉就合吧" has no `#` (real Claude, 12/29).
+    let sharp = if says_number(text, url) { "#?" } else { "#" };
+    let it = Regex::new(&format!(r"{sharp}\b{number}(?-u:\b)")).ok();
     let marked = text.replace(url, "§");
     let marked = it.map_or(marked.clone(), |r| r.replace_all(&marked, "§").into_owned());
     BUT_FIRST.as_ref().is_some_and(|r| r.is_match(&marked))
@@ -102,7 +106,7 @@ pub(in crate::domains) fn named_since(
     let mine: Vec<_> = items.iter().filter(|m| spoken(m, &items)).collect();
     let named = |m: &&CaptainMessage| {
         m.created_at.as_str() <= made
-            && (names(&m.body, url, &known) || says_number(&m.body, url))
+            && speaks_of(&m.body, url, &known)
             && !m.body.starts_with("Answer to your question ")
     };
     let found = mine
@@ -207,6 +211,9 @@ mod tests {
             "https://github.com/acme/app/pull/73 能进，不过先写短一点",
             "#73 can go in, but make it shorter",
             "#73: trim it first, then merge",
+            "73 挺好，就是 found 多余，拿掉就合吧",
+            "73挺好，就是太啰嗦",
+            "#73挺好，就是太啰嗦",
         ] {
             assert!(wants_it_first(t, url), "{t}");
         }
@@ -224,6 +231,8 @@ mod tests {
             "1 #73 合了\n2 库存页太啰嗦，先写短一点",
             "after #73 is in, shorten the start page",
             "#731 能进，不过先写短一点",
+            "73 个订单都对，不过库存页太啰嗦",
+            "照 73 的样子给库存也做一个，不过短一点",
         ] {
             assert!(!wants_it_first(t, url), "{t}");
         }
