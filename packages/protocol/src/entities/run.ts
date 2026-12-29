@@ -53,9 +53,10 @@ export const RunSchema = z.object({
   /**
    * What it works on right now, told by the tools it uses; absent when they do not say, and after a
    * daemon restart until it uses the next one. `debugging`: a test failed and nothing was changed
-   * since. Since 1.59.
+   * since. `answering`: its turn began with the person's comments on the diff and it changed no code
+   * since. Since 1.59, `answering` since 1.105.
    */
-  activity: z.enum(['coding', 'testing', 'debugging', 'reading']).optional(),
+  activity: z.enum(['coding', 'testing', 'debugging', 'reading', 'answering']).optional(),
   /**
    * It only waits for its turn at something that one agent at a time can use (`capi turn`): `name`
    * is what, `runId` who has it, absent when that is no agent. Since 1.98. With `command` its turn is

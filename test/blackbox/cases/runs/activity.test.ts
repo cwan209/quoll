@@ -1,6 +1,6 @@
 // What an agent works on right now, told by its tool hooks (protocol 1.59): the desktop's sidebar
 // shows it. It is in the daemon's memory only, and gone once the turn ends.
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -44,5 +44,33 @@ describe.skipIf(!realDaemonAvailable())('what an agent works on', { timeout: 60_
     await is('state', 'working');
     expect((await now()).activity).toBeUndefined();
     go('end');
+  });
+
+  // Luke 12/29: "Working" beside a finished task whose agent only answered his comments.
+  test('an agent that answers comments says so until it changes the code', async () => {
+    const w = await world({ agents: { worker: 'answers-comments' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Add retries'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    const comment = {
+      path: 'a.rs',
+      side: 'new',
+      line: 3,
+      endLine: 3,
+      quote: 'n = 3',
+      body: 'why?',
+    };
+    await w.capJson`comment review ${task.id} --comments ${JSON.stringify([comment])}`;
+    const now = async () => (await w.capJson<{ run: Run }>`run get ${run.id}`).run.activity;
+    const at = () => {
+      const f = join(run.cwd, 'at.txt');
+      return existsSync(f) ? readFileSync(f, 'utf8').trim() : '';
+    };
+    await expect.poll(at, { timeout: 20_000 }).toBe('looked');
+    expect(await now()).toBe('answering');
+    writeFileSync(join(run.cwd, 'go-looked'), '');
+    await expect.poll(now, { timeout: 20_000 }).toBe('coding');
+    writeFileSync(join(run.cwd, 'go-changed'), '');
+    await expect.poll(now, { timeout: 20_000 }).toBeUndefined();
   });
 });

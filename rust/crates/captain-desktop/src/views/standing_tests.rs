@@ -74,6 +74,11 @@ fn work_says_what_kind_it_is_once_that_shows() {
         ("testing", "正在测试 · 0/2", "Running tests · 0/2"),
         ("debugging", "正在排查问题 · 0/2", "Debugging · 0/2"),
         ("reading", "正在看代码 · 0/2", "Reading · 0/2"),
+        (
+            "answering",
+            "正在回复评论 · 0/2",
+            "Replying to comments · 0/2",
+        ),
         ("juggling", "进行中 · 0/2", "Working · 0/2"),
     ] {
         let run = Run {
@@ -87,6 +92,30 @@ fn work_says_what_kind_it_is_once_that_shows() {
         d.runs.insert("r".into(), run);
         says(&d, "t_1", zh, en);
     }
+}
+
+/// Luke, 12/29: a subtask that was done said "Working" while its agent answered his comments.
+#[test]
+fn a_subtask_whose_agent_answers_comments_says_so() {
+    let mut d = tree();
+    set(&mut d, "t_2", "running");
+    let mut run = Run {
+        id: "r".into(),
+        task_id: Some("t_2".into()),
+        role: "worker".into(),
+        state: "working".into(),
+        activity: Some("answering".into()),
+        ..Run::default()
+    };
+    for n in d.nodes.iter_mut().filter(|n| n.id == "t_2") {
+        n.current_run_id = Some("r".into());
+    }
+    let says = |d: &Data| word(d, get(d, "t_2"), Status::Running);
+    d.runs.insert("r".into(), run.clone());
+    assert_eq!(says(&d), "回复评论");
+    run.activity = Some("coding".into());
+    d.runs.insert("r".into(), run);
+    assert_eq!(says(&d), Status::Running.label());
 }
 
 /// "Not running" beside a task they had stopped themselves (real Claude, 12/25).

@@ -8,4 +8,6 @@ pub enum Activity {
     Checking,
     Planning,
     Reading,
+    /// The person's comments on its code; it changed nothing for them yet.
+    Answering,
 }

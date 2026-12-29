@@ -1,6 +1,7 @@
 use captain_core::RunRole;
 use serde_json::{Value, json};
 
+use super::brings_comments;
 use crate::domain::CallOptions;
 use crate::testkit::{Harness, RunCall, settle};
 
@@ -71,6 +72,9 @@ async fn several_comments_reach_the_worker_as_one_message() {
     assert_eq!(all.len(), 1, "{all:?}");
     let (to, text) = &all[0];
     assert_eq!(to, &run);
+    let resumed = format!("[capi] This task is open again (todo).\n\nThe person writes:\n{text}");
+    assert!(brings_comments(text) && brings_comments(&resumed));
+    assert!(!brings_comments("[capi] This task is open again (todo)."));
     for want in [
         "left 2 comment(s)",
         "src/a.rs:3-4:",

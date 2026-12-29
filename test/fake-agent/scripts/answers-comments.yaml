@@ -1,0 +1,13 @@
+# Does its task. Then a message brings comments: it looks at the file for its answer, and only then
+# changes it. Each step holds until the test (the marker file) lets it go on.
+- stop: 'Done.'
+- wait_input: { contains: 'comment(s)', timeout: 30s }
+- sh: |
+    step() {
+      printf '{"tool_name":"%s","tool_input":{"file_path":"/a.rs"},"session_id":"x"}' "$1" | capi hook PostToolUse
+      echo "$2" > at.txt
+      while [ ! -f "go-$2" ]; do sleep 0.1; done
+    }
+    step Read looked
+    step Edit changed
+- stop: 'Answered.'
