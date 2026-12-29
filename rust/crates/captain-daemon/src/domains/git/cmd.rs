@@ -96,7 +96,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(1800);
 /// How long an interrupted git gets to drop its lock and what it half made.
 const GRACE: Duration = Duration::from_secs(20);
 /// The commands that write files or the index.
-const WRITERS: [&str; 11] = [
+const WRITERS: [&str; 12] = [
     "add",
     "checkout",
     "checkout-index",
@@ -107,6 +107,7 @@ const WRITERS: [&str; 11] = [
     "restore",
     "submodule",
     "switch",
+    "update-index",
     "worktree",
 ];
 

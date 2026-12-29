@@ -13,6 +13,7 @@ use captain_protocol::CaptainError;
 use super::aside::{copy, kept_dir};
 use super::{Worktrees, internal};
 use crate::domains::git::checkout_state::half_way;
+use crate::domains::git::line_ends::settle;
 
 /// What a check started may write a moment after its verdict.
 const SLACK: Duration = Duration::from_secs(2);
@@ -34,10 +35,11 @@ impl Worktrees {
         cwd: &Path,
         from: &str,
     ) -> Result<(), CaptainError> {
-        let dirty = self.dirty_files(cwd).await?;
-        if dirty.is_empty() {
+        if self.dirty_files(cwd).await?.is_empty() {
             return Ok(());
         }
+        settle(cwd, &self.git_options(cwd)).await;
+        let dirty = self.dirty_files(cwd).await?;
         let range = format!("HEAD...{from}");
         let theirs = ["diff", "--no-renames", "--name-only", "-z", &range];
         let theirs = self.raw(cwd, &theirs).await.stdout;
@@ -193,6 +195,60 @@ mod tests {
         let kept = f.tmp.path().join("home/kept-files").join(&up);
         let kept = std::fs::read_dir(kept).unwrap().next().unwrap().unwrap();
         assert_eq!(read(kept.path().join("lock")).unwrap(), b"by the check\n");
+    }
+
+    #[tokio::test]
+    async fn line_ends_that_git_would_change_are_not_in_the_way() {
+        let f = fx();
+        let ws = f.tmp.path().join("ws");
+        commit_file(&ws, "win.txt", "one\r\ntwo\r\n");
+        // By name: `git add .` would change the file's line ends in the commit.
+        std::fs::write(ws.join(".gitattributes"), "*.txt text\n").unwrap();
+        sh_git(&ws, &["add", ".gitattributes"]);
+        sh_git(&ws, &["commit", "-q", "-m", "attributes"]);
+        let up = create(&f.store, json!({"title": "up"})).id;
+        let at = f.wt.ensure(&up).await.unwrap().path;
+        let at = Path::new(&at);
+        let kid = create(&f.store, json!({"title": "kid", "parentId": up})).id;
+        let kid = f.wt.ensure(&kid).await.unwrap();
+        commit_file(Path::new(&kid.path), "win.txt", "ONE\r\ntwo\r\n");
+        // As if written some time ago: git trusts no note about a file of this very second.
+        let win = File::options()
+            .write(true)
+            .open(at.join("win.txt"))
+            .unwrap();
+        win.set_modified(SystemTime::now() - Duration::from_secs(9))
+            .unwrap();
+        assert_eq!(f.wt.dirty_files(at).await.unwrap(), ["win.txt"]);
+        let refused = f.wt.merge_child(&up, at, &kid.branch).await.unwrap();
+        assert!(refused.is_none(), "{refused:?}");
+        assert!(read(at.join("win.txt")).unwrap().starts_with(b"ONE"));
+        assert!(!f.tmp.path().join("home/kept-files").exists());
+    }
+
+    /// Both agents' `git add` changed the line ends of the whole file; one line was edited by each.
+    #[tokio::test]
+    async fn new_line_ends_on_both_sides_do_not_conflict() {
+        let f = fx();
+        let ws = f.tmp.path().join("ws");
+        commit_file(&ws, "win.txt", "1\r\n2\r\n3\r\n4\r\n5\r\n");
+        std::fs::write(ws.join(".gitattributes"), "*.txt text\n").unwrap();
+        sh_git(&ws, &["add", ".gitattributes"]);
+        sh_git(&ws, &["commit", "-q", "-m", "attributes"]);
+        let up = create(&f.store, json!({"title": "up"})).id;
+        let at = f.wt.ensure(&up).await.unwrap().path;
+        let at = Path::new(&at);
+        let kid = create(&f.store, json!({"title": "kid", "parentId": up})).id;
+        let kid = f.wt.ensure(&kid).await.unwrap();
+        commit_file(at, "win.txt", "one\r\n2\r\n3\r\n4\r\n5\r\n");
+        commit_file(
+            Path::new(&kid.path),
+            "win.txt",
+            "1\r\n2\r\n3\r\n4\r\nfive\r\n",
+        );
+        let refused = f.wt.merge_child(&up, at, &kid.branch).await.unwrap();
+        assert!(refused.is_none(), "{refused:?}");
+        assert_eq!(read(at.join("win.txt")).unwrap(), b"one\n2\n3\n4\nfive\n");
     }
 
     #[tokio::test]
