@@ -1,0 +1,4 @@
+# Runs a test that only one task at a time can run, and lets the turn go once `go-end` is there.
+- sh: |
+    capi turn bbtest -- sh -c 'echo > has-turn; while [ ! -f go-end ]; do sleep 0.1; done'
+- stop: 'Done.'

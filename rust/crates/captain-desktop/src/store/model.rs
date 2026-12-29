@@ -170,6 +170,14 @@ pub struct AskTree {
     pub asks: Vec<Ask>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WaitsFor {
+    pub name: String,
+    /// The run that has the turn; none when that is no agent.
+    pub run_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Run {
@@ -201,6 +209,8 @@ pub struct Run {
     /// What it works on right now, as its tools show it (protocol 1.59.0): coding, testing,
     /// debugging, reading.
     pub activity: Option<String>,
+    /// It only waits for its turn at something (protocol 1.98.0).
+    pub waits_for: Option<WaitsFor>,
     /// Which version of an eval it works on.
     pub variant: Option<u32>,
 }

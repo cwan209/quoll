@@ -22,8 +22,11 @@ pub(super) struct SignalParams {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct HeartbeatParams {
     pub(super) note: Option<String>,
+    pub(super) waits_for: Option<String>,
+    pub(super) waits_for_run: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

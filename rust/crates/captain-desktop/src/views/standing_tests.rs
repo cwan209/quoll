@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::model::{Ask, Run};
+use crate::store::model::{Ask, Run, WaitsFor};
 use crate::ui::language::set_for_this_thread;
 use crate::views::sidebar::rollup::Rollup;
 use crate::views::status::done_of;
@@ -409,4 +409,46 @@ fn a_tree_held_up_by_a_paused_subtask_names_it() {
         n.display_state = "ready".into();
     }
     assert!(!idle(&d).contains("暂停"));
+}
+
+#[test]
+fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
+    let mut d = tree();
+    set(&mut d, "t_2", "running");
+    let run = |id: &str, task: &str| Run {
+        id: id.into(),
+        task_id: Some(task.into()),
+        role: "worker".into(),
+        state: "working".into(),
+        ..Run::default()
+    };
+    for (id, task) in [("r_2", "t_2"), ("r_3", "t_3")] {
+        d.runs.insert(id.into(), run(id, task));
+        for n in d.nodes.iter_mut().filter(|n| n.id == task) {
+            n.current_run_id = Some(id.into());
+        }
+    }
+    says(&d, "t_2", "进行中", "Working");
+    let mut on = WaitsFor {
+        name: "bbtest-v1".into(),
+        run_id: Some("r_3".into()),
+    };
+    d.runs.get_mut("r_2").unwrap().waits_for = Some(on.clone());
+    let title = get(&d, "t_3").title.clone();
+    says(
+        &d,
+        "t_2",
+        &format!("等「{title}」的测试跑完"),
+        &format!("Waits for the tests of “{title}”"),
+    );
+    assert_eq!(word(&d, get(&d, "t_2"), Status::Running), "等待中");
+    // The person runs them.
+    on.run_id = None;
+    d.runs.get_mut("r_2").unwrap().waits_for = Some(on);
+    says(
+        &d,
+        "t_2",
+        "等 bbtest-v1 空出来",
+        "Waits until bbtest-v1 is free",
+    );
 }

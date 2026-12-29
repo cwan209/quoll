@@ -23,6 +23,9 @@ pub fn standing(
     doing: Option<Activity>,
     count: Option<(u32, u32)>,
 ) -> Option<String> {
+    if let Some(words) = in_line(d, n, status) {
+        return Some(words);
+    }
     let label = match doing.filter(|_| status == Status::Running) {
         Some(Activity::Coding) => t!("正在写代码", "Writing code"),
         Some(Activity::Testing) => t!("正在测试", "Running tests"),
@@ -74,6 +77,27 @@ pub fn standing(
         Status::Running | Status::Paused | Status::Failed => counted(),
         _ => label.to_owned(),
     })
+}
+
+/// Its agent does nothing but wait for its turn: tests with Docker that only one task at a time can
+/// run. "Working" said the opposite (Luke, 12/28).
+#[must_use]
+pub fn in_line(d: &Data, n: &Node, status: Status) -> Option<String> {
+    if !matches!(status, Status::Running | Status::Idle) {
+        return None;
+    }
+    let on = d.run_of(n).filter(|r| live(r))?.waits_for.as_ref()?;
+    let holder = on.run_id.as_ref().and_then(|id| d.runs.get(id));
+    let task = holder.and_then(|r| d.node(r.task_id.as_deref()?));
+    if let Some(t) = task {
+        let title = &t.title;
+        return Some(tf!(
+            "等「{title}」的测试跑完",
+            "Waits for the tests of “{title}”"
+        ));
+    }
+    let name = &on.name;
+    Some(tf!("等 {name} 空出来", "Waits until {name} is free"))
 }
 
 /// Why nobody is at it: the person stopped its agent, or no reason to name.
@@ -179,7 +203,9 @@ pub fn no_one_at_it(d: &Data, n: &Node) -> Option<String> {
 pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
     if status == Status::Todo && queued(d, n).is_some() {
         t!("排队中", "Queued")
-    } else if status == Status::Idle && waits_in(d, n).is_some() {
+    } else if in_line(d, n, status).is_some()
+        || (status == Status::Idle && waits_in(d, n).is_some())
+    {
         Status::Blocked.label()
     } else if status == Status::Idle && goes_on_below(d, n) {
         t!("等着开始", "About to start")

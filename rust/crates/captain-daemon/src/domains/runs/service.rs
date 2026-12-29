@@ -72,6 +72,7 @@ mod start_again;
 mod started_over;
 mod surroundings;
 mod trust;
+mod turns;
 mod unanswered;
 mod unchecked;
 mod unread;
@@ -382,6 +383,8 @@ pub struct Runs {
     pub(super) captain: std::sync::OnceLock<Arc<dyn crate::run_control::CaptainInbox>>,
     /// What each agent works on right now (`activity.rs`).
     activities: Mutex<activity::Activities>,
+    /// Which agents only wait for their turn (`turns.rs`).
+    waits: Mutex<turns::Waits>,
     /// How far each run's session log was read for refused calls (`unchecked.rs`).
     checked_logs: Mutex<HashMap<String, u64>>,
     /// Messages that are safe but whose sender has no answer yet (`unanswered.rs`).
@@ -549,6 +552,7 @@ impl Runs {
                 outages: Mutex::default(),
                 captain: std::sync::OnceLock::new(),
                 activities: Mutex::default(),
+                waits: Mutex::default(),
                 checked_logs: Mutex::default(),
                 start_again: Mutex::new(StartAgain::new(start_again)),
                 started_over: Mutex::default(),
