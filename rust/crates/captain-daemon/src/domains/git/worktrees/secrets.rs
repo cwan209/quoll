@@ -118,6 +118,12 @@ mod tests {
         commit_file(dir, "a b.js", "const t = process.env.T\n");
         let found = f.wt.secrets_since(dir, &w.base_sha).await;
         assert_eq!(found, ["an npm token in a b.js"]);
+        commit_file(dir, "配置.js", &format!("const t = '{}'\n", token()));
+        let found = f.wt.secrets_since(dir, &w.base_sha).await;
+        assert!(
+            found.contains(&"an npm token in 配置.js".to_owned()),
+            "{found:?}"
+        );
     }
 
     #[tokio::test]
