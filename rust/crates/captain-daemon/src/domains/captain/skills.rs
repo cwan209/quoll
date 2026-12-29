@@ -493,7 +493,7 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "4bca2a7a1d04f10151a92121d418e4a1edf02a7287cf94d4fff7dd56e09e6016",
+            "2807f5ff00ce4010a75bb853807b697784e520e92cacebf062cd19c3d70b5257",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [

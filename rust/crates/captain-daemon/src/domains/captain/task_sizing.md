@@ -36,8 +36,9 @@ When it belongs, what you do depends on that tree:
   done and add it then.
 - The work is in another repository than the tree (it needs a feature flag, a field in an API, a
   shared library changed over there): still one subtask of it, with `--repo <directory>`, also while
-  one worker is at work on the task: that worker goes on. Leave the merge order to the person: say
-  in one line that there are two PRs, and which one has to go in first if one does.
+  one worker is at work on the task: that worker goes on. When one side has
+  to be there first, say so in one line: the order is the person's. Promise no PRs: a repository
+  without a GitHub remote gets none.
 - Finished, with or without subtasks: add an approved subtask under it, as above. That opens the
   tree again, and its result is checked again. Never start a second tree because the first is done.
   First read its criteria: where the person now wants something else than one of them says, change
