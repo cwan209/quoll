@@ -53,6 +53,7 @@ mod left_open;
 mod lfs;
 mod missed;
 mod moved_out;
+mod named_branch;
 mod news;
 #[cfg(test)]
 mod no_default_tests;
@@ -627,6 +628,11 @@ impl Domain for ShipTrees {
         reg.method("task.openPr", move |p: open_pr::Params, call: Call| {
             let me = Arc::clone(&me);
             async move { me.open_when_asked(call.caller.kind, &p).await }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("captain.openPr", move |p: named_branch::Params, _: Call| {
+            let me = Arc::clone(&me);
+            async move { me.open_from_named(&p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("task.pushToPr", move |p: push_to_pr::Params, _: Call| {

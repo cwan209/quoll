@@ -16,6 +16,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 
 use crate::app::Ctx;
 use crate::args::{GlobalOpts, usage};
+use crate::output::for_terminal;
 
 pub const USAGE: &str = "capi turn <name> -- <command> [args…]";
 
@@ -104,13 +105,12 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _: &GlobalOpts) -> Result<i32, Ca
     fs::create_dir_all(&dir).map_err(|e| io(&dir.display().to_string(), &e))?;
     let err = &mut *ctx.err;
     let turn = take(&dir.join(name), PATIENCE, |who| {
-        let _ = writeln!(err, "capi turn {name}: waiting for {who}");
+        let line = format!("capi turn {name}: waiting for {who}");
+        let _ = writeln!(err, "{}", for_terminal(&line));
     })?;
     let Some(mut turn) = turn else {
-        let _ = writeln!(
-            ctx.err,
-            "capi turn {name}: not free after an hour; the command did not run"
-        );
+        let line = format!("capi turn {name}: not free after an hour; the command did not run");
+        let _ = writeln!(ctx.err, "{}", for_terminal(&line));
         return Ok(TIMED_OUT);
     };
     // Only for the message.

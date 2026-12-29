@@ -37,6 +37,7 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const LONG: &[&str] = &[
     "agents.list",
     "browser.open",
+    "captain.openPr",
     "captain.pr",
     "captain.ran",
     "connector.complete",

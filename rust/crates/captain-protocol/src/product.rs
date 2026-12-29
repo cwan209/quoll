@@ -47,6 +47,29 @@ pub fn renamed(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// `text` with its commands under the name the person knows: `capi task pr` reads `quoll task pr`.
+/// Agents and the daemon write `capi`, and both names run the same program. Only for showing: code
+/// that looks for the daemon's words reads them before this.
+#[must_use]
+pub fn with_command(text: &str) -> Cow<'_, str> {
+    const COMMAND: &str = "capi ";
+    if !text.contains(COMMAND) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut done = 0;
+    for (at, _) in text.match_indices(COMMAND) {
+        let own = !text[..at].ends_with(|c| in_a_word(c) || matches!(c, '.' | '~'));
+        if own && text[at + COMMAND.len()..].starts_with(|c: char| c.is_ascii_lowercase()) {
+            out.push_str(&text[done..at]);
+            out.push_str("quoll ");
+            done = at + COMMAND.len();
+        }
+    }
+    out.push_str(&text[done..]);
+    Cow::Owned(out)
+}
+
 /// Part of a word or a path, where the old name is something else's.
 fn in_a_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '-')
@@ -54,7 +77,30 @@ fn in_a_word(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::renamed;
+    use super::{renamed, with_command};
+
+    #[test]
+    fn a_command_has_the_name_the_person_knows() {
+        for (written, shown) in [
+            ("run `capi task pr t_1`", "run `quoll task pr t_1`"),
+            (
+                "```bash\ncapi task pr t_1 && capi doctor\n```",
+                "```bash\nquoll task pr t_1 && quoll doctor\n```",
+            ),
+            (
+                "在终端跑 capi daemon status",
+                "在终端跑 quoll daemon status",
+            ),
+            ("跑capi doctor", "跑quoll doctor"),
+            // A path to the program, another word, and the repository's own name.
+            ("/h/bin/capi task list", "/h/bin/capi task list"),
+            ("my-capi task", "my-capi task"),
+            ("给 capi 加重试", "给 capi 加重试"),
+            ("quoll task pr", "quoll task pr"),
+        ] {
+            assert_eq!(with_command(written), shown);
+        }
+    }
 
     #[test]
     fn the_product_is_renamed_and_nothing_else() {
