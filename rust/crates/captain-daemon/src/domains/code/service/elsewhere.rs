@@ -3,6 +3,7 @@
 //! but that error (random plans in two repositories, 12/29).
 
 use std::fs::canonicalize;
+use std::path::Path;
 
 use captain_core::TaskIntent;
 use captain_core::domains::worktrees::WorktreeRecord;
@@ -35,7 +36,13 @@ impl Code {
                     continue;
                 }
             };
-            if matches!(own.view, DiffView::None | DiffView::Merged) {
+            if matches!(own.view, DiffView::None | DiffView::Merged)
+                || task.intent == TaskIntent::Done
+                    && self
+                        .worktrees
+                        .is_on_default(Path::new(&child.repo), &task.id)
+                        .await
+            {
                 continue;
             }
             out.truncated |= own.cut;
@@ -82,8 +89,15 @@ mod tests {
         assert_eq!(d["pending"][0]["title"], "flag", "{d}");
         assert_eq!(d["pending"][0]["files"][0]["path"], "flag.txt", "{d}");
 
-        // On the default branch over there, by a merge commit that this repository does not know.
+        // Its pull request was squashed: the same work under a commit of its own.
         let branch = h.domains.worktrees.branch_of(&there);
+        sh_git(&other, &["merge", "-q", "--squash", &branch]);
+        sh_git(&other, &["commit", "-q", "-m", "flag (#1)"]);
+        let d = h.ok("code.diff", json!({"taskId": root})).await;
+        assert_eq!(d["pending"], json!([]), "{d}");
+        sh_git(&other, &["reset", "-q", "--hard", "HEAD~1"]);
+
+        // By a merge commit that this repository does not know.
         sh_git(&other, &["merge", "-q", "--no-ff", "--no-edit", &branch]);
         let p = MergedParams {
             task_id: there.clone(),

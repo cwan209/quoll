@@ -18,6 +18,10 @@ use crate::supervisor::StopOptions;
 const OWN_SETTINGS: &str = "/claude-settings.json ";
 const ANSWER_ONCE: &str =
     "Claude keeps the answer for this repository: later agents do not ask again.";
+/// "Trust this repository? /w/shop" and its two rarer forms.
+const TRUST: &str = "Trust ";
+/// Real Claude 2.1.358 keeps only a Yes (12/29).
+const YES_KEPT: &str = "Claude keeps a Yes for this repository: later agents do not ask again. After a No, every agent asks.";
 /// After the name of a program that asks once for the whole computer (Gemini: signing in).
 const ASKED_ONCE: &str = " keeps the answer: later agents do not ask again.";
 const FIX_FILE: &str = "Every agent stops here until that file is fixed.";
@@ -61,6 +65,8 @@ impl Runs {
             TOO_OLD.to_owned()
         } else if asked.starts_with("Settings ") {
             FIX_FILE.to_owned()
+        } else if asked.starts_with(TRUST) {
+            YES_KEPT.to_owned()
         } else {
             match pick::called(&run.adapter) {
                 "Claude" => ANSWER_ONCE.to_owned(),

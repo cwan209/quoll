@@ -86,6 +86,15 @@ static START_QUESTION: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^(New MCP server found in this project: .+|\d+ new MCP servers found in this project|Allow external CLAUDE\.md file imports\?)$").ok()
 });
 
+/// Asked where a repository's own settings allow tools and nobody trusted the repository itself: its
+/// folder's trust, which Captain writes for a worktree, does not cover that (2.1.358). The line
+/// below names the repository.
+const TRUST_REPO: [&str; 3] = [
+    "Trust this repository?",
+    "Trust this repository and your home folder?",
+    "Trust every worktree listed in this folder, now or later?",
+];
+
 /// What such a dialog asks, or what it says of a settings file it cannot read.
 #[must_use]
 pub fn start_dialog(screen: &ScreenProbe) -> Option<String> {
@@ -98,6 +107,10 @@ pub fn start_dialog(screen: &ScreenProbe) -> Option<String> {
     while let Some(line) = lines.next() {
         if START_QUESTION.as_ref().is_some_and(|re| re.is_match(line)) {
             return Some(line.to_owned());
+        }
+        if TRUST_REPO.contains(&line) {
+            let repo = lines.find(|l| !l.is_empty()).unwrap_or_default();
+            return Some(format!("{line} {repo}").trim_end().to_owned());
         }
         // An older Claude warns of a hook it does not know, also in the settings Captain gives it.
         if line == "Settings Error" || line == "Settings Warning" {
@@ -213,6 +226,22 @@ mod tests {
         assert_eq!(asks(&servers[..2]), None);
         let imports = ["Allow external CLAUDE.md file imports?", "Enter to confirm"];
         assert_eq!(asks(&imports).as_deref(), Some(imports[0]));
+        let trust = [
+            " Trust this repository?",
+            "",
+            " /w/shop",
+            " Opened from /h/worktrees/t_1",
+            "",
+            " An earlier Yes doesn't cover it. Yes lets it pre-approve tools, add folders and run header commands.",
+            " ❯ No, continue without its permissions",
+            "   Yes, I trust this repository",
+            " enter to confirm · esc to cancel",
+        ];
+        assert_eq!(
+            asks(&trust).as_deref(),
+            Some("Trust this repository? /w/shop")
+        );
+        assert!(!is_trust_dialog(&probe(&trust, 0, 0)));
         let broken = [
             " Settings Error",
             "",
