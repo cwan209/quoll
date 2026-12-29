@@ -13,9 +13,22 @@ use super::pin::refs;
 use super::saved::Snapshot;
 use super::state::{is_build_junk, plain_files};
 use super::{
-    DirtyDir, PurgeResult, SubtreeWorktrees, Worktrees, exists, filter_overrides, internal,
+    DirtyDir, PurgeResult, SubtreeWorktrees, Worktrees, branch_target, exists, filter_overrides,
+    internal,
 };
 use crate::domains::proc;
+
+impl SubtreeWorktrees {
+    /// `branch` with the repository it is in, as a cleanup job names it.
+    #[must_use]
+    pub fn target(&self, branch: &str) -> String {
+        let theirs = self.elsewhere.iter().find(|(b, _)| b == branch);
+        branch_target(
+            theirs.map(|(_, r)| r.as_str()).or(self.repo.as_deref()),
+            branch,
+        )
+    }
+}
 
 impl Worktrees {
     /// `-c` overrides that switch off every filter driver configured, for calls that only read a
