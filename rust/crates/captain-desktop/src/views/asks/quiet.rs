@@ -72,6 +72,11 @@ pub fn shorten(
                 "登录后，Quoll 会自动交付所有做完的任务，这张卡片也会自己关掉。",
                 " Once you are signed in, Quoll delivers every finished task by itself, and this card closes."
             )
+        } else if has_any(&a.body.to_lowercase(), &GIT_SIGN_IN) {
+            t!(
+                "好了以后点「重试」，或者等几分钟，Quoll 会交付所有做完的任务，这张卡片会自己关掉。",
+                " Then click “Try again”, or wait some minutes: Quoll delivers every finished task, and this card closes."
+            )
         } else {
             t!(
                 "Quoll 会继续自动重试，推上去后这张卡片会自己关掉。",
@@ -283,7 +288,9 @@ pub fn in_terminal(body: &str) -> (Option<&str>, &str) {
 }
 
 /// How what git, ssh, gh and GitHub say begins, where the daemon quotes it.
-const QUOTED: [&str; 9] = [
+const QUOTED: [&str; 11] = [
+    "git@",
+    "Host key verification failed",
     "fatal: ",
     "error: ",
     "remote: ",
@@ -313,14 +320,39 @@ const OFFLINE: [&str; 11] = [
 /// gh names it in each of its refusals.
 const SIGN_IN: &str = "gh auth login";
 
+/// The remote does not let git in, in lower case (`git/ship/locked_out.rs`).
+const NO_KEY: &str = "permission denied (publickey";
+const NO_NAME: &str = "could not read username for";
+const UNKNOWN_HOST: &str = "host key verification failed";
+const GIT_SIGN_IN: [&str; 3] = [NO_KEY, NO_NAME, UNKNOWN_HOST];
+
+fn has_any(low: &str, all: &[&str]) -> bool {
+    all.iter().any(|w| low.contains(w))
+}
+
 /// The most common reasons, in the person's words.
 fn plainly(words: &str) -> Option<&'static str> {
     let low = words.to_lowercase();
-    let has = |all: &[&str]| all.iter().any(|w| low.contains(w));
+    let has = |all: &[&str]| has_any(&low, all);
     if has(&[SIGN_IN]) {
         Some(t!(
             "gh 没有登录 GitHub，在终端里运行 gh auth login",
             "gh is not signed in to GitHub; run gh auth login in a terminal"
+        ))
+    } else if has(&[NO_KEY]) {
+        Some(t!(
+            "远程不认你的 SSH 钥匙。电脑重启后常要重新加载，在终端里运行 ssh-add",
+            "the remote does not take your SSH key; after a restart it often has to be loaded again, with ssh-add in a terminal"
+        ))
+    } else if has(&[NO_NAME]) {
+        Some(t!(
+            "git 没有登录远程，在终端里 git push 一次就会问你",
+            "git is not signed in to the remote; a git push in a terminal asks for it"
+        ))
+    } else if has(&[UNKNOWN_HOST]) {
+        Some(t!(
+            "这台电脑还没有确认过远程服务器，在终端里 git fetch 一次就会问你",
+            "this computer has not confirmed the remote server yet; a git fetch in a terminal asks for it"
         ))
     } else if has(&["(fetch first)", "(non-fast-forward)"]) {
         Some(t!(
@@ -571,6 +603,10 @@ mod tests {
             (
                 "To get started with GitHub CLI, please run:  gh auth login",
                 "：gh 没有登录 GitHub，在终端里运行 gh auth login",
+            ),
+            (
+                "fatal: git@github.com: Permission denied (publickey)",
+                "：远程不认你的 SSH 钥匙。电脑重启后常要重新加载，在终端里运行 ssh-add",
             ),
             (
                 "GitHub did not say which PRs there are: HTTP 502: Bad Gateway",
