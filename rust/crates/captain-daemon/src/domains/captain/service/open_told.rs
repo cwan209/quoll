@@ -11,7 +11,7 @@ use super::pr::{FRESH_MS, squeezed};
 use super::pr_green::since;
 use super::pr_order::{row_of, spoken};
 use super::push_agreed::{Look, Named, agreed, waiting};
-use super::push_told::NEWEST;
+use super::push_told::{NEWEST, as_read, unclear};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{says_open_pr, stops_push};
 
@@ -33,9 +33,10 @@ pub(in crate::domains) fn not_told_to_open(
     wanted: Wanted<'_>,
     words: &str,
     now_ms: i64,
+    read: Option<&str>,
 ) -> Result<Option<&'static str>, CaptainError> {
     let (items, cards) = since(c)?;
-    let no = refusal(&items, &cards, wanted, words, now_ms);
+    let no = refusal(&items, &cards, wanted, words, now_ms, read);
     if no.is_none() || words.trim().is_empty() {
         return Ok(no);
     }
@@ -93,6 +94,7 @@ fn refusal(
     w: Wanted<'_>,
     words: &str,
     now_ms: i64,
+    read: Option<&str>,
 ) -> Option<&'static str> {
     let words = squeezed(words);
     let fresh = |at: &str| ms_from_iso(at).is_some_and(|t| now_ms - t <= FRESH_MS);
@@ -108,14 +110,18 @@ fn refusal(
         .filter(|a| a.closed_by.as_deref() == Some("user") && names(&a.body, w.branch))
         .filter_map(|a| Some((a.answered_at.as_deref()?, a.answer.as_deref()?)))
         .collect();
-    let order = |said: &(&str, &str)| {
-        fresh(said.0) && squeezed(said.1).contains(&words) && says_open_pr(said.1)
-    };
+    let order = |said: &(&str, &str)| fresh(said.0) && squeezed(said.1).contains(&words);
+    let plain = |said: &(&str, &str)| order(said) && says_open_pr(said.1);
     let newest = || typed.iter().rev().take(NEWEST);
-    let on_card = answers.iter().copied().filter(order).max();
-    let in_chat = newest().copied().filter(order).max();
-    let Some((at, said)) = on_card.max(in_chat) else {
-        return Some("the person did not plainly ask for a PR lately in these words");
+    let on_card = answers.iter().copied().filter(plain).max();
+    let in_chat = newest().copied().filter(plain).max();
+    let theirs: Vec<(&str, &str)> = (newest().chain(&answers)).copied().filter(order).collect();
+    let Some((at, said)) = on_card.max(in_chat).or_else(|| as_read(&theirs, read)) else {
+        return Some(if theirs.is_empty() {
+            "the person did not say this lately"
+        } else {
+            unclear(&theirs)
+        });
     };
     let later = (typed.iter().chain(&answers)).any(|(t, text)| *t > at && stops_push(text));
     if later {
@@ -183,7 +189,7 @@ mod tests {
             all: &all,
         };
         let now = ms_from_iso("2026-12-29T04:30:00.000Z").unwrap();
-        refusal(rows, &[], w, words, now).unwrap_or("told")
+        refusal(rows, &[], w, words, now, None).unwrap_or("told")
     }
 
     #[test]
@@ -192,9 +198,9 @@ mod tests {
         assert_eq!(look(&said, "fix/login", "raise the PR"), "told");
         assert!(look(&said, "fix/other", "raise the PR").contains("another branch"));
         assert!(look(&said, "fix/log", "raise the PR").contains("another branch"));
-        assert!(look(&said, "fix/login", "open it").contains("did not plainly"));
+        assert!(look(&said, "fix/login", "open it").contains("did not say"));
         let agent = [row(1, "raise the PR for fix/login", Origin::Agent)];
-        assert!(look(&agent, "fix/login", "raise the PR").contains("did not plainly"));
+        assert!(look(&agent, "fix/login", "raise the PR").contains("did not say"));
         let held = [said[0].clone(), row(2, "wait, not yet", Origin::User)];
         assert!(look(&held, "fix/login", "raise the PR").contains("against it"));
     }

@@ -10,22 +10,28 @@ use super::pr_green::since;
 use super::pr_order::{row_of, spoken};
 use super::push_agreed::{Look, Named, agreed, names_only_others, tasks, waiting};
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{says_push, stops_push};
+use crate::domains::captain::pr_words::{forbids_push, says_push, stops_push};
 use crate::run_control::short_id;
 
 /// How many of the person's newest messages can hold the order.
 pub(super) const NEWEST: usize = 5;
 
-/// Why nothing the person said sends `task` out, `None` when their `words` do.
+/// They said it, and no pattern knows what they mean: a model may (`push_second_look.rs`).
+pub(in crate::domains) const UNCLEAR: &str =
+    "these words do not plainly say to push it or open its PR now";
+
+/// Why nothing the person said sends `task` out, `None` when their `words` do. `read`: the words in
+/// which a model found the order.
 pub(in crate::domains) fn not_told_to_push(
     c: &Core,
     task: &Task,
     words: &str,
     now_ms: i64,
+    read: Option<&str>,
 ) -> Result<Option<&'static str>, CaptainError> {
     let (items, cards) = since(c)?;
     let all = tasks(c, &task.id)?;
-    let no = refusal(&items, &cards, task, &all, words, now_ms);
+    let no = refusal(&items, &cards, task, &all, words, now_ms, read);
     if no.is_none() || words.trim().is_empty() {
         return Ok(no);
     }
@@ -39,6 +45,28 @@ pub(in crate::domains) fn not_told_to_push(
     Ok(no.filter(|_| !agreed(&look, words, now_ms)))
 }
 
+const HELD: &str = "these words do not plainly say to push it: they hold it up";
+
+/// Why what they `said` is no plain order. An outright "don't" goes to no model.
+pub(super) fn unclear(said: &[(&str, &str)]) -> &'static str {
+    let newest = said.iter().max();
+    if newest.is_some_and(|(_, t)| forbids_push(t)) {
+        HELD
+    } else {
+        UNCLEAR
+    }
+}
+
+/// The newest of what they `said`, when a model `read` an order in it and nothing there forbids it.
+pub(super) fn as_read<'a>(
+    said: &[(&'a str, &'a str)],
+    read: Option<&str>,
+) -> Option<(&'a str, &'a str)> {
+    let quote = squeezed(read?);
+    let newest = said.iter().copied().max();
+    newest.filter(|(_, t)| !quote.is_empty() && squeezed(t).contains(&quote) && !forbids_push(t))
+}
+
 fn refusal(
     items: &[CaptainMessage],
     cards: &[Ask],
@@ -46,6 +74,7 @@ fn refusal(
     all: &[Named],
     words: &str,
     now_ms: i64,
+    read: Option<&str>,
 ) -> Option<&'static str> {
     let words = squeezed(words);
     let fresh = |at: &str| ms_from_iso(at).is_some_and(|t| now_ms - t <= FRESH_MS);
@@ -74,8 +103,9 @@ fn refusal(
     if said.is_empty() {
         return Some("the person did not say this lately");
     }
-    let Some((at, order)) = (said.into_iter().filter(|(_, t)| says_push(t))).max() else {
-        return Some("these words do not plainly say to push it or open its PR now");
+    let plain = said.iter().copied().filter(|(_, t)| says_push(t)).max();
+    let Some((at, order)) = plain.or_else(|| as_read(&said, read)) else {
+        return Some(unclear(&said));
     };
     // On a card about this task the answer may name whatever it likes.
     if !answers.contains(&(at, order)) && names_only_others(order, all, &task.id) {
@@ -119,7 +149,7 @@ mod tests {
         let other = create(&st, json!({"title": "Login page"}));
         let all = st.query(|c| tasks(c, &task.id)).unwrap();
         let look = |rows: &[CaptainMessage], words: &str, now: i64| {
-            refusal(rows, &[], &task, &all, words, now).unwrap_or("told")
+            refusal(rows, &[], &task, &all, words, now, None).unwrap_or("told")
         };
         let no = row(1, "don't push that yet", Origin::User);
         let yes = row(2, "I meant you can still push", Origin::User);
@@ -161,11 +191,31 @@ mod tests {
             ask.closed_by = Some("user".into());
             ask
         };
-        let look = |a: Ask| refusal(&[], &[a], &task, &[], "Push it", now);
+        let look = |a: Ask| refusal(&[], &[a], &task, &[], "Push it", now, None);
         assert_eq!(
             look(card("Push \"Connection stalls\" and open its PR?")),
             None
         );
         assert!(look(card("Push \"Login page\" and open its PR?")).is_some());
+    }
+
+    #[test]
+    fn what_a_model_read_stands_only_on_their_newest_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = store(&runtime_with(dir.path(), &[]));
+        let task = create(&st, json!({"title": "Connection stalls"}));
+        let now = ms_from_iso("2026-12-28T04:30:00.000Z").unwrap();
+        let look = |rows: &[CaptainMessage], words: &str, read: &str| {
+            refusal(rows, &[], &task, &[], words, now, Some(read)).unwrap_or("told")
+        };
+        let order = row(1, "推吧，出问题再说", Origin::User);
+        let one = [order.clone()];
+        assert_eq!(look(&one, "推吧", "推吧，出问题再说"), "told");
+        assert_eq!(look(&one, "推吧", "push it"), UNCLEAR);
+        assert_eq!(look(&one, "推吧", " "), UNCLEAR);
+        let no = [row(1, "先别推，出问题再说", Origin::User)];
+        assert_eq!(look(&no, "推", "推"), HELD);
+        let held = [order, row(2, "嗯，等一下", Origin::User)];
+        assert!(look(&held, "推吧", "推吧，出问题再说").contains("against it"));
     }
 }
