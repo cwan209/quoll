@@ -50,6 +50,7 @@ mod cards;
 mod elsewhere;
 mod gh_read;
 mod heard;
+mod in_turn;
 mod kept_back;
 mod landing;
 pub mod late;
@@ -127,6 +128,7 @@ pub struct ShipTrees {
     store: Arc<Store>,
     worktrees: Arc<Worktrees>,
     in_flight: Mutex<HashSet<String>>,
+    turns: in_turn::Turns,
     push_read: PushRead,
     wish_read: push_to_pr::WishRead,
     /// PRs that conflicted while their task was open (`outgrown.rs`).
@@ -178,6 +180,7 @@ impl ShipTrees {
             store,
             worktrees,
             in_flight: Mutex::default(),
+            turns: in_turn::Turns::default(),
             push_read: PushRead::default(),
             wish_read: push_to_pr::WishRead::default(),
             conflicts,
@@ -236,12 +239,7 @@ impl ShipTrees {
             self.kept_back(root_id).await?;
             return Ok(None);
         };
-        if !self
-            .in_flight
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(task.id.clone())
-        {
+        if !self.in_turn(&task, &repo).await? {
             return Ok(None);
         }
         // Before the first push: from here on the next daemon finishes what this one can't.
@@ -266,7 +264,9 @@ impl ShipTrees {
             Err(e) => self.broke_off(&task, &repo, &e.body.message).await.is_ok(),
         };
         if !self.waits.is_waiting(&task.id) && told {
-            self.saved.forget(&task.id);
+            if !self.has_next(&task.id) {
+                self.saved.forget(&task.id);
+            }
             if sign_in && out.is_ok() {
                 self.waits.signed_in(std::time::Instant::now());
             }
