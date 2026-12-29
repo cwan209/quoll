@@ -264,3 +264,32 @@ fn not_started_is_said_only_of_what_nobody_touched_and_nothing_holds() {
     d.nodes[4].intent = "done".into();
     assert_eq!(of(&d, 4), Status::Done);
 }
+
+/// Its subtasks stayed "Not running" and "Not started" under a cancelled part, as if somebody had to
+/// go on with them.
+#[test]
+fn what_is_left_in_a_cancelled_part_is_cancelled_with_it() {
+    use crate::views::task::fixtures::{get, tree, with_run};
+    let mut d = tree();
+    for n in &mut d.nodes {
+        match n.id.as_str() {
+            "t_2" => (n.intent, n.display_state) = ("cancelled".into(), "cancelled".into()),
+            "t_4" => n.display_state = "blocked".into(),
+            _ => {}
+        }
+    }
+    let status = |d: &Data| Status::of(d, get(d, "t_4"));
+    assert_eq!(status(&d), Status::Cancelled);
+    assert_eq!(Status::of(&d, get(&d, "t_3")), Status::Todo);
+    let set = |d: &mut Data, state: &str| {
+        for n in d.nodes.iter_mut().filter(|n| n.id == "t_4") {
+            n.display_state = state.into();
+        }
+    };
+    set(&mut d, "done");
+    assert_eq!(status(&d), Status::Done, "what is done stays done");
+    // The person set an agent on it all the same.
+    with_run(&mut d, "t_4", "r_1", "opus");
+    set(&mut d, "running");
+    assert_eq!(status(&d), Status::Running);
+}

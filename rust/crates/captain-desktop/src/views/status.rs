@@ -5,7 +5,7 @@
 use crate::store::model::{Data, Node, Run};
 use crate::t;
 use crate::ui::tone::Tone;
-use crate::views::task::rows::still_waits;
+use crate::views::task::rows::{in_cancelled_part, still_waits};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -116,11 +116,15 @@ impl Status {
             // display_state "blocked" also covers a task that only waits on a blocker or a paused
             // parent: the person could not tell their pause from a wait (#670).
             "blocked" if n.intent == "blocked" => Self::Paused,
+            "blocked" if in_cancelled_part(d, &n.id) => Self::Cancelled,
             "blocked" => Self::Blocked,
             "verify" => Self::Verifying,
             "done" => Self::Done,
             "cancelled" => Self::Cancelled,
             "archived" => Self::Archived,
+            // The daemon leaves it "todo": nothing in a cancelled part starts any more, but "Not
+            // running" read as if somebody had to (exploratory HS253, 12/28).
+            _ if in_cancelled_part(d, &n.id) => Self::Cancelled,
             // Its leader was stopped; the scheduler still runs the subtasks.
             _ if n.child_count > 0 && working_below(d, n) => Self::Running,
             // The daemon says "todo" for these too: "Not started" named no reason.

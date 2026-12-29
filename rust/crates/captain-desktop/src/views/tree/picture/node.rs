@@ -131,7 +131,8 @@ impl TreeView {
             .justify_center();
         let parts = steps(&self.data, &item.id);
         // A full ring says no more than the tick, and an empty one no more than the dot.
-        let empty = item.status.is_later() && parts.iter().all(|p| p.filled <= 0.);
+        let still = item.status.is_later() || item.status == Status::Cancelled;
+        let empty = still && parts.iter().all(|p| p.filled <= 0.);
         if item.kids == 0 || item.status == Status::Done || empty {
             return slot.child(mark(17.)).into_any_element();
         }
@@ -142,7 +143,8 @@ impl TreeView {
         );
         let quiet = matches!(
             item.status.tone(),
-            Tone::Running | Tone::Text if item.status != Status::Paused
+            Tone::Running | Tone::Text
+                if !matches!(item.status, Status::Paused | Status::Cancelled)
         );
         slot.child(div().absolute().inset_0().child(ring))
             .when(!quiet, |d| d.child(mark(13.)))
