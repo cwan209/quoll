@@ -226,6 +226,8 @@ mod tests {
         let other = take(&d.path().join("other"), none, |_, _| unreachable!()).unwrap();
         assert!(other.is_some());
         drop(first);
-        assert!(take(&file, none, |_, _| unreachable!()).unwrap().is_some());
+        // With patience: a child that another test starts right now has a copy of the lock until its exec.
+        let next = take(&file, Duration::from_secs(10), |_, _| {});
+        assert!(next.unwrap().is_some());
     }
 }

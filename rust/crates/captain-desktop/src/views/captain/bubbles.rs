@@ -4,9 +4,11 @@
 //! about (Luke 12/25), not a mark on the person's own message. Every message says when under its
 //! bubble, small and muted; hovering it gives the full date and time.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use captain_protocol::ran::Ran;
 use gpui_kit::component::bubble::{Bubble, BubbleContent, BubbleVariant};
 use gpui_kit::component::message::MessageAlignment;
 use gpui_kit::component::text::TextViewState;
@@ -27,9 +29,10 @@ use super::list::Row;
 use super::marks::{DONE, DOWN, EYES, GIVEN, UNCLEAR};
 use super::pages;
 use super::quote::{self, OnQuote};
+use super::ran;
 use super::recall::Recall;
 use super::rich;
-use super::run_block::{self, OnRun};
+use super::run_block::{self, OnRun, Place};
 use super::still::Still;
 use crate::ui::diagram::page::PictureFile;
 use crate::ui::diagram::with_opening_diagrams;
@@ -189,12 +192,23 @@ pub struct Shown {
     pub marks: Marks,
     pub on_run: OnRun,
     pub still: Still,
+    pub past: Arc<HashMap<ran::Key, Ran>>,
     pub on_link: OnLink,
     /// Told when the oldest messages are laid out, while there are older ones to read.
     pub on_oldest: Option<OnOldest>,
 }
 
 impl Shown {
+    fn place(&self, row: &Row) -> Place {
+        Place {
+            message: row.md.entity_id(),
+            turn: row.line.turn.clone(),
+            on_run: Arc::clone(&self.on_run),
+            still: self.still.clone(),
+            past: Arc::clone(&self.past),
+        }
+    }
+
     /// The list's item `i`.
     pub fn item(&self, i: usize, window: &Window, cx: &mut App) -> AnyElement {
         if let Some(on_oldest) = self.on_oldest.as_ref().filter(|_| i < pages::NEAR) {
@@ -231,7 +245,7 @@ impl Shown {
                 line,
                 &row.md,
                 foot,
-                (&self.on_run, &self.still),
+                self.place(row),
                 &self.on_link,
                 cx,
             ))
@@ -334,7 +348,7 @@ fn message(
     line: &Line,
     md: &Entity<TextViewState>,
     foot: AnyElement,
-    (on_run, still): (&OnRun, &Still),
+    place: Place,
     on_link: &OnLink,
     cx: &App,
 ) -> AnyElement {
@@ -376,12 +390,7 @@ fn message(
                                 TextView::new(md)
                                     .style(text_style(cx))
                                     .markdown_extensions(with_opening_diagrams(
-                                        run_block::extend(
-                                            rich::extensions(),
-                                            md.entity_id(),
-                                            Arc::clone(on_run),
-                                            still.clone(),
-                                        ),
+                                        run_block::extend(rich::extensions(), place),
                                         Arc::new(panel::show_diagram),
                                     ))
                                     .image_source(pictures::own(

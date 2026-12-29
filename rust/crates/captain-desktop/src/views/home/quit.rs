@@ -7,6 +7,7 @@ use gpui_kit::{AnyWindowHandle, App, Global};
 
 use super::shell;
 use crate::ui::menu::{self, Item, Pick};
+use crate::views::captain::ran;
 use crate::views::task::shells;
 use crate::{t, tf};
 
@@ -17,7 +18,8 @@ impl Global for Asked {}
 
 /// Runs `leave`, after a yes if programs still run in the terminal.
 pub fn ask_first(leave: fn(&mut App), cx: &mut App) {
-    let running = shell::dock(cx).read(cx).running(cx) + shells::running(cx);
+    let commands = ran::runs(cx).read(cx).running();
+    let running = shell::dock(cx).read(cx).running(cx) + shells::running(cx) + commands;
     let window: Option<AnyWindowHandle> =
         cx.active_window().or_else(|| cx.windows().first().copied());
     // With no window there is nowhere to ask, and ⌘Q must still work.

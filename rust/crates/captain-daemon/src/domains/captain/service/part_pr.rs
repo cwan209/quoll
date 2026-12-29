@@ -45,9 +45,15 @@ fn ready_again(c: &Core, id: &str) -> Result<Option<String>, CaptainError> {
     )))
 }
 
+struct FirstPr {
+    task_id: String,
+    url: String,
+    text: String,
+}
+
 /// What Captain reads when the first PR of such a subtask is on record; `None` for any other
 /// artifact.
-fn part_pr(c: &Core, event: &Value) -> Result<Option<String>, CaptainError> {
+fn part_pr(c: &Core, event: &Value) -> Result<Option<FirstPr>, CaptainError> {
     let artifact = |key: &str| {
         event
             .pointer(&format!("/payload/artifact/{key}"))
@@ -61,23 +67,35 @@ fn part_pr(c: &Core, event: &Value) -> Result<Option<String>, CaptainError> {
     let Some((task, top)) = part(c, task_id)? else {
         return Ok(None);
     };
-    Ok(Some(format!(
-        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\nThe person asked for a PR per part, so add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). No other step.{}",
-        task.title,
-        top.title,
-        still_asked(c, &task.id)?
-    )))
+    let text = format!(
+        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\nThe person asked for a PR per part, so add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). No other step.",
+        task.title, top.title
+    );
+    Ok(Some(FirstPr {
+        task_id: task.id,
+        url: url.to_owned(),
+        text,
+    }))
 }
 
 impl Captain {
     pub(super) fn part_again_news(&self, task_id: &str) -> Option<String> {
+        // Its first news is still to come.
+        if self.waits_untold(task_id) {
+            return None;
+        }
         self.store
             .query(|c| ready_again(c, task_id))
             .unwrap_or_default()
     }
 
     pub(super) fn part_pr_news(&self, event: &Value) -> Option<String> {
-        self.store.query(|c| part_pr(c, event)).unwrap_or_default()
+        let first = self.store.query(|c| part_pr(c, event)).ok()??;
+        if self.hold_part(&first.task_id, &first.url, &first.text) {
+            return None;
+        }
+        let asked = self.store.query(|c| still_asked(c, &first.task_id));
+        Some(first.text + &asked.unwrap_or_default())
     }
 }
 
@@ -111,7 +129,7 @@ mod tests {
                 .command_as("system", |c, ctx| c.artifact_add(ctx, &p))
                 .unwrap();
             let e = json!({"payload": {"artifact": added.artifact}});
-            store.query(|c| part_pr(c, &e)).unwrap()
+            store.query(|c| part_pr(c, &e)).unwrap().map(|f| f.text)
         };
         let top = new("Restaurant", None, true);
         let part = new("Bookings", Some(&top), false);

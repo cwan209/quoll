@@ -1649,6 +1649,7 @@
       "destructive": false,
       "perm": {
         "user": "any",
+        "captain": "any",
         "worker": "own_task"
       },
       "cli": {
@@ -1676,6 +1677,11 @@
           },
           "title": {
             "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "words": {
+            "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           }
@@ -11977,22 +11983,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -12392,22 +12382,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -12751,22 +12725,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -13111,22 +13069,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [
@@ -13496,22 +13438,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "waitsFor": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "name": {
-                      "type": "string"
-                    },
-                    "runId": {
-                      "pattern": "^r_[0-9a-f]{32}$",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name"
-                  ],
-                  "type": "object"
                 }
               },
               "required": [
@@ -14191,15 +14117,6 @@
         "properties": {
           "note": {
             "maxLength": 200,
-            "type": "string"
-          },
-          "waitsFor": {
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "waitsForRun": {
-            "pattern": "^[a-z]{1,2}_[0-9a-f]{4,32}$",
             "type": "string"
           }
         },
@@ -16573,22 +16490,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "waitsFor": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "runId": {
-                        "pattern": "^r_[0-9a-f]{32}$",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "name"
-                    ],
-                    "type": "object"
                   }
                 },
                 "required": [
@@ -17675,22 +17576,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "waitsFor": {
-                "additionalProperties": false,
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "runId": {
-                    "pattern": "^r_[0-9a-f]{32}$",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
               }
             },
             "required": [

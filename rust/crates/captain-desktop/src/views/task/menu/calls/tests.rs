@@ -169,11 +169,7 @@ fn cancel_names_the_tasks_that_wait_on_it_and_the_runs_it_stops() {
     with_run(&mut d, "t_4", "r_1", "opus");
     let waits = get(&d, "t_2").title.clone();
     let c = confirm(&d, get(&d, "t_3"), Item::Cancel).unwrap_or_else(|| unreachable!());
-    assert!(
-        c.text.contains(&format!("「{waits}」 在等它")),
-        "{}",
-        c.text
-    );
+    assert!(c.text.contains(&format!("「{waits}」在等它")), "{}", c.text);
     // Cancelling the parent stops its subtree's runs too (#665).
     let c = confirm(&d, get(&d, "t_2"), Item::Cancel).unwrap_or_else(|| unreachable!());
     assert!(c.text.contains("1 个运行会被停掉"), "{}", c.text);
@@ -190,8 +186,8 @@ fn a_top_level_task_waiting_on_it_is_not_promised_to_start() {
     }
     d.deps.push(crate::views::task::fixtures::dep("t_1", "t_9"));
     let c = confirm(&d, get(&d, "t_1"), Item::Cancel).unwrap_or_else(|| unreachable!());
-    assert!(c.text.contains("「Y」 在等它"), "{}", c.text);
-    assert!(!c.text.contains("直接开始"), "{}", c.text);
+    assert!(c.text.contains("「Y」在等它"), "{}", c.text);
+    assert!(!c.text.contains("马上开始"), "{}", c.text);
     assert!(c.text.contains("启动运行"), "{}", c.text);
 }
 

@@ -19,7 +19,8 @@ pub fn still_waits(d: &Data, x: &Dep) -> bool {
 }
 
 /// What is left undone in a cancelled part holds nothing back: nothing in it starts any more.
-fn in_cancelled_part(d: &Data, id: &str) -> bool {
+#[must_use]
+pub fn in_cancelled_part(d: &Data, id: &str) -> bool {
     let above = |id: &str| d.node(id)?.parent_id.clone();
     // Counted, so that a loop in what the daemon sent does not hang the window.
     std::iter::successors(above(id), |up| above(up))
