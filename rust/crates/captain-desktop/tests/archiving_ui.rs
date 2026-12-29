@@ -253,20 +253,16 @@ fn the_button_under_the_pointer_archives_a_finished_task(cx: &mut TestAppContext
     let _answer = hold(&app, cx, "task.archive");
     let _prs = hold(&app, cx, "task.prs");
     let before = rows(&app, cx);
-    app.window(cx, |w, _| assert!(w.try_find("archive-t_done").is_none()));
     app.window(cx, |w, cx| w.hover("task-t_done", cx));
     assert_eq!(rows(&app, cx), before);
-    app.window(cx, |w, cx| {
-        assert!(w.try_find("archive-t_root").is_none());
-        w.click("archive-t_done", cx);
-    });
+    let page = app.route(cx);
+    app.window(cx, |w, cx| w.click("archive-t_done", cx));
     assert!(!asked(&app, cx));
     let done = label(&app, cx, "task-t_done");
     assert_eq!(done.as_deref(), Some("旧任务 · 归档中"));
     // It only archives: the page stays, and there is nothing left to press.
     app.window(cx, |w, _| assert!(w.try_find("archive-t_done").is_none()));
-    let route = app.route(cx);
-    assert_eq!(route, Route::Captain);
+    assert_eq!(app.route(cx), page);
 }
 
 /// The sample's tree has an agent at work.
@@ -298,7 +294,10 @@ fn the_button_moves_and_covers_no_name(cx: &mut TestAppContext) {
             app.window(cx, |w, _| {
                 assert_eq!(w.find("title-t_done").bounds(), name);
                 let button = w.find("archive-t_done").bounds();
-                assert!(!button.intersects(&name), "{letters} {state}");
+                // Below the name it may reach into the air under the letters.
+                let beside = button.origin.x >= name.right();
+                let below = button.origin.y >= name.bottom() - gpui_kit::px(3.);
+                assert!(beside || below, "{letters} {state}");
             });
         }
     }

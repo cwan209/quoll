@@ -40,6 +40,7 @@ glyphs! {
     Tree = "list-tree",
     BreakDown = "split",
     Edit = "pencil",
+    Archive = "archive",
     Restore = "archive-restore",
     Delete = "trash",
     Refresh = "refresh-cw",

@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::{Icon, IconName, h_flex};
+use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, FontWeight, Hsla, MouseButton, SharedString, TestSupportExt as _, TextRun,
@@ -23,6 +23,7 @@ use crate::store::model::{Data, Node, usd};
 use crate::t;
 use crate::ui::activity::Activity;
 use crate::ui::activity_mark::ActivityMark;
+use crate::ui::glyph::Glyph;
 use crate::ui::menu::{MenuExt, Pick};
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
@@ -49,14 +50,14 @@ const MARK: f32 = 14.;
 const MAIN_MARK: f32 = 22.;
 const STILL: f32 = 18.;
 const TRIANGLE: f32 = 18.;
+/// The archive button, an extra small one.
+const ARCHIVE: f32 = 20.;
 const BAR: f32 = 4.;
 /// A subtask's row, and what a main task's has around its title: over it, under it, and over and
 /// under its bar.
 const SUBTASK: f32 = 32.;
 const MAIN_PAD: f32 = 8.;
 const BAR_PAD: f32 = 7.;
-/// The archive button: a box with a lid.
-const BOX: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>"##;
 /// Deeper subtasks stay at this indent, or their titles have no room left.
 const DEEPEST: u8 = 6;
 
@@ -409,6 +410,7 @@ impl Sidebar {
             });
         let line = div()
             .id(SharedString::from(format!("task-{id}")))
+            .group(group(&id))
             .test_support()
             .aria_label(SharedString::from(format!("{} · {read}", n.title)))
             .w_full()
@@ -431,26 +433,7 @@ impl Sidebar {
                 nav::go(to, cx);
             }))
             .child(head)
-            .children(under.map(|text| {
-                // 刚完成: the tick has the colour, the word stays quiet.
-                let tone = if status == Status::Done {
-                    Tone::Muted
-                } else {
-                    tone(status)
-                };
-                let words = small(format!("task-standing-{id}"), text.into(), tone, cx)
-                    .flex_1()
-                    .min_w_0()
-                    .h(sized(UNDER))
-                    .line_height(sized(UNDER))
-                    .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
-                    .truncate();
-                h_flex()
-                    .w_full()
-                    .h(sized(UNDER))
-                    .child(words)
-                    .children(archive)
-            }))
+            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
             .when(main && row.has_children, |l| {
                 let bar = SharedString::from(format!("bar-{id}"));
                 l.child(
@@ -564,28 +547,21 @@ impl Sidebar {
         pick: &Pick,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let shows = self.hovered.as_deref() == Some(id) && status != Status::Archiving;
         let (store, task, pick) = (self.store.clone(), id.to_owned(), Rc::clone(pick));
-        let button = shows.then(|| {
-            h_flex()
-                .id(SharedString::from(format!("archive-{id}")))
-                .test_support()
-                .aria_label(t!("归档", "Archive"))
-                .justify_center()
-                .size_full()
-                .rounded_sm()
-                .text_color(Tone::Muted.hsla(cx))
-                .hover(|s| s.text_color(Tone::Text.hsla(cx)))
-                .tooltip(parts::whole(t!("归档", "Archive")))
-                .child(Icon::default().data(BOX).size(sized(14.)))
+        let button = (status != Status::Archiving).then(|| {
+            let at = SharedString::from(format!("archive-{id}"));
+            let button = parts::icon(at, Glyph::Archive, t!("归档", "Archive"), cx);
+            parts::on_hover(button, group(id))
+                .xsmall()
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     menu::archive(&store, &task, &pick, window, cx);
                 })
         });
-        div()
+        h_flex()
             .flex_none()
-            .w(sized(TRIANGLE))
+            .justify_center()
+            .w(sized(ARCHIVE))
             .h(sized(LINE))
             .children(button)
     }
@@ -611,6 +587,29 @@ impl Sidebar {
     {
         line.captain_menu_with(menu::of(&self.store, id), pick)
     }
+}
+
+/// The line of words under a name.
+fn beneath(id: &str, text: String, status: Status, main: bool, cx: &App) -> gpui_kit::Div {
+    // 刚完成: the tick has the colour, the word stays quiet.
+    let tone = if status == Status::Done {
+        Tone::Muted
+    } else {
+        tone(status)
+    };
+    let words = small(format!("task-standing-{id}"), text.into(), tone, cx)
+        .flex_1()
+        .min_w_0()
+        .h(sized(UNDER))
+        .line_height(sized(UNDER))
+        .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
+        .truncate();
+    h_flex().w_full().h(sized(UNDER)).child(words)
+}
+
+/// What a row and its button share, so that the pointer on one shows the other.
+fn group(id: &str) -> SharedString {
+    format!("row-{id}").into()
 }
 
 /// The small words of a row, which tests find by `id`.
@@ -687,7 +686,7 @@ fn title_room(depth: usize, has_children: bool, width: f32) -> f32 {
 /// it has the button.
 fn archive_room(depth: usize, words: bool) -> f32 {
     if depth == 0 && !words {
-        TRIANGLE + GAP
+        ARCHIVE + GAP
     } else {
         0.
     }
