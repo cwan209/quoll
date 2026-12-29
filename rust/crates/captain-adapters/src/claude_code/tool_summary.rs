@@ -25,8 +25,8 @@ pub struct Summary {
     pub summary: String,
     pub ok: Option<bool>,
     pub refs: Option<Vec<Ref>>,
-    /// The PR the call opened.
-    pub opened_pr: Option<String>,
+    /// The PRs the call opened.
+    pub opened_prs: Vec<String>,
 }
 
 fn s<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a str> {
@@ -67,19 +67,21 @@ fn response_text(resp: Option<&Value>) -> String {
     }
 }
 
-/// The PR a call that worked opened. `gh pr create` prints its URL; output with several says
-/// nothing about which one is new.
-fn opened_pr(name: &str, input: Option<&Value>, refs: &[Ref]) -> Option<String> {
+/// The PRs a call that worked opened. `gh pr create` prints its URL; output with more URLs than
+/// that says nothing about which ones are new.
+fn opened_prs(name: &str, input: Option<&Value>, refs: &[Ref]) -> Vec<String> {
     let creates = if name == "Bash" {
-        let command = s(input, "command")?;
-        PR_CREATE.as_ref().is_some_and(|re| re.is_match(command))
+        let command = s(input, "command").unwrap_or_default();
+        (PR_CREATE.as_ref()).map_or(0, |re| re.find_iter(command).count())
     } else {
-        name.starts_with("mcp__") && name.ends_with("create_pull_request")
+        usize::from(name.starts_with("mcp__") && name.ends_with("create_pull_request"))
     };
-    let mut prs = refs.iter().filter(|r| r.kind == RefKind::Pr);
-    match (creates, prs.next(), prs.next()) {
-        (true, Some(pr), None) => Some(pr.value.clone()),
-        _ => None,
+    let prs = refs.iter().filter(|r| r.kind == RefKind::Pr);
+    let prs: Vec<String> = prs.map(|r| r.value.clone()).collect();
+    if prs.len() == creates {
+        prs
+    } else {
+        Vec::new()
     }
 }
 
@@ -132,13 +134,13 @@ pub fn summarize_tool(name: &str, input: Option<&Value>, response: Option<&Value
         let flag = |k: &str, v: bool| o.and_then(|o| o.get(k)) == Some(&Value::Bool(v));
         !(flag("is_error", true) || flag("success", false) || flag("interrupted", true))
     });
-    let opened_pr = if ok == Some(true) {
-        opened_pr(name, inp, &refs)
+    let opened_prs = if ok == Some(true) {
+        opened_prs(name, inp, &refs)
     } else {
-        None
+        Vec::new()
     };
     Summary {
-        opened_pr,
+        opened_prs,
         summary: subject.map_or_else(|| name.to_owned(), |s| format!("{name}: {}", one_line(&s))),
         ok,
         refs: (!refs.is_empty()).then_some(refs),
@@ -158,7 +160,7 @@ pub fn summarize_tool_failure(name: &str, input: Option<&Value>, error: &str) ->
         },
         ok: Some(false),
         refs: base.refs,
-        opened_pr: None,
+        opened_prs: Vec::new(),
     }
 }
 
@@ -168,15 +170,17 @@ mod tests {
 
     use super::*;
 
-    fn opened(name: &str, command: &str, out: &Value) -> Option<String> {
-        summarize_tool(name, Some(&json!({ "command": command })), Some(out)).opened_pr
+    const NONE: Vec<String> = Vec::new();
+
+    fn opened(name: &str, command: &str, out: &Value) -> Vec<String> {
+        summarize_tool(name, Some(&json!({ "command": command })), Some(out)).opened_prs
     }
 
     #[test]
     fn only_the_call_that_opened_a_pr_says_so() {
         let url = "https://github.com/acme/app/pull/9";
         let out = json!({ "stdout": format!("{url}\n"), "interrupted": false });
-        let mine = Some(url.to_owned());
+        let mine = vec![url.to_owned()];
         for command in [
             "gh pr create --fill",
             "git push -u origin x && gh pr create --title a --body b",
@@ -190,16 +194,19 @@ mod tests {
             "echo 'never use gh pr create'",
             "gh pr created",
         ] {
-            assert_eq!(opened("Bash", command, &out), None, "{command}");
+            assert_eq!(opened("Bash", command, &out), NONE, "{command}");
         }
-        assert_eq!(opened("Read", "gh pr create", &out), None);
+        assert_eq!(opened("Read", "gh pr create", &out), NONE);
         let two = json!({ "stdout": format!("{url} https://github.com/acme/app/pull/3") });
-        assert_eq!(opened("Bash", "gh pr create; gh pr list", &two), None);
+        assert_eq!(opened("Bash", "gh pr create; gh pr list", &two), NONE);
+        // Two PRs in one command, one on top of the other: both are the task's.
+        let both = "gh pr create -H a -B main -f\ngh pr create -H b -B a -f";
+        assert_eq!(opened("Bash", both, &two).len(), 2);
         assert_eq!(
             opened("Bash", "gh pr create", &json!({ "stdout": "" })),
-            None
+            NONE
         );
         let failed = json!({ "stdout": url, "is_error": true });
-        assert_eq!(opened("Bash", "gh pr create", &failed), None);
+        assert_eq!(opened("Bash", "gh pr create", &failed), NONE);
     }
 }
