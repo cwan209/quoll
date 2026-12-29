@@ -6,6 +6,7 @@ use std::path::Path;
 
 use captain_adapters::SpawnSpec;
 
+use super::super::policy::refuse_push_to;
 use super::Runs;
 use crate::domains::git::worktrees::{SHARED_PYTHON, about_neighbours, put_places};
 
@@ -54,6 +55,8 @@ impl Runs {
         if let Ok(repo) = w.repo_for(task_id).await {
             let names = w.neighbours(&cwd, Path::new(&repo)).await;
             told.extend(about_neighbours(&names));
+            let main = w.default_branch(Path::new(&repo)).await;
+            refuse_push_to(&mut spec.policy, &main);
         }
         for text in told {
             let p = &mut spec.policy.append_prompt;
