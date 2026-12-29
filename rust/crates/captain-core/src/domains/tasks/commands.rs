@@ -84,11 +84,15 @@ const fn is_open(i: TaskIntent) -> bool {
 /// root stayed ✅ and nothing scheduled it). Reopening or adding work under it reopens each done
 /// ancestor, so its leader and the scheduler pick the tree up again. So does one being verified: its
 /// check is of work that is not all there yet, and passing would land the tree without the new
-/// subtask (exploratory X1, 12/22). Cancelled ones stay: someone decided against that work.
+/// subtask (exploratory X1, 12/22). Cancelled ones stay: someone decided against that work. Nothing
+/// under one starts, so what is above it stays too: it had nothing left to do, and was open for good.
 fn reopen_ancestors(tx: &mut Tx<'_>, task: &Task) -> Result<()> {
     let mut at = task.parent_id.clone();
     while let Some(id) = at.take() {
         let before = load_task(tx.conn, &id)?;
+        if before.intent == TaskIntent::Cancelled {
+            return Ok(());
+        }
         at.clone_from(&before.parent_id);
         if !matches!(before.intent, TaskIntent::Done | TaskIntent::Verify) {
             continue;
