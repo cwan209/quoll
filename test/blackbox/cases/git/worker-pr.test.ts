@@ -243,6 +243,36 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       expect(there()).toContain('e.md\n');
       expect(await push(ended.id)).toContain('Quoll itself puts its commits on');
 
+      // Nor when its agent forgot that PR: "no PR of its own" was said (12/29).
+      const forgot = await start('Say good evening in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      const before = git(w.repo, 'rev-parse', 'origin/notes');
+      await w.capJson`task verify ${forgot.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, forgot.id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      git(w.remote, 'merge-base', '--is-ancestor', before, 'notes');
+      expect(there()).toContain(`work on ${forgot.id}`);
+
+      // Rebased by its owner, the PR still has all of the task's work: no card.
+      const rebased = await start('Say good morning in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(rebased.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(rebased.id)).toMatch(/true/);
+      git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'on main');
+      git(w.repo, 'push', '-q', 'origin', 'main');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(w.repo, 'checkout', '-q', '-B', 'notes', 'origin/notes');
+      git(w.repo, 'rebase', '-q', 'main');
+      git(w.repo, 'push', '-qf', 'origin', 'notes');
+      git(w.repo, 'checkout', '-q', 'main');
+      const at6 = git(w.remote, 'rev-parse', 'notes');
+      await w.capJson`task verify ${rebased.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, rebased.id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      expect(git(w.remote, 'rev-parse', 'notes')).toBe(at6);
+
       // Nor when somebody was faster there: both are on it then, and nobody is asked.
       const late = await start('Say hi in #6 again, no PR of its own');
       git(late.dir, 'merge', '-q', '--no-edit', 'origin/notes');
@@ -274,6 +304,14 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       await until('a card', async () => (await cards()).length > 0);
       expect((await cards()).map((a) => a.body).join()).toContain('somebody pushed to notes');
       expect(there().split('\n')[0]).toBe('d.md');
+
+      // Also when nothing was pushed after: the task's branch then has all of the PR's and more.
+      const dropped = await start('Say good noon in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(dropped.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      git(w.repo, 'push', '-qf', 'origin', 'origin/notes~1:refs/heads/notes');
+      expect(await push(dropped.id)).toContain('took out');
+      expect(there()).not.toContain('d.md');
 
       // Nor those of a PR they rewrote from its first commit on: it got a second one that had them (12/29).
       const whole = await start('Say night in #6 too, no PR of its own');
