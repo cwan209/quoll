@@ -86,7 +86,7 @@ pub fn lets_number_go(text: &str, url: &str) -> bool {
     let listed = format!(r"(?:\d{{1,7}}{and})*{number}(?:{and}\d{{1,7}})*\s*");
     let known = Regex::new(&format!(
         concat!(
-            r"(?i)(?:^|[^0-9a-z.:：/$¥_第约到成是于天周期本分剩数\s-]\s*|\b(?:says?|said|and|then|so|ok|yes)\s+){listed}",
+            r"(?i)(?:^|[^0-9a-z.:：/$¥_第约到成是于天周期本分剩数月\s-]\s*|\b(?:says?|said|and|then|so|ok|yes)\s+){listed}",
             r"(?:可以|能|行(?:$|[^a-z\p{{Han}}]|了|吧|的)|也|都(?:可以|行|进|合|好|过|没问题|ok)|没(?:事|啥|什么|问题)|通过|批|已经|不等|这个|那个|过|进|合(?:[^\s\d]|$)|并|好|走|送|放|ok|now\\b|(?:is|are|can|looks?|may)\b)|",
             r"(?:^|[，,。；;！!？?、]\s*|(?:合并?|并|放|送|让|那就)了?\s*|\b(?:merge|land|ship)\s+){listed}(?:$|[，,。；;！!？?.]|吧|了|now\b)",
         ),
@@ -237,6 +237,7 @@ mod tests {
             "今天 3 都很忙，合吧",
             "3 合 1 的那个页面好了，合吧",
             "周 3 能合",
+            "5 月 3 过了，合吧",
             "只剩 3 没改，合吧",
             "版本 3 可以，合吧",
             "1 2 都合了吧",
