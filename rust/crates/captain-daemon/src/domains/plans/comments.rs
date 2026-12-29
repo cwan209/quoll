@@ -66,6 +66,8 @@ pub(super) struct Item {
     is_reply: bool,
     /// Its event.
     seq: u64,
+    /// Said to an earlier daemon, which stopped before it told anyone.
+    earlier: bool,
 }
 
 #[derive(Debug)]
@@ -246,12 +248,13 @@ impl CommentRouting {
                     body,
                     is_reply: kind == "comment.replied",
                     seq: e.seq,
+                    earlier: false,
                 })
             })
             .collect()
     }
 
-    fn enqueue(self: &Arc<Self>, item: Item) {
+    pub(super) fn enqueue(self: &Arc<Self>, item: Item) {
         let target = match self.target_of(&item) {
             Ok(Some(t)) => t,
             // In the brief of the task's next agent.
@@ -294,12 +297,13 @@ impl CommentRouting {
     /// The person's comments that the last daemon did not get to.
     pub(super) fn unheard(&self) -> Result<Vec<Item>, CaptainError> {
         let head = self.store.query(Core::last_seq)?;
-        let items = match self.heard.before {
+        let mut items = match self.heard.before {
             Some(mark) => Self::collect(&since(&self.store, mark, "task")?),
             // The first start with this mark: nobody knows what became of older ones.
             None => Vec::new(),
         };
-        for it in &items {
+        for it in &mut items {
+            it.earlier = true;
             self.heard.begin(it.seq);
         }
         self.heard.saved(u64::try_from(head).unwrap_or(0));
@@ -377,7 +381,16 @@ impl CommentRouting {
             }
             st.pending.remove(key)
         };
-        let Some(batch) = batch else { return };
+        let Some(mut batch) = batch else { return };
+        let target = self.target_now(&batch);
+        let all = std::mem::take(&mut batch.items);
+        let (known, items): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|it| self.in_brief(&target, it));
+        batch.items = items;
+        self.dealt_with(&known);
+        if batch.items.is_empty() {
+            return;
+        }
         let on_code = matches!(batch.target, Target::Code(_));
         let text = match self.store.query(|c| {
             Ok(if on_code {
@@ -402,7 +415,6 @@ impl CommentRouting {
             return self.dealt_with(&batch.items);
         }
         let words: Vec<&str> = batch.items.iter().map(|it| it.body.as_str()).collect();
-        let target = self.target_now(&batch);
         self.deliver(&target, key, &text, &words.join("\n")).await;
         self.dealt_with(&batch.items);
     }
@@ -418,6 +430,21 @@ impl CommentRouting {
         let now = batch.items.first().filter(|_| gone);
         now.and_then(|it| self.target_for(&it.task_id).ok())
             .unwrap_or_else(|| batch.target.clone())
+    }
+
+    /// An agent that this daemon started from its task's brief read there what was said before the
+    /// restart: told as well, it got the same comment twice.
+    fn in_brief(&self, target: &Target, item: &Item) -> bool {
+        let Target::Run(id) = target else {
+            return false;
+        };
+        item.earlier
+            && self.store.query(|c| c.run_get(id)).is_ok_and(|r| {
+                r.run.resumed_from.is_none()
+                    && r.run.trial_id.is_none()
+                    && !r.run.state.is_terminal()
+                    && r.run.task_id.as_deref() == Some(item.task_id.as_str())
+            })
     }
 
     fn has_ended(&self, run: &str) -> bool {

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::CommentRouting;
 use crate::domain::CallOptions;
-use crate::testkit::{Harness, RunCall, live_run, queued_run, settle};
+use crate::testkit::{Harness, RunCall, live_run, live_run_after, queued_run, settle};
 
 fn sent(h: &Harness) -> Vec<String> {
     h.runs
@@ -279,6 +279,41 @@ async fn a_comment_goes_to_the_run_that_took_over() {
         let new = start(&h.store, Some(id), RunRole::Worker).id;
         h.domains.comments.flush().await;
         assert_eq!(to(&h, "use ZEBRA"), [new.as_str()]);
+    }
+}
+
+/// Full test run 12/29: a killed daemon's comment, and an agent whose session could not go on. The
+/// new one read the comment in its brief, and was told it again.
+#[tokio::test]
+async fn a_comment_from_before_a_restart_is_not_told_to_who_read_it_in_the_brief() {
+    for fresh in [true, false] {
+        let h = Harness::new(true).await;
+        std::fs::create_dir_all(&h.rt.config.home).unwrap();
+        let task = json!({"title": "t", "brief": "b", "acceptance": "a", "phase": "approved"});
+        let made = h.ok("task.create", task).await;
+        let id = made["task"]["id"].as_str().unwrap();
+        let old = live_run(&h.store, Some(id), RunRole::Worker).id;
+        for body in ["first", "use ZEBRA"] {
+            // The next daemon starts after what this one told.
+            h.domains.comments.flush().await;
+            let params = json!({"taskId": id, "field": "brief", "quote": "b", "body": body});
+            h.ok("comment.add", params).await;
+            settle().await;
+        }
+        end(&h, &old);
+        let new = if fresh {
+            live_run(&h.store, Some(id), RunRole::Worker)
+        } else {
+            live_run_after(&h.store, Some(id), RunRole::Worker, Some(&old))
+        };
+        let (rt, st) = (Arc::clone(&h.rt), Arc::clone(&h.store));
+        let next = CommentRouting::new(rt, st, Arc::clone(&h.domains.asks));
+        for it in next.unheard().unwrap() {
+            next.enqueue(it);
+        }
+        next.flush().await;
+        let told: &[&str] = if fresh { &[] } else { &[new.id.as_str()] };
+        assert_eq!(to(&h, "use ZEBRA"), told);
     }
 }
 

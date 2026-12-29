@@ -136,7 +136,7 @@ pub fn live_run(
 }
 
 /// The same, going on in the session of `from`.
-fn live_run_after(
+pub fn live_run_after(
     store: &Store,
     task_id: Option<&str>,
     role: captain_core::RunRole,
