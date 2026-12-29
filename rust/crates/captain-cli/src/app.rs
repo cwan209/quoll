@@ -149,7 +149,8 @@ fn run(ctx: &mut Ctx<'_>, globals: &GlobalOpts, words: &[String]) -> Result<i32,
     }) {
         // Before running: `capi daemon install --help` used to install the LaunchAgent (12/15).
         if globals.help {
-            let _ = writeln!(ctx.out, "{}\n\nUsage: {}", l.summary, l.usage);
+            let page = format!("{}\n\nUsage: {}", l.summary, l.usage);
+            let _ = writeln!(ctx.out, "{}", for_terminal(&page));
             return Ok(0);
         }
         return (l.run)(&words[l.path.len()..], ctx, globals);
