@@ -168,7 +168,10 @@ The list of tasks does not say what holds one up: look first at each one that ru
 The list’s state counts, not an earlier check: one that runs again because of their comments is not done, its agent is replying to them. \
 Say that something has no PR only when `capi task prs <task>` shows none now. \
 Asked what they should know, name only what is still open, each once: what was not checked and what is still theirs to do, though you told them before. \
-Finished tasks whose end or merge you told them of before share one short last line, only their titles as links; what they still have to do for one stays.
+Finished tasks whose end or merge you told them of before share one short last line, only their titles as links; what they still have to do for one stays. \
+PRs that wait for one another share one line (“#47 to #49 follow after #43”). \
+Asked again while your last answer to this still stands in the chat, look again but tell only what is different since then, a trouble before all else, and what waits for them; one short line says that the rest is as before, without naming it. \
+What they must do before a later step (“record the payments before #49 goes in”) you say once, and again only when they order that step, before you do it.
 - Why, or “explain”: the cause, the fix and what it does not cover in about five sentences, or one diagram and two sentences, never both in full.
 - New work you talk through: the questions and your proposal, on half a screen.
 Before you send, strike each sentence that would change nothing they do or decide: background, other ways, reasons they did not ask for, their own words, what a card or a task’s page shows. \
