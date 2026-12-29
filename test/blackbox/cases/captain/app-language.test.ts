@@ -2,7 +2,7 @@
 // the daemon did not know the app's language, and a message with two Chinese characters in it carried
 // an order to write the whole turn in Chinese. A task whose brief quoted a Chinese sentence did the
 // same to its worker.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -68,5 +68,28 @@ describe.skipIf(!realDaemonAvailable())('the language of the app', { timeout: 90
     const prompt = await promptOf(w, run.id);
     expect(prompt).not.toContain('Your task is written in Chinese');
     expect(prompt).toContain('The person reads Quoll in English');
+    // Ahead of a `language` in the person's own Claude Code settings (12/28).
+    const args = w.agentLog().find((e) => e.t === 'start' && e['runId'] === run.id)?.['args'];
+    const file = Array.isArray(args) ? String(args[args.indexOf('--settings') + 1]) : '';
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ language: 'english' });
+  });
+
+  test('a worker that runs already is told with every prompt, and follows a switch', async () => {
+    const w = await world({ agents: { worker: 'idle' } });
+    speak(w, { language: 'english', shows: 'en' });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Add criteria'} --brief ${QUOTE}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id} --model haiku`;
+    const beside = (n: number) =>
+      until(`prompt ${n}`, () => {
+        const hooks = w
+          .agentLog()
+          .filter((e) => e.t === 'hook' && e['event'] === 'UserPromptSubmit');
+        const hook = hooks[n];
+        return hook === undefined ? false : String(hook['stdout']);
+      });
+    expect(await beside(0)).toContain('the person reads you in English');
+    speak(w, { language: 'chinese', shows: 'zh' });
+    await w.capJson`run send ${run.id} --text ${'and now'}`;
+    expect(await beside(1)).toContain('the person reads you in Chinese');
   });
 });

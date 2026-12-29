@@ -4,6 +4,7 @@
 //! it, with the Needs-you cards to its right.
 
 use captain_client::{CallOptions, ClientOptions, Env};
+use captain_protocol::ran::Ran;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{h_flex, v_flex};
@@ -12,6 +13,7 @@ use gpui_kit::{
     AnyElement, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _, SharedString,
     Subscription, TestSupportExt as _, Window, div,
 };
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,8 +29,9 @@ use super::mode::{self, Switch};
 use super::pages::Pages;
 use super::picker::Picker;
 use super::quote::QuoteBar;
+use super::ran;
 use super::recall::{self, OnRecall};
-use super::run_block::{Command, OnRun, Run};
+use super::run_block::OnRun;
 use super::title::{State, empty_text, title};
 use super::tray::Tray;
 use super::trust;
@@ -47,6 +50,7 @@ use crate::views::problem::was_offline;
 mod history;
 mod marks;
 mod notice;
+mod run;
 mod send;
 
 #[allow(missing_debug_implementations)] // holds entities
@@ -92,8 +96,8 @@ pub struct CaptainPanel {
     said_at: Option<Instant>,
     /// Since when Captain has been working for the person, as far as this panel saw it.
     busy_since: Option<Instant>,
-    /// The command the person last ran from a ▶ in the conversation.
-    run: Option<Run>,
+    /// The commands run from a ▶ before the app was started, as the history has them.
+    past: Arc<HashMap<ran::Key, Ran>>,
     on_run: OnRun,
     on_recall: OnRecall,
     /// The message being taken back, until the daemon answers.
@@ -150,6 +154,7 @@ impl CaptainPanel {
                     "Message Quoll, ⇧Enter: new line"
                 ))
         });
+        let runs = ran::runs(cx);
         let mut subs = vec![
             cx.observe_in(&store, window, |this, store, window, cx| {
                 if store.read(cx).data().connected {
@@ -179,17 +184,17 @@ impl CaptainPanel {
                 }
             }),
             cx.observe_global_in::<mode::Wanted>(window, Self::take_switch),
+            cx.subscribe_in(&runs, window, Self::ran_changed),
         ];
         let me = cx.weak_entity();
-        let on_run: OnRun = Arc::new(move |cmd, window, cx| {
-            let _ = me.update(cx, |this, cx| this.start_run(cmd, window, cx));
+        let on_run: OnRun = Arc::new(move |key, cmd, window, cx| {
+            let _ = me.update(cx, |this, cx| this.start_run(key, &cmd, window, cx));
         });
         let me = cx.weak_entity();
         let on_recall: OnRecall = Arc::new(move |text, window, cx| {
             let _ = me.update(cx, |this, cx| this.recall(text, window, cx));
         });
-        let live = store.read(cx).is_live();
-        let tray = cx.new(|_| Tray::new(live));
+        let tray = cx.new(|cx| Tray::new(store.read(cx).is_live()));
         let me = cx.weak_entity();
         let on_link: OnLink = Arc::new(move |url, cx| {
             let _ = me.update(cx, |_, cx| Self::open_link(url, cx));
@@ -224,7 +229,7 @@ impl CaptainPanel {
             not_sent: String::new(),
             said_at: None,
             busy_since: None,
-            run: None,
+            past: Arc::default(),
             on_run,
             on_recall,
             recalling: None,
@@ -391,6 +396,7 @@ impl CaptainPanel {
             back,
             on_run: Arc::clone(&self.on_run),
             still: self.list.still(),
+            past: Arc::clone(&self.past),
             on_link: Arc::clone(&self.on_link),
             on_oldest: self.on_oldest(cx),
         })
@@ -491,40 +497,6 @@ impl CaptainPanel {
         })
         .detach();
     }
-
-    /// Runs a block's command in Captain's workspace; a new one replaces (and stops) the last.
-    fn start_run(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let d = self.store.read(cx).data();
-        let dir = d
-            .runs
-            .values()
-            .find(|r| r.role == "captain" && r.ended_at.is_none() && !r.cwd.is_empty())
-            .map(|r| r.cwd.clone())
-            .or_else(|| std::env::var("HOME").ok())
-            .unwrap_or_default();
-        let real = self.store.read(cx).is_live();
-        self.run = Some(Run::start(cmd, &dir, real, Self::focus, window, cx));
-        cx.notify();
-    }
-
-    /// The pane of the command run from a ▶: a fake store runs nothing, so its owner feeds it.
-    #[must_use]
-    pub fn run_pane(&self) -> Option<Entity<TermPane>> {
-        self.run.as_ref().map(|r| r.pane.clone())
-    }
-
-    /// The pane of the command run from a ▶, with its close button.
-    fn run_view(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let me = cx.weak_entity();
-        let close = move |window: &mut Window, cx: &mut gpui_kit::App| {
-            let _ = me.update(cx, |this, cx| {
-                this.run = None;
-                this.focus(window, cx);
-                cx.notify();
-            });
-        };
-        Some(self.run.as_ref()?.render(close, cx))
-    }
 }
 
 /// `Quoll ◐ 在忙`, only `Quoll` while it has nothing to do; held at Claude's trust check it
@@ -621,7 +593,6 @@ impl Render for CaptainPanel {
             )
             .children(card)
             .child(body)
-            .children(self.run_view(cx))
             .children(self.notice_line(cx))
             // The terminal takes typing itself, so it gets the box's room too (Luke 12/22); an
             // unsent draft waits in `input`, `tray` and `quote`.

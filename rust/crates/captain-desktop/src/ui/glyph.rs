@@ -49,6 +49,11 @@ glyphs! {
     Close = "x",
     Plus = "plus",
     Minus = "minus",
+    Up = "arrow-up",
+    Down = "arrow-down",
+    Check = "check",
+    OpenAll = "unfold-vertical",
+    CloseAll = "fold-vertical",
 }
 
 impl Glyph {
