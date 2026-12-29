@@ -62,6 +62,11 @@ impl Verify {
                     self.saved.set(&task_id, saved);
                     continue;
                 }
+                let task = self.store.query(|c| c.task_get(&task_id));
+                if task.is_ok_and(|t| self.waits_for_room(&t.task.task, &err)) {
+                    self.saved.set(&task_id, saved);
+                    continue;
+                }
                 let id = short_id(&task_id);
                 let _ = self.stuck(
                     &task_id,

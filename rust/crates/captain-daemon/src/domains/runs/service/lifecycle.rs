@@ -65,6 +65,7 @@ impl Runs {
             st.probing.remove(run_id);
             st.typing.remove(run_id);
             st.claude_pids.remove(run_id);
+            st.heard.forget(run_id);
             st.plans.remove(run_id);
             st.requests.remove(run_id);
             st.written.forget(run_id);

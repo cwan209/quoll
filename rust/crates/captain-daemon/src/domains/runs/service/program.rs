@@ -7,9 +7,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use captain_adapters::LaunchPlan;
-use captain_core::Run;
+use captain_core::{Run, RunState};
+use captain_protocol::CaptainError;
 
 use super::{Runs, lock};
+use crate::domains::git::ship::is_no_room;
+use crate::supervisor::StartResult;
 
 /// Longer than an update takes to download.
 const LONGEST: Duration = Duration::from_secs(180);
@@ -26,6 +29,15 @@ fn runnable(program: &str, path: &str) -> bool {
     std::env::split_paths(path).any(|d| ok(&d.join(program)))
 }
 
+/// Open files that a start needs at least, with some to spare.
+const FILES: usize = 16;
+
+/// Whether the computer lets the daemon open the files that a start needs.
+fn has_room() -> bool {
+    let open = |_| std::fs::File::open("/dev/null");
+    (0..FILES).map(open).collect::<Result<Vec<_>, _>>().is_ok()
+}
+
 impl Runs {
     /// An agent program was started: one that is missing later is being replaced.
     pub(super) fn program_ran(&self, program: &str) {
@@ -35,16 +47,41 @@ impl Runs {
         }
     }
 
+    /// Starts the process, a second time if what was in the way may pass. The outer error: somebody
+    /// stopped the run meanwhile.
+    pub(super) async fn start_process(
+        &self,
+        run: &Run,
+        plan: &LaunchPlan,
+        patient: bool,
+    ) -> Result<Result<StartResult, CaptainError>, CaptainError> {
+        let result = self.sup.start(&run.id, plan).await;
+        let Err(e) = &result else {
+            return Ok(result);
+        };
+        if !patient || !self.await_program(run, plan, e).await {
+            return Ok(result);
+        }
+        if self.get(&run.id)?.state != RunState::Queued {
+            self.started(&run.id, false);
+            return Err(self.stopped_early(&run.id));
+        }
+        Ok(self.sup.start(&run.id, plan).await)
+    }
+
     /// After a start that failed: waits until a program that ran before is back, under this daemon
-    /// or, for a session that goes on, under an earlier one. Whether to start it once more.
-    pub(super) async fn await_program(&self, run: &Run, plan: &LaunchPlan) -> bool {
+    /// or, for a session that goes on, under an earlier one. Or until there is room to open files
+    /// again: a daemon that started without left a card for each agent it was to resume
+    /// (exploratory 215, 12/29). Whether to start it once more.
+    async fn await_program(&self, run: &Run, plan: &LaunchPlan, err: &CaptainError) -> bool {
         let program = &plan.file;
-        if run.resumed_from.is_none() && !lock(&self.st).programs.contains(program) {
+        let full = is_no_room(&err.body.message);
+        if !full && run.resumed_from.is_none() && !lock(&self.st).programs.contains(program) {
             return false;
         }
         let path = plan.env.get("PATH").map_or("", String::as_str);
         let back = async {
-            while !runnable(program, path) {
+            while (full && !has_room()) || !runnable(program, path) {
                 tokio::time::sleep(LOOK_EVERY).await;
             }
         };

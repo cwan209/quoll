@@ -216,6 +216,9 @@ impl Runs {
             self.on_tool_failure(&run, error);
         }
         self.note_hooks(&run.id, raw, &events);
+        if !child && !events.is_empty() {
+            self.heard_hook(&run.id, raw, &at);
+        }
         if let RawSignal::Stream { data } = raw {
             if adapter.prints_turn_end(raw) {
                 self.await_stop_printed(&run.id, data.clone());

@@ -569,14 +569,7 @@ impl Runs {
         if self.get(&id).map_or(true, |r| r.state != RunState::Queued) {
             return Err(self.stopped_early(&id));
         }
-        let mut result = self.sup.start(&id, &plan).await;
-        if result.is_err() && patient && self.await_program(&run, &plan).await {
-            if self.get(&id)?.state != RunState::Queued {
-                self.started(&id, false);
-                return Err(self.stopped_early(&id));
-            }
-            result = self.sup.start(&id, &plan).await;
-        }
+        let result = self.start_process(&run, &plan, patient).await?;
         let result = match result {
             Ok(r) => {
                 // Captain's terminal takes the person's keys as they come (no take-over):
@@ -691,7 +684,7 @@ impl Runs {
         why
     }
 
-    fn stopped_early(&self, id: &str) -> CaptainError {
+    pub(super) fn stopped_early(&self, id: &str) -> CaptainError {
         self.never_launched(id);
         conflict(format!("run {id} was stopped before it started"))
             .with_data(serde_json::json!({ STOPPED_EARLY: true }))
