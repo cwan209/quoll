@@ -58,9 +58,17 @@ export const RunSchema = z.object({
   activity: z.enum(['coding', 'testing', 'debugging', 'reading']).optional(),
   /**
    * It only waits for its turn at something that one agent at a time can use (`capi turn`): `name`
-   * is what, `runId` who has it, absent when that is no agent. Since 1.98.
+   * is what, `runId` who has it, absent when that is no agent. Since 1.98. With `command` its turn is
+   * over and a command it left in the background sleeps until something happens: `name` says what the
+   * command is for, `runId` whose task it names. Since 1.104.
    */
-  waitsFor: z.object({ name: z.string(), runId: RunIdSchema.optional() }).optional(),
+  waitsFor: z
+    .object({
+      name: z.string(),
+      runId: RunIdSchema.optional(),
+      command: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type Run = z.infer<typeof RunSchema>;
 

@@ -29,6 +29,16 @@ pub enum SessionSource {
     Compact,
 }
 
+/// A command an agent left in the background, which sleeps until something happens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnWait {
+    /// What it is for, in the agent's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    pub command: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockedKind {
@@ -101,6 +111,9 @@ pub enum AgentEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         last_message: Option<String>,
         background_work: bool,
+        /// The background command that sleeps until something happens, if one does.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        waits: Option<OwnWait>,
     },
     #[serde(rename_all = "camelCase")]
     NeedsApproval {

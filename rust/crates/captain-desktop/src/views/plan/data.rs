@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::store::order::InTree;
+use crate::views::task::repo::Place;
 use crate::{t, tf};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,8 @@ pub struct PlanNode {
     pub effort: Option<String>,
     pub size: Option<String>,
     pub is_option: bool,
+    /// On a subtask: it works in another repository than its tree.
+    pub repo: Option<String>,
     /// On the top-level task: each part opens a PR of its own, not one for all.
     pub pr_per_subtask: Option<bool>,
     /// Whether a verifier checks it by itself (1.78.0): `own`, `all` with everything under it, `key`.
@@ -453,6 +456,10 @@ pub struct Inherited {
 #[must_use]
 pub fn plan_facts(n: &PlanNode, from_tree: &Inherited, default_model: Option<&str>) -> String {
     let mut parts: Vec<String> = Vec::new();
+    if let (Some(r), Some(_)) = (&n.repo, &n.parent_id) {
+        let r = Place::Repo(r.clone()).label();
+        parts.push(tf!("在仓库 {r}", "in repo {r}"));
+    }
     // A node without its own model runs on its tree's (#604), else the default: say which, so the
     // tree never looks blank.
     parts.extend(
@@ -576,6 +583,12 @@ mod tests {
             "haiku（默认） · 大小 M · 批次 1"
         );
         assert_eq!(plan_facts(&n, &none, None), "大小 M · 批次 1");
+        n.repo = Some("/w/flags".into());
+        assert_eq!(
+            plan_facts(&n, &none, None),
+            "在仓库 flags · 大小 M · 批次 1"
+        );
+        n.repo = None;
         // #604: the root's choice reaches a node that sets none.
         let mut tree = PlanData::default();
         let mut root = node("t_r", None, "root");

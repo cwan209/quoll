@@ -92,6 +92,7 @@ mod tests {
         let ended = AgentEvent::TurnEnded {
             last_message: None,
             background_work: false,
+            waits: None,
         };
         assert_eq!(state_after(RunState::Working, &ended), Some(RunState::Idle));
         assert_eq!(state_after(RunState::Idle, &ended), None);

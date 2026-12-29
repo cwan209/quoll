@@ -228,6 +228,8 @@ pub fn plan_markdown(
         let lead = format!("{} {number} ", "#".repeat((depth + 2).min(6)));
         o.field(n, CommentField::Title, &n.task.title, &lead);
         let mut facts: Vec<String> = [
+            (n.task.repo.as_ref())
+                .map(|r| format!("in repository {r}, with a PR of its own there")),
             n.task.size.map(|s| format!("size {s}")),
             n.task.model.as_ref().map(|m| format!("model {m}")),
             n.task.effort.as_ref().map(|e| format!("effort {e}")),

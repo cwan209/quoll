@@ -18,7 +18,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, ClickEvent, Div, ElementId, Hsla, KeyBinding, Keystroke, NoAction, SharedString,
-    Stateful, Window, div,
+    Stateful, Window, div, rems,
 };
 
 use super::glyph::Glyph;
@@ -298,8 +298,12 @@ pub fn whole(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) ->
     let text = text.into();
     move |window, cx| {
         let text = text.clone();
-        Tooltip::element(move |_, _| div().id("whole-text").test_support().child(text.clone()))
-            .build(window, cx)
+        Tooltip::element(move |_, _| {
+            // A long line ran out of the window.
+            let all = div().id("whole-text").test_support().max_w(rems(40.));
+            all.child(text.clone())
+        })
+        .build(window, cx)
     }
 }
 

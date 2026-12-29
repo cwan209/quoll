@@ -49,6 +49,7 @@ mod outage;
 mod own_command;
 mod own_process;
 mod own_tmp;
+mod own_wait;
 mod popups;
 pub mod posts;
 pub use failed_turn::{asks_for_model, not_started_on};
