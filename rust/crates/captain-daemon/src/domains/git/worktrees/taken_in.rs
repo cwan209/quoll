@@ -131,7 +131,7 @@ impl Worktrees {
         task_id: &str,
         tip: &str,
     ) -> Result<Vec<Merge>, CaptainError> {
-        let root = self.root_of(task_id)?.id;
+        let root = self.repo_root_of(task_id)?.id;
         let start = self.record_of(&root)?.or(self.record_of(task_id)?);
         let range = start.map_or_else(|| tip.to_owned(), |r| format!("{}..{tip}", r.base_sha));
         let log = [

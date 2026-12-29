@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::{Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 
@@ -151,7 +152,8 @@ impl Worktrees {
         repo: &Path,
         task: &Task,
     ) -> Result<Option<String>, CaptainError> {
-        if !self.is_pr_unit(task)? || has_no_origin(self, repo).await? {
+        // In another repository there is no parent's branch to build on.
+        if !in_another_repo(task) && (!self.is_pr_unit(task)? || has_no_origin(self, repo).await?) {
             return Ok(None);
         }
         let on = self.stacked_on(repo, task).await?;

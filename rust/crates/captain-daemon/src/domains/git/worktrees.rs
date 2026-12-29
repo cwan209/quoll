@@ -108,6 +108,8 @@ pub struct SubtreeWorktrees {
     /// Task branches that still exist, split by whether the default branch contains them.
     pub merged: Vec<String>,
     pub unmerged: Vec<String>,
+    /// Of those, the branches in another repository than `repo`, with theirs.
+    pub elsewhere: Vec<(String, String)>,
     /// The plain directory of a tree without a repository, when the subtree is that whole tree and
     /// the directory exists. Its files are the tree's only copy of the work.
     pub plain: Option<DirtyDir>,

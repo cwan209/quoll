@@ -96,10 +96,15 @@ impl Worktrees {
         if units || !self.branch_exists(repo, &own.branch).await {
             return Ok(Vec::new());
         }
+        let here = self.repo_root_of(&task.id)?.id;
         let into = format!("refs/heads/{}", own.branch);
         let mut out: Vec<(Option<String>, LeftOut)> = Vec::new();
         for w in self.store().query(|c| c.worktrees_in_subtree(&task.id))? {
-            if w.task_id == task.id || !self.finished_up_to(&w.task_id, &task.id)? {
+            // One in another repository delivers its own branch.
+            if w.task_id == task.id
+                || self.repo_root_of(&w.task_id)?.id != here
+                || !self.finished_up_to(&w.task_id, &task.id)?
+            {
                 continue;
             }
             let from = format!("refs/heads/{}", w.branch);

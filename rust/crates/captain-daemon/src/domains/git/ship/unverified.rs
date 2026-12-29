@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use captain_core::domains::tasks::HistoryItem;
+use captain_core::domains::tasks::lands_alone;
 use captain_core::{Ask, AskListParams, Task, VerdictResult};
 use captain_protocol::{AskReason, CaptainError};
 
@@ -77,7 +78,7 @@ impl ShipTrees {
         let host = !has_no_origin(&self.worktrees, repo).await?
             && self.worktrees.local_origin_dir(repo).await.is_none();
         // Without a PR host a subtask lands with its whole tree.
-        if task.parent_id.is_some() && !host {
+        if !lands_alone(task) && !host {
             return Ok(());
         }
         self.until_stopped(task).await?;
