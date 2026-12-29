@@ -110,3 +110,26 @@ async fn a_part_that_gets_a_task_which_is_soon_done_is_checked_again() {
     l.told().await;
     assert_eq!(intent(), TaskIntent::Done);
 }
+
+/// Random test, 12/29: the person changed one more thing in a finished subtask, within seconds.
+#[tokio::test]
+async fn what_is_above_a_subtask_reopened_and_soon_done_is_checked_again() {
+    let l = Led::new().await;
+    let store = &l.h.store;
+    let root = store.query(|c| c.task_row(&l.a)).unwrap().parent_id;
+    let part = crate::testkit::create(store, json!({"title": "part", "parentId": root})).id;
+    let own = crate::testkit::create(store, json!({"title": "own", "parentId": part})).id;
+    l.told().await;
+    let intent = || store.query(|c| c.task_row(&part)).unwrap().intent;
+    set_intent_as(store, "system", &own, TaskIntent::Done);
+    l.h.rt.joining.over(&own).await;
+    l.told().await;
+    assert_eq!(intent(), TaskIntent::Done);
+
+    set_intent_as(store, "user", &own, TaskIntent::Todo);
+    assert_eq!(intent(), TaskIntent::Todo);
+    set_intent_as(store, "user", &own, TaskIntent::Done);
+    l.h.rt.joining.over(&own).await;
+    l.told().await;
+    assert_eq!(intent(), TaskIntent::Done);
+}

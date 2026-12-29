@@ -511,7 +511,8 @@ impl TaskPage {
     fn talk(&self, cx: &App) -> Option<Talk> {
         let pane = self.pane.as_ref()?;
         let data = self.store.read(cx).data();
-        talk::talk(
+        talk::now(
+            data,
             data.node(&self.opened)?,
             data.runs.get(&pane.run)?,
             pane.ended,

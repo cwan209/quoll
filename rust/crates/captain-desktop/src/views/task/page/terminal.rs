@@ -74,7 +74,7 @@ impl TaskPage {
         let (state, exit_code) = (r.state.clone(), r.exit_code);
         let by_person = r.stopped_by_person();
         let after = data.node(&self.opened).map_or(After::Start, |n| {
-            After::of(n, talk::talk(n, r, true).is_some())
+            After::of(n, talk::now(data, n, r, true).is_some())
         });
         self.replays += 1;
         let turn = self.replays;

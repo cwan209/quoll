@@ -9,7 +9,7 @@ use captain_protocol::CaptainError;
 use super::ShipTrees;
 use super::recheck::UNCHECKED;
 use super::went_into::WentInto;
-use crate::domains::git::worktrees::Cut;
+use crate::domains::git::worktrees::{Cut, Landed};
 
 /// More of them than that fill the log.
 const NAMED: usize = 5;
@@ -36,10 +36,9 @@ impl ShipTrees {
     pub(super) fn say_cut(
         &self,
         upper: &Task,
-        lower: &Task,
-        cut: Option<Cut>,
+        lower: &str,
+        gone: &[String],
     ) -> Result<(), CaptainError> {
-        let gone = cut.map(|c| c.gone).unwrap_or_default();
         if gone.is_empty() {
             return Ok(());
         }
@@ -56,8 +55,15 @@ impl ShipTrees {
             format!(
                 "Somebody took {} out of the PR of \"{}\" before it was merged, so it is not in this one either. {UNCHECKED}",
                 named.join(", "),
-                lower.title
+                lower
             ),
         )
+    }
+
+    pub(super) fn say_all_cut(&self, task: &Task, landed: Vec<Landed>) -> Result<(), CaptainError> {
+        for (below, gone) in landed.into_iter().filter_map(|l| l.cut) {
+            self.say_cut(task, &below, &gone)?;
+        }
+        Ok(())
     }
 }

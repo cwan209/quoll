@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use captain_core::domains::tasks::in_another_repo;
-use captain_core::{RunRecord, RunRole, RunState, Task, TaskIntent, TaskNode};
+use captain_core::{Core, RunListParams, RunRecord, RunRole, RunState, Task, TaskIntent, TaskNode};
 use captain_protocol::CaptainError;
 
 use crate::domains::git::worktrees::Worktrees;
@@ -27,24 +27,49 @@ pub(super) fn split_while_working(
     nodes: &HashMap<String, TaskNode>,
     active: &[RunRecord],
 ) -> Vec<(String, String)> {
-    let open = |id: &str| {
-        nodes.values().any(|n| {
-            n.task.parent_id.as_deref() == Some(id)
-                && n.task.archived_at.is_none()
-                && !in_another_repo(&n.task)
-                && !matches!(n.task.intent, TaskIntent::Done | TaskIntent::Cancelled)
-        })
-    };
     active
         .iter()
         .filter(|r| r.run.role == RunRole::Worker && r.run.trial_id.is_none())
         .filter_map(|r| Some((r.run.task_id.clone()?, r.run.id.clone())))
-        .filter(|(id, _)| {
-            nodes.get(id).is_some_and(|n| {
-                matches!(n.task.intent, TaskIntent::Todo | TaskIntent::Blocked) && open(id)
-            })
-        })
+        .filter(|(id, _)| nodes.get(id).is_some_and(|n| split(nodes, &n.task)))
         .collect()
+}
+
+/// Not handed over yet, and with open subtasks that do its work.
+fn split(nodes: &HashMap<String, TaskNode>, task: &Task) -> bool {
+    matches!(task.intent, TaskIntent::Todo | TaskIntent::Blocked)
+        && nodes.values().any(|n| {
+            n.task.parent_id.as_deref() == Some(task.id.as_str())
+                && n.task.archived_at.is_none()
+                && !in_another_repo(&n.task)
+                && !finished(n.task.intent)
+        })
+}
+
+/// (task, run) for each split task whose own worker, `run`, has ended without ever handing it over:
+/// stopped here just now, by the person, or with the daemon.
+fn split_after_its_worker(c: &Core) -> captain_core::Result<Vec<(String, String)>> {
+    let nodes = c.task_nodes_live()?;
+    let mut found = Vec::new();
+    for n in nodes.values().filter(|n| split(&nodes, &n.task)) {
+        let of = RunListParams {
+            task_id: Some(n.task.id.clone()),
+            limit: Some(200),
+            ..RunListParams::default()
+        };
+        let runs = c.run_list(&of)?.items;
+        let mut own = runs
+            .iter()
+            .filter(|r| r.role == RunRole::Worker && r.trial_id.is_none())
+            .peekable();
+        let Some(newest) = own.peek().map(|r| r.id.clone()) else {
+            continue;
+        };
+        if own.all(|r| !alive(r)) && c.verdict_list(&n.task.id)?.is_empty() {
+            found.push((n.task.id.clone(), newest));
+        }
+    }
+    Ok(found)
 }
 
 /// Lines its worker changed, or None when there is no worktree to look at (a no-repo task).
@@ -105,6 +130,31 @@ impl Scheduler {
                 }
                 Err(err) => {
                     tracing::warn!(task, run, error = %err, "split: could not stop the worker");
+                }
+            }
+        }
+        self.keep_left().await;
+    }
+
+    /// Before the subtasks start: what the worker had not committed goes on its branch, once per run.
+    async fn keep_left(&self) {
+        let Some(wt) = &self.worktrees else { return };
+        let found = match self.store.query(split_after_its_worker) {
+            Ok(f) => f,
+            Err(err) => {
+                tracing::warn!(error = %err, "could not look for split tasks");
+                return;
+            }
+        };
+        for (task, run) in found {
+            if !self.lock().split_seen.insert(format!("left {run}")) {
+                continue;
+            }
+            match wt.commit_left(&task).await {
+                Ok(files) if files.is_empty() => {}
+                Ok(files) => tracing::info!(task, run, ?files, "split: unfinished work committed"),
+                Err(err) => {
+                    tracing::warn!(task, run, error = %err, "split: could not commit what was left");
                 }
             }
         }

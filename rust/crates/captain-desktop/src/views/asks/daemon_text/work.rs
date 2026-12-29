@@ -83,12 +83,26 @@ fn got_nowhere(b: &str) -> String {
         .unwrap_or_default()
 }
 
+/// In the daemon's reason for a task whose repository is none.
+const NOT_GIT: &str = " is not a git repository";
+
 fn not_started(why: &str) -> String {
     let (why, by_itself) = match why.split_once(BY_ITSELF) {
         Some((why, _)) => (why, true),
         None => (why.split_once(START_END).map_or(why, |(w, _)| w), false),
     };
-    match cause(why) {
+    let (reason, how) = cause(why);
+    // Nothing is done yet, so it may still work in another one.
+    let how = how.or_else(|| {
+        why.contains(NOT_GIT).then(|| {
+            t!(
+                "换一个仓库：右键主任务 →「换仓库…」。就用这个文件夹：在里面运行 git init，再提交一次。",
+                "To use another one, right-click the main task → “Change repo…”. To use this folder, run git init in it and commit once."
+            )
+            .to_owned()
+        })
+    });
+    match (reason, how) {
         (why, how) if by_itself => {
             let how = how.map_or_else(String::new, |h| format!("\n{h}"));
             tf!(
@@ -101,8 +115,8 @@ fn not_started(why: &str) -> String {
             "Why: {why}.\n{how}\nThen click “Try again”."
         ),
         (why, None) => tf!(
-            "原因：{why}。\n在任务页改好，再点「重试」。",
-            "Why: {why}.\nFix it on the task page, then click “Try again”."
+            "原因：{why}。\n解决以后点「重试」。",
+            "Why: {why}.\nOnce that is solved, click “Try again”."
         ),
     }
 }

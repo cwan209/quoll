@@ -28,10 +28,13 @@ impl ShipTrees {
         if landed.is_empty() {
             return Ok(None);
         }
-        self.worktrees
+        let done = (self.worktrees)
             .follow_landed(repo, task, onto, &landed)
-            .await
-            .map(Some)
+            .await?;
+        if done == Restacked::Done {
+            self.say_all_cut(task, landed)?;
+        }
+        Ok(Some(done))
     }
 
     async fn merged_below(
@@ -51,9 +54,16 @@ impl ShipTrees {
                     return Ok(Vec::new());
                 }
                 if let Some(c) = pr.merge_commit {
+                    let merge = (pr.head_ref_oid.as_str(), c.oid.as_str());
+                    let cut = self.worktrees.cut_below(repo, task, branch, merge).await?;
+                    let (head, cut) = match cut {
+                        Some(cut) => (cut.last, Some((branch.clone(), cut.gone))),
+                        None => (pr.head_ref_oid, None),
+                    };
                     landed.push(Landed {
-                        head: pr.head_ref_oid,
+                        head,
                         became: c.oid,
+                        cut,
                     });
                 }
             }
@@ -158,6 +168,7 @@ impl ShipTrees {
                     "A PR that its own builds on was squashed: merged {default} in and pushed, so that nothing lands twice. {UNCHECKED}"
                 ),
             )?;
+            self.say_all_cut(task, landed.to_vec())?;
         }
         Ok(())
     }

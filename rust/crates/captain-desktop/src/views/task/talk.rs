@@ -6,7 +6,7 @@
 use serde_json::json;
 
 use super::menu::calls::Call;
-use crate::store::model::{Node, Run};
+use crate::store::model::{Data, Node, Run};
 use crate::t;
 
 /// What a message from the box does.
@@ -19,11 +19,27 @@ pub enum Talk {
     Ask,
     /// Its run ended with the task still to do: the session goes on where it stopped.
     Continue,
+    /// As [`Self::Continue`], but its subtasks do the work now: Quoll stops the agent of a task that
+    /// is split (`scheduler/split.rs`), and going on it did their work over beside them.
+    Below,
+}
+
+/// What the box under `r`'s terminal does now.
+#[must_use]
+pub fn now(d: &Data, n: &Node, r: &Run, ended: bool) -> Option<Talk> {
+    let talk = talk(n, r, ended)?;
+    // One in another repository takes none of its work away.
+    let mut below = d.children(&n.id).filter(|c| c.repo.is_none());
+    let split = r.role == "worker" && below.any(|c| !finished(c));
+    Some(if talk == Talk::Continue && split {
+        Talk::Below
+    } else {
+        talk
+    })
 }
 
 /// `None`: nobody would get the message, so there is no box.
-#[must_use]
-pub fn talk(n: &Node, r: &Run, ended: bool) -> Option<Talk> {
+fn talk(n: &Node, r: &Run, ended: bool) -> Option<Talk> {
     let agent = matches!(r.role.as_str(), "worker" | "leader")
         && [&n.current_run_id, &n.leader_run_id, &n.picked_run_id].contains(&&Some(r.id.clone()));
     let open = n.archived_at.is_none() && n.phase == "approved";
@@ -58,6 +74,10 @@ pub fn line(talk: Talk, picked: bool) -> Option<&'static str> {
             "Go on, or a message, starts a new agent that works on from the version you picked."
         )),
         Talk::Live => None,
+        Talk::Below => Some(t!(
+            "现在由它的子任务来做，这个 agent 停下了。发消息会叫醒它，和子任务同时改代码。",
+            "Its subtasks do the work now and this agent has stopped. A message wakes it, and it works beside them."
+        )),
         Talk::Ask => Some(t!(
             "回车只是提问：它接着原来的对话回答，不改文件，任务状态不变。要它再改，点右边。",
             "Enter only asks: it answers from its earlier conversation and changes nothing. To have it change something, use the button."
@@ -129,7 +149,6 @@ pub fn title_note(n: &Node, r: &Run) -> Option<&'static str> {
 mod tests {
     use super::super::fixtures::{node, with_run};
     use super::*;
-    use crate::store::model::Data;
     use crate::views::settings::browser;
 
     fn of(intent: &str, role: &str, ended: bool) -> Option<Talk> {
@@ -156,6 +175,24 @@ mod tests {
         assert_eq!(of("blocked", "worker", true), None);
         assert_eq!(of("verify", "worker", true), None);
         assert_eq!(of("done", "verifier", true), None);
+    }
+
+    /// Exploratory 12/29: Quoll had stopped the agent because the task got a subtask, and the page
+    /// offered "Go on", which did the subtask's work a second time.
+    #[test]
+    fn the_agent_of_a_split_task_is_not_offered_to_go_on() {
+        let mut d = Data {
+            nodes: vec![node("t_1", None), node("t_2", Some("t_1"))],
+            ..Data::default()
+        };
+        with_run(&mut d, "t_1", "r_1", "sonnet");
+        let of = |d: &Data| now(d, &d.nodes[0], &d.runs["r_1"], true);
+        assert_eq!(of(&d), Some(Talk::Below));
+        d.nodes[1].repo = Some("other".into());
+        assert_eq!(of(&d), Some(Talk::Continue));
+        d.nodes[1].repo = None;
+        d.nodes[1].intent = "done".into();
+        assert_eq!(of(&d), Some(Talk::Continue));
     }
 
     #[test]
