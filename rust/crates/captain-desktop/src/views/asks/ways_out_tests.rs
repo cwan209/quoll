@@ -255,6 +255,15 @@ fn a_card_about_the_network_says_that_captain_keeps_trying() {
         ),
         "{text}"
     );
+    let (text, details) = shown(&format!(
+        "Task t_2 \"子任务\" passed verification. Could not push quoll/t_2 to origin: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n{}",
+        super::super::daemon_text::KEEPS_TRYING
+    ));
+    assert!(
+        text.contains("在终端里运行 ssh-add。好了以后点「重试」"),
+        "{text}"
+    );
+    assert!(details.starts_with("git@github.com"), "{details}");
 }
 
 /// Exploratory round 126: the card said "npm install fails here." and folded the question away.

@@ -70,7 +70,7 @@ pub(super) struct State {
     /// Subtasks far beyond their estimate that their leader heard of.
     told_far_over: HashSet<String>,
     /// Roots whose leader failed to start, at that version: retried once the task changes.
-    failed: HashMap<String, i64>,
+    pub(super) failed: HashMap<String, i64>,
     /// Starts, of workers too, that wait for the network.
     pub(super) away: Away,
     /// Leaders of finished trees that may still end their turn, and since when.

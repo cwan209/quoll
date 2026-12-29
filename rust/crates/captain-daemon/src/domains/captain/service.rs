@@ -41,6 +41,7 @@ mod pr_as_told;
 pub(in crate::domains) mod pr_awaited;
 mod pr_begun;
 pub(in crate::domains) mod pr_changed;
+mod pr_excerpt;
 mod pr_github;
 mod pr_green;
 mod pr_grew;
@@ -55,10 +56,12 @@ mod pr_second_look;
 pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
 mod pr_theirs;
+mod pr_together;
 mod pr_told;
 mod pr_waits;
 mod pr_when_done;
 mod pr_when_ready;
+mod push_agreed;
 pub(in crate::domains) mod push_told;
 mod ran;
 mod raw;
@@ -174,6 +177,7 @@ pub struct Captain {
     unsaid: together::Unsaid,
     merge_promises: pr_promised::Promises,
     merge_green: pr_green::Green,
+    together: pr_together::Together,
     remarks_shown: pr_mended::Shown,
     looked: pr_second_look::Looked,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
@@ -224,6 +228,7 @@ impl Captain {
         let unsaid = together::Unsaid::new(&opts.home);
         let merge_promises = pr_promised::Promises::new(&opts.home);
         let merge_green = pr_green::Green::new(&opts.home);
+        let together = pr_together::Together::new(&opts.home);
         Arc::new_cyclic(|me| Self {
             rt,
             store,
@@ -263,6 +268,7 @@ impl Captain {
             unsaid,
             merge_promises,
             merge_green,
+            together,
             remarks_shown: pr_mended::Shown::default(),
             looked: pr_second_look::Looked::default(),
             untold,

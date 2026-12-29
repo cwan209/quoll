@@ -9,5 +9,8 @@ steps:
                 steps:
                   - sh: 'eval "${FAKE_AGENT_INPUT#*RUN }"'
                   - stop: 'ran it'
+              - contains: 'OFFER TO PUSH'
+                steps:
+                  - stop: 'It is done. Shall I push "Connection stalls" and open its draft PR?'
             default:
               - stop: 'noted'

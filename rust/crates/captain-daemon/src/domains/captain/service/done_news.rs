@@ -34,7 +34,7 @@ const TICK: Duration = Duration::from_secs(5);
 const PR_COMES_MS: i64 = 30_000;
 /// GitHub names a check once it has begun, and the PR is read every minute then. One on top of
 /// another PR may get none at all.
-const CHECKS_BEGIN_MS: i64 = 150_000;
+pub(super) const CHECKS_BEGIN_MS: i64 = 150_000;
 /// Checks that have not passed after a day will not be news any more.
 const FORGET_MS: i64 = 24 * 3_600_000;
 
