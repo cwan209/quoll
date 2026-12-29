@@ -274,11 +274,19 @@ fn without_redirects(words: Vec<String>) -> (Vec<String>, bool) {
     (kept, writes)
 }
 
+/// `capi turn <name> -- <command>`: it does what the command does.
+fn behind_turn(words: &[String]) -> bool {
+    matches!(words, [capi, turn, _, dashes, _, ..]
+        if capi.rsplit('/').next().is_some_and(|c| c == "capi" || c == "quoll")
+            && turn == "turn"
+            && dashes == "--")
+}
+
 fn only_reads(program: &str, words: &[String]) -> bool {
     let in_place = |w: &String| w.starts_with("-i") || w.starts_with("--in-place");
     match program {
         // Task news, on its way to the daemon.
-        "capi" => true,
+        "capi" => !behind_turn(words),
         "sed" | "awk" => !words.iter().any(in_place),
         _ => {
             READERS.contains(&program)
@@ -454,6 +462,7 @@ mod tests {
             "cd /w/app && npm ci && make test > /tmp/out.txt 2>&1; echo \"exit $?\"; tail /tmp/out.txt",
             "CI=1 make test NAME=a",
             "make -C app test",
+            "capi turn shop -- make test > /tmp/o 2>&1; echo \"exit $?\"",
             "vitest run -t 'a|b $x (c)'",
             "make test \\\n  --jobs 4",
             "cd app && cd .. && make test",

@@ -330,6 +330,9 @@ export async function closeAllWorlds(): Promise<void> {
 }
 
 /** The branch Captain makes for a task whose title is plain English and names no ticket. */
+/** A path as Quoll writes it in a command, for the shell. */
+export const shellQuoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
+
 export function branchOf(task: { id: string; title: string }): string {
   const words = task.title.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return ['quoll/', words.filter((w) => w !== 'try').join('-'), '-', task.id.slice(-4)].join('');
@@ -474,7 +477,8 @@ function realHandle(env: Readonly<Record<string, string>>, cwd: string): DaemonH
 
 function makeRepo(root: string): { repo: string; remote: string } {
   const remote = join(root, 'remote.git');
-  const repo = join(root, 'repo');
+  // As a person may name it: this one path found an environment Quoll broke (12/29).
+  const repo = join(root, "it's 我的 项目");
   const env = { ...process.env, ...gitIdentity(), HOME: root };
   const git = (cwd: string, ...args: string[]): void => {
     execFileSync('git', args, { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] });

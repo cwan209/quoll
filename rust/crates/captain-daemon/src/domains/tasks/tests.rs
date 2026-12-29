@@ -2,6 +2,7 @@
 
 mod archive_cut_off;
 mod archive_stopping;
+mod put_away;
 
 use std::path::Path;
 

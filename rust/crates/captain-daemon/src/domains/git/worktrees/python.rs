@@ -39,23 +39,37 @@ const MEND: &str = r#"
 import json, os, sys
 from importlib.metadata import distributions
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 to, olds = sys.argv[1], sys.argv[2:]
+def turned(p, text, at):
+    # A URL is percent-encoded (pip and uv differ in how much), code is escaped, a .pth is neither.
+    if p.name == "direct_url.json":
+        url = unquote(at["url"])
+        for o in olds:
+            url = url.replace("file://" + o, "file://" + to)
+        return json.dumps({**at, "url": quote(url, safe="/:")})
+    new = to
+    if p.suffix == ".py":
+        for c in "\\'\"":
+            new = new.replace(c, "\\" + c)
+    for o in olds:
+        text = text.replace(o, new)
+    return text
 for d in distributions():
     try:
         at = json.loads(d.read_text("direct_url.json") or "{}")
-        url = at.get("url", "") + "/"
+        url = unquote(at.get("url", "")) + "/"
         if not at.get("dir_info", {}).get("editable"):
             continue
-        if not any(url.startswith("file://" + quote(o) + "/") for o in olds):
+        if not any(url.startswith("file://" + o + "/") for o in olds):
             continue
         for f in d.files or []:
             p = Path(d.locate_file(f))
-            if p.suffix not in (".pth", ".py", ".json") or not p.is_file():
+            known = p.suffix in (".pth", ".py") or p.name == "direct_url.json"
+            if not known or not p.is_file():
                 continue
-            was = now = p.read_text()
-            for o in olds:
-                now = now.replace(quote(o), quote(to)).replace(o, to)
+            was = p.read_text()
+            now = turned(p, was, at)
             if now != was:
                 new = p.with_name(p.name + ".quoll")
                 new.write_text(now)

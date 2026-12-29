@@ -671,6 +671,7 @@ fn percent_decode(s: &str) -> String {
 
 mod across_parts;
 mod artifacts;
+mod as_it_was;
 mod aside;
 mod both_added;
 mod brought_in;

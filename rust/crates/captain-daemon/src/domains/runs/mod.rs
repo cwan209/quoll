@@ -516,6 +516,9 @@ impl Domain for RunsDomain {
                 Origin::Agent
             };
             // The person and Captain can write to a run that ended: its session is resumed.
+            if call.caller.kind == Role::Captain {
+                me.runs.give_back_for_quoll(&p.id);
+            }
             let outcome = if matches!(call.caller.kind, Role::User | Role::Captain) {
                 let outcome = me.write(&p.id, &p.text, &p.text, origin).await?;
                 if call.caller.kind == Role::Captain
@@ -606,6 +609,7 @@ impl Domain for RunsDomain {
             if !self.runs.opts.safe_mode {
                 self.start_reaper();
             }
+            self.runs.watch_taken_over();
             Ok(())
         })
     }

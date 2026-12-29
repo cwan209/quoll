@@ -2,6 +2,7 @@
 
 use super::answers::ACCEPT;
 use super::findings::nothing_failed;
+use super::red_before::{LEAVE_IT, was_red_before};
 use super::{MAX_FAILED_CHECKS, Panel, Verify};
 use crate::run_control::{StopOptions, short_id};
 use captain_adapters::Origin;
@@ -221,7 +222,9 @@ impl Verify {
         // next handover asked for nothing (real Claude, 12/23, three in a day). The task's page has
         // the result. Should the worker stop without handing over, `scheduler/worker_handover.rs`
         // files the card; without that, or when the check has failed too often, it comes now.
+        let not_its_own = was_red_before(verdict);
         let quiet = fixer.is_some()
+            && !not_its_own
             && p.route_to.as_deref() == Some("user")
             && self.rt.config.flag("CAPTAIN_WORKER_HANDOVER");
         let file = || {
@@ -242,8 +245,13 @@ impl Verify {
         })?;
         if let Some(w) = fixer {
             let text = format!(
-                "[capi] {head}:\n{}\n\nFix this, then set the task to verify again.",
-                verdict.summary
+                "[capi] {head}:\n{}\n\n{}",
+                verdict.summary,
+                if not_its_own {
+                    LEAVE_IT
+                } else {
+                    "Fix this, then set the task to verify again."
+                }
             );
             if let Err(err) = self
                 .rt

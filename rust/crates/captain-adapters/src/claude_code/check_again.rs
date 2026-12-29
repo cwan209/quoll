@@ -2,7 +2,7 @@
 //! website (real Claude, 12/25) were piped into `tail` or followed by a `;`, so that nobody could say
 //! whether they had passed.
 
-use super::{UNKNOWN, assigns};
+use super::{UNKNOWN, assigns, behind_turn};
 
 #[derive(Debug, Default)]
 pub(super) struct Line {
@@ -49,6 +49,8 @@ impl Line {
     }
 
     pub(super) fn check(&mut self, words: &[String]) {
+        // The daemon has no `capi` on its path, and without it the command would not wait its turn.
+        self.unclear |= behind_turn(words);
         self.push(true, words);
     }
 
@@ -106,5 +108,6 @@ mod tests {
     fn a_pattern_or_a_repair_is_not_run_again() {
         assert_eq!(again("pytest tests/*_test.py | tail"), None);
         assert_eq!(again("cargo fmt | tail"), None);
+        assert_eq!(again("capi turn shop -- make test | tail"), None);
     }
 }

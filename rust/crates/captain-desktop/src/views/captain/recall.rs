@@ -1,4 +1,4 @@
-//! 撤回: under the person's newest message while Captain has not answered it. What Captain never
+//! 撤回: beside the time of the person's newest message while Captain has not answered it. What Captain never
 //! read goes away; when it had already started, it is stopped and the message stays with a note,
 //! because it did read it.
 
@@ -15,7 +15,7 @@ use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
 
-/// Characters of a message named on the button.
+/// Characters of a message named in the tooltip.
 const NAMED: usize = 12;
 
 /// Takes back the message with this text.
@@ -32,73 +32,76 @@ pub struct Recall {
 }
 
 impl Recall {
-    /// What goes under message `i`, if anything.
-    pub fn under(&self, i: usize, line: &Line, cx: &App) -> Option<AnyElement> {
-        if line.sent == Sent::Stopped {
-            // What it had written by then never reaches the history.
-            let text = t!(
-                "已停下；Quoll 读过这条，没写完的回答在「终端」里",
-                "Stopped; Quoll had read this, its unfinished answer is under “Terminal”"
-            );
-            return Some(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("captain-stopped-{i}")))
-                            .test_support()
-                            .aria_label(text)
-                            .text_xs()
-                            .text_color(Tone::Muted.hsla(cx))
-                            .child(text),
-                    )
-                    .into_any_element(),
-            );
-        }
-        // Under the last message, where the person looks: the answer to an earlier one can push
-        // theirs out of sight (Mac mini 12/22).
-        if i + 1 != self.messages {
+    /// The note under message `i` when Captain was stopped on it.
+    pub fn stopped(&self, i: usize, line: &Line, cx: &App) -> Option<AnyElement> {
+        if line.sent != Sent::Stopped {
             return None;
         }
-        let (at, text) = self.at.clone()?;
-        let on = Arc::clone(&self.on);
-        // A picture only right under its own message; from further down it has to say which.
-        let button = if self.busy {
-            parts::secondary("captain-recall", t!("撤回中…", "Taking back…"), cx)
-        } else if at == i {
-            parts::icon(
-                "captain-recall",
-                Glyph::TakeBack,
-                t!("撤回", "Take back"),
-                cx,
-            )
-        } else {
-            let label = tf!("撤回「{}」", "Take back “{}”", start_of(&text));
-            parts::secondary("captain-recall", label, cx)
-        };
+        // What it had written by then never reaches the history.
+        let text = t!(
+            "已停下；Quoll 读过这条，没写完的回答在「终端」里",
+            "Stopped; Quoll had read this, its unfinished answer is under “Terminal”"
+        );
         Some(
             h_flex()
                 .w_full()
                 .justify_end()
                 .child(
-                    button
-                        .xsmall()
-                        .disabled(self.busy)
-                        .tooltip(t!(
-                            "撤回这条，文字放回输入框。Quoll 已经开始做的话会停下，做过的事不会撤销",
-                            "Take this message back into the input box. If Quoll has started on it, it stops; what it already did stays done"
-                        ))
-                        .on_click(move |ev: &ClickEvent, window, cx| {
-                            // The second half of a double click: the message before this one has
-                            // the button by then, and Captain may be at work on it.
-                            if ev.click_count() == 1 {
-                                on(text.clone(), window, cx);
-                            }
-                        }),
+                    div()
+                        .id(SharedString::from(format!("captain-stopped-{i}")))
+                        .test_support()
+                        .aria_label(text)
+                        .text_xs()
+                        .text_color(Tone::Muted.hsla(cx))
+                        .child(text),
                 )
                 .into_any_element(),
         )
+    }
+
+    /// The button in the row under message `i`, seen while the pointer is on `group`. A row of its
+    /// own pushed the chat up and down as it came and went (Luke 12/29: "很突兀").
+    pub fn button(&self, i: usize, group: SharedString, cx: &App) -> Option<AnyElement> {
+        let (at, text) = self.at.clone()?;
+        // Also in the last message, where the person looks: the answer to an earlier one can push
+        // theirs out of sight (Mac mini 12/22). There it has to say which it takes back.
+        let (id, name) = if at == i {
+            ("captain-recall", t!("撤回", "Take back").to_owned())
+        } else if i + 1 == self.messages {
+            let name = tf!("撤回「{}」", "Take back “{}”", start_of(&text));
+            ("captain-recall-below", name)
+        } else {
+            return None;
+        };
+        let name = if self.busy {
+            t!("撤回中…", "Taking back…").to_owned()
+        } else {
+            name
+        };
+        let does = t!(
+            "Quoll 会停下，做过的事不撤销",
+            "Quoll stops, what it already did stays"
+        );
+        let tip = tf!("{} · {}", "{} · {}", name, does);
+        let on = Arc::clone(&self.on);
+        let button = parts::icon(id, Glyph::TakeBack, name, cx)
+            .xsmall()
+            .disabled(self.busy)
+            .tooltip(tip)
+            .on_click(move |ev: &ClickEvent, window, cx| {
+                // The second half of a double click: the message before this one has the button
+                // by then, and Captain may be at work on it.
+                if ev.click_count() == 1 {
+                    on(text.clone(), window, cx);
+                }
+            });
+        // Once pressed it stays, wherever the pointer goes: the answer can take a while.
+        let button = if self.busy {
+            button
+        } else {
+            parts::on_hover(button, group)
+        };
+        Some(button.into_any_element())
     }
 }
 

@@ -92,6 +92,13 @@ fn reading_a_script_is_not_running_it() {
         &start
     ));
     assert!(runs("npm run test -- a", &wants("`npm test`")));
+    let suite = wants("`make bbtest-v1` passes");
+    let turn = "out=$(mktemp); capi turn shop -- make bbtest-v1 > \"$out\" 2>&1; echo \"exit $?\"";
+    assert!(runs(turn, &suite));
+    assert!(!runs("capi turn shop -- cat bbtest-v1.make", &suite));
+    let said =
+        "capi verdict record --result pass --summary '- [pass] all\nmake bbtest-v1 ended well'";
+    assert!(!runs(said, &suite));
     let any = wants("the script signs in");
     assert!(!runs(
         "cat run.mjs && capi verdict record --result pass",
