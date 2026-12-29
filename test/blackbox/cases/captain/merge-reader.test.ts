@@ -192,6 +192,34 @@ test('a short order beside other talk counts, and one click closes the two PRs o
   }
 });
 
+// Real Claude, 12/28 and 12/29: a card asked each time.
+test('an order to close in words no pattern knows needs no card', async () => {
+  const w = await start();
+  const words = '41 42 是我自己弄着玩的 关了吧';
+  const says = (say: string, quote: string) => {
+    const result = JSON.stringify({ why: 'w', say, quote });
+    writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+  };
+  await say(w, words);
+  says('no', '');
+  expect(await run(w, `capi captain pr close ${url(41)} --words '${words}'`)).toContain('Not done');
+  await say(w, '辛苦了');
+  says('yes', '关闭它');
+  expect(await run(w, `capi captain pr close ${url(41)} --words '${words}'`)).toContain('Not done');
+  await say(w, '人员页快一点');
+  says('yes', words);
+  expect(await run(w, `capi captain pr close ${url(41)} --words '${words}'`)).toContain('已关闭');
+  expect(questions().at(-1)).toContain('# What Quoll wants to do\nclose acme/app#41 ');
+  // Asked of no model: they hold #42 since, and #43 they never named.
+  const before = questions().length;
+  await say(w, '42 先别关');
+  for (const n of [42, 43]) {
+    const no = await run(w, `capi captain pr close ${url(n)} --words '${words}'`);
+    expect(no).toContain('Not done');
+  }
+  expect(questions()).toHaveLength(before);
+});
+
 // Real Claude, 12/29: the model said yes, and a card asked all the same.
 test('a hold without a # ends with a yes without one', async () => {
   const w = await start();

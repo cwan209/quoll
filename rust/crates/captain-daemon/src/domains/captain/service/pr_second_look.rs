@@ -179,17 +179,23 @@ fn shown<'a>(chat: &'a [Line], prs: &[Open]) -> Vec<&'a Line> {
 }
 
 /// An open PR as the model sees it.
-struct Open {
-    url: String,
+pub(super) struct Open {
+    pub url: String,
     title: String,
     by: String,
+}
+
+impl Open {
+    pub fn told(&self) -> String {
+        let title = self.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{} {title} (opened by {})", name_of(&self.url), self.by)
+    }
 }
 
 fn prompt(prs: &[Open], chat: &[Line], change: Option<(&str, &Change)>) -> String {
     let mut out = format!("{RULES}\n# Open PRs\n");
     for p in prs {
-        let title = p.title.split_whitespace().collect::<Vec<_>>().join(" ");
-        let _ = writeln!(out, "- {} {title} (opened by {})", name_of(&p.url), p.by);
+        let _ = writeln!(out, "- {}", p.told());
     }
     out.push_str("\n# The chat\n");
     for l in shown(chat, prs) {
@@ -329,7 +335,7 @@ fn is_of_the_same(hold: &str, came: &str) -> bool {
 }
 
 /// Whether "#5" in `text` may as well be the #5 of another repository.
-fn has_twin(text: &str, url: &str, open: &[&str]) -> bool {
+pub(super) fn has_twin(text: &str, url: &str, open: &[&str]) -> bool {
     let number = |u: &str| u.rsplit('/').next().map(str::to_owned);
     let repo = repo_of(url).and_then(|r| r.rsplit('/').next());
     let says_where = repo.is_some_and(|r| text.contains(r));
@@ -345,6 +351,12 @@ impl Captain {
         no: CaptainError,
     ) -> Result<Given, CaptainError> {
         let refused = no.body.code == ErrorCode::Forbidden;
+        if refused && p.action == Action::Close && self.rt.config.flag("CAPTAIN_MERGE_READER") {
+            return match self.told_to_close(p).await {
+                Ok(Some(given)) => Ok(given),
+                Ok(None) | Err(_) => Err(no),
+            };
+        }
         if p.action != Action::Merge || !refused || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
             return Err(no);
         }
@@ -446,7 +458,7 @@ impl Captain {
     }
 
     /// What is open where the PR at `url` is, with their titles, and those of Quoll elsewhere.
-    async fn open_now(
+    pub(super) async fn open_now(
         &self,
         url: &str,
         own: &BTreeSet<String>,
