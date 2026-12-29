@@ -49,6 +49,7 @@ use these::{asks_for_these, without_their_yes};
 pub use to_close::{is_a_choice_to_close, is_the_yes_to_close};
 pub use to_mend::{ToMend, to_mend};
 use told_of_one::named_in_turn;
+pub use twin::is_of_a_twin;
 use usual::in_known_words;
 use waits_for::without_the_wait;
 pub use waits_for::{click_waits, counts_right, sets_a_wait, since_agreed, still_waits};
@@ -85,6 +86,7 @@ mod these;
 mod to_close;
 mod to_mend;
 mod told_of_one;
+mod twin;
 mod usual;
 mod waits_for;
 mod when_done;
@@ -474,7 +476,8 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
     let Some(words) = without_left_out(&without_solving(&words, action), url) else {
         return Some("the person's words leave this PR out, or may do so".to_owned());
     };
-    if action == Action::Merge && own::is_ordered(&words, said, url) {
+    if action == Action::Merge && own::is_ordered(&words, said, url) && !twin::is_unclear(said, url)
+    {
         return None;
     }
     if theirs::is_all_but_this(said, action, url) {

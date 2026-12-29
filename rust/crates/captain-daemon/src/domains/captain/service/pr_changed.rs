@@ -13,7 +13,7 @@ use super::pr::{FRESH_MS, spoken};
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Said, ToMend, names, says_number, speaks_of, to_mend, urls,
+    Said, ToMend, is_of_a_twin, names, says_number, speaks_of, to_mend, urls,
 };
 use crate::domains::sources::pr_checks::sees_only;
 
@@ -26,6 +26,18 @@ static NOT_US: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+
+/// `items` without what the person said of a PR in another repository that has the number of the one at
+/// `url`.
+pub(super) fn of_this_one(items: Vec<CaptainMessage>, url: &str) -> Vec<CaptainMessage> {
+    let is_other = |(at, m): (usize, &CaptainMessage)| {
+        let before = items.iter().take(at).rev().map(|m| m.body.as_str());
+        spoken(m, &items) && is_of_a_twin(&m.body, before, url)
+    };
+    let others: Vec<bool> = items.iter().enumerate().map(is_other).collect();
+    let kept = items.into_iter().zip(others).filter(|(_, other)| !other);
+    kept.map(|(m, _)| m).collect()
+}
 
 /// The newest message in which the person wants the PR at `url` changed, when nothing they wrote since takes
 /// that back or leaves it to somebody else: when it was, and all they wrote from there on.
@@ -101,7 +113,7 @@ pub(in crate::domains) fn named_since(
     url: &str,
     made: &str,
 ) -> Result<Option<Vec<String>>, CaptainError> {
-    let (items, _) = since(c)?;
+    let items = of_this_one(since(c)?.0, url);
     let known = [url.to_owned()].into();
     let mine: Vec<_> = items.iter().filter(|m| spoken(m, &items)).collect();
     let named = |m: &&CaptainMessage| {
@@ -146,7 +158,7 @@ pub(in crate::domains) fn wanted_since(
     url: &str,
     made: &str,
 ) -> Result<Option<Vec<String>>, CaptainError> {
-    let (items, _) = since(c)?;
+    let items = of_this_one(since(c)?.0, url);
     let (Some((wished, words)), Some(at)) = (
         named(&items, url, made).or_else(|| standing(&items, url)),
         ms_from_iso(made),
