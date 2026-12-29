@@ -35,6 +35,16 @@ static HELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ALIKE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)也|还有|一样|同[样理上]|\b(?:too|also|same|either|neither|likewise|and)\b")
 });
+/// "珠子店的 112 你有什么要我定的，先问我，别等": what follows is of #112. It kept Quoll from the solved conflict of
+/// #108 (real Claude, 12/29).
+static MAY_ASK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(?:有什么|有没有|有啥|还有什么).{0,6}(?:定|问|决定|拿主意|确认)(?:的|吗)?$")
+});
+static ASKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"^(?:就|都|先|直接|现在就|马上|尽管)*\s*问我(?:就行|吧)?$|^(?:别|不要|不用)等(?:了|着)?$|^问完[^合进并推放]*$",
+    )
+});
 static GOES: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)合|进|并|放|送|\b(?:merge|ship|land)\b"));
 static STAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -69,8 +79,16 @@ pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String
         let before = i.checked_sub(1).and_then(|b| parts.get(b));
         leads && before.is_some_and(|b| bare(b).ends_with(|c: char| c.is_ascii_digit()))
     };
+    let mut asks = false;
     let held: Vec<bool> = (parts.iter().enumerate())
-        .map(|(i, p)| of_others(&bare(p)) && !goes_on(i))
+        .map(|(i, p)| {
+            let p = bare(p);
+            let named = numbers(&p);
+            let of_it = !named.is_empty() && named.iter().all(|n| n != ours && is_open(n));
+            let follows = asks && matches(&ASKS, &p);
+            asks = follows || of_it && matches(&MAY_ASK, &p);
+            asks || of_others(&p) && !goes_on(i)
+        })
         .collect();
     let beside = parts.iter().zip(&held).filter(|(_, h)| !**h).any(|(p, _)| {
         let p = bare(p);
@@ -111,6 +129,7 @@ mod tests {
             "珠子店的 42 等我看过再合",
             "42 等 Rosa 看过再合",
             "42 43 都先别合",
+            "珠子店的 42 你有什么要我定的，先问我，别等。问完接着帮我数一下两个仓库的 src 里各有几个文件",
         ] {
             let l = left(t);
             assert!(!is_plain_hold(&l, PR), "{t}: {l}");
@@ -128,6 +147,7 @@ mod tests {
     fn what_may_be_of_this_one_too_stays() {
         for t in [
             "先别合",
+            "42 有什么要我定的，先问我，先别合",
             "41 先别合",
             "41, 42 先别合",
             "41、42 先别合",
@@ -147,7 +167,13 @@ mod tests {
         ] {
             assert!(is_plain_hold(&left(t), PR), "{t}: {}", left(t));
         }
-        assert_eq!(left("41 等我看过再合"), "41 等我看过再合");
+        for t in [
+            "41 等我看过再合",
+            "你有什么要我定的，先问我",
+            "41 有什么要我定的，先问我",
+        ] {
+            assert_eq!(left(t), t);
+        }
         assert_eq!(
             left("42 等 Rosa 看过再合，41 也是"),
             "42 等 Rosa 看过再合，41 也是"

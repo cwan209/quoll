@@ -18,6 +18,7 @@ use crate::domains::captain::pr_words::{
     Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
     without_others,
 };
+use crate::domains::sources::pr_checks::all_seen;
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
 
@@ -131,12 +132,19 @@ fn address_of(key: &str) -> Option<String> {
     Some(format!("https://github.com/{repo}/pull/{number}"))
 }
 
-/// What the person wrote since that takes the order for the PR at `url` back, or may do so.
-fn against(kept: &Kept, url: &str, items: &[CaptainMessage], cards: &[Ask]) -> Option<String> {
+/// What the person wrote since that takes the order for the PR at `url` back, or may do so. `seen`: the PRs that
+/// the sources have. One of the person's own that the chat had no link of was none, and "珠子店的 106 等我看过再合"
+/// held up #105 (three of three, real Claude, 12/29).
+fn against(
+    kept: &Kept,
+    url: &str,
+    (items, cards): (&[CaptainMessage], &[Ask]),
+    seen: &[String],
+) -> Option<String> {
     let since = |at: &str| ms_from_iso(at).is_none_or(|t| t > kept.at_ms);
     let mut next = true;
     let all = || items.iter().map(|m| m.body.as_str());
-    let known = unlike_items(all().flat_map(urls), all());
+    let known = unlike_items(all().flat_map(urls).chain(seen.iter().cloned()), all());
     let typed = items
         .iter()
         .filter(|m| spoken(m, items) && m.id != kept.source && since(&m.created_at))
@@ -204,7 +212,8 @@ pub(super) fn since(c: &Core) -> Result<(Vec<CaptainMessage>, Vec<Ask>), Captain
 /// Whether `kept` still stands, and nothing they wrote since is against it.
 pub(super) fn unopposed(c: &Core, kept: &Kept, url: &str) -> Result<bool, CaptainError> {
     let (items, cards) = since(c)?;
-    Ok(stands(kept, &items, &cards) && against(kept, url, &items, &cards).is_none())
+    Ok(stands(kept, &items, &cards)
+        && against(kept, url, (&items, &cards), &all_seen(c)?).is_none())
 }
 
 impl Captain {
@@ -216,11 +225,11 @@ impl Captain {
         let Some(kept) = kept.filter(|k| p.action == Action::Merge && fits(k)) else {
             return Ok(None);
         };
-        let (items, cards) = self.store.query(since)?;
+        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_seen(c)?)))?;
         if !stands(&kept, &items, &cards) {
             return Ok(None);
         }
-        if let Some(later) = against(&kept, &p.url, &items, &cards) {
+        if let Some(later) = against(&kept, &p.url, (&items, &cards), &seen) {
             let why = format!(
                 "Not done: they wrote since: \"{}\".",
                 clip(&squeezed(&later), 200)
@@ -288,10 +297,10 @@ mod tests {
     fn it_outlives_any_talk_about_other_things() {
         let mut items = vec![typed(0, "#2 绿了就合")];
         items.extend((1..=9).map(|n| typed(n, "页脚的颜色改深一点")));
-        assert_eq!(against(&kept(), URL, &items, &[]), None);
+        assert_eq!(against(&kept(), URL, (&items, &[]), &[]), None);
         items.push(typed(10, "先别合"));
         items.push(typed(11, "谢谢"));
-        let no = against(&kept(), URL, &items, &[]);
+        let no = against(&kept(), URL, (&items, &[]), &[]);
         assert_eq!(no.as_deref(), Some("先别合"));
     }
 
@@ -305,13 +314,19 @@ mod tests {
             typed(1, &list),
             typed(2, "夜校的 88 我看过了，合。珠子店的 60 也合，90 先别合"),
             typed(3, "珠子店的 94 等我看过再合"),
+            // The chat has no link of this one.
+            typed(4, "珠子店的 140 等我看过再合"),
+            typed(
+                4,
+                "珠子店的 140 你有什么要我定的，先问我，别等。问完接着帮我数一下 src 里有几个文件",
+            ),
         ];
         let no = |items: &[CaptainMessage]| {
             assert!((items.iter()).all(|m| !keeps_off(&m.body, &url(92))));
-            against(&kept(), &url(92), items, &[])
+            against(&kept(), &url(92), (items, &[]), &[url(140)])
         };
         assert_eq!(no(&items), None);
-        items.push(typed(4, "94 先别合，92 也是"));
+        items.push(typed(5, "94 先别合，92 也是"));
         assert!(no(&items).is_some());
     }
 
@@ -319,7 +334,7 @@ mod tests {
     fn a_card_answered_since_counts_by_what_it_asks() {
         let items = [typed(0, "#2 绿了就合")];
         let undone = |body: &str, answer: &str| {
-            against(&kept(), URL, &items, &[card(1, body, answer)]).is_some()
+            against(&kept(), URL, (&items, &[card(1, body, answer)]), &[]).is_some()
         };
         let other = "https://github.com/acme/app/pull/3";
         assert!(!undone("要不要加目录？", "加"));

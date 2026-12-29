@@ -28,6 +28,21 @@ pub fn last_look(c: &Core, key: &str) -> Result<Option<(String, PrStatus)>, Capt
     Ok(newest)
 }
 
+/// The address of each PR that a source has.
+pub fn all_seen(c: &Core) -> Result<Vec<String>, CaptainError> {
+    let mut all = Vec::new();
+    for source in c.source_list()? {
+        for (key, it) in c.source_items(&source.id)? {
+            if let Some((repo, number)) = key.rsplit_once('#')
+                && pr_status_of(&it.snapshot).is_some()
+            {
+                all.push(format!("https://github.com/{repo}/pull/{number}"));
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// Whether the sources see PRs, and all of them are in the repository of the one at `url`.
 pub fn sees_only(c: &Core, url: &str) -> Result<bool, CaptainError> {
     let repo_of = |key: &str| key.rsplit_once('#').map(|(repo, _)| repo.to_lowercase());
