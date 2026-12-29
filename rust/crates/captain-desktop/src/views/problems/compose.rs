@@ -22,6 +22,7 @@ use crate::problems::facts;
 use crate::problems::store::Problem;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::ui::typing::sends;
 use crate::{t, tf};
 
 /// What the box needs besides the picture: title, hints, sentence, buttons, margins.
@@ -161,17 +162,23 @@ impl Compose {
                 .default_value(problem.text.clone())
                 .placeholder(t!("写一句话：哪里不对", "One sentence: what is wrong here"))
         });
-        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
-            match ev {
-                InputEvent::PressEnter { shift: false, .. } => this.save(window, cx),
-                // Going on: a later Escape asks again.
-                InputEvent::Change if std::mem::take(&mut this.leaving) => {
-                    this.notice = None;
-                    cx.notify();
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, input, ev: &InputEvent, window, cx| {
+                match ev {
+                    InputEvent::PressEnter { .. } if sends(ev, input, window, cx) => {
+                        this.save(window, cx);
+                    }
+                    // Going on: a later Escape asks again.
+                    InputEvent::Change if std::mem::take(&mut this.leaving) => {
+                        this.notice = None;
+                        cx.notify();
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-        });
+            },
+        );
         Self {
             small: shrink(&picture, shown, window.scale_factor()),
             picture: Arc::new(picture),

@@ -154,18 +154,21 @@ pub fn refusal(a: &Action, e: &CaptainError) -> String {
         )
         .into();
     }
-    let problems = e
-        .body
-        .data
-        .as_ref()
-        .and_then(|d| d.get("problems"))
-        .and_then(Value::as_array);
-    let Some(problems) = problems.filter(|_| a.call.method == "plan.approve") else {
-        if e.body.message.contains("deadlock") {
-            return deadlock(&a.label, &e.body.message);
-        }
-        return failed(&a.label, e);
-    };
+    if a.call.method == "plan.approve"
+        && let Some(said) = lacking(e)
+    {
+        return said;
+    }
+    if e.body.message.contains("deadlock") {
+        return deadlock(&a.label, &e.body.message);
+    }
+    failed(&a.label, e)
+}
+
+/// What each task still lacks, from a refused `plan.approve`.
+#[must_use]
+pub fn lacking(e: &CaptainError) -> Option<String> {
+    let problems = e.body.data.as_ref()?.get("problems")?.as_array()?;
     let parts: Vec<String> = problems
         .iter()
         .map(|p| {
@@ -192,11 +195,11 @@ pub fn refusal(a: &Action, e: &CaptainError) -> String {
             title.map_or_else(|| what.to_owned(), |t| tf!("「{t}」{what}", "“{t}” {what}"))
         })
         .collect();
-    tf!(
+    Some(tf!(
         "批准被拒：{}",
         "Approval refused: {}",
         parts.join(t!("；", "; "))
-    )
+    ))
 }
 
 /// A move or dependency the daemon refused because some task could never start (§5.2), in words:
