@@ -27,7 +27,7 @@ const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
 const SYSTEM: &str =
     "You check whether a person told an assistant to push work. You answer with JSON only.";
-pub(in crate::domains) const RULES: &str = include_str!("push_second_look.md");
+const RULES: &str = include_str!("push_second_look.md");
 
 /// What is to go out.
 #[derive(Debug)]
@@ -36,8 +36,6 @@ pub(in crate::domains) struct Going {
     pub what: String,
     /// What else they could mean.
     pub others: Vec<String>,
-    /// What the model goes by, `RULES` or a text of the same shape.
-    pub rules: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,7 +55,7 @@ fn prompt(going: &Going, chat: &[Line], open: &[Ask]) -> String {
     let one = |t: &str| clip(&t.split_whitespace().collect::<Vec<_>>().join(" "), 200);
     let mut out = format!(
         "{}\n# What Quoll wants to do\n{}\n",
-        going.rules,
+        RULES,
         one(&going.what)
     );
     if !going.others.is_empty() {
@@ -162,7 +160,6 @@ mod tests {
         let going = Going {
             what: "push the task \"Login\npage\"".into(),
             others: vec!["Search".into()],
-            rules: RULES,
         };
         let p = prompt(&going, &chat, &[]);
         assert!(p.contains("push the task \"Login page\"\n"));

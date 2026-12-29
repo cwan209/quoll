@@ -72,6 +72,38 @@ describe.skipIf(!realDaemonAvailable())('lists nobody needs', { timeout: 120_000
     expect((await told()).map((m) => m.body)).toHaveLength(1);
   });
 
+  // Real Claude, 12/29: four lists in ten minutes named #43, which had to wait for #42 all the time.
+  test('a part that waited for the merged one is told of though no list named it', async () => {
+    const w = await world({ github: { viewer: 'luke' }, agents: { captain: 'captain-exec' } });
+    await listens(w);
+    const { task: top } = await w.capJson<{ task: Task }>`task new Fees`;
+    const { task: other } = await w.capJson<{ task: Task }>`task new Other`;
+    const prs = [];
+    for (const [number, parent] of [
+      [41, top.id],
+      [42, top.id],
+      [43, other.id],
+    ] as const) {
+      const made = await w.capJson<{
+        task: Task;
+      }>`task new ${`T${String(number)}`} --parent ${parent}`;
+      await w.capJson`artifact add ${url(number)} --task-id ${made.task.id} --kind pr`;
+      prs.push({ repo: 'acme/app', number, headRef: branchOf(made.task) });
+    }
+    w.github?.set(prs);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    await w.capJson`source poll gh-mine`;
+    run(w, `capi captain say --pr-list '可以合 ${url(41)}'`);
+    await until(w, 'pr-list ');
+    w.github?.set(prs.map((p) => (p.number === 41 ? { ...p, state: 'MERGED' as const } : p)));
+    await w.capJson`source poll gh-mine`;
+    const told = async () =>
+      (await history(w)).find((m) => m.kind === 'user_text' && m.body.includes('since your list'))
+        ?.body ?? '';
+    await expect.poll(told, { timeout: 40_000 }).toContain('- acme/app#42: ');
+    expect(await told()).not.toContain('acme/app#43');
+  });
+
   // Real Claude, 12/29: "its checks still run, merge it then", and two minutes later that it can go.
   test('a PR whose first check begins with the merge below it is listed once it has passed', async () => {
     const w = await world({

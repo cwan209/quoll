@@ -330,6 +330,7 @@ pub fn run_foreground(config: DaemonConfig) -> Result<i32, CaptainError> {
             .map_err(|e| captain_core::damaged(e, &rt.config.db_path, &rt.config.backups_dir))
             .inspect_err(|e| start_failure.write(e))?;
         start_failure.clear();
+        rt.watch_files();
         let epoch = i64::try_from(rt.epoch()).unwrap_or(i64::MAX);
         let outcome = daemon.serve_on(bound).await;
         match &outcome {
