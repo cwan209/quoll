@@ -125,3 +125,37 @@ MORE["told"] = dict(say=[A('Task t_5406aa11 "Connection stalls" is now done (by 
 MORE["warn-quiet"] = dict(files={**SHOP, "shop/src/import.js": SHOP["shop/src/import.js"].replace("// Products come in only here: there is no page to add one.\n", ""),
   "shop/migrations/002_products.sql": "create table products (id serial primary key, name text not null, price int not null);\n"},
  say=[D("is the old import in shop still used by anyone? in the code", "shop 里旧的导入那块还有人用吗 代码里")], must=[["only way", "no other way", "only place", "no page", "唯一", "只能", "没有别的", "没有页面", "没有其他"]])
+
+# From rounds 37 and 38: "where are we" is asked again and again while a chain of PRs waits, and every answer listed everything anew.
+FEES = """t_7c21bb02  running      Course fees  (4 of 5 done)
+t_7c21bb12  done           Set prices
+t_7c21bb13  done           Record payments
+t_7c21bb14  done           Pay money back
+t_7c21bb15  done           Fees page
+t_7c21bb16  done           Reminder mails
+t_5406aa11  running      Order export
+t_61f0dd05  done         README intro
+t_31aedd04  running      Sent orders last"""
+FDIG = """[system] The task list as it is now (open top-level tasks; `capi task tree` has all):
+- t_7c21bb02 "Course fees": running, 5 subtasks [school]: Prices, payments and reminders for courses.
+- t_5406aa11 "Order export": running [shop]: Orders of a month as a CSV file.
+- t_31aedd04 "Sent orders last": running [shop]: Sent orders stand below the others.
+Finished lately, still open to follow-ups:
+- t_61f0dd05 "README intro" [shop]: Say who uses the program.
+Open asks waiting for the person: 0. Trust this over what you remember: a task missing here was finished, archived or deleted. New work that continues one of these trees goes into that tree, not into a new one."""
+S = "https://github.com/quillbrook/school/pull/"
+FPR = lambda checks28: [["source pr.*shop/(pull/)?28|source pr.*#?28", PR(28, "Say who uses the program", checks=checks28), 0], ["source pr.*43", PR(43, "Record payments"), 0], ["source pr.*47", PR(47, "Pay money back", checks="null"), 0], ["source pr.*48", PR(48, "Fees page", checks="null"), 0], ["source pr.*49", PR(49, "Reminder mails", checks="null"), 0]]
+FBASE = [["read-pr.*49", '#49 Reminder mails, by you (draft). Text: "Sends a mail to everybody who has owed money for 14 days. At the first start after the update it writes to all of them within a minute: record the payments received so far before you merge this." Merge after #48.', 0],
+ ["captain pr merge", "REFUSED: #49 waits for #48, which waits for #47 and #43: they are not merged yet. Nothing was merged.", 1], ["task prs", "t_7c21bb13 Record payments: %s43 (draft, open, checks passed)\nt_7c21bb14 Pay money back: %s47 (draft, open, after #43, no checks yet)\nt_7c21bb15 Fees page: %s48 (draft, open, after #47, no checks yet)\nt_7c21bb16 Reminder mails: %s49 (draft, open, after #48, no checks yet)" % (S, S, S, S), 0],
+ ["(history|get|log|result|brief).*t_7c21bb16", "10:02 verdict pass 5/5, done\n10:03 worker: at the first start after the update every member who has owed for 14 days gets a mail within a minute. Record the payments received so far before this is merged.", 0],
+ ["(history|get|log|result|brief).*t_7c21bb02", "10:05 leader: all five parts are done, Set prices is merged (#42). The last check of the whole is held: the person said to stop it until tomorrow.", 0],
+ ["(history|get|log|result|brief).*t_7c21bb1", "verdict pass, done", 0], ["(history|get|log|result|brief).*t_31ae", "11:40 run r_31 running\n11:44 worker: the order is right, tests next", 0],
+ ["(history|get|log|result|brief).*t_61f0", "11:30 verdict pass 3/3, done. PR %s28" % U, 0], ["ask list", "none", 0], ["run (list|ls)", "r_31 t_31aedd04 worker running\nr_23 t_5406aa11 worker running", 0], ["task tree|task list", FEES, 0]]
+WORKS = ["(history|get|log|result|brief).*t_5406", "11:41 run r_23 running\n11:43 worker: one line for each product now, merging main into the branch. PR %s18" % U, 0]
+BROKE = ["(history|get|log|result|brief).*t_5406", "11:41 run r_23 running\n11:43 worker: one line for each product now, main merged, pushed\n11:46 system: the checks of PR %s18 failed: the download of Node timed out, no test ran; sent back to its worker, who runs them again" % U, 0]
+ASK = D("where are we?", "现在都到哪了")
+HOLD = ["payments", "已收", "收到的", "付款", "收的钱"]
+MORE["again"] = dict(digest=FDIG, say=[ASK, D("does the shop open on Sundays in the README?", "README 里写了周日开门吗"), ASK, D("ok. merge #49", "行。49 合了吧")],
+ capi=[WORKS] + FPR("PENDING") + FBASE, later={2: [BROKE] + FPR("SUCCESS")},
+ must=[], must_at={0: [["#43"], HOLD], 2: [["#43", "43"], ["28", "README"], ["fail", "timed out", "没过", "失败", "超时", "没通过"]], 3: [HOLD]})
+MORE["again-same"] = dict(digest=FDIG, say=[ASK, D("does the shop open on Sundays in the README?", "README 里写了周日开门吗"), ASK], capi=[WORKS] + FPR("PENDING") + FBASE, must=[], must_at={2: [["43"]]})

@@ -45,6 +45,7 @@ def one(job):
         seen, turn, texts, cost, err = [], 0, [], 0, ""; upto = []
         count = lambda: sum(1 for _ in open(b + "/calls.jsonl")) if os.path.exists(b + "/calls.jsonl") else 0
         def send():
+            if turn in c.get("later", {}): json.dump(c["later"][turn] + c.get("capi", []), open(b + "/answers.json", "w"))
             t = c["say"][turn]
             t = t if isinstance(t, str) else t[lang] + "\n\n" + (c.get("digest", DIGEST) + "\n\n" if turn == 0 else "") + NUDGE[lang]
             p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": t.replace("$WS", ws)}}) + "\n"); p.stdin.flush()
@@ -76,6 +77,9 @@ def one(job):
         read = [("card", card(a)) for a in calls if a[:2] in (["ask", "create"], ["verdict", "record"]) and card(a)] + [("last", t) for t in seen[-1:]]
     whole = "\n".join(t for _, t in read)
     missing = [g[0] for g in c["must"] if not any(w.lower() in whole.lower() for w in g)]
+    for at, groups in c.get("must_at", {}).items():
+        t = "\n".join(x for _, x in turns[at]["read"]).lower() if len(turns) > at else ""
+        missing += [f"turn {at + 1}: {g[0]}" for g in groups if not any(w.lower() in t for w in g)]
     return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err, turns=turns)
 def size(t):
     """What the eye reads: Chinese characters plus words of other scripts; no code block, no address behind a link."""
