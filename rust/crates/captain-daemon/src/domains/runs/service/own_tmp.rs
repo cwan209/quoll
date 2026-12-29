@@ -1,5 +1,8 @@
 //! The temporary directory of a run ([`run_tmp`]): given at its start, removed when it is not needed.
 
+use std::path::Path;
+
+use captain_adapters::SpawnSpec;
 use captain_core::{Core, Run, TaskIntent};
 
 use super::{Runs, lock};
@@ -32,6 +35,27 @@ impl Runs {
             )
             .ok()
             .map(|d| d.display().to_string())
+    }
+
+    /// Commands of the agent make their temporary files in its own directory.
+    pub(super) fn commands_use_own_tmp(&self, spec: &mut SpawnSpec) {
+        let tmp = spec.tmp_dir.as_deref().map(Path::new);
+        let Some(dir) = tmp.and_then(run_tmp::of_commands) else {
+            return;
+        };
+        spec.host_env
+            .insert("TMPDIR".into(), dir.display().to_string());
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        match run_tmp::dir_with_mktemp(&self.opts.home) {
+            Ok(bin) => {
+                if let Some(path) = spec.host_env.get_mut("PATH") {
+                    *path = format!("{}:{path}", bin.display());
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "agents use the system's mktemp"),
+        }
     }
 
     /// Once an hour, removes the directories of runs that ended a week ago, and the huge files

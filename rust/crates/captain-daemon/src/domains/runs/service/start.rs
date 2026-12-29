@@ -21,7 +21,6 @@ use super::super::policy::{
 use crate::domains::app_language::app_language;
 use crate::domains::git::land::how_to_push;
 use crate::domains::git::{CHINESE_DOCS_REPO, NOT_CHINESE_REPO, RepoWrites};
-use crate::domains::run_tmp;
 use crate::run_control::{STOPPED_EARLY, StartRunRequest};
 use crate::supervisor::{self, StartResult};
 
@@ -407,11 +406,7 @@ impl Runs {
             captain_env,
             agent_path: self.opts.agent_paths.get(&adapter_id).cloned(),
         };
-        let tmp = spec.tmp_dir.as_deref().map(Path::new);
-        if let Some(dir) = tmp.and_then(run_tmp::of_commands) {
-            spec.host_env
-                .insert("TMPDIR".into(), dir.display().to_string());
-        }
+        self.commands_use_own_tmp(&mut spec);
         if req.follow_up {
             spec.policy = with_follow_up_rules(spec.policy);
         } else if req.role == RunRole::Captain {

@@ -14,7 +14,10 @@ use std::sync::{Mutex, PoisonError};
 
 use super::git::worktrees::is_marked_cache;
 
+mod own_mktemp;
 mod test_runs;
+
+pub use own_mktemp::dir_with_mktemp;
 
 /// In the run directory: the path of the run's temporary directory.
 const RECORD: &str = "tmp-dir";
