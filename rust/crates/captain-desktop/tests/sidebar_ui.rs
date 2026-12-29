@@ -87,6 +87,33 @@ fn a_folded_tree_says_that_something_in_it_waits(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn subtasks_are_a_ring_around_the_mark_until_all_are_done(cx: &mut TestAppContext) {
+    let mut data = support::sample();
+    let alone = support::node("t_alone", None, "整理文档", "running");
+    data.nodes.push(alone);
+    let app = support::open(cx, data.clone());
+    let (_, high) = place(&app, cx, "task-t_root");
+    let (_, plain) = place(&app, cx, "task-t_alone");
+    assert!((high - plain).abs() < 0.5, "{high} {plain}");
+    app.window(cx, |w, _| {
+        let (ring, row) = (
+            w.find("ring-t_root").bounds(),
+            w.find("task-t_root").bounds(),
+        );
+        let off = ring.center().y - row.center().y;
+        assert!(off.abs() < gpui_kit::px(1.), "{off:?}");
+        assert!(w.try_find("ring-t_alone").is_none());
+        assert!(w.try_find("ring-t_a").is_none());
+    });
+    for n in &mut data.nodes {
+        n.display_state = "done".into();
+    }
+    data.loose_asks.clear();
+    app.set_data(cx, data);
+    app.window(cx, |w, _| assert!(w.try_find("ring-t_root").is_none()));
+}
+
+#[gpui_kit::test]
 fn a_long_main_title_takes_two_lines_and_pointing_at_it_moves_nothing(cx: &mut TestAppContext) {
     let mut data = support::sample();
     let mut long = support::node("t_long", None, &"把优惠券规则搬过去".repeat(5), "todo");

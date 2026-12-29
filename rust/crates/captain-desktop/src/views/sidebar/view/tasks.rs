@@ -1,7 +1,7 @@
 //! The sidebar's task rows, each placed by its own height: a main task has up to two lines of
-//! title, a line that says how it stands (none once done: the tick says it, Luke 12/24) and a bar
-//! with one part per subtask; a subtask has one line, with its state in a word at the end. Opening a tree moves the edge
-//! its rows come out from under, and the pill under the chosen row slides from the last one.
+//! title and a line that says how it stands (none once done: the tick says it, Luke 12/24), and its
+//! subtasks as a ring around its mark (Luke 12/29, before that a bar); a subtask has one line, with
+//! its state in a word at the end. Opening a tree moves the edge its rows come out from under, and the pill under the chosen row slides from the last one.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -25,12 +25,13 @@ use crate::ui::activity::Activity;
 use crate::ui::activity_mark::ActivityMark;
 use crate::ui::glyph::Glyph;
 use crate::ui::menu::{MenuExt, Pick};
+use crate::ui::progress::Segment;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
 use crate::views::standing::{held_by, in_line, standing, tone, word};
 use crate::views::status::{Status, done_of};
-use crate::views::status_mark::{FADED, StatusMark, steps};
+use crate::views::status_mark::{FADED, StatusMark, around};
 use crate::views::task::menu::Item;
 use crate::views::task::repo;
 
@@ -46,18 +47,18 @@ const LEAST_TITLE: f32 = 72.;
 const SIDE: f32 = 10.;
 const GAP: f32 = 9.;
 const MARK: f32 = 14.;
-/// The box of a main task's mark, beside both its lines, and the marks in it that keep still.
-const MAIN_MARK: f32 = 22.;
+/// The box of a main task's mark, beside both its lines, and as wide the ring of its subtasks.
+const MAIN_MARK: f32 = 26.;
+/// The marks in it, moving and still, and the same inside a ring.
+const MOVING: f32 = 22.;
 const STILL: f32 = 18.;
+const IN_RING: f32 = 14.;
 const TRIANGLE: f32 = 18.;
 /// The archive button, an extra small one.
 const ARCHIVE: f32 = 20.;
-const BAR: f32 = 4.;
-/// A subtask's row, and what a main task's has around its title: over it, under it, and over and
-/// under its bar.
+/// A subtask's row, and what a main task's has over and under its words.
 const SUBTASK: f32 = 32.;
 const MAIN_PAD: f32 = 8.;
-const BAR_PAD: f32 = 7.;
 /// Deeper subtasks stay at this indent, or their titles have no room left.
 const DEEPEST: u8 = 6;
 
@@ -274,7 +275,7 @@ impl Sidebar {
             return SUBTASK + words.map_or(0., |_| UNDER);
         }
         let title = Self::title_lines(r, words.is_some(), width, window) * LINE;
-        MAIN_PAD + title + words.map_or(0., |_| UNDER) + bar(r.has_children) + MAIN_PAD
+        MAIN_PAD + title + words.map_or(0., |_| UNDER) + MAIN_PAD
     }
 
     /// One or two.
@@ -385,7 +386,7 @@ impl Sidebar {
         };
         let word = word.filter(|_| under.is_none());
         let words = under.as_ref().map_or(0., |_| UNDER);
-        let title = row.place.height - words - bar(row.has_children) - 2. * MAIN_PAD;
+        let title = row.place.height - words - 2. * MAIN_PAD;
         let two = main && title > 1.5 * LINE;
         let pick = self.pick(&id, cx);
         let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
@@ -396,8 +397,10 @@ impl Sidebar {
                 &id,
                 status,
                 below.doing(n, status).filter(|_| main),
-                title + words,
-                main,
+                main.then_some(title + words),
+                (main && row.has_children)
+                    .then(|| around(d, &id, status))
+                    .flatten(),
                 scale,
             ))
             .child(
@@ -435,16 +438,7 @@ impl Sidebar {
                 nav::go(to, cx);
             }))
             .child(head)
-            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
-            .when(main && row.has_children, |l| {
-                let bar = SharedString::from(format!("bar-{id}"));
-                l.child(
-                    div()
-                        .pt(sized(BAR_PAD))
-                        .pl(sized(MAIN_MARK + GAP))
-                        .child(progress::segments(bar, steps(d, &id), px(BAR * scale))),
-                )
-            });
+            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)));
         let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()
@@ -631,21 +625,47 @@ fn small(
         .child(text)
 }
 
-/// A row's mark. A main task's stands in the middle of its first two lines, `text` high in all.
+/// A row's mark. A main task's stands in the middle of its first two lines, `text` high in all,
+/// with its subtasks around it as a `ring`.
 fn mark(
     id: &str,
     status: Status,
     doing: Option<Activity>,
-    text: f32,
-    main: bool,
+    text: Option<f32>,
+    ring: Option<Vec<Segment>>,
     scale: f32,
 ) -> impl IntoElement + use<> {
-    let (wide, high, still) = if main {
-        (MAIN_MARK, text.min(LINE + UNDER), STILL)
-    } else {
-        (MARK, LINE, MARK)
+    let (wide, high) = text.map_or((MARK, LINE), |text| (MAIN_MARK, text.min(LINE + UNDER)));
+    let (moving, still) = match (text, &ring) {
+        (None, _) => (MARK, MARK),
+        (Some(_), None) => (MOVING, STILL),
+        (Some(_), Some(_)) => (IN_RING, IN_RING),
     };
+    // A ring in the ring would say nothing: there the parts and the words do.
+    let bare = ring.is_some() && status == Status::Idle;
+    let unknown = ring.is_some() && status.tone() == Tone::Running;
     let at = SharedString::from(format!("mark-{id}"));
+    let inner = match doing {
+        Some(a) => div()
+            .id(SharedString::from(format!("doing-{id}")))
+            .test_support()
+            .child(ActivityMark::new(a, px(moving * scale)))
+            .into_any_element(),
+        None if unknown => ActivityMark::working(px(still * scale)).into_any_element(),
+        None => StatusMark::new(at, status)
+            .size(px(still * scale))
+            .into_any_element(),
+    };
+    let ring = ring.map(|parts| {
+        let at = SharedString::from(format!("ring-{id}"));
+        h_flex()
+            .id(at.clone())
+            .test_support()
+            .absolute()
+            .left_0()
+            .top(sized((high - wide) / 2.))
+            .child(progress::ring(at, parts, px(wide * scale)))
+    });
     let mark = h_flex()
         .absolute()
         .top_0()
@@ -653,16 +673,8 @@ fn mark(
         .justify_center()
         .w(sized(wide))
         .h(sized(high))
-        .child(match doing {
-            Some(a) => div()
-                .id(SharedString::from(format!("doing-{id}")))
-                .test_support()
-                .child(ActivityMark::new(a, px(wide * scale)))
-                .into_any_element(),
-            None => StatusMark::new(at, status)
-                .size(px(still * scale))
-                .into_any_element(),
-        });
+        .children(ring)
+        .when(!bare, |m| m.child(inner));
     // It reaches past the title's line without making that any taller.
     div()
         .relative()
@@ -670,11 +682,6 @@ fn mark(
         .w(sized(wide))
         .h(sized(LINE))
         .child(mark)
-}
-
-/// What the bar of a main task with subtasks adds to its row.
-fn bar(has_children: bool) -> f32 {
-    if has_children { BAR_PAD + BAR } else { 0. }
 }
 
 /// What a title has beside its mark and triangle, in a sidebar `width` wide.

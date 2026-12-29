@@ -1,4 +1,5 @@
-//! A task's state on screen: its mark ([`StatusMark`]) and the bar of its subtasks ([`steps`]).
+//! A task's state on screen: its mark ([`StatusMark`]) and its subtasks as parts of a bar or
+//! ring ([`steps`], [`around`]).
 
 use gpui_kit::{App, ElementId, IntoElement, Pixels, RenderOnce, Window};
 
@@ -55,7 +56,7 @@ fn ring(status: Status) -> Ring {
     }
 }
 
-/// One part per subtask of `id`, for `ui::progress::segments`; the task itself when it has none.
+/// One part per subtask of `id`, for a bar or a ring of `ui::progress`; the task itself when it has none.
 /// Cancelled subtasks and options not taken are no part of the work, so they are left out.
 #[must_use]
 pub fn steps(d: &Data, id: &str) -> Vec<Segment> {
@@ -66,6 +67,16 @@ pub fn steps(d: &Data, id: &str) -> Vec<Segment> {
     } else {
         kids
     }
+}
+
+/// The subtasks of `id` as a ring around its mark; None where the mark alone says as much: a full
+/// ring is no more than the tick, and an empty one no more than the dot.
+#[must_use]
+pub fn around(d: &Data, id: &str, status: Status) -> Option<Vec<Segment>> {
+    let parts = steps(d, id);
+    let still = status.is_later() || status == Status::Cancelled;
+    let empty = still && parts.iter().all(|p| p.filled <= 0.);
+    (status != Status::Done && !empty).then_some(parts)
 }
 
 /// The share of a task's own subtasks that is done, when it has any.
@@ -145,6 +156,27 @@ mod tests {
         assert_eq!(steps(&d, "a"), [part(Tone::Success, 1.)]);
         assert!(steps(&d, "gone").is_empty());
         assert_eq!(step(Status::Idle, None), part(Tone::Muted, 0.5));
+    }
+
+    #[test]
+    fn a_ring_is_left_out_where_the_mark_says_as_much() {
+        let tree = |a: &str| Data {
+            nodes: vec![
+                node("t", None, "todo"),
+                node("a", Some("t"), a),
+                node("b", Some("t"), "todo"),
+            ],
+            ..Data::default()
+        };
+        let begun = tree("done");
+        assert!(around(&begun, "t", Status::Done).is_none());
+        for s in [Status::Todo, Status::NeedsYou, Status::Idle] {
+            assert_eq!(around(&begun, "t", s).map(|p| p.len()), Some(2), "{s:?}");
+        }
+        let fresh = tree("todo");
+        assert!(around(&fresh, "t", Status::Todo).is_none());
+        assert!(around(&fresh, "t", Status::Cancelled).is_none());
+        assert!(around(&fresh, "t", Status::NeedsYou).is_some());
     }
 
     #[test]
