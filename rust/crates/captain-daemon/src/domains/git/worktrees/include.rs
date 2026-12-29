@@ -78,7 +78,7 @@ impl Worktrees {
         for dir in [repo, path] {
             let mut ignored = BTreeSet::new();
             for chunk in out.chunks(200) {
-                let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--"];
+                let mut args = vec!["check-ignore", "--"];
                 args.extend(chunk.iter().map(String::as_str));
                 let said = self.raw(dir, &args).await.stdout;
                 ignored.extend(said.lines().map(str::to_owned));

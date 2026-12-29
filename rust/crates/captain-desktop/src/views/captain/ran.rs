@@ -283,6 +283,38 @@ fn holds(text: &str, command: &str) -> bool {
     command.lines().all(|l| has.contains(&bare(l)))
 }
 
+/// The lines of an ended command's output that show unasked.
+const SHOWN: usize = 6;
+
+/// What shows of the output until the person asks for all of it: its end, where the result is. Of a
+/// failed one, from the first line that says what failed: npm's advertisement for its next version
+/// stood at the end of a failed test run and hid which test it was (Mac mini 12/29).
+#[must_use]
+pub fn gist(ran: &Ran) -> Vec<&str> {
+    let lines: Vec<&str> = ran.output.lines().collect();
+    let end = lines.len().saturating_sub(SHOWN);
+    let failed = ran.exit_code.is_some_and(|c| c != 0);
+    let from = failed
+        .then(|| lines.iter().position(|l| says_a_failure(l)))
+        .flatten()
+        .map_or(end, |at| at.min(end));
+    lines[from..].iter().take(SHOWN).copied().collect()
+}
+
+fn says_a_failure(line: &str) -> bool {
+    let line = line.trim_start().to_lowercase();
+    // A test that passed may be about failing, and a summary may count none.
+    let passed = ["ok ", "✓", "✔", "√", "pass"];
+    let none = ["0 fail", "0 error", "fail 0", "failures: 0", "errors: 0"];
+    let says = [
+        "not ok", "✗", "✖", "✕", "fail", "error", "fatal", "panicked", "denied", "rejected",
+    ];
+    !passed.iter().any(|p| line.starts_with(p))
+        && !line.ends_with("... ok")
+        && !none.iter().any(|n| line.contains(n))
+        && says.iter().any(|s| line.contains(s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +368,44 @@ mod tests {
             .collect();
         got.sort_unstable();
         assert_eq!(got, [("t1", "one"), ("t3", "two")]);
+    }
+
+    fn shown(code: i64, output: &str) -> String {
+        let ran = Ran {
+            command: String::new(),
+            exit_code: Some(code),
+            output: output.into(),
+        };
+        gist(&ran).join("\n")
+    }
+
+    #[test]
+    fn a_failed_run_shows_what_failed_and_not_what_npm_adds() {
+        let notice = "npm notice\nnpm notice New major version of npm available!\n".repeat(4);
+        let out = format!(
+            "> test\n\u{2714} an error is shown\ntest a::fails ... ok\n# fail 0\nnot ok 3 - keeps the first row\n  expected 4\n  actual 3\n{notice}"
+        );
+        let text = shown(1, &out);
+        assert!(
+            text.starts_with("not ok 3 - keeps the first row\n  expected 4"),
+            "{text}"
+        );
+        assert_eq!(text.lines().count(), 6);
+        // It succeeded: the end, whatever the words.
+        assert!(shown(0, &out).starts_with("npm notice"));
+    }
+
+    #[test]
+    fn a_failure_that_names_nothing_shows_its_end() {
+        let out = (1..=9)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(shown(2, &out), "4\n5\n6\n7\n8\n9");
+        assert_eq!(
+            shown(2, &format!("{out}\nerror: x")),
+            "5\n6\n7\n8\n9\nerror: x"
+        );
+        assert_eq!(shown(2, ""), "");
     }
 }

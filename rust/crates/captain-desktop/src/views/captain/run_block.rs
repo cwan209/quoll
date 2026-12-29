@@ -231,9 +231,6 @@ fn stop_button(key: usize, of: ran::Key, runs: Entity<Runs>, cx: &App) -> AnyEle
     .into_any_element()
 }
 
-/// The lines of an ended command's output that show unasked: its end, where the result is.
-const LAST: usize = 6;
-
 /// How a command's terminal lies in the message, running or opened again.
 fn terminal(pane: Entity<TermPane>) -> AnyElement {
     div()
@@ -299,18 +296,14 @@ fn output(
         ),
         None => (t!("■ 已停止", "■ Stopped").to_owned(), Tone::Muted),
     };
-    let lines: Vec<&str> = ran.output.lines().collect();
-    let more = lines.len() > LAST;
+    let gist = ran::gist(ran);
+    let more = gist.len() < ran.output.lines().count();
     let open = more && all.is_open(of);
     let shown = if open {
         // The terminal has all of it, with its colours; after a restart there is what Quoll got.
         pane.map_or_else(|| words(key, ran.output.clone(), cx), terminal)
     } else {
-        words(
-            key,
-            lines[lines.len().saturating_sub(LAST)..].join("\n"),
-            cx,
-        )
+        words(key, gist.join("\n"), cx)
     };
     let toggle = more.then(|| {
         let (runs, of) = (runs.clone(), of.clone());
@@ -344,7 +337,7 @@ fn output(
         )
         .children(again)
         .children(toggle);
-    let has_words = !lines.is_empty();
+    let has_words = !gist.is_empty();
     Some(
         section(state)
             .child(head)

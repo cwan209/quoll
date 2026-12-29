@@ -169,10 +169,12 @@ async fn conflict_is_aborted_and_reported_once() {
     let wa = f.wt.ensure(&a.id).await.unwrap();
     commit_file(Path::new(&wa.path), "README.md", "from a\n");
     commit_file(Path::new(&wr.path), "README.md", "from root\n");
+    commit_file(Path::new(&wa.path), "说明.md", "from a\n");
+    commit_file(Path::new(&wr.path), "说明.md", "from root\n");
     set_intent(&f.store, &a.id, TaskIntent::Done);
     let p = f.wt.integrate(&root.id).await.unwrap();
     assert_eq!(p.len(), 1);
-    assert_eq!(p[0].conflicts, ["README.md"]);
+    assert_eq!(p[0].conflicts, ["README.md", "说明.md"]);
     assert_eq!(
         f.wt.state(Path::new(&wr.path))
             .await
