@@ -31,6 +31,7 @@ impl Worktrees {
         cwd: &Path,
         from: &str,
     ) -> Result<Option<Aside>, CaptainError> {
+        self.clear_way(task_id, cwd, from).await?;
         let opts = self.git_options(cwd);
         let mut files = Vec::new();
         for f in untracked_added(cwd, &format!("HEAD...{from}"), &opts).await {
@@ -45,18 +46,12 @@ impl Worktrees {
         if files.is_empty() {
             return Ok(None);
         }
-        let dir = self.d.worktrees_dir.with_file_name("kept-files");
-        let dir = dir.join(task_id);
-        mkdir_private(&dir)?;
+        let dir = kept_dir(&self.d.worktrees_dir, task_id)?;
         let failed = |what: &str, e: io::Error| {
             internal(format!(
                 "could not keep a copy of {what} before a merge: {e}"
             ))
         };
-        let dir = tempfile::Builder::new()
-            .prefix("merge-")
-            .tempdir_in(&dir)
-            .map_err(|e| failed("replaced files", e))?;
         for f in &files {
             copy(&cwd.join(f), &dir.path().join(f)).map_err(|e| failed(f, e))?;
         }
@@ -98,6 +93,20 @@ impl Worktrees {
         let there = self.raw(cwd, &there).await;
         here.code == 0 && there.code == 0 && here.stdout.trim() == there.stdout.trim()
     }
+}
+
+/// A new directory for copies of files of the task, gone again unless it is kept.
+pub(super) fn kept_dir(worktrees: &Path, task_id: &str) -> Result<TempDir, CaptainError> {
+    let dir = worktrees.with_file_name("kept-files").join(task_id);
+    mkdir_private(&dir)?;
+    tempfile::Builder::new()
+        .prefix("merge-")
+        .tempdir_in(&dir)
+        .map_err(|e| {
+            internal(format!(
+                "could not keep a copy of replaced files before a merge: {e}"
+            ))
+        })
 }
 
 /// What lies in `cwd`, is not tracked there, and is in the way of a file `range` adds.
