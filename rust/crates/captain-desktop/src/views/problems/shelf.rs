@@ -12,6 +12,7 @@ use crate::app::routes::Route;
 use crate::app::shell::KEYS;
 use crate::problems::store::{Problem, Problems};
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 
 #[derive(Debug)]
@@ -82,11 +83,16 @@ pub fn buttons(cx: &mut App) -> impl IntoElement + use<> {
         .gap_1()
         .child(parts::with_keys(
             "report-problem-keys",
-            parts::secondary("report-problem", t!("报告问题", "Report a problem"), cx)
-                .on_click(|_, window, cx| super::compose::open(window, cx)),
+            parts::icon_for_keys(
+                "report-problem",
+                Glyph::Bug,
+                t!("报告问题", "Report a problem"),
+                cx,
+            )
+            .on_click(|_, window, cx| super::compose::open(window, cx)),
             t!(
-                "截下现在这个窗口，记一句话",
-                "Take a picture of this window and say what is wrong"
+                "报告问题：截下现在这个窗口，记一句话",
+                "Report a problem: takes a picture of this window for you to say what is wrong"
             ),
             parts::key(KEYS[5]),
         ))

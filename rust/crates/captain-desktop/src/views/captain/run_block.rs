@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui_kit::base::MarkdownExtensions;
 use gpui_kit::base::text::{MarkdownNode, markdown_ast::Node};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Entity, EntityId, SharedString, Subscription,
@@ -18,6 +18,7 @@ use super::still::{Key, Still};
 use crate::app::strip;
 use crate::term::pane::{Connect, TermPane};
 use crate::term::source::Source;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -104,8 +105,11 @@ fn render(b: &Block, id: Key, on_run: &OnRun, still: &Still, cx: &App) -> AnyEle
     let cmd = command(&b.lang, &b.code).unwrap_or_default();
     let copy = b.code.clone();
     let on_run = Arc::clone(on_run);
+    // The message above it has a group of its own; these buttons wait for this block.
+    let group = SharedString::from(format!("run-block-group-{key}"));
     v_flex()
         .id(SharedString::from(format!("run-block-{key}")))
+        .group(group.clone())
         .test_support()
         .aria_label(SharedString::from(b.code.clone()))
         .my_1()
@@ -128,21 +132,23 @@ fn render(b: &Block, id: Key, on_run: &OnRun, still: &Still, cx: &App) -> AnyEle
                         .child(b.lang.clone()),
                 )
                 .child(
-                    parts::secondary(
+                    parts::on_hover(parts::icon(
                         SharedString::from(format!("run-block-{key}-copy")),
+                        Glyph::Copy,
                         t!("复制", "Copy"),
                         cx,
-                    )
+                    ), group.clone()).small()
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                     }),
                 )
                 .child(
-                    parts::secondary(
+                    parts::on_hover(parts::icon(
                         SharedString::from(format!("run-block-{key}-run")),
-                        t!("▶ 运行", "▶ Run"),
+                        Glyph::Run,
+                        t!("运行", "Run"),
                         cx,
-                    )
+                    ), group).small()
                     .on_click(move |_, window, cx| {
                         if still.takes_press(id, cx.background_executor().now()) {
                             on_run(cmd.clone(), window, cx);

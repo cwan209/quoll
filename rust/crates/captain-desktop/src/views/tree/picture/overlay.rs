@@ -7,6 +7,7 @@ use gpui_kit::{AnyElement, Context, TestSupportExt as _, div, px};
 
 use super::{TreeView, input};
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts};
 use crate::views::asks::view::Cards;
@@ -53,19 +54,22 @@ impl TreeView {
             row
         } else {
             row.child(
-                parts::secondary("tree-zoom-out", "−", cx)
+                parts::icon("tree-zoom-out", Glyph::Minus, t!("缩小", "Smaller"), cx)
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| this.zoom(1. / input::ZOOM, None, cx))),
             )
             .child(
-                parts::secondary("tree-zoom-in", "+", cx)
+                parts::icon("tree-zoom-in", Glyph::Plus, t!("放大", "Larger"), cx)
                     .small()
                     .on_click(cx.listener(|this, _, _, cx| this.zoom(input::ZOOM, None, cx))),
             )
             .child(
-                parts::secondary("tree-fit", t!("适配", "Fit"), cx)
+                parts::icon("tree-fit", Glyph::Fit, t!("适配", "Fit"), cx)
                     .small()
-                    .tooltip(t!("F，或双击空白处", "F, or double-click beside the cards"))
+                    .tooltip(t!(
+                        "适配窗口：F，或双击空白处",
+                        "Fit: F, or double-click beside the cards"
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.fit(cx))),
             )
         };
@@ -107,7 +111,7 @@ impl TreeView {
                     )
                     .child(div().flex_1())
                     .child(
-                        parts::quiet("tree-panel-close", "✕")
+                        parts::icon("tree-panel-close", Glyph::Close, t!("关闭", "Close"), cx)
                             .small()
                             .on_click(cx.listener(|this, _, _, cx| this.close_details(cx))),
                     ),

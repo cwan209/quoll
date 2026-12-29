@@ -17,6 +17,7 @@ use super::anchor::{Quote, quote_at, quote_in};
 use super::data::Field;
 use super::model::{as_read, can_comment};
 use super::page::PlanPage;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::typing::one_line_tall;
 use crate::ui::{kept, parts};
@@ -311,10 +312,14 @@ impl PlanPage {
                     .child(shown),
             )
             .children((whole && self.about.is_some()).then(|| {
-                parts::quiet("plan-note-whole", "×")
-                    .xsmall()
-                    .tooltip(t!("改成评论整份计划", "Comment on the whole plan instead"))
-                    .on_click(cx.listener(|p, _, window, cx| p.write_about(None, window, cx)))
+                parts::icon(
+                    "plan-note-whole",
+                    Glyph::Close,
+                    t!("改成评论整份计划", "Comment on the whole plan instead"),
+                    cx,
+                )
+                .xsmall()
+                .on_click(cx.listener(|p, _, window, cx| p.write_about(None, window, cx)))
             }));
         // Not by focus: a press on a card below would take the buttons away, and the card from
         // under the pointer.
@@ -370,13 +375,17 @@ impl PlanPage {
     /// In the rail of the shut list: opens it to write.
     pub(super) fn write_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         can_comment(&self.data).then(|| {
-            parts::secondary("plan-comment-whole", "+", cx)
-                .xsmall()
-                .tooltip(t!("写评论", "Write a comment"))
-                .on_click(cx.listener(|p, _, window, cx| {
-                    let about = p.about.clone();
-                    p.write_about(about, window, cx);
-                }))
+            parts::icon(
+                "plan-comment-whole",
+                Glyph::Plus,
+                t!("写评论", "Write a comment"),
+                cx,
+            )
+            .xsmall()
+            .on_click(cx.listener(|p, _, window, cx| {
+                let about = p.about.clone();
+                p.write_about(about, window, cx);
+            }))
         })
     }
 }
