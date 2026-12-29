@@ -178,3 +178,40 @@ fn a_cancelled_task_stays_while_the_persons_command_runs_in_it(cx: &mut TestAppC
     assert!(now > 0);
     assert!(told(cx) > now, "for as long as it runs");
 }
+
+/// The sidebar's button archived a finished task at once, and the folder of a command the person
+/// ran there went with it (exploratory HS259, 12/29).
+#[gpui_kit::test]
+fn archiving_asks_while_the_persons_command_runs_there(cx: &mut TestAppContext) {
+    let (app, shell) = open_with_shell(cx);
+    app.go(cx, Route::Home);
+    let mut data = with_run("r_1", "exited");
+    for n in &mut data.nodes {
+        n.display_state = "done".into();
+    }
+    app.set_data(cx, data);
+    run_something(&shell, cx);
+    let archived = |cx: &mut TestAppContext| {
+        let calls = app.calls(cx);
+        calls.iter().any(|c| c.method == "task.archive")
+    };
+    let press = |cx: &mut TestAppContext| {
+        app.window(cx, |w, cx| w.hover("task-t_root", cx));
+        app.window(cx, |w, cx| w.click("archive-t_root", cx));
+    };
+    press(cx);
+    assert!(!archived(cx));
+    let store = app.store.clone();
+    let says = cx.update(|cx| {
+        let menu = captain_desktop::views::sidebar::menu::of(&store, "t_root")(cx);
+        let mut asks = menu.items().filter_map(|i| i.confirm.clone());
+        asks.any(|q| q.contains("归档") && q.contains("终端里跑的命令"))
+    });
+    assert!(says);
+    // Its page is still held for going back.
+    let mut data = with_run("r_1", "exited");
+    data.nodes.clear();
+    data.connected = true;
+    app.set_data(cx, data);
+    assert!(!cx.update(|cx| shell.read(cx).runs_something()), "ended");
+}

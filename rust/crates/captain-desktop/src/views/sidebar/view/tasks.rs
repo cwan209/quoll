@@ -550,17 +550,26 @@ impl Sidebar {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let (store, task, pick) = (self.store.clone(), id.to_owned(), Rc::clone(pick));
+        // The row below comes under the pointer: a double click archived two tasks and named one
+        // (exploratory HS258, 12/29).
+        let archive = parts::once(move |_, window, cx| {
+            menu::archive(&store, &task, &pick, window, cx);
+        });
         let button = (status != Status::Archiving).then(|| {
             let at = SharedString::from(format!("archive-{id}"));
             let button = parts::icon(at, Glyph::Archive, t!("归档", "Archive"), cx);
             parts::on_hover(button, group(id))
                 .xsmall()
-                .on_click(move |_, window, cx| {
+                .on_click(move |ev, window, cx| {
                     cx.stop_propagation();
-                    menu::archive(&store, &task, &pick, window, cx);
+                    archive(ev, window, cx);
                 })
         });
         h_flex()
+            .id(SharedString::from(format!("archive-room-{id}")))
+            // The button goes as soon as the archive is under way, and the second half of a double
+            // click opened the task's page.
+            .on_click(|_, _, cx| cx.stop_propagation())
             .flex_none()
             .justify_center()
             .w(sized(ARCHIVE))
