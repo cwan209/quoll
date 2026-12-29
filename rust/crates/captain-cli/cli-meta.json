@@ -1,5 +1,5 @@
 {
-  "protocol": "1.98.0",
+  "protocol": "1.100.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -279,6 +279,13 @@
       "examples": [
         "capi captain merge-when-done t_1a2b --words \"when it is done, merge it without asking me\"",
         "capi captain merge-when-done t_1a2b --off"
+      ],
+      "hidden": false
+    },
+    "captain.openPr": {
+      "summary": "Quoll only: open a draft PR from a branch that is on origin already: one the person named, or pushed with Run just now. Pushes and merges nothing. Refused unless their own recent words, or their answer to a card naming the branch, ask for a PR.",
+      "examples": [
+        "capi captain open-pr fix/login --repo app --words \"I've pushed fix/login, raise the PR\" --title \"Fix the login redirect\" --body \"Keeps the page they came from.\""
       ],
       "hidden": false
     },
@@ -928,10 +935,11 @@
       "hidden": false
     },
     "task.openPr": {
-      "summary": "Push a top-level task's branch and open a draft PR from it, or push new commits to the PR it already has. Runs in the daemon with the person's git and gh logins, so an agent needs neither in its sandbox. A worker may do this for its own task only.",
+      "summary": "Push a top-level task's branch and open a draft PR from it, or push new commits to the PR it already has. Runs in the daemon with the person's git and gh logins, so an agent needs neither in its sandbox. A worker may do this for its own task only, and Quoll's chat agent only with the person's own words.",
       "examples": [
         "capi task pr t_9c1d --title \"Add login page\" --body-file /tmp/pr.md",
-        "capi task pr t_9c1d"
+        "capi task pr t_9c1d",
+        "capi task pr t_9c1d --words 'you can push it'"
       ],
       "hidden": false
     },
