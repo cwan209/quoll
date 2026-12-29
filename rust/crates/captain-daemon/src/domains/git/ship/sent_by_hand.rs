@@ -72,7 +72,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::landing::tests::Setup;
-    use super::super::record_pr;
+    use crate::domains::subscriptions::pr_links::record_pr;
     use crate::testkit::{set_intent, sh_git};
 
     #[tokio::test]
