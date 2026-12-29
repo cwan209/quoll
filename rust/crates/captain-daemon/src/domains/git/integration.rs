@@ -15,7 +15,7 @@ use captain_core::{AskKind, CreateAskParams, Run, Task, TaskIntent};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::send_back::{SendBack, after_conflict, logged};
-use super::worktrees::{MergeProblem, Worktrees};
+use super::worktrees::{MergeProblem, ONE_NAME, Worktrees};
 use crate::archiving::Held;
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
@@ -282,7 +282,9 @@ impl Integration {
         if task.intent != TaskIntent::Done || task.archived_at.is_some() {
             return Ok(());
         }
-        let what = if p.conflicts.is_empty() {
+        let what = if p.detail.starts_with(ONE_NAME) {
+            p.detail.clone()
+        } else if p.conflicts.is_empty() {
             format!(
                 "git said: {}",
                 p.detail.chars().take(500).collect::<String>()
@@ -405,6 +407,9 @@ fn conflict_note(task: &Task, p: &MergeProblem, onto: Onto) -> String {
     } else {
         ("its parent's branch", "other work landed there first")
     };
+    if p.detail.starts_with(ONE_NAME) {
+        return one_name_note(task, p);
+    }
     [
         format!(
             "[capi] Task {} \"{}\" was done, but its branch {} no longer merges with {} {}: {}. Conflicts in: {}. The task is open again; resolving this is your job.",
@@ -427,6 +432,30 @@ fn conflict_note(task: &Task, p: &MergeProblem, onto: Onto) -> String {
             after_conflict(&task.id)
         ),
         "Ask (`capi ask create`) only if the two sides truly contradict each other and you cannot tell which one is right.".to_owned(),
+    ]
+    .join("\n")
+}
+
+/// Git merges these without a conflict, so what helps comes before the merge.
+fn one_name_note(task: &Task, p: &MergeProblem) -> String {
+    [
+        format!(
+            "[capi] Task {} \"{}\" was done, but its branch {} can't go into {} yet. {}. Merged as they are, one would overwrite the other. The task is open again; resolving this is your job.",
+            short_id(&task.id),
+            task.title,
+            p.branch,
+            p.into,
+            p.detail
+        ),
+        format!(
+            "1. Before any merge, look at the other file (`git show {}:<its name>`). If both are meant to be the same file, give yours exactly the other's name (`git mv <yours> <other>`). If not, give yours a name that differs in more than upper and lower case. Change what refers to it, and commit.",
+            p.into
+        ),
+        format!(
+            "2. Run `git merge {}`, and if files conflict, solve them so both sides' work survives, `git add` them and `git commit --no-edit`.",
+            p.into
+        ),
+        format!("3. {}", after_conflict(&task.id)),
     ]
     .join("\n")
 }
