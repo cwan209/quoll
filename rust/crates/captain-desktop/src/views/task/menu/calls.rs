@@ -4,9 +4,10 @@
 use serde_json::{Value, json};
 
 use super::{Item, led, live_run, subtree, subtree_live_runs};
-use crate::store::model::{Data, Node, Run};
+use crate::store::model::{Data, Dep, Node, Run};
 use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
+use crate::views::task::rows::still_waits;
 use crate::{t, tf};
 
 /// One daemon call. `ok` is the notice on success.
@@ -174,15 +175,18 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
                 },
                 merged(n),
                 waiting(d, n)
-            ),
+            )
+            .trim_end()
+            .to_owned(),
             t!("取消任务", "Cancel task"),
         ),
         Item::Done => done(d, n, live),
         Item::Verify => early_check(d, n),
         Item::Archive => ask(
             tf!(
-                "归档{what}{stops}？以后能从归档页恢复，没提交的改动也会留着。{}",
-                "Archive {what}{stops}? You can restore it from the Archive page; uncommitted changes are kept too. {}",
+                "归档{what}{stops}？以后能从归档页恢复，没提交的改动也会留着。{}{}",
+                "Archive {what}{stops}? You can restore it from the Archive page; uncommitted changes are kept too. {}{}",
+                waiting(d, n),
                 unanswered(d, n)
             )
             .trim_end()
@@ -191,9 +195,10 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         ),
         Item::Delete => Some(Confirm {
             text: tf!(
-                "彻底删除{what}{stops}？{archived}删掉的任务和记录不能恢复。{}",
-                "Delete {what} for good{stops}? {archived}The task and its history can't be restored. {}",
-                merged(n)
+                "彻底删除{what}{stops}？{archived}删掉的任务和记录不能恢复。{}{}",
+                "Delete {what} for good{stops}? {archived}The task and its history can't be restored. {}{}",
+                merged(n),
+                waiting(d, n)
             )
             .trim_end()
             .to_owned(),
@@ -287,16 +292,19 @@ fn merged(n: &Node) -> &'static str {
     )
 }
 
-/// Tasks that wait on `n` (#670): cancelling it lets them start without it, so say so. A subtask
-/// then starts by itself; a top-level task only if it was approved from a draft (scheduler
-/// `startable`), which the app can't see, so for those it says how to start one by hand.
+/// Tasks that begin once `n` is cancelled, archived or deleted, since they waited only for it or for
+/// something in it (#670). One that waits for others too is left out: "the work starts" was wrong of
+/// the last task of a plan, and one that waited for a subtask of `n` began unsaid (exploratory HS254,
+/// 12/28). A subtask starts by itself; a top-level task only if it was approved from a draft
+/// (scheduler `startable`), which the app can't see, so for those it says how to start one by hand.
 fn waiting(d: &Data, n: &Node) -> String {
-    let (subtasks, roots): (Vec<&Node>, Vec<&Node>) = d
-        .deps
-        .iter()
-        .filter(|x| x.blocker_id == n.id)
-        .filter_map(|x| d.node(&x.blocked_id))
-        .filter(|b| !matches!(b.intent.as_str(), "done" | "cancelled"))
+    let goes = |id: &str| d.is_under(id, &n.id);
+    let waits = |b: &Node, inside: bool| {
+        let one = |x: &&Dep| x.blocked_id == b.id && goes(&x.blocker_id) == inside;
+        d.deps.iter().filter(one).any(|x| still_waits(d, x))
+    };
+    let (subtasks, roots): (Vec<&Node>, Vec<&Node>) = (d.nodes.iter())
+        .filter(|b| waits(b, true) && !waits(b, false) && !goes(&b.id))
         .partition(|b| b.parent_id.is_some());
     let names = |v: &[&Node]| {
         v.iter()
@@ -309,16 +317,16 @@ fn waiting(d: &Data, n: &Node) -> String {
     if !subtasks.is_empty() {
         let wait = wait(&subtasks);
         out += &tf!(
-            "{} 在等它：取消后不再等它，直接开始。",
-            "{} {wait}: once it is cancelled this wait ends and the work starts.",
+            "{}在等它，会马上开始。",
+            "{} {wait} and will start right away. ",
             names(&subtasks)
         );
     }
     if !roots.is_empty() {
         let wait = wait(&roots);
         out += &tf!(
-            "{} 在等它：取消后不再等它，但顶层任务不一定自己开始，没开始就右键「启动运行」。",
-            "{} {wait}: once it is cancelled this wait ends, but a top-level task may not start by itself; if it doesn't, use Start run in its menu.",
+            "{}在等它，之后不用再等；没自己开始就右键「启动运行」。",
+            "{} {wait}, but not after this; if nothing starts by itself, use Start run in the menu. ",
             names(&roots)
         );
     }
