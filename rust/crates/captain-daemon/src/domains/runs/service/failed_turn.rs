@@ -7,7 +7,9 @@
 
 use captain_adapters::{ErrorKind, pick};
 use captain_core::domains::tasks::{TaskPatch, UpdateParams};
-use captain_core::{Ask, AskKind, Run, RunRole, RunState, TaskIntent, TaskPhase};
+use captain_core::{
+    Ask, AskKind, AskListParams, AskState, Run, RunRole, RunState, Task, TaskIntent, TaskPhase,
+};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::{Request, Runs, conflict, lock, validation};
@@ -163,7 +165,8 @@ impl Runs {
     }
 
     /// The person chose `model` on the card: set it where the refused one came from, so the rest
-    /// of the tree gets it too, and start the run again.
+    /// of the tree gets it too, and start the run again. So do the others that were refused the
+    /// same model from the same place: each wanted the same answer again (exploratory test, 12/29).
     pub async fn start_on_model(
         &self,
         run_id: &str,
@@ -171,6 +174,56 @@ impl Runs {
         actor: &str,
     ) -> Result<(), CaptainError> {
         let run = self.get(run_id)?;
+        let others = self.refused_alike(&run).unwrap_or_else(|e| {
+            tracing::warn!(run_id, error = %e, "could not look for others with the same model");
+            Vec::new()
+        });
+        self.start_one_on(&run, model, actor).await?;
+        for other in others {
+            match self.start_one_on(&other, model, actor).await {
+                Ok(()) => self.close_failed_turn(&other.id),
+                // Its card stays.
+                Err(e) => tracing::warn!(run_id = other.id, error = %e, "not started again"),
+            }
+        }
+        Ok(())
+    }
+
+    fn refused_alike(&self, run: &Run) -> Result<Vec<Run>, CaptainError> {
+        let from = self.model_from(run)?;
+        let open = self.store.query(|c| {
+            c.ask_all(&AskListParams {
+                state: Some(AskState::Open),
+                ..AskListParams::default()
+            })
+        })?;
+        let mut out = Vec::new();
+        for id in open
+            .iter()
+            .filter(|a| asks_for_model(a))
+            .filter_map(|a| a.run_id.as_deref())
+        {
+            let other = self.get(id)?;
+            if other.id != run.id
+                && other.model == run.model
+                && other.state == RunState::Errored
+                && self.model_from(&other)? == from
+            {
+                out.push(other);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The task that names the model of `run`, by id; `None` when it was the default.
+    fn model_from(&self, run: &Run) -> Result<Option<String>, CaptainError> {
+        let named = self.names_model(run)?.0;
+        Ok(named
+            .filter(|t| t.model.as_deref() == Some(run.model.as_str()))
+            .map(|t| t.id))
+    }
+
+    async fn start_one_on(&self, run: &Run, model: &str, actor: &str) -> Result<(), CaptainError> {
         let Some(task_id) = run.task_id.clone() else {
             return Err(validation(format!("run {} has no task", run.id)));
         };
@@ -178,13 +231,13 @@ impl Runs {
         if matches!(task.intent, TaskIntent::Done | TaskIntent::Cancelled) {
             return Err(conflict(format!("task {task_id} is {}", task.intent)));
         }
-        self.set_model(&run, model, actor)?;
+        self.set_model(run, model, actor)?;
         // A run that ended meanwhile, or that carried on and failed since, is not replaced.
         if run.state != RunState::Errored {
             return Err(conflict(format!("run {} is {}", run.id, run.state)));
         }
         // A run resumed after a daemon restart has no request of its own: it starts from the brief.
-        let stored = lock(&self.st).requests.get(run_id).map(|r| r.req.clone());
+        let stored = lock(&self.st).requests.get(&run.id).map(|r| r.req.clone());
         let mut req = if let Some(r) = stored {
             r
         } else {
@@ -221,22 +274,32 @@ impl Runs {
         Ok(())
     }
 
-    /// The nearest task up the tree that names the refused model; the run's own task when none
-    /// does (it was the default).
-    fn set_model(&self, run: &Run, model: &str, actor: &str) -> Result<(), CaptainError> {
+    /// The nearest task up the tree that names a model, and the run's own task.
+    fn names_model(&self, run: &Run) -> Result<(Option<Task>, Option<Task>), CaptainError> {
         let mut at = run.task_id.clone();
         let mut own = None;
-        let mut holder = None;
         // Deeper than any real tree: bad data must not hang the answer.
         for _ in 0..64 {
             let Some(id) = at.take() else { break };
             let t = self.store.query(|c| c.task_get(&id))?.task.task;
-            if t.model.is_some() {
-                holder = Some(t);
-                break;
-            }
             at.clone_from(&t.parent_id);
-            own.get_or_insert(t);
+            own.get_or_insert_with(|| t.clone());
+            if t.model.is_some() {
+                return Ok((Some(t), own));
+            }
+        }
+        Ok((None, own))
+    }
+
+    /// Set where the refused model came from; on the run's own task when no task above names it
+    /// (it was the default).
+    fn set_model(&self, run: &Run, model: &str, actor: &str) -> Result<(), CaptainError> {
+        let (holder, own) = self.names_model(run)?;
+        if holder
+            .as_ref()
+            .is_some_and(|t| t.model.as_deref() == Some(model))
+        {
+            return Ok(());
         }
         let named = holder.filter(|t| t.model.as_deref() == Some(run.model.as_str()));
         let Some(t) = named.or(own) else {
