@@ -176,6 +176,8 @@ pub struct WaitsFor {
     pub name: String,
     /// The run that has the turn; none when that is no agent.
     pub run_id: Option<String>,
+    /// No turn: a command of its own in the background looks again and again (1.104).
+    pub command: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]

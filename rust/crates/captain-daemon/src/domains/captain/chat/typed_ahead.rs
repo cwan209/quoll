@@ -107,6 +107,7 @@ mod tests {
         AgentEvent::TurnEnded {
             last_message: Some(last.into()),
             background_work: false,
+            waits: None,
         }
     }
 

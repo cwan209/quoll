@@ -578,6 +578,7 @@ mod tests {
         AgentEvent::TurnEnded {
             last_message: last.map(str::to_owned),
             background_work: false,
+            waits: None,
         }
     }
 

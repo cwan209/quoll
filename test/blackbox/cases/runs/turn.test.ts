@@ -10,7 +10,7 @@ afterEach(closeAllWorlds);
 
 describe.skipIf(!realDaemonAvailable())(
   'a test that runs once at a time',
-  { timeout: 60_000 },
+  { timeout: 90_000 },
   () => {
     test('goes to one agent after the other, and who waits says for whom', async () => {
       const w = await world({ agents: { worker: 'takes-turn' } });
@@ -34,6 +34,20 @@ describe.skipIf(!realDaemonAvailable())(
       await expect.poll(has(second), { timeout: 20_000 }).toBe(true);
       await expect.poll(waits(second), { timeout: 5_000 }).toBeUndefined();
       writeFileSync(join(second.cwd, 'go-end'), '');
+    });
+
+    // Luke 12/29: its turn was over and its own loop looked at a port again and again.
+    test('an agent whose own loop sleeps in the background waits too, until the loop is through', async () => {
+      const w = await world({ agents: { worker: 'waits-for-port' } });
+      const { task } = await w.capJson<{ task: Task }>`task new ${'Port'}`;
+      const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+      const waits = async () => (await w.capJson<{ run: Run }>`run get ${run.id}`).run.waitsFor;
+      await expect
+        .poll(waits, { timeout: 20_000 })
+        .toEqual({ name: 'Wait for the port', command: true });
+      // The tests run now, in the same command.
+      writeFileSync(join(run.cwd, 'port-free'), '');
+      await expect.poll(waits, { timeout: 35_000 }).toBeUndefined();
     });
   },
 );

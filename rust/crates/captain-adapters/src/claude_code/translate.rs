@@ -13,6 +13,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::approval::approval_body;
+use super::own_wait::own_wait;
 use super::screen::{is_trust_dialog, start_dialog};
 use super::tool_summary::{Summary, summarize_tool, summarize_tool_failure};
 use crate::text::fnv1a;
@@ -242,6 +243,7 @@ impl Translator {
                 vec![AgentEvent::TurnEnded {
                     last_message: last.map(str::to_owned),
                     background_work: background,
+                    waits: o.0.get("background_tasks").and_then(own_wait),
                 }]
             }
             "StopFailure" => vec![stop_failure(&o)?],

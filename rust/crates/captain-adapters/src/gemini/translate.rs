@@ -198,6 +198,7 @@ fn ended(data: &Value) -> AgentEvent {
         _ => AgentEvent::TurnEnded {
             last_message: data["last_assistant_message"].as_str().map(str::to_owned),
             background_work: data["fullyIdle"] == false,
+            waits: None,
         },
     }
 }

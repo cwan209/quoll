@@ -26,8 +26,12 @@ impl Runs {
     }
 
     /// The processor time of each process under the run's Claude, by pid. `None` until a hook named
-    /// that Claude, as after a restart of the daemon.
+    /// that Claude, as after a restart of the daemon, and while it waits for its turn (`capi turn`),
+    /// which is no command that hangs.
     pub async fn own_commands(&self, run_id: &str) -> Option<HashMap<i32, Duration>> {
+        if self.waits_for_turn(run_id) {
+            return None;
+        }
         let claude = lock(&self.st).claude_pids.get(run_id).copied()?;
         let read = tokio::task::spawn_blocking(move || cpu_time::below(claude));
         read.await.ok()?.ok()

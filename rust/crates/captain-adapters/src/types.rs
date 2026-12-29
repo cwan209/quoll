@@ -26,7 +26,9 @@ mod step;
 mod tool_talk;
 
 pub use check_call::{BackgroundEnd, CheckCall, CheckEnd, CheckStage};
-pub use event::{AgentEvent, BlockedKind, ErrorKind, Ref, RefKind, SessionSource, UsageSource};
+pub use event::{
+    AgentEvent, BlockedKind, ErrorKind, OwnWait, Ref, RefKind, SessionSource, UsageSource,
+};
 pub use posting::{Post, Posting};
 pub use question::{Answer, NoAnswer, Question, QuestionPlan};
 pub use session::{

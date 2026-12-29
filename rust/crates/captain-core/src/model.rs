@@ -351,13 +351,16 @@ pub struct Run {
     pub waits_for: Option<WaitsFor>,
 }
 
-/// What a run waits for its turn at, and the run that has it, unless that is no agent.
+/// What a run waits for, and the run that has it, unless that is no agent or not known.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitsFor {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    /// It has no turn to wait for: a background command of its own looks again and again (1.104).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<bool>,
 }
 
 /// A run as the daemon sees it: the wire [`Run`] plus process details and the run token, which
