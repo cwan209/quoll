@@ -117,14 +117,20 @@ pub fn asks_for_later(question: &str) -> bool {
     said.any(waits) || waits_for_checks(question)
 }
 
+static CHECKS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)检查|测试|\b(?:ci|checks?|tests?)\b"));
+
+#[must_use]
+pub fn speaks_of_checks(text: &str) -> bool {
+    matches(&CHECKS, text)
+}
+
 /// Whether `text`, which Quoll wrote before their yes, asks to merge the PR at `url` and speaks of its
 /// checks. "#55 检查过了也合并吗？", "嗯，55 也合": merged 11 s before the checks were through, since the order was
 /// read without its question (real Claude, 12/29). Whether they have passed already ("检查过了，合并吗？")
 /// only GitHub knows.
 #[must_use]
 pub fn asks_about_checks(text: &str, url: &str) -> bool {
-    static CHECKS: LazyLock<Option<Regex>> =
-        LazyLock::new(|| regex(r"(?i)检查|测试|\b(?:ci|checks?|tests?)\b"));
     static MERGES: LazyLock<Option<Regex>> =
         LazyLock::new(|| regex(r"(?i)合(?:并|掉|进|了|吗|吧|\s*$)|就合|\bmerg(?:e|ed|ing)\b"));
     // The question says that they do not wait for them.
@@ -134,6 +140,13 @@ pub fn asks_about_checks(text: &str, url: &str) -> bool {
             r"\b(?:now|anyway|right away|all the same|still|without|not|failed)\b"
         ))
     });
+    // "改过后正在重跑检查。这次过了，我直接合并，还是等你看过再合？": what is to pass stands before the question, and
+    // the 还是 is an "or" (merged 53 s after it, real Claude, 12/29).
+    static PASSES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"(?i)(?:^|[^看问])过了|通过|绿了|跑完|\b(?:pass(?:es|ed)?|green)\b")
+    });
+    static OR: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"[，,、]\s*还是"));
+    let checks = |s: &str| matches(&CHECKS, s) || matches(&PASSES, s) && matches(&CHECKS, text);
     let number = url.rsplit('/').next().unwrap_or_default();
     let of_it = |s: &str| {
         let plain = replaced(&URL, s, "$0 ");
@@ -148,9 +161,9 @@ pub fn asks_about_checks(text: &str, url: &str) -> bool {
     text.split_inclusive(['。', '！', '!', '；', ';', '\n', '?', '？'])
         .filter(|s| s.ends_with(['?', '？']))
         .any(|s| {
-            matches(&CHECKS, s)
+            checks(s)
                 && matches(&MERGES, s.trim_end_matches(['?', '？']))
-                && !matches(&NOW, s)
+                && !matches(&NOW, &without(&OR, s))
                 && of_it(s)
         })
 }
@@ -185,6 +198,9 @@ mod tests {
             "等检查跑完，#40 和 #41 都合掉吗？",
             "检查过了就都合吗？",
             "Merge https://github.com/acme/app/pull/41 after its checks?",
+            "夜校 #41 上次检查没过，改过后正在重跑。**这次过了，我直接合并，还是等你看过再合？**",
+            "#41 的测试在跑。跑完要合并吗？",
+            "#41 检查过了就合并，还是你先看？要合并的话检查过了我就合并，好吗？",
         ] {
             assert!(asks_about_checks(yes, PR), "{yes}");
         }
@@ -194,6 +210,8 @@ mod tests {
             "不等检查，直接合并 #41 吗？",
             "要合并 #41 吗？",
             "检查还在跑。要合并 #41 吗？",
+            "#41 的检查没过。你看过了，要合并吗？",
+            "#41 的检查没过，还是合并吗？",
             "#41 检查过了我就合。",
             "#41 的检查要我重跑吗？",
             "Merge #41 without waiting for the checks?",

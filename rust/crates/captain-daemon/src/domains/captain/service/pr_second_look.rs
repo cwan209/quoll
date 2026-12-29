@@ -415,7 +415,7 @@ impl Captain {
         if p.action != Action::Merge || !refused || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
             return Err(no);
         }
-        match self.read_anew(p).await {
+        match self.read_anew(p, false).await {
             Ok(Some(given)) => Ok(given),
             Ok(None) => Err(no),
             Err(e) => {
@@ -425,7 +425,12 @@ impl Captain {
         }
     }
 
-    async fn read_anew(&self, p: &PrOrder) -> Result<Option<Given>, CaptainError> {
+    /// `settled`: that they mean this PR is settled, and only what they want with it is not.
+    pub(super) async fn read_anew(
+        &self,
+        p: &PrOrder,
+        settled: bool,
+    ) -> Result<Option<Given>, CaptainError> {
         let (items, cards) = self.store.query(since)?;
         let chat = lines(&items, &cards);
         let words = bare(&p.words);
@@ -469,7 +474,7 @@ impl Captain {
         let line = stands(
             &chat,
             &verdict,
-            (&p.url, mine || change.is_some(), &p.words),
+            (&p.url, settled || mine || change.is_some(), &p.words),
             &known,
         );
         tracing::info!(url = p.url, say = ?verdict.say, why = verdict.why, quote = verdict.quote,

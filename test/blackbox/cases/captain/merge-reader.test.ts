@@ -343,6 +343,25 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
   expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
 });
 
+// Real Claude, 12/29: "嗯，112 也合" to such a question merged it 53 s before the checks were through.
+test('a yes to a question no pattern knows waits for the checks when the model says so', async () => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks }]);
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
+  await say(w, `${url(41)} 做完了吗`);
+  await run(w, `capi captain say '#41 的测试又在跑。要是没问题，我替你收尾合进去？'`);
+  const words = '好，合吧';
+  await say(w, words);
+  reads({ 41: 'after_checks' }, words);
+  expect(await merge(w, 41, words)).toContain('once its checks have passed');
+  await seen('SUCCESS');
+  expect(await merge(w, 41, words)).toContain('已合并');
+  expect(questions()).toHaveLength(1);
+});
+
 // Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
   const w = await start();
