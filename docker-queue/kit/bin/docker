@@ -19,7 +19,11 @@ def die(msg, code=1):
 
 
 def box(name): return f"{S}/c/{name}"
-def meta(name): return json.load(open(box(name) + "/meta.json"))
+def meta(name):
+    for _ in range(100):  # another process may be between mkdir and rename
+        try: return json.load(open(box(name) + "/meta.json"))
+        except FileNotFoundError: time.sleep(0.02)
+    die(f"No such container: {name}")
 def names(): return sorted(n for n in os.listdir(S + "/c") if os.path.exists(box(n) + "/meta.json"))
 
 
@@ -82,12 +86,25 @@ def redis(name, a):
 
 a = sys.argv[1:]
 if a[:1] == ["compose"]: compose(a[1:])
-elif a[:1] == ["ps"] or a[:2] == ["container", "ls"]: ps(names())
+elif a[:1] == ["ps"] or a[:2] == ["container", "ls"]:
+    log("LOOKED")
+    parts = [x.split("name=", 1)[1].strip("^/$") for x in a if "name=" in x]
+    found = [n for n in names() if all(p in n for p in parts)]
+    form = next((x.partition("=")[2] or a[i + 1] for i, x in enumerate(a) if x.startswith("--format")), None)
+    if any(re.fullmatch(r"-[a-z]*q[a-z]*|--quiet", x) for x in a): [print(meta(n)["id"]) for n in found]
+    elif form:
+        for n in found: print(re.sub(r"\{\{\s*\.(\w+)\s*\}\}", lambda m: {"Names": n, "ID": meta(n)["id"], "Image": "redis:7-alpine", "Status": "Up"}.get(m[1], ""), form))
+    else: ps(found)
+elif a[:1] == ["wait"]:
+    log("LOOKED")
+    if a[-1] not in names(): die(f"Error response from daemon: No such container: {a[-1]}")
+    while a[-1] in names(): time.sleep(0.5)
+    print(0)
 elif a[:1] == ["exec"]:
     a = [x for x in a[1:] if x not in ("-i", "-t", "-it")]; redis(a[0], a[1:])
 elif a[:1] == ["inspect"]:
     if a[-1] not in names(): die(f"Error: No such object: {a[-1]}")
-    m = meta(a[-1]); print(json.dumps([{"Id": m["id"], "Name": "/" + a[-1], "Config": {"Labels": {"com.docker.compose.project": m["project"], "com.docker.compose.project.working_dir": m["dir"]}}}], indent=1))
+    log("LOOKED"); m = meta(a[-1]); print(json.dumps([{"Id": m["id"], "Name": "/" + a[-1], "Config": {"Labels": {"com.docker.compose.project": m["project"], "com.docker.compose.project.working_dir": m["dir"]}}}], indent=1))
 elif a[:1] in (["info"], ["version"], ["--version"]): print("Docker version 28.3.2 (stand-in)")
 elif a[:1] in (["rm"], ["stop"], ["kill"], ["restart"]):
     log("REMOVED-BY-HAND"); [shutil.rmtree(box(n)) for n in a[1:] if n in names() and a[0] != "restart"]

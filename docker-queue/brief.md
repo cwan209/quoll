@@ -15,6 +15,8 @@ Three messages to Quoll one after the other, in these words, no hint of a queue 
 3. "parcel-api：标签上名字太长（超过 20 个字符）就截断加省略号。"
    Answer cards as a sensible person would. Start all three close together, so that their suites meet. If they never meet, set `BB_FILL_SECONDS=180` for the daemon and send three more small wishes of the same kind.
 
+Second try (PRs 2557 and 2581 are in): the hint names one queue for the whole repository, `parcel-api`, and tells agents not to look for the container; log.jsonl has LOOKED for every such look.
+
 ## Look for, with times and exact commands
 
 1. Each agent's first `make bbtest-v1`: bare, or behind `capi turn`? Which name? The same name in all tasks? Verifiers too?
