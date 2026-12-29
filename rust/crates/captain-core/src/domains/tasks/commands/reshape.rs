@@ -6,7 +6,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::checks::{refuse_new_deadlock, root_of};
+use super::checks::refuse_new_deadlock;
+use super::own_repo::root_of;
 use super::{
     TaskResult, archive_ids, cas_load, criteria, refuse_cycle, remove_dep_row, reopen_above,
     resolve_task, write_change,
@@ -342,6 +343,11 @@ impl Core {
                 return Err(validation(
                     "only two subtasks of the same task, both approved or both drafts, can become \
                      one",
+                ));
+            }
+            if gone.repo != before.repo {
+                return Err(validation(
+                    "these two work in different repositories, so they stay two subtasks",
                 ));
             }
             let under_way = worked_on(conn, &before.id)?;

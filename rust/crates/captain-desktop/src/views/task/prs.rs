@@ -188,6 +188,18 @@ impl Row {
         }
     }
 
+    /// What its line may have no room for: the title, where it is from, and what is known.
+    #[must_use]
+    pub fn whole(&self) -> String {
+        let facts: Vec<&str> = self.facts.iter().map(|(t, _)| t.as_str()).collect();
+        [&self.title, &self.place, &facts.join(" · ")]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// All of it in one line, for screen readers and tests.
     #[must_use]
     pub fn label(&self) -> String {

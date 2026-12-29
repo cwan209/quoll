@@ -12,6 +12,7 @@ use captain_core::domains::tasks::LogParams;
 use captain_core::{AskKind, AskListParams, AskState, Run, RunState};
 
 use super::Verify;
+use super::repo_back::Away;
 use crate::domains::git::worktrees::{INCLUDE_LIST, TaskPlace};
 use crate::domains::workspace_config::{self, UNUSABLE};
 
@@ -23,7 +24,7 @@ impl Verify {
         tokio::spawn(async move {
             let mut seen = None;
             let mut lacked = HashSet::new();
-            let mut without_repo = HashSet::new();
+            let mut without_repo = Away::default();
             loop {
                 let now = self.settings_changed_at();
                 if seen != Some(now) {

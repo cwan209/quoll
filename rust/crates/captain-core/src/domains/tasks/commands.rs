@@ -4,15 +4,17 @@ mod checks;
 mod criteria;
 mod delete;
 mod hand_on;
+mod own_repo;
 mod plan;
 mod reshape;
 mod seen;
 mod types;
 
 use checks::{
-    TreeRepo, check_pr_per_subtask, live_runs_in, refuse_bad_option, refuse_live_runs,
-    refuse_new_deadlock, refuse_repo_change, root_of, same_repo, tree_repo,
+    check_pr_per_subtask, live_runs_in, refuse_bad_option, refuse_live_runs, refuse_new_deadlock,
+    refuse_repo_change,
 };
+use own_repo::{TreeRepo, keeps_repo, own_repo_under, refuse_part_with_own_repo, tree_repo};
 
 pub use hand_on::WaitedFor;
 pub(super) use hand_on::waiting_for;
@@ -234,41 +236,24 @@ impl Core {
                 .as_deref()
                 .map(|r| resolve_task(conn, r))
                 .transpose()?;
-            if let Some(parent) = &parent {
-                if parent.archived_at.is_some() {
-                    return Err(conflict(format!("parent {} is archived", parent.id))
-                        .hint("unarchive it first"));
-                }
-                // A subtask works where its tree does. Repeating the tree's own choice is
-                // harmless (Captain passed --no-repo / the tree's --repo to subtasks, 12/17).
-                if p.repo.is_some() || p.no_repo.is_some() {
-                    let tree = tree_repo(conn, parent)?;
-                    let same = match &p.repo {
-                        None => (p.no_repo == Some(true)) == (tree == TreeRepo::NoRepo),
-                        Some(r) => {
-                            p.no_repo != Some(true)
-                                && matches!(&tree, TreeRepo::Repo(t) if same_repo(r, t))
-                        }
-                    };
-                    if !same {
-                        let place = match &tree {
-                            TreeRepo::NoRepo => "in no repository".to_owned(),
-                            TreeRepo::Repo(r) => format!("in {r}"),
-                            TreeRepo::Workspace => "in the workspace".to_owned(),
-                        };
-                        return Err(validation(format!(
-                            "a subtask works where its tree does ({place}); leave --repo and --no-repo off subtasks: the top-level task sets them"
-                        ))
-                        .hint(format!(
-                            "run the same command without them (the tree's top-level task: capi task get {})",
-                            root_of(conn, parent)?.id
-                        )));
-                    }
-                }
+            if let Some(parent) = &parent
+                && parent.archived_at.is_some()
+            {
+                return Err(conflict(format!("parent {} is archived", parent.id))
+                    .hint("unarchive it first"));
             }
+            let repo = match &parent {
+                None => p.repo.clone(),
+                Some(parent) => own_repo_under(conn, parent, p.repo.as_deref(), p.no_repo)?,
+            };
             let is_option = p.option == Some(true);
             if is_option {
                 refuse_bad_option(parent.as_ref(), p.phase)?;
+                if repo.is_some() {
+                    return Err(validation(
+                        "a plan option has no repository of its own: give it to the subtasks under it",
+                    ));
+                }
             }
             if p.repo.is_some() && p.no_repo == Some(true) {
                 return Err(validation("a task has a repo or noRepo, not both"));
@@ -296,7 +281,7 @@ impl Core {
                 size: p.size,
                 leader_run_id: None,
                 picked_run_id: None,
-                repo: if parent.is_none() { p.repo.clone() } else { None },
+                repo,
                 is_option,
                 no_repo: parent.is_none() && p.no_repo == Some(true),
                 pr_per_subtask: p.pr_per_subtask,
@@ -378,10 +363,18 @@ impl Core {
                 });
             }
             if merged.repo != before.repo || merged.no_repo != before.no_repo {
-                if before.parent_id.is_some() {
-                    return Err(validation(
-                        "a subtask works in its tree’s repository; set repo on the top-level task",
-                    ));
+                if let Some(pid) = &before.parent_id {
+                    let parent = load_task(tx.conn, pid)?;
+                    let no_repo = merged.no_repo.then_some(true);
+                    merged.repo =
+                        own_repo_under(tx.conn, &parent, merged.repo.as_deref(), no_repo)?;
+                    merged.no_repo = false;
+                    if merged == before {
+                        return Ok(UpdateResult {
+                            task: before,
+                            changed: false,
+                        });
+                    }
                 }
                 refuse_repo_change(tx.conn, &before, "repo cannot change")?;
             }
@@ -446,14 +439,19 @@ impl Core {
                 None => from_repo.clone(),
                 Some(p) => tree_repo(conn, p)?,
             };
-            if to_repo != from_repo {
+            let own_repo = parent
+                .as_ref()
+                .and_then(|_| keeps_repo(&before, &from_repo, &to_repo));
+            if own_repo.is_some() {
+                refuse_part_with_own_repo(&before)?;
+            } else if to_repo != from_repo {
                 refuse_repo_change(conn, &before, "this move changes its repository")?;
             }
             let parent_id = parent.as_ref().map(|t| t.id.clone());
             let after = Task {
                 repo: match (&parent, &from_repo) {
                     (None, TreeRepo::Repo(r)) => Some(r.clone()),
-                    _ => None,
+                    _ => own_repo,
                 },
                 no_repo: parent.is_none() && from_repo == TreeRepo::NoRepo,
                 // Under another task, that tree's own choice holds.

@@ -138,6 +138,7 @@ impl Verify {
         let words = self.store.query(|c| told_to_a_check(c, &task.id))?;
         let brief = [
             self.brief(task, own, commands)?,
+            self.elsewhere(task)?,
             self.whole(task)?,
             if breaks_too {
                 self.carefully(task)?

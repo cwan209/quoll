@@ -216,6 +216,60 @@ fn a_narrow_window_keeps_the_button_in_sight(cx: &mut TestAppContext) {
     assert!(clicked.get() && cx.opened_url().is_some());
 }
 
+/// "D…" and "In re…" say nothing: each is all there or not at all, the least important gone first.
+#[gpui_kit::test]
+fn what_has_no_room_beside_a_long_title_is_left_out_whole(cx: &mut TestAppContext) {
+    let mut one = pr(7, "t_root", &state("OPEN"));
+    one["title"] = json!("Let visitors book a lesson online and pay for it later ".repeat(4));
+    one["status"]["draft"] = json!(true);
+    one["status"]["checks"] = json!("PENDING");
+    one["status"]["review"] = json!("REVIEW_REQUIRED");
+    let mut up = Vec::new();
+    for width in [2400., 1280., 1000., 800.] {
+        let app = open(cx, json!({"items": [one], "failed": []}), width);
+        let facts = app.window(cx, |w, _| {
+            let ids = ["pr-fact-0-0", "pr-fact-1-0", "pr-fact-2-0", "pr-fact-3-0"];
+            let shown: Vec<_> = ids.iter().filter_map(|id| w.try_find(*id)).collect();
+            let shown: Vec<_> = shown
+                .iter()
+                .map(gpui_kit::test::ElementSnapshot::bounds)
+                .collect();
+            assert!(
+                ids[..shown.len()]
+                    .iter()
+                    .all(|id| w.try_find(*id).is_some())
+            );
+            let mut left = w.find("pr-title-0").bounds().right();
+            for b in &shown {
+                assert!(b.left() > left, "{width}");
+                left = b.right();
+            }
+            assert!(left <= w.find("pr-ready-0").bounds().left(), "{width}");
+            shown.iter().map(|b| b.size.width).collect::<Vec<_>>()
+        });
+        up.push(facts);
+    }
+    assert_eq!(up[0].len(), 4);
+    assert!(up[3].len() < 4);
+    for narrower in &up[1..] {
+        assert_eq!(narrower[..], up[0][..narrower.len()]);
+    }
+}
+
+#[gpui_kit::test]
+fn why_a_push_failed_is_cut_short_and_not_left_out(cx: &mut TestAppContext) {
+    let failed = json!([{"taskId": "t_root", "askId": "a_gone", "step": "push", "branch": "b",
+        "reason": "remote: denied by a rule that takes a whole line to explain ".repeat(6)}]);
+    let app = open(cx, json!({"items": [], "failed": failed}), 1000.);
+    app.window(cx, |w, _| {
+        let (why, button) = (
+            w.find("pr-fact-0-0").bounds(),
+            w.find("pr-handle-0").bounds(),
+        );
+        assert!(why.size.width > gpui_kit::px(100.) && why.right() <= button.left());
+    });
+}
+
 /// Beside a common title the box had room for "C…" of them, next to the button that merges.
 #[gpui_kit::test]
 fn on_the_result_page_what_stands_about_a_pr_has_its_own_line(cx: &mut TestAppContext) {
