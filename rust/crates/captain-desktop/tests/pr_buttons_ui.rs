@@ -7,7 +7,7 @@ mod support;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use captain_desktop::app::routes::Route;
+use captain_desktop::app::routes::{Route, TaskTab};
 use captain_protocol::{CaptainError, ErrorCode};
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
@@ -15,7 +15,14 @@ use serde_json::{Value, json};
 
 const URL: &str = "https://github.com/acme/shop/pull/7";
 
-/// The task's page with one PR, a `draft` or ready and green. GitHub does what is asked of it, or
+fn result() -> Route {
+    Route::Task {
+        id: "t_root".into(),
+        tab: TaskTab::Result,
+    }
+}
+
+/// The task's result page with one PR, a `draft` or ready and green. GitHub does what is asked of it, or
 /// `refuses`.
 fn open(cx: &mut TestAppContext, draft: bool, refuses: bool) -> support::TestApp {
     let app = support::open_wide(cx, support::sample(), 1280.);
@@ -48,7 +55,7 @@ fn open(cx: &mut TestAppContext, draft: bool, refuses: bool) -> support::TestApp
             });
         });
     });
-    app.go(cx, Route::task("t_root"));
+    app.go(cx, result());
     app
 }
 
@@ -107,7 +114,7 @@ fn a_commit_pushed_after_the_first_press_is_asked_about_again(cx: &mut TestAppCo
             });
         });
     });
-    app.go(cx, Route::task("t_root"));
+    app.go(cx, result());
     app.window(cx, |w, cx| w.click("pr-merge-0", cx));
     assert!(there(&app, cx, "pr-sure-0"));
     *sha.borrow_mut() = "def456";

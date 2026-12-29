@@ -70,7 +70,8 @@ impl PrStrip {
         let away = |id: &String, cx: &App| held::is_away(id, cx);
         self.cards.trying.retain(|id| away(id, cx));
         let rows = if self.here { self.rows(cx) } else { Vec::new() };
-        let up = self.up(&rows);
+        // Beside the sidebar it only names them: the card stays on its page.
+        let up = if self.beside { 0 } else { self.up(&rows) };
         let ids: Vec<String> = rows[..up]
             .iter()
             .filter_map(|r| r.ask.clone())
@@ -105,7 +106,8 @@ impl PrStrip {
 
     /// Row `n` as a block, when its card is the strip's; the line without it.
     pub(super) fn block(&self, n: usize, r: &Row, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ask = r.ask.clone().filter(|id| held::is_in_strip(id, cx))?;
+        let mine = |id: &String| !self.beside && held::is_in_strip(id, cx);
+        let ask = r.ask.clone().filter(mine)?;
         if self.cards.trying.contains(&ask) {
             return Some(self.row(n, &r.under_way(t!("正在再试", "Trying again")), cx));
         }

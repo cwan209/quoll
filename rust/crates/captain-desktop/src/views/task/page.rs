@@ -275,6 +275,7 @@ impl TaskPage {
                 }
                 self.watch_code(cx);
                 self.watch_check(cx);
+                self.follow_prs(cx);
                 if returned {
                     // Its tree may have been archived while another page was up.
                     self.data_changed(cx);
@@ -303,6 +304,16 @@ impl TaskPage {
                     .take_if(|(text, _)| Some(&*text) == missed.as_ref());
             }
         }
+    }
+
+    /// The PRs are among what the task made; the sidebar has them on every page.
+    fn follow_prs(&self, cx: &mut Context<Self>) {
+        let here = self.tab == TaskTab::Result && !self.away;
+        self.prs.update(cx, |p, cx| {
+            if here || p.is_here() {
+                p.follow(here, cx);
+            }
+        });
     }
 
     fn is_main(&self) -> bool {
@@ -385,7 +396,7 @@ impl TaskPage {
         if data.connected {
             self.notice.take_if(|(text, _)| was_offline(text));
         }
-        self.prs.update(cx, |p, cx| p.follow(true, cx));
+        self.follow_prs(cx);
         self.terminal_again(cx);
         self.follow_run(cx);
         self.check_changed(&data, cx);
@@ -633,8 +644,6 @@ impl Render for TaskPage {
         if self.tabs.focused.is_some_and(|t| t != self.tab) {
             self.tabs.focused = None;
         }
-        let output = self.tab == TaskTab::Result;
-        self.prs.update(cx, |p, cx| p.set_boxed(output, cx));
         let body = match self.tab {
             TaskTab::Work => self.work(cx).into_any_element(),
             tab => self.other_tab(tab, window, cx),
@@ -645,8 +654,6 @@ impl Render for TaskPage {
             .size_full()
             .child(self.tabs(cx))
             .children(self.result_pages(cx))
-            // On the 产出 page the PRs are among what the task made.
-            .children((!output).then(|| self.prs.clone()))
             .child(div().flex_1().min_h_0().child(body))
     }
 }

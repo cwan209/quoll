@@ -1,6 +1,6 @@
-//! The PR strip under the task page's tabs, on every tab: one line per PR: where it stands,
-//! its title, what else is known and who is on it. Nothing at all for a task without PRs.
-//! What it says is [`super::prs`]'s.
+//! The list of a task's PRs: its title, where it stands and who is on it. It opens beside the line
+//! under a main task in the sidebar, and is on the 产出 page among what the task made. (Until 12/29
+//! it lay across every tab of the task page too.) What it says is [`super::prs`]'s.
 
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,7 +20,6 @@ use super::pr_track;
 use super::prs::{self, Act, Look, Pr, Prs, Row, Words};
 use super::prs_buttons::Pressed;
 use super::prs_failed::Cards;
-use super::prs_room::Room;
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
@@ -34,7 +33,7 @@ use crate::views::asks::held;
 /// A poll that finds nothing new sends no event, and "checked 1 min ago" goes stale by itself.
 const AGAIN: Duration = Duration::from_secs(60);
 /// Unfolded, a long list scrolls instead of pushing the page out (rems: it grows with the text).
-const MOST_HIGH: f32 = 15.;
+const MOST_HIGH: f32 = 24.;
 /// The mark and the gap after it, so that a note starts under the state (rems).
 const MARK_WIDE: f32 = 1.375;
 
@@ -47,8 +46,8 @@ pub struct PrStrip {
     /// The PRs it already looked for by itself since the page opened.
     looked: HashSet<String>,
     open: bool,
-    /// Among what the task made, which draws the frame, instead of across the page.
-    boxed: bool,
+    /// Beside the sidebar: all of them, and the cards of failures stay where they are.
+    pub(super) beside: bool,
     /// Its page is on screen.
     pub(super) here: bool,
     pub(super) cards: Cards,
@@ -109,8 +108,8 @@ impl PrStrip {
             look: Look::default(),
             looked: HashSet::new(),
             open: false,
-            boxed: false,
-            here: true,
+            beside: false,
+            here: false,
             cards: Cards::default(),
             pressed: Pressed::default(),
             reads: 0,
@@ -118,6 +117,15 @@ impl PrStrip {
             _clock: clock,
             _answers: answers,
         }
+    }
+
+    /// The whole list, for the sidebar.
+    #[must_use]
+    pub fn beside(store: Entity<Store>, task: String, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::new(store, task, cx);
+        this.beside = true;
+        this.follow(true, cx);
+        this
     }
 
     /// The store changed, or the page came or went: reads again if something about PRs did.
@@ -140,10 +148,9 @@ impl PrStrip {
         self.take_cards(cx);
     }
 
-    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.boxed, boxed) != boxed {
-            cx.notify();
-        }
+    #[must_use]
+    pub const fn is_here(&self) -> bool {
+        self.here
     }
 
     #[must_use]
@@ -285,7 +292,7 @@ impl PrStrip {
 
     /// How many of `rows` are on screen.
     pub(super) fn up(&self, rows: &[Row]) -> usize {
-        if self.open {
+        if self.open || self.beside {
             rows.len()
         } else {
             prs::shown(rows)
@@ -296,36 +303,38 @@ impl PrStrip {
         let id = |what: &str| SharedString::from(format!("pr-{what}-{n}"));
         let going = self.pressed.under_way(r);
         let r = going.as_ref().unwrap_or(r);
-        // Where it stands is worth more than where it is from: what has no room goes from the end.
-        let place = (r.place.clone(), Tone::Muted);
-        let facts = r.facts.iter().chain(std::iter::once(&place));
-        let facts: Vec<_> = facts.filter(|(text, _)| !text.is_empty()).collect();
-        // The box has no room beside a title, and there they have a line of their own.
-        let (beside, below) = if self.boxed {
-            let below = h_flex().pl(rems(MARK_WIDE)).flex_wrap().gap_x_3();
-            let some = !facts.is_empty();
-            let below = below.id(id("facts")).test_support();
-            let below = below.children(facts.into_iter().map(|f| words(f, cx)));
-            (Vec::new(), some.then_some(below))
-        } else {
-            let beside = facts.into_iter().enumerate().map(|(i, f)| {
-                let id = id(&format!("fact-{i}"));
-                words(f, cx).id(id).test_support().into_any_element()
-            });
-            (beside.collect(), None)
-        };
-        let title = div().truncate().text_sm().child(r.title.clone());
-        let title = title.id(id("title")).test_support();
-        let known = div()
+        // What goes well needs no words: the rest of it is in the tooltip.
+        let trouble = r.facts.iter().filter(|(_, tone)| *tone != Tone::Muted);
+        let why = r.ask.as_ref().and(r.facts.first());
+        let key = r.key.clone().map(|key| (key, Tone::Muted));
+        let under = (key.iter().chain([&r.state]).chain(why))
+            .chain(trouble)
+            .chain(&r.doing);
+        let under = under.enumerate().flat_map(|(i, w)| {
+            let dot = (i > 0).then(|| words(&("·".to_owned(), Tone::Muted), cx).flex_none());
+            dot.into_iter().chain([words(w, cx)])
+        });
+        let known = v_flex()
             .id(id("known"))
             .flex_1()
             .min_w_0()
             .tooltip(parts::whole(r.whole()))
-            .child(Room::new(title, beside, matches!(r.act, Act::Handle(_))));
-        let doing = r
-            .doing
-            .as_ref()
-            .map(|d| h_flex().flex_none().gap_1().child(words(d, cx)));
+            .child(
+                div()
+                    .id(id("title"))
+                    .test_support()
+                    .truncate()
+                    .text_sm()
+                    .child(r.name().to_owned()),
+            )
+            .child(
+                h_flex()
+                    .id(id("facts"))
+                    .test_support()
+                    .flex_wrap()
+                    .gap_x_1()
+                    .children(under),
+            );
         let refresh = (r.refresh && !r.busy).then(|| {
             parts::icon(
                 id("refresh"),
@@ -356,16 +365,7 @@ impl PrStrip {
         let first = h_flex()
             .gap_2()
             .child(StatusRing::new(id("mark"), mark(r)))
-            .child(
-                div()
-                    .flex_none()
-                    .text_sm()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(r.state.1.hsla(cx))
-                    .child(r.state.0.clone()),
-            )
             .child(known)
-            .children(doing)
             .children(refresh)
             .children(self.press_buttons(n, r, cx))
             .child(act.xsmall());
@@ -383,12 +383,8 @@ impl PrStrip {
             .test_support()
             .aria_label(SharedString::from(r.label()))
             .px_1()
-            .py_1()
-            .when(n > 0, |d| {
-                d.border_t_1().border_color(Tone::Border.hsla(cx))
-            })
+            .py_1p5()
             .child(first)
-            .children(below)
             .children(note)
             .into_any_element()
     }
@@ -429,7 +425,7 @@ impl Render for PrStrip {
             .enumerate()
             .map(|(n, r)| self.block(n, r, cx).unwrap_or_else(|| self.row(n, r, cx)))
             .collect();
-        let fold = (hidden > 0).then(|| {
+        let fold = (hidden > 0 && !self.beside).then(|| {
             let label = if self.open {
                 t!("收起", "Fold").to_owned()
             } else {
@@ -447,13 +443,6 @@ impl Render for PrStrip {
             .id("pr-strip")
             .test_support()
             .flex_none()
-            .when(!self.boxed, |d| {
-                d.px_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(Tone::Border.hsla(cx))
-                    .bg(Tone::Surface.hsla(cx).opacity(0.6))
-            })
             .child(
                 v_flex()
                     .id("pr-rows")

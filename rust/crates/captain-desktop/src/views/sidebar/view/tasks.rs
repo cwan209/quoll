@@ -442,7 +442,9 @@ impl Sidebar {
             }))
             .child(head)
             .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
-            .children(prs.map(|line| prs::draw(&id, line, MAIN_MARK + GAP, cx)));
+            .children(
+                prs.map(|line| Self::opens_prs(&id, prs::draw(&id, line, MAIN_MARK + GAP, cx), cx)),
+            );
         let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()
