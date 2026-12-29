@@ -218,8 +218,8 @@ impl Captain {
             self.ready_for(s, url, &seen.head_ref_oid).await?;
         }
         let was_on = seen.base_ref_name.clone();
-        let seen = if !done && own && p.action == Action::Merge {
-            pointed_at_main(url, seen).await?
+        let seen = if !done && p.action == Action::Merge {
+            pointed_at_main(url, seen, own).await?
         } else {
             seen
         };

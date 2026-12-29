@@ -169,7 +169,7 @@ fn with_check(now: &Shown, checked: &str, ours: bool) -> Option<Shown> {
 
 /// `gh api`'s path of a PR. Not `gh pr edit`: older versions also ask for Projects (classic), which
 /// GitHub removed, and fail after that whatever they were told to change.
-pub(super) fn api_path(url: &str) -> String {
+pub(in crate::domains) fn api_path(url: &str) -> String {
     let path = url.trim_start_matches("https://github.com/");
     format!("repos/{}", path.replace("/pull/", "/pulls/"))
 }

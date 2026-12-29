@@ -402,7 +402,7 @@ function change(args: readonly string[], stateFile: string, url: (n: number) => 
   return 0;
 }
 
-/** A changed base is only recorded in the calls; a changed title or text is kept too. */
+/** A changed base, title or text is kept. */
 function patch(args: readonly string[], stateFile: string): number {
   const [, repo, number] = /^repos\/(.+)\/pulls\/(\d+)$/.exec(args[3] ?? '') ?? [];
   const raw = JSON.parse(readFileSync(stateFile, 'utf8')) as { prs: Record<string, unknown>[] };
@@ -410,6 +410,7 @@ function patch(args: readonly string[], stateFile: string): number {
   for (const field of args.filter((_, i) => args[i - 1] === '-f')) {
     const [key, ...value] = field.split('=');
     if (pr !== undefined && key === 'title') pr['title'] = value.join('=');
+    if (pr !== undefined && key === 'base') pr['baseRef'] = value.join('=');
     if (pr !== undefined && key === 'body') pr['text'] = value.join('=');
   }
   writeState(stateFile, raw);

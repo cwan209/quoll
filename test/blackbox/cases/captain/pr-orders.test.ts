@@ -741,6 +741,32 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await merged).toContain('Merged');
   });
 
+  // Real Claude, 12/29: a click on "merge #53" was refused, and two messages, a task and two more cards followed.
+  test('their own PR goes against main once the one below it is merged', async () => {
+    const w = await captainIn();
+    const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+    const upper = { repo: 'acme/app', number: 41, title: 'Dries', baseRef: 'tilde/glue' };
+    const below = { repo: 'acme/app', number: 42, title: 'Glue', headRef: 'tilde/glue' };
+    const merged = { ...below, state: 'MERGED' } as const;
+    const merge = `merge ${url(41)} --words 'merge ${url(41)}'`;
+    const changed = () =>
+      (w.github?.calls() ?? []).filter((a) => a.includes('base=main') || a[1] === 'merge').length;
+
+    await say(w, `merge ${url(41)}`);
+    w.github?.set([upper, below]);
+    expect(await order(w, merge)).toContain(`it stands on ${url(42)}, which is not merged yet`);
+    // Mara's stays where it is, and so does one on a branch that lives on.
+    w.github?.set([{ ...upper, author: 'mara' }, merged]);
+    expect(await order(w, merge)).toContain('would be merged into tilde/glue');
+    w.github?.set([upper, merged, { ...merged, number: 43 }]);
+    expect(await order(w, merge)).toContain('would be merged into tilde/glue');
+    expect(changed()).toBe(0);
+
+    w.github?.set([upper, merged]);
+    expect(await order(w, merge)).toContain('Merged');
+    expect(changed()).toBe(2);
+  });
+
   // Twice a card in one day (real Claude, 12/27).
   test('a change they wanted in their own PR goes there without another yes', async () => {
     const w = await captainIn({ worker: 'commit-once' });

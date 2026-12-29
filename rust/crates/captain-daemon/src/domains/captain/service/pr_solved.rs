@@ -45,7 +45,7 @@ fn has_a_say(c: &Core, url: &str) -> Result<bool, CaptainError> {
 }
 
 /// Whether the person opened the PR at `url`: to a colleague's nothing goes unasked.
-async fn is_theirs(url: &str) -> bool {
+pub(super) async fn is_theirs(url: &str) -> bool {
     let Some(repo) = repo_of(url) else {
         return false;
     };
