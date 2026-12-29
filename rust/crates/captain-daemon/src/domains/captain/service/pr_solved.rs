@@ -9,13 +9,14 @@ use captain_core::{Ask, Core, TaskIntent, VerdictResult};
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
-use super::pr::{Given, PrOrder, Seen, conflict, merge, row_of, spoken};
+use super::pr::{Given, PrOrder, Seen, conflict, gh, merge, row_of, spoken};
 use super::pr_green::{Green, Kept, said_after, since, unopposed};
 use super::pr_grew::grew;
 use crate::domains::captain::pr_words::{
     Action, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
 };
-use crate::domains::git::ship::push_to_pr::is_opened_by_us;
+use crate::domains::git::ship::pr_buttons::repo_of;
+use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::sees_only;
@@ -27,8 +28,9 @@ const HOLDS: &str = "The person's words hold until this PR is merged: no card, n
 const UNTIL: &str = "The person's words hold until this PR is merged: ask nothing about the conflict, on no card. Quoll sees to it in the PR's own task. Once that task is done and the checks have passed, run this again with the same --words";
 
 /// Whether neither the person's words nor the card they answered say what to do about conflicts. On a
-/// PR that Quoll opened "都合了吧" then covers the solution too (Luke, 12/28: "直接合"), but only one that
-/// was checked, with green checks, and with nothing else in it.
+/// PR that Quoll opened, or that the person did, "都合了吧" then covers the solution too (Luke, 12/28:
+/// "直接合"), but only one that was checked, with green checks, and with nothing else in it. Their own PR
+/// cost two cards, one for the push and one for the merge (real Claude, 12/29).
 pub(super) fn says_nothing(said: Option<&str>, card: Option<&Ask>) -> bool {
     !said.is_some_and(speaks_of_conflicts) && !card.is_some_and(|a| speaks_of_conflicts(&a.body))
 }
@@ -40,6 +42,17 @@ fn has_a_say(c: &Core, url: &str) -> Result<bool, CaptainError> {
         .filter(|m| spoken(m, &items))
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     Ok(wants_a_say(mine.map(|m| m.body.as_str()), url))
+}
+
+/// Whether the person opened the PR at `url`: to a colleague's nothing goes unasked.
+async fn is_theirs(url: &str) -> bool {
+    let Some(repo) = repo_of(url) else {
+        return false;
+    };
+    let args = ["pr", "list", "--repo", repo, "--state", "open"];
+    let more = ["--author", "@me", "--json", "url", "--limit", "200"];
+    let found = gh(&[&args[..], &more].concat()).await;
+    found.is_ok_and(|o| urls(&o.stdout).contains(url))
 }
 
 /// Whether GitHub refused a merge because of a conflict.
@@ -69,21 +82,18 @@ impl Captain {
             Err(e) if (given.solves || given.unsaid) && is_conflict(&e) => e,
             done => return done,
         };
+        if !given.solves && !own && !is_theirs(&p.url).await {
+            return Err(e);
+        }
         if self.merge_green.keep(&p.url, given, &p.words) {
             self.rt.bus.emit(&PrMoved);
         }
-        Err(e.with_hint(if given.unsaid { UNTIL } else { HOLDS }))
+        Err(e.with_hint(if given.unsaid && own { UNTIL } else { HOLDS }))
     }
 
     /// Whether `given` covers the solution of a conflict that nobody spoke of.
-    pub(super) fn still_unsaid(
-        &self,
-        p: &PrOrder,
-        given: &Given,
-        own: bool,
-    ) -> Result<bool, CaptainError> {
+    pub(super) fn still_unsaid(&self, p: &PrOrder, given: &Given) -> Result<bool, CaptainError> {
         Ok(given.unsaid
-            && own
             && p.action == Action::Merge
             && !self.store.query(|c| has_a_say(c, &p.url))?)
     }
@@ -99,7 +109,12 @@ impl Captain {
         if !given.unsaid || grew(&self.opts.home, &p.url, seen, (given.at, true)).await? {
             return Ok(false);
         }
-        let of_it = self.store.query(|c| checked_task(c, &p.url))?;
+        // In the person's own PR only what Quoll brought there.
+        let own = self.opened(&p.url)?;
+        if !own && !went_by_us(&self.opts.home, &seen.head_ref_oid) {
+            return Ok(false);
+        }
+        let of_it = self.store.query(|c| checked_task(c, &p.url, own))?;
         let Some((task, repo, state)) = of_it else {
             return Ok(false);
         };
@@ -151,16 +166,27 @@ enum Checked {
     Passed,
 }
 
-/// The task whose PR Quoll opened at `url`, its repository, and how its own check stands.
-fn checked_task(c: &Core, url: &str) -> Result<Option<(String, String, Checked)>, CaptainError> {
+/// The task whose PR Quoll opened at `url`, or the last one whose commits went to it when it is not `own`;
+/// its repository, and how its own check stands.
+fn checked_task(
+    c: &Core,
+    url: &str,
+    own: bool,
+) -> Result<Option<(String, String, Checked)>, CaptainError> {
     let prs = c.artifact_list(&ArtifactListParams {
         kind: Some("pr".into()),
         ..ArtifactListParams::default()
     })?;
-    let Some(pr) = (prs.into_iter()).find(|a| a.created_by == "system" && a.ref_ == url) else {
+    let mut of_it = (prs.into_iter()).filter(|a| a.created_by == "system" && a.ref_ == url);
+    let found = if own {
+        of_it.next()
+    } else {
+        of_it.max_by(|a, b| a.created_at.cmp(&b.created_at))
+    };
+    let Some(pr) = found else {
         return Ok(None);
     };
-    if !is_opened_by_us(c, &pr)? {
+    if own != is_opened_by_us(c, &pr)? {
         return Ok(None);
     }
     let Some(tree) = c.worktree_for_task(&pr.task_id)? else {
