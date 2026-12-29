@@ -265,10 +265,10 @@ fn run(b: &str) -> Option<Said> {
         return some(
             quiet,
             tf!(
-                "agent 已经 {mins} 分钟没有任何动静。去它的终端看看，或者给它留句话。",
-                "The agent has done nothing for {mins} min. Look at its terminal, or leave it a note."
+                "agent 已经 {mins} 分钟没有任何动静，可能没发现后台的命令已经停了。",
+                "The agent has done nothing for {mins} min. It may not know that a command it waited for has stopped."
             ),
-            Next::OpenTask,
+            Next::Nudge,
         );
     }
     if let Some(mins) = between(b, NOT_STARTED, " min") {

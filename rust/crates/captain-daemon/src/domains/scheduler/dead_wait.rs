@@ -23,6 +23,11 @@ const IDLE: Duration = Duration::from_secs(6);
 
 const NOTE: &str = "You ended your turn to wait for a command in the background, but its processes have done almost nothing for about ten minutes. It may wait for something that never comes, such as a server that did not start. Look at its output and at what it waits for. If it hangs, stop that process by its pid, mend the cause, and run it again with a time limit; if you no longer need it, finish the task without it. If it waits on purpose, leave it running and end your turn.";
 
+/// Passes in which nothing of the agent's runs any more: Claude tells it within seconds.
+const GONE: u32 = 4;
+
+const GONE_NOTE: &str = "You ended your turn to wait for a command in the background, but none of yours runs any more and nobody told you so: it ended, or it was stopped. Look at its output. If it is there, go on with your task; if the command was cut off without a result, run it again.";
+
 /// Processor time by pid.
 type Used = HashMap<i32, Duration>;
 
@@ -35,9 +40,18 @@ pub(super) struct Wait {
     /// Those there at every look: a loop starts another `sleep` each time.
     stayed: HashSet<i32>,
     told: HashSet<i32>,
+    /// Passes without any process.
+    none: u32,
 }
 
 impl Wait {
+    /// Nothing runs; whether the agent is to hear of it, which it does once.
+    fn nothing(&mut self) -> bool {
+        self.passes = 0;
+        self.none = self.none.saturating_add(1);
+        self.none == GONE
+    }
+
     /// Counts one look; whether the agent is to hear of it.
     fn look(&mut self, now: Used) -> bool {
         // A process that is new since brings all it used.
@@ -47,6 +61,7 @@ impl Wait {
             .sum();
         let first = self.passes == 0;
         self.last = now;
+        self.none = 0;
         self.worked += worked;
         self.stayed.retain(|pid| self.last.contains_key(pid));
         if first || self.worked >= IDLE {
@@ -100,20 +115,29 @@ impl Watchdog {
         self.lock().waits.retain(|id, wait| {
             if !runs.contains(id) {
                 wait.passes = 0;
+                wait.none = 0;
                 wait.worked = Duration::ZERO;
             }
             live.iter().any(|r| r.run.id == *id)
         });
         let rc = self.rt.run_control();
         for run in runs {
-            let Some(used) = rc.own_commands(&run).await.filter(|u| !u.is_empty()) else {
+            let Some(used) = rc.own_commands(&run).await else {
                 continue;
             };
-            let hangs = self.lock().waits.entry(run.clone()).or_default().look(used);
+            let (hangs, note) = {
+                let mut st = self.lock();
+                let wait = st.waits.entry(run.clone()).or_default();
+                if used.is_empty() {
+                    (wait.nothing(), GONE_NOTE)
+                } else {
+                    (wait.look(used), NOTE)
+                }
+            };
             // It may have been woken meanwhile.
             if hangs && rc.waits_in_background(&run) {
                 tracing::warn!(run, "an agent waits for a command that does nothing");
-                rc.write_to_agent(&run, NOTE, "", Origin::System).await?;
+                rc.write_to_agent(&run, note, "", Origin::System).await?;
             }
         }
         Ok(())
@@ -152,6 +176,14 @@ mod tests {
         assert!(told_after(&mut wait, |n| used(&[(7, 0), (pid(n), 0)])).is_some());
         let later = |n| used(&[(7, 0), (pid(n + 200), 0)]);
         assert_eq!(told_after(&mut wait, later), None);
+    }
+
+    #[test]
+    fn a_command_that_is_gone_is_told_once() {
+        let mut wait = Wait::default();
+        wait.look(used(&[(7, 1)]));
+        let told: Vec<u32> = (1..=100).filter(|_| wait.nothing()).collect();
+        assert_eq!(told, [GONE]);
     }
 
     #[test]

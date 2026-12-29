@@ -83,7 +83,7 @@ fn the_cards_read_well() {
                 "Run r_01a2 has shown no activity (no hook signal, no terminal output) for 20 min. Look at its terminal, send it a message, or stop it.",
             ),
             "20",
-            Next::OpenTask,
+            Next::Nudge,
         ),
         (
             ask(
