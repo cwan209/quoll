@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use captain_core::domains::tasks::LogParams;
+use captain_core::domains::tasks::{in_another_repo, lands_alone};
 use captain_core::{AskKind, AskListParams, AskState, CreateAskParams, Task, TaskIntent};
 use captain_protocol::{AskReason, CaptainError, ErrorCode};
 use regex::Regex;
@@ -193,8 +194,15 @@ impl ShipTrees {
         let mut mode = auto_pr(&self.rt.config);
         let task = self.store.query(|c| c.task_get(root_id))?.task.task;
         let unit = self.worktrees.is_pr_unit(&task)?;
-        // `off` stops the PR nobody asked for; a plan with one per subtask asked.
-        if unit && mode == PullRequestMode::Off && self.rt.config.flag("CAPTAIN_AUTO_PR") {
+        // `off` stops the PR nobody asked for; a plan with one per subtask asked. Work in another
+        // repository has one only because it can go nowhere else.
+        let asked = match &task.parent_id {
+            Some(above) if in_another_repo(&task) => {
+                self.store.query(|c| c.task_row(above))?.pr_per_subtask == Some(true)
+            }
+            _ => unit,
+        };
+        if asked && mode == PullRequestMode::Off && self.rt.config.flag("CAPTAIN_AUTO_PR") {
             mode = PullRequestMode::Draft;
         }
         if mode == PullRequestMode::Off {
@@ -446,9 +454,10 @@ impl ShipTrees {
                         &task.id,
                         format!("Pushed {branch} to origin, a local repository: no PR to open."),
                     )?;
-                    // A subtask lands with its whole tree.
-                    if task.parent_id.is_none() {
-                        self.land_tree(task, repo_p, branch, &base.branch).await?;
+                    // A subtask lands with its whole tree, unless that is in another repository.
+                    if lands_alone(task) {
+                        let base = self.worktrees.default_branch(repo_p).await;
+                        self.land_tree(task, repo_p, branch, &base).await?;
                     }
                     return Ok(None);
                 }

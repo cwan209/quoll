@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use captain_core::TaskIntent;
+use captain_core::domains::tasks::lands_alone;
 use captain_core::domains::worktrees::WorktreeRecord;
 use captain_protocol::CaptainError;
 
@@ -28,7 +29,7 @@ impl Code {
         merged: &str,
     ) -> Result<Merged, CaptainError> {
         let task = self.store.query(|c| c.task_row(&rec.task_id))?;
-        if task.parent_id.is_some() {
+        if !lands_alone(&task) {
             let (base, head, note) = self.merged_range(repo, rec, merged).await?;
             let files = self.list_files(repo, &[&base, &head], false).await?;
             return Ok((base, head, files, note));
@@ -57,7 +58,7 @@ impl Code {
         rec: &WorktreeRecord,
     ) -> Result<Option<Merged>, CaptainError> {
         let task = self.store.query(|c| c.task_row(&rec.task_id))?;
-        if task.parent_id.is_some() || task.intent != TaskIntent::Done {
+        if !lands_alone(&task) || task.intent != TaskIntent::Done {
             return Ok(None);
         }
         let tip = format!("refs/heads/{}", rec.branch);
@@ -253,7 +254,7 @@ impl Code {
         };
         let task = self.store.query(|c| c.task_row(&rec.task_id))?;
         // A tree lands by fast-forward, so its own commits are on the default branch's line.
-        if task.parent_id.is_none() {
+        if lands_alone(&task) {
             if self.contains(cwd, &fork, merged).await {
                 let own = self.worktrees.own_work(rec).await?;
                 let earlier = !own.landed.is_empty();

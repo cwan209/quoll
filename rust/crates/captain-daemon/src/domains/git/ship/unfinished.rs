@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use captain_core::domains::tasks::lands_alone;
 use captain_core::{
     AskKind, AskListParams, CreateAskParams, Task, TaskIntent, TaskTreeParams, VerdictResult,
 };
@@ -206,7 +207,7 @@ impl ShipTrees {
             || self.worktrees.local_origin_dir(repo).await.is_some();
         if local {
             // A subtask lands with its whole tree.
-            return Ok((!unit).then(|| Left {
+            return Ok(lands_alone(task).then(|| Left {
                 how: by_hand(repo, &branch),
                 repo: repo.to_owned(),
                 branch,

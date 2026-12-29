@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::{RecordWorktreeParams, Task, TaskIntent, TaskTreeParams, WorktreeRecord};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Serialize;
@@ -108,9 +109,23 @@ pub struct SubtreeWorktrees {
     /// Task branches that still exist, split by whether the default branch contains them.
     pub merged: Vec<String>,
     pub unmerged: Vec<String>,
+    /// Of those, the branches in another repository than `repo`, with theirs.
+    pub elsewhere: Vec<(String, String)>,
     /// The plain directory of a tree without a repository, when the subtree is that whole tree and
     /// the directory exists. Its files are the tree's only copy of the work.
     pub plain: Option<DirtyDir>,
+}
+
+impl SubtreeWorktrees {
+    /// `branch` with the repository it is in, as a cleanup job names it.
+    #[must_use]
+    pub fn target(&self, branch: &str) -> String {
+        let theirs = self.elsewhere.iter().find(|(b, _)| b == branch);
+        branch_target(
+            theirs.map(|(_, r)| r.as_str()).or(self.repo.as_deref()),
+            branch,
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -466,6 +481,18 @@ impl Worktrees {
     fn root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
         let mut task = self.task(task_id)?;
         while let Some(parent) = task.parent_id.clone() {
+            task = self.task(&parent)?;
+        }
+        Ok(task)
+    }
+
+    /// The task whose `repo` says where `task_id` works: itself or the nearest above it that is in
+    /// another repository than its tree, else the top-level task.
+    fn repo_root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
+        let mut task = self.task(task_id)?;
+        while !in_another_repo(&task)
+            && let Some(parent) = task.parent_id.clone()
+        {
             task = self.task(&parent)?;
         }
         Ok(task)

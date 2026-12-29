@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use captain_core::domains::lessons::{Lesson, LessonListParams};
 use captain_core::domains::tasks::BriefResult;
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::{Core, RunRole, Task};
 use captain_protocol::CaptainError;
 
@@ -107,10 +108,13 @@ pub fn given(rt: &Runtime, store: &Store, id: &str) -> Result<Vec<Lesson>, Capta
     Ok(store.query(|c| c.lesson_list(&p))?.items)
 }
 
-/// The top of the tree, when it works in a repository.
+/// The task that says which repository `id` works in: itself or the nearest above it with another
+/// one than its tree's, else the top of the tree. `None` for a tree without one.
 fn in_repo(core: &Core, id: &str) -> Result<Option<Task>, CaptainError> {
     let mut root = core.task_get(id)?.task.task;
-    while let Some(up) = root.parent_id.take() {
+    while !in_another_repo(&root)
+        && let Some(up) = root.parent_id.take()
+    {
         root = core.task_get(&up)?.task.task;
     }
     Ok(Some(root).filter(|r| !r.no_repo))

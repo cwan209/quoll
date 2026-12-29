@@ -246,13 +246,12 @@ impl Worktrees {
         a: &Task,
         b: &Task,
     ) -> Result<bool, CaptainError> {
-        if self.root_of(&a.id)?.id != self.root_of(&b.id)?.id {
+        if self.root_of(&a.id)?.id != self.root_of(&b.id)?.id
+            || self.repo_root_of(&a.id)?.id != self.repo_root_of(&b.id)?.id
+        {
             return Ok(false);
         }
-        let units = |id: &str| {
-            let units = self.store().query(|c| c.pr_units_of(id))?;
-            Ok::<_, CaptainError>(units.into_iter().map(|u| u.id).collect::<Vec<_>>())
-        };
+        let units = |id: &str| self.store().query(|c| c.goes_out_in(id));
         Ok(units(&a.id)? == units(&b.id)? || has_no_origin(self, repo).await?)
     }
 

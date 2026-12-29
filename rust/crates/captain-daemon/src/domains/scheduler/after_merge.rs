@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::domains::tasks::{HistoryItem, HistoryParams, LogParams};
 use captain_core::domains::wiki::ArtifactListParams;
 use captain_core::{Core, Task, TaskDep, TaskIntent};
@@ -245,13 +246,14 @@ fn went_without_pr(c: &Core, task: &str) -> Result<bool, CaptainError> {
 /// The tasks at or under `task` that go out as a PR each and still have none, though there is
 /// something to merge. `None` when it has no such tasks at all.
 fn without_pr(c: &Core, task: &str) -> Result<Option<Vec<Task>>, CaptainError> {
-    let (mut any, mut out) = (false, Vec::new());
+    let (mut any, mut elsewhere, mut out) = (false, false, Vec::new());
     for unit in c.pr_units_of(task)? {
         // One that `task` is inside of goes out later, with more than this in it.
         if !is_under(c, &unit.id, task)? {
             continue;
         }
         any = true;
+        elsewhere = elsewhere || in_another_repo(&unit);
         if unit.intent != TaskIntent::Cancelled
             && (unit.intent == TaskIntent::Done || !in_cancelled_part(c, &unit)?)
             && c.worktree_for_task(&unit.id)?.is_some()
@@ -260,6 +262,17 @@ fn without_pr(c: &Core, task: &str) -> Result<Option<Vec<Task>>, CaptainError> {
         {
             out.push(unit);
         }
+    }
+    // What is in this repository goes out in a PR of its own, beside those in the others.
+    let top = c.task_row(task)?;
+    if elsewhere
+        && top.parent_id.is_none()
+        && top.pr_per_subtask != Some(true)
+        && c.worktree_for_task(&top.id)?.is_some()
+        && !prs_under(c, &top.id)?.iter().any(|(_, of)| *of == top.id)
+        && !went_without_pr(c, &top.id)?
+    {
+        out.push(top);
     }
     Ok(any.then_some(out))
 }

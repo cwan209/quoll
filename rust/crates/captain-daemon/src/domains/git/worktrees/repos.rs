@@ -107,7 +107,7 @@ impl Worktrees {
         if let Some(rec) = self.record_of(task_id)? {
             return Ok(rec.repo);
         }
-        let root = self.root_of(task_id)?;
+        let root = self.repo_root_of(task_id)?;
         if root.no_repo {
             return Err(
                 validation(format!("task {task_id}'s tree works in no repository")).with_hint(
@@ -129,7 +129,7 @@ impl Worktrees {
     pub async fn require_repo(&self, of: RepoOf<'_>) -> Result<(), CaptainError> {
         let (root, title, repo, no_repo) = match of {
             RepoOf::Task(id) => {
-                let r = self.root_of(id)?;
+                let r = self.repo_root_of(id)?;
                 if !r.no_repo && self.tree_repo(&r)?.is_some() {
                     return Ok(());
                 }
@@ -173,7 +173,12 @@ impl Worktrees {
     /// change of workspace that can be another one of the same name, without the tree's branches.
     /// Not at its place is an error: another `--repo` is refused then, so that is no advice.
     pub(super) fn tree_repo(&self, root: &Task) -> Result<Option<String>, CaptainError> {
-        let all = self.store().query(|c| c.worktrees_in_subtree(&root.id))?;
+        let mut all = self.store().query(|c| c.worktrees_in_subtree(&root.id))?;
+        for i in (0..all.len()).rev() {
+            if self.repo_root_of(&all[i].task_id)?.id != root.id {
+                all.remove(i);
+            }
+        }
         let own = all.iter().find(|w| w.task_id == root.id);
         let Some(w) = own.or_else(|| all.first()) else {
             return Ok(None);

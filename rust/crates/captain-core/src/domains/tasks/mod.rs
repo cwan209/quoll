@@ -18,6 +18,7 @@ pub use commands::{
     WaitedFor,
 };
 pub(crate) use parts::NodesCache;
+pub use pr_units::{in_another_repo, lands_alone};
 pub use queries::{
     BriefResult, HistoryItem, HistoryPage, HistoryParams, TaskGet, TaskNodes, TaskTree,
     TaskTreeParams,

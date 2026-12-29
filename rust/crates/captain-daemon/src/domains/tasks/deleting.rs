@@ -77,22 +77,18 @@ impl Tasks {
         // Trials go with their task (§21.6): every variant's worktree, and its branch, which only
         // ever held an experiment.
         let trials = self.trials_in(&p.id)?;
-        let trial_repo = match (&state.repo, trials.is_empty()) {
-            (Some(r), _) => Some(r.clone()),
-            (None, false) => self.worktrees.repo_for(Some(&p.id)).await.ok(),
-            (None, true) => None,
-        };
+        let mut trial_branches = Vec::new();
+        for (_, branch, of) in &trials {
+            let repo = self.worktrees.repo_for(Some(of)).await.ok();
+            trial_branches.push(branch_target(repo.as_deref(), branch));
+        }
         let core_p = DeleteParams {
             id: p.id.clone(),
             delete_branches: Some(
                 branches
                     .iter()
-                    .map(|b| branch_target(state.repo.as_deref(), b))
-                    .chain(
-                        trials
-                            .iter()
-                            .map(|(_, b)| branch_target(trial_repo.as_deref(), b)),
-                    )
+                    .map(|b| state.target(b))
+                    .chain(trial_branches)
                     .collect(),
             ),
             drop_lessons: p.drop_lessons,
@@ -148,8 +144,8 @@ impl Tasks {
     /// Before the job: git refuses to delete a branch a worktree still has checked out.
     /// Their rows are gone now, so these are found through the repository, not pinned by
     /// row (`remove` does that).
-    async fn remove_trials(&self, trials: &[(String, String)]) {
-        for (path, _) in trials {
+    async fn remove_trials(&self, trials: &[(String, String, String)]) {
+        for (path, _, _) in trials {
             let path = Path::new(path);
             if path.exists()
                 && let Err(e) = self.worktrees.remove(path, true).await
@@ -183,9 +179,9 @@ impl Tasks {
         Ok(open.map(|pr| pr.url).collect())
     }
 
-    /// Every trial variant's (worktree path, branch) in a task's subtree. Trials are few, so a
+    /// Every trial variant's (worktree path, branch, task) in a task's subtree. Trials are few, so a
     /// walk up from each one is cheaper than listing the subtree.
-    fn trials_in(&self, task_ref: &str) -> Result<Vec<(String, String)>, CaptainError> {
+    fn trials_in(&self, task_ref: &str) -> Result<Vec<(String, String, String)>, CaptainError> {
         use crate::permissions::ScopeLookup;
         let root = self.store.task(task_ref)?.id;
         let all = self
@@ -203,7 +199,9 @@ impl Tasks {
                 cur = self.store.task(&id).ok().and_then(|x| x.parent_id);
             }
             if inside {
-                out.extend(t.variants.into_iter().map(|v| (v.worktree_path, v.branch)));
+                let of = t.trial.task_id;
+                let each = t.variants.into_iter();
+                out.extend(each.map(|v| (v.worktree_path, v.branch, of.clone())));
             }
         }
         Ok(out)

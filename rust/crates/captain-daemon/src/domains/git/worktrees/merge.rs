@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::PoisonError;
 
+use captain_core::domains::tasks::lands_alone;
 use captain_core::domains::worktrees::MergedParams;
 use captain_core::{TaskIntent, WorktreeRecord};
 use captain_protocol::CaptainError;
@@ -35,7 +36,7 @@ impl Worktrees {
         let Some(rec) = rec.filter(|r| Path::new(&r.path).is_dir()) else {
             return Ok(None);
         };
-        if self.task(task_id)?.parent_id.is_some() {
+        if !lands_alone(&self.task(task_id)?) {
             return Ok(None);
         }
         let (repo, cwd) = (Path::new(&rec.repo), Path::new(&rec.path));
@@ -84,7 +85,7 @@ impl Worktrees {
         else {
             return Ok(false);
         };
-        if self.task(task_id)?.parent_id.is_some() {
+        if !lands_alone(&self.task(task_id)?) {
             return Ok(false);
         }
         let (repo, cwd) = (Path::new(&rec.repo), Path::new(&rec.path));
@@ -135,9 +136,13 @@ impl Worktrees {
 
     async fn do_integrate(&self, parent_id: &str) -> Result<Vec<MergeProblem>, CaptainError> {
         let below = self.store().query(|c| c.worktrees_below(parent_id))?;
+        let here = self.repo_root_of(parent_id)?.id;
         let mut children = Vec::new();
         for w in below {
-            if self.task(&w.task_id)?.intent == TaskIntent::Done {
+            // One in another repository delivers its own branch.
+            if self.task(&w.task_id)?.intent == TaskIntent::Done
+                && self.repo_root_of(&w.task_id)?.id == here
+            {
                 children.push(w);
             }
         }

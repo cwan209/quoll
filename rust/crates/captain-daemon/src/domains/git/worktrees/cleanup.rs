@@ -1,9 +1,9 @@
 //! Dirty checks, removal, purge and orphan scans of worktrees and plain directories (§5.9).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use captain_core::{CleanupItemKind, CleanupJob};
+use captain_core::{CleanupItemKind, CleanupJob, Task};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::json;
 
@@ -76,25 +76,19 @@ impl Worktrees {
         let Some(first) = recs.first() else {
             return Ok(out);
         };
-        // A tree has one repository (core refuses changing it once a worktree exists).
-        let repo = first.repo.clone();
-        out.repo = Some(repo.clone());
-        let repo_p = Path::new(&repo);
-        let base = self.default_ref(repo_p).await;
-        // A subtask's branch merged into its parent's branch is safe to drop with it: the parent
-        // keeps those commits (#255: "2 个分支未合并" after the daemon had merged both).
-        let default = self.default_branch(repo_p).await;
-        let mut bases = vec![base, self.remote_ref(repo_p, &default).await];
-        let parent_wt = match &task.parent_id {
-            Some(parent) => self.record_of(parent)?,
-            None => None,
-        };
-        if let Some(pw) = parent_wt
-            && self.branch_exists(repo_p, &pw.branch).await
-        {
-            bases.push(format!("refs/heads/{}", pw.branch));
-        }
+        out.repo = Some(first.repo.clone());
+        let mut bases: HashMap<String, Vec<String>> = HashMap::new();
         for w in recs {
+            // A subtask can be in another repository than its tree.
+            let repo = w.repo.clone();
+            let repo_p = Path::new(&repo);
+            if !bases.contains_key(&repo) {
+                let found = self.bases_in(repo_p, &task).await?;
+                bases.insert(repo.clone(), found);
+            }
+            if out.repo.as_ref() != Some(&repo) {
+                out.elsewhere.push((w.branch.clone(), repo.clone()));
+            }
             if self.has_ignored(&w.task_id) {
                 out.ignored.push(w.task_id.clone());
             }
@@ -123,7 +117,7 @@ impl Worktrees {
                 continue;
             }
             let mut merged = false;
-            for b in &bases {
+            for b in bases.get(&repo).into_iter().flatten() {
                 let anc = self
                     .raw(
                         repo_p,
@@ -147,6 +141,27 @@ impl Worktrees {
             }
         }
         Ok(out)
+    }
+
+    /// The branches in `repo` that keep the work of a branch merged into them. A subtask's branch
+    /// merged into its parent's branch is safe to drop with it: the parent keeps those commits
+    /// (#255: "2 个分支未合并" after the daemon had merged both).
+    async fn bases_in(&self, repo: &Path, task: &Task) -> Result<Vec<String>, CaptainError> {
+        let default = self.default_branch(repo).await;
+        let mut bases = vec![
+            self.default_ref(repo).await,
+            self.remote_ref(repo, &default).await,
+        ];
+        let parent = match &task.parent_id {
+            Some(parent) => self.record_of(parent)?,
+            None => None,
+        };
+        if let Some(p) = parent
+            && self.branch_exists(repo, &p.branch).await
+        {
+            bases.push(format!("refs/heads/{}", p.branch));
+        }
+        Ok(bases)
     }
 
     /// Refuse a delete unless clean or forced (§5.9): uncommitted work is never removed silently.
@@ -189,7 +204,7 @@ impl Worktrees {
     /// The repository a task's tree works in, for showing it (task.delete --dry-run): `None` for
     /// a tree without one, or when its repository doesn't resolve.
     pub async fn repo_of_tree(&self, task_id: &str) -> Result<Option<String>, CaptainError> {
-        let root = self.root_of(task_id)?;
+        let root = self.repo_root_of(task_id)?;
         if root.no_repo {
             return Ok(None);
         }
