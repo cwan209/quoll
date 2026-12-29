@@ -57,7 +57,7 @@ fn a_task_that_stands_still_says_why_and_what_to_press() {
         (
             card(
                 ONLY_DRAFTS,
-                " Approve them on the plan page (or `capi plan approve <draft>`), or delete those no longer needed. Drafts: \"Docs\", \"Demo\".",
+                " Approve them on the plan page (or `capi plan approve <draft> --expect-version <v>`), or delete those no longer needed. Drafts: \"Docs\", \"Demo\".",
             ),
             "\"Docs\", \"Demo\"",
             Next::OpenPlan,
@@ -94,7 +94,7 @@ fn a_task_that_stands_still_says_why_and_what_to_press() {
         (
             card(
                 HELD_UP,
-                " If what it waited for is settled, let it go on (`capi task set t_1 --intent todo`).",
+                " If what it waited for is settled, let it go on (`capi task set t_1 --intent todo --expect-version <v>`).",
             ),
             "",
             Next::Resume,

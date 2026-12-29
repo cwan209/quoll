@@ -323,7 +323,7 @@ async fn forgotten_drafts_get_a_card_that_keeps_up_with_them() {
     assert_eq!(
         card.body,
         format!(
-            "Nothing is moving \"Shop\" ({}): all that is left under it are drafts nobody approved. Approve them on the plan page (or `capi plan approve <draft>`), or delete those no longer needed. Drafts: \"Docs\", \"Demo\".",
+            "Nothing is moving \"Shop\" ({}): all that is left under it are drafts nobody approved. Approve them on the plan page (or `capi plan approve <draft> --expect-version <v>`), or delete those no longer needed. Drafts: \"Docs\", \"Demo\".",
             short_id(&root)
         )
     );
