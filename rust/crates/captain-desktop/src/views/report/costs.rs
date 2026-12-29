@@ -15,6 +15,7 @@ pub enum Part {
     Rewarm,
     PlanCheck,
     Reread,
+    Deleted,
     Work,
 }
 
@@ -26,6 +27,7 @@ impl Part {
             Self::Rewarm => t!("缓存过期重写", "Cache written again"),
             Self::PlanCheck => t!("计划检查", "Plan checks"),
             Self::Reread => t!("重读启动内容", "Opening prompt read again"),
+            Self::Deleted => t!("已删掉的子任务", "Deleted subtasks"),
             Self::Work => t!("干活和输出", "Work and output"),
         }
     }
@@ -89,10 +91,20 @@ fn sum(r: &Report, f: impl Fn(&Run) -> Option<f64>) -> f64 {
     r.runs.iter().filter_map(f).sum()
 }
 
+/// What deleted subtasks had cost: in the tree's sum, in no run (exploratory 12/29: the page said
+/// two different costs after one was deleted).
+fn deleted(r: &Report) -> f64 {
+    let whole = r.root().map_or(0.0, |t| t.subtree.cost_usd);
+    let left = whole - sum(r, |x| Some(x.totals.cost_usd));
+    if left > 0.000_5 { left } else { 0.0 }
+}
+
 /// The tree's cost and plan checks added up.
 #[must_use]
 pub fn total(r: &Report) -> f64 {
-    sum(r, |x| Some(x.totals.cost_usd)) + r.planning.as_ref().map_or(0.0, |p| p.cost_usd)
+    sum(r, |x| Some(x.totals.cost_usd))
+        + deleted(r)
+        + r.planning.as_ref().map_or(0.0, |p| p.cost_usd)
 }
 
 /// Cold starts, caches written again, plan checks, then the rest; empty when nothing was spent or
@@ -170,7 +182,21 @@ pub fn breakdown(r: &Report) -> Vec<Slice> {
             .into(),
         });
     }
-    let rest = (whole - startup - rewarm - plan - again).max(0.0);
+    let deleted = deleted(r);
+    if deleted > 0.0 {
+        out.push(Slice {
+            part: Part::Deleted,
+            label: Part::Deleted.name().into(),
+            usd: deleted,
+            frac: frac(deleted, whole),
+            note: t!(
+                "任务删了，花掉的钱还算在内",
+                "The tasks are gone, the money was spent"
+            )
+            .into(),
+        });
+    }
+    let rest = (whole - startup - rewarm - plan - again - deleted).max(0.0);
     out.push(Slice {
         part: Part::Work,
         label: Part::Work.name().into(),
@@ -441,6 +467,17 @@ mod tests {
         assert!((usd[4] - 1.02).abs() < 1e-9, "{usd:?}");
         assert!((b.iter().map(|s| s.frac).sum::<f64>() - 1.0).abs() < 1e-9);
         assert!(b[0].note.contains('2'), "{}", b[0].note);
+    }
+
+    #[test]
+    fn a_deleted_subtask_still_counts() {
+        let mut r = report();
+        r.tasks[0].subtree.cost_usd = 1.5 + 0.7;
+        assert!((total(&r) - 2.7).abs() < 1e-9);
+        let b = breakdown(&r);
+        let gone = b.iter().find(|s| s.part == Part::Deleted).unwrap();
+        assert!((gone.usd - 0.7).abs() < 1e-9);
+        assert!((b.iter().map(|s| s.frac).sum::<f64>() - 1.0).abs() < 1e-9);
     }
 
     #[test]
