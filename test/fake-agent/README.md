@@ -68,3 +68,6 @@ With `FAKE_AGENT_TRUST=1` and a `$HOME/.claude.json`, the agent checks workspace
 for a git worktree (its own entry; a trusted parent does not count) and shows the trust dialog before
 starting if not. `stale_write_ms` (top level) then models a starting Claude writing back the copy
 it read at start once someone else changes the file (#149).
+
+With `start_question: true` (top level) the agent asks about a new MCP server before it starts, as
+Claude does, until one has been answered; the answer is kept in `$HOME`.

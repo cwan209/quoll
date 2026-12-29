@@ -243,6 +243,7 @@ impl RunsDomain {
                     r = advanced.changed() => if r.is_err() { break },
                 }
                 runs.reap();
+                runs.end_silent_waits();
                 runs.sweep_tmp();
             }
         });
@@ -507,6 +508,7 @@ impl Domain for RunsDomain {
                 return Err(forbidden("run.heartbeat is for agent runs only"));
             };
             me.runs.heartbeat(&run.id, p.note.as_deref());
+            me.runs.note_wait(&run.id, p.waits_for, p.waits_for_run);
             Ok(json!({}))
         })?;
         async_handler!(reg, self, "run.send", |me, p: SendParams, call| {

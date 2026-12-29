@@ -50,7 +50,7 @@ impl Runs {
     // ---- core access -------------------------------------------------------------------------
 
     pub fn get(&self, r: &str) -> Result<Run, CaptainError> {
-        Ok(self.with_activity(self.store.query(|c| c.run_get(r))?.run))
+        Ok(self.for_clients(self.store.query(|c| c.run_get(r))?.run))
     }
 
     pub fn record(&self, r: &str) -> Result<RunRecord, CaptainError> {
@@ -60,9 +60,14 @@ impl Runs {
     pub fn list(&self, p: &RunListParams) -> Result<RunPage, CaptainError> {
         let mut page = self.store.query(|c| c.run_list(p))?;
         page.items = (page.items.into_iter())
-            .map(|r| self.with_activity(r))
+            .map(|r| self.for_clients(r))
             .collect();
         Ok(page)
+    }
+
+    /// With what only the daemon's memory knows.
+    fn for_clients(&self, run: Run) -> Run {
+        self.with_wait(self.with_activity(run))
     }
 
     pub(super) fn changed(&self, rec: &RunRecord) {

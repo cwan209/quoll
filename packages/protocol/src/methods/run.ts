@@ -231,7 +231,16 @@ export const runMethods = defineMethods('run', {
 
   heartbeat: method({
     summary: 'Tell the reaper you are alive before a long quiet step (a big build).',
-    params: z.object({ note: z.string().max(200).optional() }),
+    params: z.object({
+      note: z.string().max(200).optional(),
+      /**
+       * It waits for its turn at this (`Run.waitsFor`). Said again at least every minute while it
+       * waits; a heartbeat without it ends the wait. Since 1.98.
+       */
+      waitsFor: z.string().min(1).max(100).optional(),
+      /** The run that has the turn. Since 1.98. */
+      waitsForRun: IdRefSchema.optional(),
+    }),
     result: z.object({}),
     mutates: true,
     perm: { captain: 'own_run', leader: 'own_run', worker: 'own_run', verifier: 'own_run' },

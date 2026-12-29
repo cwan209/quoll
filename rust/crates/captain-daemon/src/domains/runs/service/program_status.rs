@@ -9,24 +9,14 @@
 
 use std::time::Duration;
 
-use captain_adapters::pick;
 use captain_core::{AgentStatus, AgentStatusKind, AskKind, Run, RunState, UpdateRunParams};
 use captain_mux::status::{ProgramStatus, StatusKind, StatusState};
 use captain_protocol::AskReason;
 
-use super::early_exit::TOO_OLD;
 use super::{ANSWER_IN_TERMINAL, Runs, lock};
 
 /// How a blocked-without-hook ask begins: how it is found again to close.
-const BLOCKED_IN_TERMINAL: &str = "The agent is waiting for you in its terminal";
-
-/// The file Captain itself writes for a run: only a Claude that does not know it finds fault there.
-const OWN_SETTINGS: &str = "/claude-settings.json ";
-const ANSWER_ONCE: &str =
-    "Claude keeps the answer for this repository: later agents do not ask again.";
-/// After the name of a program that asks once for the whole computer (Gemini: signing in).
-const ASKED_ONCE: &str = " keeps the answer: later agents do not ask again.";
-const FIX_FILE: &str = "Every agent stops here until that file is fixed.";
+pub(super) const BLOCKED_IN_TERMINAL: &str = "The agent is waiting for you in its terminal";
 
 /// Hooks and the agent's own report race by up to a turn's last hook; past this a difference is
 /// real.
@@ -114,31 +104,6 @@ impl Runs {
         self.card(
             run,
             ask_kind,
-            AskReason::BlockedInTerminal,
-            body,
-            Vec::new(),
-        );
-    }
-
-    /// Claude asks about the repository before it starts. Such a run says nothing by itself: the
-    /// person heard of it after two minutes, and not what it was about (exploratory I95, 12/23).
-    pub(super) fn ask_start_dialog(&self, run: &Run, asked: &str) {
-        let once = if asked.contains(OWN_SETTINGS) {
-            TOO_OLD.to_owned()
-        } else if asked.starts_with("Settings ") {
-            FIX_FILE.to_owned()
-        } else {
-            match pick::called(&run.adapter) {
-                "Claude" => ANSWER_ONCE.to_owned(),
-                other => format!("{other}{ASKED_ONCE}"),
-            }
-        };
-        let body = format!(
-            "{BLOCKED_IN_TERMINAL}, to answer it. It says: \"{asked}\" {ANSWER_IN_TERMINAL} {once}"
-        );
-        self.card(
-            run,
-            AskKind::Stuck,
             AskReason::BlockedInTerminal,
             body,
             Vec::new(),

@@ -56,6 +56,11 @@ export const RunSchema = z.object({
    * since. Since 1.59.
    */
   activity: z.enum(['coding', 'testing', 'debugging', 'reading']).optional(),
+  /**
+   * It only waits for its turn at something that one agent at a time can use (`capi turn`): `name`
+   * is what, `runId` who has it, absent when that is no agent. Since 1.98.
+   */
+  waitsFor: z.object({ name: z.string(), runId: RunIdSchema.optional() }).optional(),
 });
 export type Run = z.infer<typeof RunSchema>;
 

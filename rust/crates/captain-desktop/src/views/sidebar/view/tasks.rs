@@ -28,7 +28,7 @@ use crate::ui::menu::{MenuExt, Pick};
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
-use crate::views::standing::{held_by, standing, tone, word};
+use crate::views::standing::{held_by, in_line, standing, tone, word};
 use crate::views::status::{Status, done_of};
 use crate::views::status_mark::{FADED, StatusMark, steps};
 use crate::views::task::menu::Item;
@@ -303,8 +303,9 @@ impl Sidebar {
 
     fn kept_under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
         if depth > 0 {
-            let waits = below.kept(d, n) == Status::Blocked;
-            return waits.then(|| held_by(d, n)).flatten();
+            let status = below.kept(d, n);
+            let held = (status == Status::Blocked).then(|| held_by(d, n)).flatten();
+            return held.or_else(|| in_line(d, n, status));
         }
         if self.unseen.is_new(&n.id) {
             return Some(t!("刚完成", "Just done").to_owned());

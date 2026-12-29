@@ -78,6 +78,7 @@ impl Runs {
             )
         };
         lock(&self.activities).remove(run_id);
+        lock(&self.waits).remove(run_id);
         if let Ok(run) = self.get(run_id)
             && let Ok(a) = self.adapter(&run.adapter)
         {
@@ -103,6 +104,7 @@ impl Runs {
         for a in stale {
             self.dismiss(&a.id, "the run ended");
         }
+        self.left_unanswered(run_id);
         // Still in Claude's own input queue when it ended, or never handed to it: the person's
         // words would be lost (#651). A run started in its place gets them.
         let mut waiting = self.take_unread(run_id);
