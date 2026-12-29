@@ -110,10 +110,12 @@ impl ShipTrees {
 mod tests {
     use captain_core::domains::tasks::{IdParams, MoveParams};
     use captain_core::{Task, TaskIntent};
+    use captain_protocol::AskReason;
 
     use super::super::landing::tests::Setup;
     use crate::testkit::{commit_file, create, set_intent, sh_git};
     use serde_json::json;
+    use std::collections::HashSet;
     use std::path::Path;
 
     fn move_out(s: &Setup, kid: &Task) {
@@ -206,6 +208,37 @@ mod tests {
         }
         s.answer("Merge it").await;
         assert_eq!(s.on_main("kid.txt"), "k");
+    }
+
+    #[tokio::test]
+    async fn moved_as_the_daemon_stopped_it_is_offered_by_the_next() {
+        let s = Setup::new();
+        let old = create(&s.st, json!({"title": "old"}));
+        let kid = create(&s.st, json!({"title": "kid", "parentId": old.id}));
+        let dir = s.wt.ensure(&kid.id).await.unwrap().path;
+        commit_file(Path::new(&dir), "kid.txt", "k\n");
+        s.passed(&kid);
+        move_out(&s, &kid);
+        for _ in 0..2 {
+            let next = s.next_daemon();
+            let done = next.finished_before(&HashSet::new());
+            next.finish_shipping(HashSet::new(), done).await;
+        }
+        let cards = s.open_cards();
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert_eq!(cards[0].options, ["Merge it"]);
+    }
+
+    #[tokio::test]
+    async fn finished_once_more_it_has_one_card_about_what_is_in_the_way() {
+        let s = Setup::new();
+        let (_, kid) = out_of(&s, TaskIntent::Todo, true).await;
+        std::fs::write(s.ws.join("kid.txt"), "mine\n").unwrap();
+        set_intent(&s.st, &kid.id, TaskIntent::Todo);
+        s.pass(&kid).await;
+        let cards = s.open_cards();
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert!(cards[0].is_for(AskReason::WorkNotDelivered));
     }
 
     #[tokio::test]

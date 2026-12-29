@@ -528,7 +528,8 @@ impl ShipTrees {
     }
 
     fn ask_offering(&self, task: &Task, text: &str, options: &[&str]) -> Result<(), CaptainError> {
-        self.card(task, text, options, AskReason::WorkNotDelivered)
+        self.card(task, text, options, AskReason::WorkNotDelivered)?;
+        self.close_offers(task)
     }
 
     fn card(

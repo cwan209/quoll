@@ -156,6 +156,13 @@ impl ShipTrees {
         self.finish_conflicts().await;
         let mut left = Vec::new();
         for t in done {
+            // Taken out of its tree as the last daemon stopped: its card has a button, not a command.
+            if self.left_its_tree(&t).unwrap_or(false) {
+                if let Err(e) = self.moved_out(&t.id).await {
+                    tracing::warn!(task = t.id, error = %e, "could not tell whether a moved task was delivered");
+                }
+                continue;
+            }
             match self.left_behind(&t).await {
                 Ok(Some(how)) => left.push((t, how)),
                 Ok(None) => {}
