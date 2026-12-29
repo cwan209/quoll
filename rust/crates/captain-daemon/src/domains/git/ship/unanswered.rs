@@ -21,6 +21,8 @@ use crate::domains::sources::pr_status::{PrStatus, pr_key_of};
 /// A card is read at a glance; the whole of it is in the task's report. One with 400 characters of
 /// an agent's notes was the longest text of a day (real Claude, 12/29).
 const SAID: usize = 140;
+/// Where the first sentence can end at a "." at the earliest.
+const SENTENCE: usize = 12;
 
 /// The first sentence of what the agent said, on one line, and no more than [`SAID`] of it.
 fn in_short(said: &str) -> String {
@@ -30,7 +32,10 @@ fn in_short(said: &str) -> String {
         '.' | '!' | '?' if line.get(at + 1..).is_some_and(|r| r.starts_with(' ')) => Some(at + 1),
         _ => None,
     };
-    if let Some(first) = line.char_indices().take(SAID).find_map(ends) {
+    // The point of "1. " or "e.g. " ends none.
+    let after =
+        |(n, at): (usize, (usize, char))| (n >= SENTENCE || !at.1.is_ascii()).then(|| ends(at))?;
+    if let Some(first) = (line.char_indices().take(SAID).enumerate()).find_map(after) {
         return line.get(..first).unwrap_or_default().to_owned();
     }
     match line.char_indices().nth(SAID) {
@@ -188,6 +193,10 @@ mod tests {
         );
         assert_eq!(in_short("已推送。冲突只在一处"), "已推送。");
         assert_eq!(in_short("see v1.2"), "see v1.2");
+        assert_eq!(
+            in_short("1. The name is never empty. 2. Tests added."),
+            "1. The name is never empty."
+        );
         assert_eq!(in_short(&"好".repeat(300)).chars().count(), SAID + 1);
     }
 

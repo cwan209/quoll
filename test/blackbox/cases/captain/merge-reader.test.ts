@@ -220,6 +220,20 @@ test('an order to close in words no pattern knows needs no card', async () => {
   expect(questions()).toHaveLength(before);
 });
 
+test('a stop written while the model reads an order to close is heard', async () => {
+  const w = await start();
+  const words = '41 42 是我自己弄着玩的 关了吧';
+  await say(w, words);
+  const result = JSON.stringify({ why: 'w', say: 'yes', quote: words });
+  writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+  writeFileSync(thinks, '');
+  const said = run(w, `capi captain pr close ${url(41)} --words '${words}'`);
+  await until('the model', () => questions().length === 1);
+  await say(w, '等一下');
+  rmSync(thinks);
+  expect(await said).toContain('Not done');
+});
+
 // Real Claude, 12/29: the model said yes, and a card asked all the same.
 test('a hold without a # ends with a yes without one', async () => {
   const w = await start();
