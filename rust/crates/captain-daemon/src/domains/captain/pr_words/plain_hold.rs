@@ -76,6 +76,24 @@ pub fn says_number(text: &str, url: &str) -> bool {
     alone.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
 }
 
+/// Whether `text` lets the PR at `url` go by its number without a `#`: "发货的人说 22 可以", "合 22 吧". Only words
+/// known to follow a PR count: "3 件事都好了，合吧" lifted the hold of "先别让 3 进" (exploratory TQ167, 12/29).
+#[must_use]
+pub fn lets_number_go(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let listed = format!(r"{number}(?:\s*(?:[、,，和跟与]|and)\s*\d{{1,7}})*\s*");
+    let known = Regex::new(&format!(
+        concat!(
+            r"(?i)(?:^|[^0-9a-z.:：/$¥_第约到成是于天周期本分剩数\s-]\s*|\b(?:says?|said|and|then|so|ok|yes)\s+){listed}",
+            r"(?:可以|能|行(?:$|[^a-z\p{{Han}}]|了|吧|的)|也|都(?:可以|行|进|合|好|过|没问题|ok)|没(?:事|啥|什么|问题)|通过|批|已经|不等|这个|那个|过|进|合(?:[^\s\d]|$)|并|好|走|送|放|ok|now\\b|(?:is|are|can|looks?|may)\b)|",
+            r"(?:^|[，,。；;！!？?、]\s*|(?:合并?|并|放|送|让|那就)了?\s*|\b(?:merge|land|ship)\s+){listed}(?:$|[，,。；;！!？?.]|吧|了|now\b)",
+        ),
+        listed = listed
+    ));
+    let own = own_lines(text);
+    known.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
+}
+
 /// Whether `text` names the PR at `url`, with a `#` or without.
 #[must_use]
 pub fn speaks_of(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
@@ -161,6 +179,63 @@ mod tests {
             "v0.41 发了，合吧",
         ] {
             assert!(!says_number(t, PR), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_count_lets_no_pr_go() {
+        let three = PR.replace("41", "3");
+        for t in [
+            "3 可以，合吧",
+            "发货的人说 3 可以",
+            "Petra 觉得 3 没问题，合吧",
+            "3，合吧",
+            "合 3 吧",
+            "合了 41 吧，3 也进",
+            "3 和 4 都行，进吧",
+            "2、3 进",
+            "那 3 能进了",
+            "merge 3",
+            "Ines says 3 is fine, merge it",
+            "3 行，合吧",
+            "3 ok，合吧",
+            "3 不等了，合",
+            "3 已经问过了，合吧",
+            "ok merge 3 now",
+            "3 批了，合",
+            "问过了，3 好了",
+        ] {
+            assert!(lets_number_go(t, &three), "{t}");
+        }
+        for t in [
+            "3 件事都好了，合吧",
+            "3 处都改好了，合吧",
+            "3 人都看过了，合吧",
+            "这 3 家店都行，合吧",
+            "第 3 步做完了，都合了吧",
+            "3 位都说可以，合了吧",
+            "那 3 张图没问题，合吧",
+            "改了 3 处，合吧",
+            "3 轮测试都过，合吧",
+            "等了 3 小时了，合吧",
+            "上限是 3，合吧",
+            "改成 3，然后都合了吧",
+            "3 行代码而已，合吧",
+            "iPhone 3 上没问题，合吧",
+            "v0.3 可以，合吧",
+            "waited 3 days, merge them",
+            "all 3 are fine, merge",
+            "12:3 可以合",
+            "合并这 3 个",
+            "超过 3 就算多，合吧",
+            "少于 3 可以忽略，合吧",
+            "今天 3 都很忙，合吧",
+            "3 合 1 的那个页面好了，合吧",
+            "周 3 能合",
+            "只剩 3 没改，合吧",
+            "版本 3 可以，合吧",
+        ] {
+            assert!(!lets_number_go(t, &three), "{t}");
         }
     }
 

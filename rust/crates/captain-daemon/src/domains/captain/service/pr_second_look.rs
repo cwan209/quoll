@@ -23,8 +23,8 @@ use super::pr_solved::says_nothing;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, holds_only_others, is_named, is_plain_hold, names, promises_to_solve,
-    says_number, says_to_solve, sets_a_wait, urls,
+    Action, holds_by_name, holds_only_others, is_named, is_plain_hold, lets_number_go, names,
+    promises_to_solve, says_to_solve, sets_a_wait, urls,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -280,7 +280,7 @@ fn stands<'a>(
     };
     // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
     // and so may the word that lifts it (real Claude, 12/29).
-    let bare_yes = says_number(&line.text, url);
+    let bare_yes = lets_number_go(&line.text, url);
     let before = !named
         && !bare_yes
         && (0..at).any(|i| {

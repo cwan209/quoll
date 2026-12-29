@@ -16,7 +16,7 @@ use super::pr_green::since;
 use super::pr_second_look::{Open, has_twin};
 use super::push_second_look::{Going, Rules};
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{speaks_of, urls};
+use crate::domains::captain::pr_words::{forbids_push, speaks_of, urls};
 use crate::domains::sources::pr_checks::sees_only;
 
 static CLOSE: Rules = Rules {
@@ -31,6 +31,30 @@ static NOT_CLOSED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
+
+/// Written later, by itself: they stay open after all.
+static STAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:(?:那|还是|就|先|都|两个|全都?|嗯|不|no|ok|actually|oh)[\s,，]*)*(?:留着|开着|放着|别动|不要|不行|不对|(?:再|我再)(?:想想|看看)|(?:please\s+)?(?:leave|keep) (?:it|them|both|those)(?: \w+)?|暂停|撤回|收回.{0,6}|不着急|先(?:等|不|缓).{0,3}|等我看.{0,4}|等会儿?.{0,4}|(?:undo|scratch|forget)(?: that| it)?|let me (?:look|check|see).{0,8}|never ?mind)\s*(?:吧|了|呢|please)?$",
+    )
+    .ok()
+});
+
+/// Whether `text`, written after an order to close, may take it back: "等一下", "算了", "都留着吧".
+fn takes_back(text: &str) -> bool {
+    let ends = |c: char| "，,。.；;！!？?\n".contains(c);
+    let stays = |s: &str| STAYS.as_ref().is_none_or(|r| r.is_match(s.trim()));
+    holds(text) || forbids_push(text) || text.split(ends).any(stays)
+}
+
+/// Whether `text` leaves the PR at `url` out of what is to be closed: "18 关了，19 留着", "除了 19 都关了吧".
+fn leaves_out(text: &str, url: &str) -> bool {
+    let n = url.rsplit('/').next().unwrap_or_default();
+    let re = Regex::new(&format!(
+        r"(?i)(?:除了?|\bexcept(?: for)?|\bbut(?: not)?|\bkeep|\bleave)\s*#?{n}(?:\D|$)|(?:^|\D){n}\s*(?:就|都|先|还是|我)?\s*(?:留|开着|放着|有用|还要|再看|以外|之外)"
+    ));
+    re.is_ok_and(|r| r.is_match(text))
+}
 
 fn bare(text: &str) -> String {
     text.split_whitespace().collect()
@@ -67,7 +91,10 @@ fn ordering<'a>(
     let later = &mine[at + 1..];
     let clear = is_told(&mine[at].body, url, known)
         && !mine[at..].iter().any(|m| holds(&m.body))
-        && !later.iter().any(|m| is_told(&m.body, url, known));
+        && !leaves_out(&mine[at].body, url)
+        && !later
+            .iter()
+            .any(|m| is_told(&m.body, url, known) || takes_back(&m.body));
     clear.then(|| mine[at])
 }
 
@@ -102,8 +129,11 @@ impl Captain {
                 .collect(),
         };
         let quote = self.close_read.order(&self.rt, &self.store, &going).await;
-        let theirs =
-            quote.is_some_and(|q| !bare(&q).is_empty() && bare(&m.body).contains(&bare(&q)));
+        // Anew: they may have written while the model read.
+        let (items, _) = self.store.query(since)?;
+        let still = ordering(&items, &p.words, &p.url, &known).is_some_and(|o| o.id == m.id);
+        let theirs = still
+            && quote.is_some_and(|q| !bare(&q).is_empty() && bare(&m.body).contains(&bare(&q)));
         Ok(theirs.then(|| Given {
             source: m.id.clone(),
             at,
@@ -140,6 +170,63 @@ mod tests {
         };
         assert!(found(&["18 合掉，19 20 是我自己弄着玩的 关了吧"]));
         assert!(found(&["#19 is stale, close it", "人员页快一点"]));
+        for later in [
+            "辛苦了",
+            "顺便把首页改一下",
+            "再看看首页的颜色",
+            "那 #20 呢",
+            "不要忘了首页",
+            "等下帮我看看首页",
+            "留言板的字太小",
+        ] {
+            assert!(found(&["19 关了吧", later]), "{later}");
+        }
+        // Left to the model alone until 12/29 (exploratory TQ168).
+        for later in [
+            "算了",
+            "等一下",
+            "嗯，等一下",
+            "还是算了",
+            "等等",
+            "先不要",
+            "hold on",
+            "no, wait",
+            "我再想想",
+            "先放着吧",
+            "都留着",
+            "两个都留着吧",
+            "别动",
+            "stop",
+            "never mind",
+            "actually leave them",
+            "undo that",
+            "暂停",
+            "等我看一眼",
+            "先缓缓",
+            "撤回",
+            "scratch that",
+            "let me look first",
+        ] {
+            assert!(!found(&["19 关了吧", later]), "{later}");
+        }
+        for one in [
+            "18 关了，19 留着",
+            "18 关了吧 19 我再看看",
+            "除了 19 都关了吧",
+            "close 18, keep 19 open",
+            "close everything but #19",
+            "18 关了吧，19 有用",
+        ] {
+            assert!(!found(&[one]), "{one}");
+        }
+        for one in [
+            "19 没人用，别留着了，关了吧",
+            "19 关了吧，18 留着",
+            "19 不要了，关掉",
+            "close 19, keep 18 open",
+        ] {
+            assert!(found(&[one]), "{one}");
+        }
         for all in [
             &["那两个关了吧"][..],
             &["#18 关了吧"],

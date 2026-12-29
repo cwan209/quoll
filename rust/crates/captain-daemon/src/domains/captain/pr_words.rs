@@ -29,7 +29,7 @@ pub use both::{agrees_in_chat, is_aside, offers};
 pub use corrected::{corrected, is_same_too};
 pub use only_others::undoes;
 pub use plain_hold::{
-    holds_by_name, holds_only_others, is_plain_hold, names, says_number, speaks_of,
+    holds_by_name, holds_only_others, is_plain_hold, lets_number_go, names, says_number, speaks_of,
 };
 pub use push_it::{forbids_push, says_open_pr, says_push, stops_push};
 pub use push_yes::{asks_to_push, is_clear_yes, only_question};
