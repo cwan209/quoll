@@ -62,6 +62,7 @@ impl ShipTrees {
 
     pub(super) async fn retry(&self, task: &str) {
         self.waits.begin_last(task);
+        self.told(task);
         // What is still in the way raises a new card.
         if let Err(e) = self.ship(task).await {
             tracing::error!(task, error = %e, "shipping a finished tree again failed");

@@ -32,8 +32,9 @@ pub const NOT_THEIRS: &str = "--no-write-fetch-head";
 /// between those of a `log --format`. `diff.noprefix` leaves out the `b/` a patch is read by, and
 /// `status.showUntrackedFiles = no` hides the build output to clear (exploratory tests, 12/26).
 /// `core.quotePath` turned `说明.md` into `"\350\257\264…"`: a token found in it was reported for
-/// another file, and a merge conflict in it named no file that exists (12/29).
-const SAFE: [&str; 32] = [
+/// another file, and a merge conflict in it named no file that exists (12/29). `grep.column` and
+/// `grep.lineNumber` put numbers before the text of each match (12/29).
+const SAFE: [&str; 36] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -66,6 +67,10 @@ const SAFE: [&str; 32] = [
     "status.showUntrackedFiles=normal",
     "-c",
     "core.quotePath=false",
+    "-c",
+    "grep.column=false",
+    "-c",
+    "grep.lineNumber=false",
 ];
 /// Added unless the call talks to a remote with the person's own ssh and credential setup (a
 /// push): there they must stay, and the pin is what keeps them the person's.
@@ -481,6 +486,10 @@ mod tests {
                 "status.showUntrackedFiles=normal",
                 "-c",
                 "core.quotePath=false",
+                "-c",
+                "grep.column=false",
+                "-c",
+                "grep.lineNumber=false",
                 "-c",
                 "core.sshCommand=ssh",
                 "-c",
