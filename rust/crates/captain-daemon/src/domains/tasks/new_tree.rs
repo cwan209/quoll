@@ -1,6 +1,7 @@
 //! Captain opened a new top-level task for work that continued a tree it already had (Luke 12/23).
 //! Its instructions say to look first; this makes it look: the first `task.create` of a top-level
-//! task is refused with the trees in the same place, and the same command again goes through.
+//! task is refused with the trees in the same place, and the same command again goes through. Once
+//! in half an hour is enough.
 //! Only Captain: the person's own tasks go where they put them, leaders cannot make trees.
 
 use std::collections::HashMap;
@@ -28,9 +29,14 @@ const ASKED_MS: i64 = 30 * 60_000;
 /// commands.
 const NEXT_MS: i64 = 2 * 60_000;
 
-/// Titles of top-level tasks Captain was shown the trees for, and when.
+/// Titles of top-level tasks Captain was shown the trees for, and when; the last small task; and
+/// where it was shown them, and when.
 #[derive(Debug, Default)]
-pub(super) struct Asked(Mutex<HashMap<String, i64>>, AtomicI64);
+pub(super) struct Asked(
+    Mutex<HashMap<String, i64>>,
+    AtomicI64,
+    Mutex<HashMap<String, i64>>,
+);
 
 impl Asked {
     /// Whether this title was asked about just now. That uses it up: the next task of that name is
@@ -52,9 +58,23 @@ impl Asked {
         }
     }
 
-    fn put(&self, title: &str, now: i64) {
+    /// Whether the trees of `place` were shown lately. Captain has read them then, and made those that
+    /// came since itself: asked anew for each task, it sent the same command again ten times of ten,
+    /// 4 to 10 s each, while the person waited (real Claude, 12/29).
+    fn knows(&self, place: &Place, now: i64) -> bool {
+        let m = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = place.key().and_then(|k| m.get(k));
+        at.is_some_and(|at| now - at < ASKED_MS)
+    }
+
+    fn put(&self, title: &str, place: &Place, now: i64) {
         let mut m = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         m.insert(title.to_owned(), now);
+        drop(m);
+        if let Some(key) = place.key() {
+            let mut m = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+            m.insert(key.to_owned(), now);
+        }
     }
 }
 
@@ -67,6 +87,15 @@ enum Place {
 }
 
 impl Place {
+    /// None: it may be any place, so nothing is known of it.
+    fn key(&self) -> Option<&str> {
+        match self {
+            Self::NoRepo => Some(""),
+            Self::Repo(top) => Some(top),
+            Self::Unknown => None,
+        }
+    }
+
     fn may_be(&self, other: &Self) -> bool {
         self == other || *self == Self::Unknown || *other == Self::Unknown
     }
@@ -179,11 +208,13 @@ impl Tasks {
                 trees.push(n);
             }
         }
-        if trees.is_empty() {
+        // A second one of the same name is asked about all the same.
+        let twin = trees.iter().any(|n| n.task.title == p.title);
+        if trees.is_empty() || (!twin && self.asked.knows(&here, now)) {
             self.asked.went_through(p, now);
             return Ok(());
         }
-        self.asked.put(&p.title, now);
+        self.asked.put(&p.title, &here, now);
         Err(refusal(&p.title, &trees, &nodes))
     }
 }
@@ -210,18 +241,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn small_tasks_of_one_message_are_asked_about_once() {
+    async fn small_tasks_of_one_message_are_not_asked_about() {
         let h = Harness::new(true).await;
-        tree(&h, json!({"title": "Export notes"})).await;
         let small = |title: &str| json!({"title": title, "verify": "tests"});
-        assert!(captain(&h, small("Slug")).await.is_err());
         captain(&h, small("Slug")).await.unwrap();
         captain(&h, small("Date")).await.unwrap();
         captain(&h, small("Colour")).await.unwrap();
         // One of another kind is asked about.
         assert!(captain(&h, json!({"title": "Shop"})).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_small_task_some_minutes_later_is_asked_about() {
+        let h = Harness::new(true).await;
+        let small = |title: &str| json!({"title": title, "verify": "tests"});
+        captain(&h, small("Slug")).await.unwrap();
         h.rt.clock.advance(NEXT_MS);
         assert!(captain(&h, small("Later")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_trees_of_a_place_are_shown_once_in_a_while() {
+        let h = Harness::new(true).await;
+        tree(&h, json!({"title": "Export notes"})).await;
+        tree(&h, json!({"title": "Research", "noRepo": true})).await;
+        assert!(captain(&h, json!({"title": "Shop"})).await.is_err());
+        captain(&h, json!({"title": "Shop"})).await.unwrap();
+        captain(&h, json!({"title": "Cart"})).await.unwrap();
+        // Another place, and a second task of the same name.
+        let more = json!({"title": "More research", "noRepo": true});
+        assert!(captain(&h, more).await.is_err());
+        assert!(captain(&h, json!({"title": "Cart"})).await.is_err());
+        h.rt.clock.advance(ASKED_MS);
+        assert!(captain(&h, json!({"title": "Basket"})).await.is_err());
     }
 
     #[tokio::test]
