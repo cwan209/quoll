@@ -266,6 +266,10 @@ const MEANT: [&str; 2] = [
     r#"fuzz-3.json: step 134 q:tasks.get [{"id":"t_0000000000000000000000000000101a"}]: .ok.task.displayState: TS "todo" vs Rust "ready""#,
 ];
 
+/// The TS core refused a subtask a repository of its own (Luke 12/29: it may have one now). What
+/// the recording does after such a step stands on the refusal, so the step is left out.
+const OWN_REPO: &str = "a subtask works in its tree’s repository; set repo on the top-level task";
+
 fn replay(file: &Path) -> Vec<String> {
     let golden: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let mut c = core();
@@ -273,6 +277,9 @@ fn replay(file: &Path) -> Vec<String> {
     for (i, step) in golden["steps"].as_array().unwrap().iter().enumerate() {
         let full = s(&step["op"]);
         let (kind, op) = full.split_once(':').unwrap();
+        if step["expect"]["err"]["message"] == OWN_REPO {
+            continue;
+        }
         let got = if kind == "cmd" {
             let cx = &step["ctx"];
             let mut ctx = Ctx::new(s(&cx["actor"]), s(&cx["now"]));

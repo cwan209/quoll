@@ -139,12 +139,6 @@ impl Tasks {
                 "create the task without repo (as a draft), then `capi task set <id> --repo <path> --expect-version <v>` asks the user in Needs you",
             ));
         };
-        if task.parent_id.is_some() {
-            return Err(CaptainError::new(
-                ErrorCode::Validation,
-                "a subtask works in its tree\u{2019}s repository; set repo on the top-level task",
-            ));
-        }
         let ask_id = if call.opts.dry_run {
             None
         } else {
@@ -205,11 +199,15 @@ impl Tasks {
     ) -> Result<Value, CaptainError> {
         input::new_task(&mut p, call.caller.kind)?;
         // A repository that is not there fails now, not when the first worker starts.
-        if p.parent_id.is_none()
-            && let Some(repo) = &p.repo
-        {
+        if let Some(repo) = &p.repo {
             self.guard_repo(call, None, repo).await?;
-            self.worktrees.resolve_repo(Some(repo)).await?;
+            let named = self.worktrees.resolve_repo(Some(repo)).await?;
+            // Naming the repository its tree works in anyway makes it no task of another one.
+            if let Some(pid) = &p.parent_id
+                && self.worktrees.repo_for(Some(pid)).await.ok() == Some(named)
+            {
+                p.repo = None;
+            }
         }
         // `tests` is Quoll's own idea; that every task is checked is what the person set.
         if p.parent_id.is_none()
