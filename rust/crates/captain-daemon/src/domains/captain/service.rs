@@ -58,6 +58,7 @@ mod pr_told;
 mod pr_waits;
 mod pr_when_done;
 mod pr_when_ready;
+mod ran;
 mod raw;
 mod recall;
 mod recheck_news;
