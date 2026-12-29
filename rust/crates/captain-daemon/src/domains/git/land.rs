@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use super::checkout_state::{follow, half_way, only_submodules};
 use super::cmd::{GitOptions, GitPin, git};
 use super::fast_forward::Left;
+use super::line_ends::settle;
 use super::ship::is_no_room;
 use super::worktrees::{Remote, Worktrees, untracked_added};
 
@@ -232,7 +233,12 @@ pub(super) async fn ready(
         ));
     }
     let status = ["status", "--porcelain", "--untracked-files=no"];
-    let status = Box::pin(git(repo, &status, &opts)).await;
+    let mut found = Box::pin(git(repo, &status, &opts)).await;
+    if found.code == 0 && !found.stdout.trim().is_empty() {
+        settle(repo, &opts).await;
+        found = Box::pin(git(repo, &status, &opts)).await;
+    }
+    let status = found;
     if status.code != 0 {
         return Err(format!(
             "{start} git could not tell whether {} is clean: {}. {kept} To merge it: {merge}",
@@ -558,6 +564,31 @@ mod tests {
             "{out:?}"
         );
         assert_eq!(head_of(&ws, "main"), before);
+    }
+
+    /// Committed with Windows line ends, before the attributes asked for others.
+    #[tokio::test]
+    async fn line_ends_that_git_would_change_are_no_uncommitted_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (wt, ws) = setup(dir.path());
+        commit_file(&ws, "win.txt", "one\r\n");
+        // By name: `git add .` would change the file's line ends in the commit.
+        std::fs::write(ws.join(".gitattributes"), "*.txt text\n").unwrap();
+        sh_git(&ws, &["add", ".gitattributes"]);
+        sh_git(&ws, &["commit", "-q", "-m", "attributes"]);
+        sh_git(&ws, &["branch", "-f", "main"]);
+        commit_file(&ws, "win.txt", "ONE\r\n");
+        sh_git(&ws, &["checkout", "-q", "-f", "main"]);
+        // As if written some time ago: git trusts no note about a file of this very second.
+        let win = ws.join("win.txt");
+        std::fs::write(&win, "one\r\n").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(9);
+        let file = std::fs::File::options().write(true).open(&win).unwrap();
+        file.set_modified(old).unwrap();
+        assert!(sh_git(&ws, &["status", "--porcelain"]).contains("win.txt"));
+        let out = land_tip(&wt, &ws).await;
+        assert!(matches!(out, Landing::Merged(..)), "{out:?}");
+        assert!(std::fs::read(&win).unwrap().starts_with(b"ONE"));
     }
 
     #[tokio::test]

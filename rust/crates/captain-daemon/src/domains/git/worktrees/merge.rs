@@ -14,6 +14,7 @@ use super::{MergeProblem, OnBranch, Worktrees, lock_for};
 use crate::domain::BoxFuture;
 use crate::domains::git::hiccup;
 use crate::domains::git::land::has_no_origin;
+use crate::domains::git::line_ends;
 
 /// What a tree's branch met when it was brought up to date (`catch_up`).
 #[derive(Debug, PartialEq, Eq)]
@@ -466,8 +467,17 @@ impl Worktrees {
         }
         // On a full disk nothing conflicts: a worker sent to resolve it would find nothing to do.
         hiccup::looked(cwd, &r)?;
-        if let Some(both) = self.keeps_both(cwd, "HEAD", from, &conflicts).await {
-            args.splice(0..0, ["-c".to_owned(), attributes(&both)]);
+        let mut help = Vec::new();
+        if line_ends::differ(cwd, from, &conflicts, &self.git_options(cwd)).await {
+            help.extend(["-c".to_owned(), line_ends::ALIKE.to_owned()]);
+        }
+        // The file must be there until the merge is over.
+        let both = self.keeps_both(cwd, "HEAD", from, &conflicts).await;
+        if let Some(both) = &both {
+            help.extend(["-c".to_owned(), attributes(both)]);
+        }
+        if !help.is_empty() {
+            args.splice(0..0, help);
             let again = self.merge_whole(cwd, from, &refs(&args)).await?;
             if again.code == 0 {
                 self.keep_aside(task_id, branch, aside)?;
