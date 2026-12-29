@@ -153,6 +153,7 @@ mod pages {
     /// The archive with one row's question open.
     fn archive(cx: &mut HeadlessAppContext, run: &mut Run) {
         run.go(cx, Route::Archive);
+        run.line(cx, "move id:archived-t_old2");
         run.line(cx, "click id:delete-t_old2");
         run.settle(cx);
         run.shot(cx, "l-01-archive");
