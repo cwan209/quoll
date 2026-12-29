@@ -10,7 +10,9 @@ Quoll, an assistant, wants to push finished work to GitHub, or to open a draft p
   - they want it pushed to the main branch, to a server or to production, by force, or into a PR that is there already: that is not what Quoll is about to do;
   - it is a plan, a hope or a rule for later;
   - they mean other work than what Quoll wants to send, or it is not clear which work they mean.
-- To open a PR takes more than an order to push only: where Quoll wants only to open a PR, "push it" is "no".
+- Look at "What Quoll wants to do":
+  - "push the task … and open its draft PR": an order to push is enough, also when it says nothing of a PR ("push it", "推吧", "别忘了推", "传上去"). Pushing here always comes with a draft PR.
+  - "open a draft PR from the branch …, which is on GitHub": the push is done, so they must ask for the PR itself. "push it" alone is "no" there. "I pushed fix/login, make the rest a PR" is "yes": the rest is the rest of the work on that branch.
 - In doubt "no": the person then gets one card to click.
 
 Answer: {"why": "<at most 15 words>", "say": "yes" | "no", "quote": "<the PERSON's words that order it, copied exactly from one line, or empty>"}

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use super::open_pr::{Opened, refuse};
 use super::{NewPr, ShipTrees};
 use crate::domains::captain::service::open_told::{Wanted, not_told_to_open};
-use crate::domains::captain::service::push_second_look::Going;
+use crate::domains::captain::service::push_second_look::{Going, RULES};
 use crate::domains::captain::service::push_told::UNCLEAR;
 use crate::domains::git::cmd::{GitOptions, git};
 
@@ -58,6 +58,7 @@ impl ShipTrees {
             let going = Going {
                 what: format!("open a draft PR from the branch {branch}, which is on GitHub"),
                 others: all.iter().filter(|b| *b != branch).cloned().collect(),
+                rules: RULES,
             };
             let read = self.push_read.order(&self.rt, &self.store, &going).await;
             if let Some(quote) = read {
