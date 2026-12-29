@@ -3,6 +3,7 @@
 pub mod connection;
 pub mod credit;
 pub mod home_lock;
+mod outbox;
 pub mod socket;
 
 pub use connection::serve_connection;
