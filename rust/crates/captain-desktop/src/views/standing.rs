@@ -31,6 +31,7 @@ pub fn standing(
         Some(Activity::Testing) => t!("正在测试", "Running tests"),
         Some(Activity::Debugging) => t!("正在排查问题", "Debugging"),
         Some(Activity::Reading) => t!("正在看代码", "Reading"),
+        Some(Activity::Answering) => t!("正在回复评论", "Replying to comments"),
         _ => status.label(),
     };
     let counted = || match count {
@@ -213,11 +214,19 @@ pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
         || (status == Status::Idle && waits_in(d, n).is_some())
     {
         Status::Blocked.label()
+    } else if status == Status::Running && d.run_of(n).is_some_and(answers) {
+        t!("回复评论", "Replying")
     } else if status == Status::Idle && goes_on_below(d, n) {
         t!("等着开始", "About to start")
     } else {
         status.label()
     }
+}
+
+/// It is at the person's comments and changed no code for them: "Working" beside a finished task said
+/// that its code was still being written (Luke, 12/29).
+fn answers(r: &Run) -> bool {
+    live(r) && r.at_work() && r.activity.as_deref() == Some("answering")
 }
 
 /// How many agents are busy, when `n` could start but every place is taken. "Not started" named no

@@ -8,12 +8,13 @@ use crate::ui::activity::Activity;
 use crate::views::status::{Status, done_of, goes_on_below};
 
 /// The order in which a tie between agents is settled.
-const ORDER: [Activity; 6] = [
+const ORDER: [Activity; 7] = [
     Activity::Coding,
     Activity::Testing,
     Activity::Debugging,
     Activity::Checking,
     Activity::Planning,
+    Activity::Answering,
     Activity::Reading,
 ];
 
@@ -135,6 +136,7 @@ fn activity(r: &Run) -> Option<Activity> {
         "testing" => Some(Activity::Testing),
         "debugging" => Some(Activity::Debugging),
         "reading" => Some(Activity::Reading),
+        "answering" => Some(Activity::Answering),
         _ => None,
     }
 }

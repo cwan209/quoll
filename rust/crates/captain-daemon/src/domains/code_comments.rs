@@ -19,6 +19,9 @@ use crate::run_control::short_id;
 use crate::runtime::Runtime;
 use crate::store::Store;
 
+/// How [`message`] begins, whether it is a turn's whole text or the end of a resumed agent's note.
+const MARK: &str = "[code comments] The person ";
+
 /// Lines of a commented block the message repeats; the agent has the file.
 const QUOTE_LINES: usize = 20;
 
@@ -79,10 +82,10 @@ pub fn agent(core: &Core, task_id: &str) -> Result<Option<Run>, CaptainError> {
 pub fn message(task: &Task, said: &[(CommentThread, &str)], replies: bool) -> String {
     let name = format!("\"{}\" ({})", task.title, short_id(&task.id));
     let mut out = vec![if replies {
-        format!("[code comments] The person replied to comments on the diff of {name}:")
+        format!("{MARK}replied to comments on the diff of {name}:")
     } else {
         format!(
-            "[code comments] The person read the diff of {name} and left {} comment(s):",
+            "{MARK}read the diff of {name} and left {} comment(s):",
             said.len()
         )
     }];
@@ -107,6 +110,12 @@ pub fn message(task: &Task, said: &[(CommentThread, &str)], replies: bool) -> St
             .to_owned(),
     );
     out.join("\n")
+}
+
+/// Whether a turn that begins with `text` is there for the person's comments.
+#[must_use]
+pub fn brings_comments(text: &str) -> bool {
+    text.contains(MARK)
 }
 
 /// What was said, for the task's record: its verifier checks these too.

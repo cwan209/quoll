@@ -147,7 +147,7 @@ fn a_running_task_does_not_redraw_the_chat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn what_agents_do_moves_in_the_sidebar_without_a_redraw(cx: &mut TestAppContext) {
     let mut d = with_captain("done");
-    for (i, activity) in ["coding", "testing", "debugging", "reading"]
+    for (i, activity) in ["coding", "testing", "debugging", "reading", "answering"]
         .iter()
         .enumerate()
     {

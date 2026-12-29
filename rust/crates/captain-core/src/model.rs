@@ -69,7 +69,8 @@ string_enum!(
 );
 string_enum!(
     /// What an agent works on right now, as its tools show it (1.59).
-    RunActivity { Coding = "coding", Testing = "testing", Debugging = "debugging", Reading = "reading" }
+    RunActivity { Coding = "coding", Testing = "testing", Debugging = "debugging", Reading = "reading",
+        Answering = "answering" }
 );
 string_enum!(AgentStatusKind { Permission = "permission", Question = "question", Auth = "auth" });
 string_enum!(AskKind {

@@ -8,6 +8,7 @@ use captain_core::domains::run_activity::ActivityParams;
 use captain_core::{Run, RunActivity, RunRole, RunState};
 
 use super::{Runs, lock};
+use crate::domains::code_comments::brings_comments;
 
 /// Agents read, build and commit between two edits: that long it is still the same work.
 const HOLD_MS: i64 = 60_000;
@@ -19,12 +20,14 @@ pub(super) type Activities = HashMap<String, (RunActivity, i64)>;
 fn after(was: Option<(RunActivity, i64)>, step: ToolStep, now: i64) -> Option<(RunActivity, i64)> {
     let held = was.filter(|(a, at)| match a {
         // Until something is changed or the tests pass.
-        RunActivity::Debugging => true,
+        // Until something is changed: all it looks at and runs is for its answer.
+        RunActivity::Debugging | RunActivity::Answering => true,
         RunActivity::Coding | RunActivity::Testing => now - at < HOLD_MS,
         RunActivity::Reading => false,
     });
     match step {
         ToolStep::Edit => Some((RunActivity::Coding, now)),
+        _ if matches!(held, Some((RunActivity::Answering, _))) => held,
         ToolStep::TestsStart | ToolStep::TestsPass => Some((RunActivity::Testing, now)),
         ToolStep::TestsFail => Some((RunActivity::Debugging, now)),
         ToolStep::Read => held.or(Some((RunActivity::Reading, now))),
@@ -41,6 +44,14 @@ impl Runs {
         let now = self.rt.clock.now_ms();
         let was = lock(&self.activities).get(&run.id).copied();
         self.set_activity(&run.id, after(was, step, now));
+    }
+
+    /// A turn begins with `text`. The one before may have been cut off, which ends without
+    /// `TurnEnded`.
+    pub(super) fn turn_begins(&self, run_id: &str, text: &str) {
+        let now = self.rt.clock.now_ms();
+        let next = brings_comments(text).then_some((RunActivity::Answering, now));
+        self.set_activity(run_id, next);
     }
 
     /// The turn ended.
@@ -132,6 +143,24 @@ mod tests {
         ];
         let is = [Reading, Coding, Coding, Coding, Coding, Reading];
         assert_eq!(shown(&steps), is.map(Some));
+    }
+
+    /// Luke, 12/29: a finished task said "Working" while its agent only answered his comments.
+    #[test]
+    fn who_answers_comments_does_so_until_the_code_changes() {
+        use RunActivity::{Answering, Coding, Testing};
+        let mut now = Some((Answering, 0));
+        let steps = [
+            (ToolStep::Read, Answering),
+            (ToolStep::TestsStart, Answering),
+            (ToolStep::Other, Answering),
+            (ToolStep::Edit, Coding),
+            (ToolStep::TestsStart, Testing),
+        ];
+        for (n, (step, is)) in (1..).zip(steps) {
+            now = after(now, step, n * 100_000);
+            assert_eq!(now.map(|(a, _)| a), Some(is), "{step:?}");
+        }
     }
 
     #[test]
