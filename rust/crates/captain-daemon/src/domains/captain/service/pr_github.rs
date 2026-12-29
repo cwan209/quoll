@@ -95,6 +95,15 @@ pub(super) async fn open_prs(url: &str) -> Result<BTreeMap<String, String>, Capt
         .collect())
 }
 
+/// The branch that PRs of the repository of `url` go into.
+pub(super) async fn default_branch(url: &str) -> Result<String, CaptainError> {
+    let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
+    let about = gh(&["repo", "view", repo, "--json", "defaultBranchRef"]).await?;
+    let found: Repo = serde_json::from_str(&about.stdout)
+        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))?;
+    Ok(found.default_branch_ref.name)
+}
+
 /// Merges `url` the way its repository does; whether it is merged now (a merge queue takes longer).
 /// Quoll opens its own PRs as drafts (`own`), so the order to merge one makes it ready too.
 pub(super) async fn merge(url: &str, seen: &Seen, own: bool) -> Result<bool, CaptainError> {
