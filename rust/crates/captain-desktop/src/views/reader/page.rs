@@ -23,6 +23,7 @@ use super::file::{Read, Stamp, is_markdown, read, stamp};
 use crate::app::nav::{self, Moved};
 use crate::app::routes::Route;
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{open_path, parts};
 use crate::views::code::grammars;
@@ -373,8 +374,13 @@ impl ReaderPage {
                 )
             }))
             .child(
-                parts::secondary("reader-edit", t!("在编辑器打开", "Open in editor"), cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.edit(cx))),
+                parts::icon(
+                    "reader-edit",
+                    Glyph::Code,
+                    t!("在编辑器打开", "Open in editor"),
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.edit(cx))),
             )
             .child(
                 parts::secondary(
