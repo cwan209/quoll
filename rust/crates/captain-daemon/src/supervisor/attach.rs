@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use super::taken::only_mouse;
 use super::{Io, Managed, SupervisorHooks, apply_size, lock};
 use crate::terminal::{TerminalClient, TerminalSink};
 
@@ -49,9 +50,13 @@ pub(super) fn half_line_after(bytes: &[u8], before: bool) -> bool {
 impl TerminalClient for Client {
     fn input(&self, bytes: &[u8]) {
         let direct = self.m.direct.load(Ordering::SeqCst);
-        if (direct || self.m.taken_over.load(Ordering::SeqCst))
-            && let Io::Pty(p) = &self.m.io
-        {
+        let Io::Pty(p) = &self.m.io else { return };
+        // Scrolling and clicking is looking, not taking over.
+        if !direct && only_mouse(bytes) {
+            let _ = p.write(bytes);
+            return;
+        }
+        if direct || self.m.key(self.hooks.as_ref()) {
             if direct {
                 let mut h = lock(&self.m.half_line);
                 *h = half_line_after(bytes, h.is_some()).then(std::time::Instant::now);

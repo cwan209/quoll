@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CaptainError, ErrorBodySchema } from '@captain/protocol';
 import { z } from 'zod';
-import { locked, writeState, type FakePr } from '../fake-gh/state.ts';
+import { locked, writeState, type FakePr, type Landed } from '../fake-gh/state.ts';
 import { startStubDaemon, type StubDaemon } from './stub-daemon.ts';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -81,10 +81,11 @@ export interface FakeGitHub {
   /**
    * What GitHub shows from now on; the next poll sees it. `as`: another login ('' = logged out).
    * `gone`: repositories it no longer finds. `renamed`: what acme/app is called from now on.
+   * `landed`: what came into main, oldest first.
    */
   set(
     prs: readonly FakePr[],
-    opts?: { as?: string; gone?: readonly string[]; renamed?: string },
+    opts?: { as?: string; gone?: readonly string[]; renamed?: string; landed?: readonly Landed[] },
   ): void;
   /** argv of every gh call so far. */
   calls(): string[][];
@@ -177,10 +178,10 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
     const callsFile = join(root, 'gh-calls.jsonl');
     let viewer = opts.github.viewer;
     github = {
-      set(prs, { as, gone = [], renamed } = {}) {
+      set(prs, { as, gone = [], renamed, landed = [] } = {}) {
         viewer = as ?? viewer;
         locked(stateFile, () => {
-          writeState(stateFile, { viewer, prs, gone, renamed });
+          writeState(stateFile, { viewer, prs, gone, renamed, landed });
         });
       },
       calls: () =>
@@ -329,6 +330,9 @@ export async function closeAllWorlds(): Promise<void> {
 }
 
 /** The branch Captain makes for a task whose title is plain English and names no ticket. */
+/** A path as Quoll writes it in a command, for the shell. */
+export const shellQuoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
+
 export function branchOf(task: { id: string; title: string }): string {
   const words = task.title.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return ['quoll/', words.filter((w) => w !== 'try').join('-'), '-', task.id.slice(-4)].join('');
@@ -473,7 +477,8 @@ function realHandle(env: Readonly<Record<string, string>>, cwd: string): DaemonH
 
 function makeRepo(root: string): { repo: string; remote: string } {
   const remote = join(root, 'remote.git');
-  const repo = join(root, 'repo');
+  // As a person may name it: this one path found an environment Quoll broke (12/29).
+  const repo = join(root, "it's 我的 项目");
   const env = { ...process.env, ...gitIdentity(), HOME: root };
   const git = (cwd: string, ...args: string[]): void => {
     execFileSync('git', args, { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] });

@@ -22,6 +22,7 @@ mod next_step;
 mod not_joined;
 mod order;
 mod queue;
+mod repo_back;
 pub mod shadow;
 mod split;
 mod stalled;
@@ -105,6 +106,8 @@ struct State {
     worker: Option<tokio::task::JoinHandle<()>>,
     /// No event says that time went by.
     timer: Option<tokio::task::JoinHandle<()>>,
+    /// Nor that a repository is there again (`repo_back.rs`).
+    repos: Option<tokio::task::JoinHandle<()>>,
 }
 
 #[derive(Debug)]
@@ -406,8 +409,10 @@ impl Domain for Scheduler {
                     }
                 }
             });
+            let repos = tokio::spawn(Arc::clone(&self).watch_repos());
             let mut st = self.lock();
             st.subs.push(sub);
+            st.repos = Some(repos);
             st.timer = Some(timer);
             st.worker = Some(worker);
             drop(st);
@@ -419,7 +424,10 @@ impl Domain for Scheduler {
     fn stop(self: Arc<Self>) -> BoxFuture<'static, ()> {
         let mut st = self.lock();
         st.subs.clear();
-        for t in [st.worker.take(), st.timer.take()].into_iter().flatten() {
+        for t in [st.worker.take(), st.timer.take(), st.repos.take()]
+            .into_iter()
+            .flatten()
+        {
             t.abort();
         }
         drop(st);

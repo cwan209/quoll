@@ -138,8 +138,7 @@ impl Worktrees {
         let head = self.raw(path, &["rev-parse", "HEAD"]).await;
         let mut args = self.no_filters(path).await;
         let filtered = !args.is_empty();
-        // A name in Chinese is given as it is: escaped, its file was neither hashed nor put back.
-        let status = ["-c", "core.quotePath=false", "status", "--porcelain"];
+        let status = ["status", "--porcelain"];
         args.extend(status.map(str::to_owned));
         args.push("--untracked-files=all".to_owned());
         let status = self.raw(path, &refs(&args)).await;

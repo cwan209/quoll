@@ -99,7 +99,7 @@ impl Supervisor {
             view: Mutex::new(View::new(screen)),
             stopping: AtomicBool::new(false),
             last_look: last_look::LastLook::default(),
-            taken_over: AtomicBool::new(false),
+            hold: Mutex::new(super::taken::Hold::default()),
             direct: AtomicBool::new(false),
             half_line: Mutex::new(None),
             typed: Mutex::new(typed_lines::LineBuffer::default()),

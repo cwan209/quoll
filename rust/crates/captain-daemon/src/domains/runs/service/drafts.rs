@@ -138,7 +138,7 @@ impl Runs {
         }
     }
 
-    fn close_waiting_card(&self, run_id: &str, body: &str) {
+    pub(super) fn close_waiting_card(&self, run_id: &str, body: &str) {
         let open = self
             .store
             .query(|c| c.ask_open_of_run(run_id))

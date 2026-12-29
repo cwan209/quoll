@@ -145,113 +145,119 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
   });
 
   // Real Claude, 12/26: the person wanted one more paragraph in their own PR and had to push it there.
-  test("a task's commits go to the PR the person named, never over somebody's", async () => {
-    const w = await world({
-      github: { viewer: 'luke' },
-      agents: { worker: 'commit-once', verifier: 'verify-pass' },
-      env: { CAPTAIN_AUTO_VERIFY: '0', CAPTAIN_AUTO_PR: '1' },
-    });
-    const url = 'https://github.com/acme/app/pull/6';
-    // GitHub's machines have no name to commit with.
-    const who = ['-c', 'user.name=me', '-c', 'user.email=me@example.com'];
-    const git = (at: string, ...args: string[]) =>
-      execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
-    const theirs = (file: string) => {
-      git(w.repo, 'checkout', '-q', '-B', 'notes', file === 'a.md' ? 'main' : 'origin/notes');
-      writeFileSync(join(w.repo, file), `${file}\n`);
-      git(w.repo, 'add', file);
-      git(w.repo, 'commit', '-qm', file);
-      git(w.repo, 'push', '-q', 'origin', 'notes');
-      git(w.repo, 'checkout', '-q', 'main');
-    };
-    const there = () => git(w.remote, 'log', '--format=%s', 'main..notes');
-    theirs('a.md');
-    w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes' }]);
-    const start = async (brief: string) => {
-      const { task } = await w.capJson<{
-        task: Task;
-      }>`task new Greeting --phase approved --brief ${brief} --acceptance ok`;
-      await w.capJson`run start ${task.id}`;
-      const intent = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
-      await until('the work', async () => (await intent()) === 'verify');
-      return { id: task.id, dir: `${w.home}/worktrees/${task.id}` };
-    };
-    const push = async (id: string, to = url) => {
-      const r = await w.cap`task push-to-pr ${id} ${to}`;
-      return r.stdout + r.stderr;
-    };
+  // Five whole tasks: 30 s here, over 120 s beside the rest of the suite.
+  test(
+    "a task's commits go to the PR the person named, never over somebody's",
+    { timeout: 300_000 },
+    async () => {
+      const w = await world({
+        github: { viewer: 'luke' },
+        agents: { worker: 'commit-once', verifier: 'verify-pass' },
+        env: { CAPTAIN_AUTO_VERIFY: '0', CAPTAIN_AUTO_PR: '1' },
+      });
+      const url = 'https://github.com/acme/app/pull/6';
+      // GitHub's machines have no name to commit with.
+      const who = ['-c', 'user.name=me', '-c', 'user.email=me@example.com'];
+      const git = (at: string, ...args: string[]) =>
+        execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
+      const theirs = (file: string) => {
+        git(w.repo, 'checkout', '-q', '-B', 'notes', file === 'a.md' ? 'main' : 'origin/notes');
+        writeFileSync(join(w.repo, file), `${file}\n`);
+        git(w.repo, 'add', file);
+        git(w.repo, 'commit', '-qm', file);
+        git(w.repo, 'push', '-q', 'origin', 'notes');
+        git(w.repo, 'checkout', '-q', 'main');
+      };
+      const there = () => git(w.remote, 'log', '--format=%s', 'main..notes');
+      theirs('a.md');
+      w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes' }]);
+      const start = async (brief: string) => {
+        const { task } = await w.capJson<{
+          task: Task;
+        }>`task new Greeting --phase approved --brief ${brief} --acceptance ok`;
+        await w.capJson`run start ${task.id}`;
+        const intent = async () =>
+          (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent;
+        await until('the work', async () => (await intent()) === 'verify');
+        return { id: task.id, dir: `${w.home}/worktrees/${task.id}` };
+      };
+      const push = async (id: string, to = url) => {
+        const r = await w.cap`task push-to-pr ${id} ${to}`;
+        return r.stdout + r.stderr;
+      };
 
-    const other = await start('Say hi');
-    expect(await push(other.id)).toContain('nothing the person said');
+      const other = await start('Say hi');
+      expect(await push(other.id)).toContain('nothing the person said');
 
-    const { id, dir } = await start('Say hi in #6 too, no PR of its own');
-    expect(await push(id, 'https://github.com/acme/app/pull/7')).toContain('nothing the person');
-    expect(await push(id)).toContain('does not have the commits of #6 yet');
-    git(dir, 'merge', '-q', '--no-edit', 'origin/notes');
-    theirs('b.md');
-    expect(await push(id)).toContain('somebody pushed to notes');
-    expect(there()).toBe('b.md\na.md');
-    git(dir, 'merge', '-q', '--no-edit', 'origin/notes');
-    expect(await push(id)).toContain('notes');
-    expect(git(w.remote, 'rev-parse', 'notes')).toBe(git(dir, 'rev-parse', 'HEAD'));
-    expect(await push(id)).toMatch(/false/);
-    // Done, it needs none of its own; a commit since the last push goes there too.
-    const headSha = git(dir, 'rev-parse', 'HEAD');
-    w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes', headSha }]);
-    writeFileSync(join(dir, 'fix.md'), 'fix\n');
-    git(dir, 'add', 'fix.md');
-    git(dir, 'commit', '-qm', 'fix.md');
-    await w.capJson`task verify ${id}`;
-    await until('it to ship', async () =>
-      (await notes(w, id)).some((t) => t.includes('gets no PR of its own')),
-    );
-    expect(git(w.remote, 'rev-parse', 'notes')).toBe(git(dir, 'rev-parse', 'HEAD'));
+      const { id, dir } = await start('Say hi in #6 too, no PR of its own');
+      expect(await push(id, 'https://github.com/acme/app/pull/7')).toContain('nothing the person');
+      expect(await push(id)).toContain('does not have the commits of #6 yet');
+      git(dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      theirs('b.md');
+      expect(await push(id)).toContain('somebody pushed to notes');
+      expect(there()).toBe('b.md\na.md');
+      git(dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(id)).toContain('notes');
+      expect(git(w.remote, 'rev-parse', 'notes')).toBe(git(dir, 'rev-parse', 'HEAD'));
+      expect(await push(id)).toMatch(/false/);
+      // Done, it needs none of its own; a commit since the last push goes there too.
+      const headSha = git(dir, 'rev-parse', 'HEAD');
+      w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes', headSha }]);
+      writeFileSync(join(dir, 'fix.md'), 'fix\n');
+      git(dir, 'add', 'fix.md');
+      git(dir, 'commit', '-qm', 'fix.md');
+      await w.capJson`task verify ${id}`;
+      await until('it to ship', async () =>
+        (await notes(w, id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      expect(git(w.remote, 'rev-parse', 'notes')).toBe(git(dir, 'rev-parse', 'HEAD'));
 
-    // Nor when the PR was merged before the task ended: it has all of its work.
-    const merged = await start('Say hey in #6 too, no PR of its own');
-    git(merged.dir, 'merge', '-q', '--no-edit', 'origin/notes');
-    expect(await push(merged.id)).toMatch(/true/);
-    const at = git(merged.dir, 'rev-parse', 'HEAD');
-    w.github?.set([
-      { repo: 'acme/app', number: 6, headRef: 'notes', headSha: at, state: 'MERGED' },
-    ]);
-    await w.capJson`task verify ${merged.id}`;
-    await until('it to ship', async () =>
-      (await notes(w, merged.id)).some((t) => t.includes(`was in ${url}, which is merged`)),
-    );
-    w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes', headSha: at }]);
+      // Nor when the PR was merged before the task ended: it has all of its work.
+      const merged = await start('Say hey in #6 too, no PR of its own');
+      git(merged.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(merged.id)).toMatch(/true/);
+      const at = git(merged.dir, 'rev-parse', 'HEAD');
+      w.github?.set([
+        { repo: 'acme/app', number: 6, headRef: 'notes', headSha: at, state: 'MERGED' },
+      ]);
+      await w.capJson`task verify ${merged.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, merged.id)).some((t) => t.includes(`was in ${url}, which is merged`)),
+      );
+      w.github?.set([{ repo: 'acme/app', number: 6, headRef: 'notes', headSha: at }]);
 
-    // Nor when somebody was faster there: both are on it then, and nobody is asked.
-    const late = await start('Say hi in #6 again, no PR of its own');
-    git(late.dir, 'merge', '-q', '--no-edit', 'origin/notes');
-    expect(await push(late.id)).toMatch(/true/);
-    writeFileSync(join(late.dir, 'late.md'), 'late\n');
-    git(late.dir, 'add', 'late.md');
-    git(late.dir, 'commit', '-qm', 'late.md');
-    theirs('c.md');
-    await w.capJson`task verify ${late.id}`;
-    await until('it to ship', async () =>
-      (await notes(w, late.id)).some((t) => t.includes('gets no PR of its own')),
-    );
-    expect(there()).toContain('c.md');
-    expect(there()).toContain('late.md');
-    const { items } = await w.capJson<{ items: unknown[] }>`ask list --state open`;
-    expect(items).toEqual([]);
+      // Nor when somebody was faster there: both are on it then, and nobody is asked.
+      const late = await start('Say hi in #6 again, no PR of its own');
+      git(late.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(late.id)).toMatch(/true/);
+      writeFileSync(join(late.dir, 'late.md'), 'late\n');
+      git(late.dir, 'add', 'late.md');
+      git(late.dir, 'commit', '-qm', 'late.md');
+      theirs('c.md');
+      await w.capJson`task verify ${late.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, late.id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      expect(there()).toContain('c.md');
+      expect(there()).toContain('late.md');
+      const { items } = await w.capJson<{ items: unknown[] }>`ask list --state open`;
+      expect(items).toEqual([]);
 
-    // Commits somebody took out of it do not come back: that is the person's to say.
-    const last = await start('Say bye in #6 too, no PR of its own');
-    git(last.dir, 'merge', '-q', '--no-edit', 'origin/notes');
-    expect(await push(last.id)).toMatch(/true/);
-    git(last.dir, 'commit', '-q', '--allow-empty', '-m', 'last');
-    git(w.repo, 'push', '-qf', 'origin', 'origin/notes~1:refs/heads/notes');
-    git(w.repo, 'fetch', '-q', 'origin');
-    theirs('d.md');
-    await w.capJson`task verify ${last.id}`;
-    const cards = async () =>
-      (await w.capJson<{ items: { body: string }[] }>`ask list --state open`).items;
-    await until('a card', async () => (await cards()).length > 0);
-    expect((await cards()).map((a) => a.body).join()).toContain('somebody pushed to notes');
-    expect(there().split('\n')[0]).toBe('d.md');
-    expect((w.github?.calls() ?? []).filter((a) => a[1] === 'create')).toEqual([]);
-  });
+      // Commits somebody took out of it do not come back: that is the person's to say.
+      const last = await start('Say bye in #6 too, no PR of its own');
+      git(last.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(last.id)).toMatch(/true/);
+      git(last.dir, 'commit', '-q', '--allow-empty', '-m', 'last');
+      git(w.repo, 'push', '-qf', 'origin', 'origin/notes~1:refs/heads/notes');
+      git(w.repo, 'fetch', '-q', 'origin');
+      theirs('d.md');
+      await w.capJson`task verify ${last.id}`;
+      const cards = async () =>
+        (await w.capJson<{ items: { body: string }[] }>`ask list --state open`).items;
+      await until('a card', async () => (await cards()).length > 0);
+      expect((await cards()).map((a) => a.body).join()).toContain('somebody pushed to notes');
+      expect(there().split('\n')[0]).toBe('d.md');
+      expect((w.github?.calls() ?? []).filter((a) => a[1] === 'create')).toEqual([]);
+    },
+  );
 });

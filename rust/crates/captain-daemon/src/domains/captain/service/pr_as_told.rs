@@ -14,7 +14,8 @@ use serde::Deserialize;
 
 use super::Captain;
 use super::pr::{Seen, gh, invalid, look, spoken, squeezed};
-use super::pr_changed::standing;
+use super::pr_changed::{first_wish, standing};
+use super::pr_excerpt::excerpt;
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::names;
@@ -84,7 +85,8 @@ fn differs(before: Vec<File>, now: Vec<File>) -> Option<String> {
             continue;
         }
         let old = old.unwrap_or(Some("(not in the PR)".to_owned()))?;
-        let _ = writeln!(out, "{name}, before:\n{old}\n{name}, now:\n{}", patch?);
+        let (old, new) = excerpt(&old, &patch?);
+        let _ = writeln!(out, "{name}, before:\n{old}\n{name}, now:\n{new}");
     }
     for (name, old) in before {
         let _ = writeln!(
@@ -195,8 +197,14 @@ impl Captain {
         own: bool,
     ) -> Result<Option<Change>, CaptainError> {
         let now = self.rt.clock.now_ms();
-        let named = standing(items, url).map(|(at, _)| at);
-        let named = named.filter(|at| now - at <= RECENT_MS);
+        // "2 #17 能合，不过那句太啰嗦，就写 No orders." has no word for a change that a pattern of `standing`
+        // knows, and the PR's own task made it (real Claude, 12/29).
+        let wished = standing(items, url)
+            .into_iter()
+            .chain(first_wish(items, url));
+        let named = (wished.map(|(at, _)| at))
+            .filter(|at| now - at <= RECENT_MS)
+            .min();
         // Into another one than its own Quoll pushes only for a message that names it.
         let known = [url.to_owned()].into();
         let first = (items.iter().filter(|m| !own && spoken(m, items)))
@@ -237,7 +245,9 @@ impl Captain {
                 if is_over(c, &a.ref_)? {
                     continue;
                 }
-                let named = standing(&items, &a.ref_).and_then(|(_, w)| w.into_iter().next());
+                let named = standing(&items, &a.ref_)
+                    .or_else(|| first_wish(&items, &a.ref_))
+                    .and_then(|(_, w)| w.into_iter().next());
                 let known = [a.ref_.clone()].into();
                 let ours = is_opened_by_us(c, &a)?;
                 let named = named.or_else(|| {

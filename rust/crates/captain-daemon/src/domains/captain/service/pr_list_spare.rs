@@ -1,15 +1,18 @@
 //! Lists of PRs that the person does not need: 14 came in 23 minutes, seven with nothing new (real
 //! Claude, 12/28).
 
+use std::path::Path;
+
 use captain_core::domains::captain::CaptainHistoryParams;
+use captain_core::domains::wiki::ArtifactListParams;
 use captain_core::{CaptainMessage, CaptainMessageKind, Core, Origin};
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
 use super::pr::DONE;
-use super::pr_list::{LOOK_BACK, PASSED, how};
+use super::pr_list::{LOOK_BACK, PASSED, how, last_list, prs_named};
 use crate::clock::ms_from_iso;
-use crate::domains::sources::pr_checks::last_seen;
+use crate::domains::sources::pr_checks::{has_checks, last_seen};
 use crate::domains::sources::pr_status::NO_CHECKS;
 use crate::domains::subscriptions::pr_links::prs_in;
 use crate::domains::subscriptions::service::fence;
@@ -60,6 +63,45 @@ pub(super) fn worth(c: &Core, gone: &[&str], others: &[String]) -> Result<Worth,
     } else {
         Worth::Nothing
     })
+}
+
+/// Whether nothing is left to merge but PRs whose first check is about to begin, now that `moved` ended
+/// here: "#43：检查还在跑，等通过再合" came 25 s after the merge of the one below it, and two minutes later that
+/// it can go (real Claude, 12/29). Its checks begin with that merge.
+pub(super) fn first_check_to_come(c: &Core, moved: &[String]) -> Result<bool, CaptainError> {
+    let Some(list) = last_list(c)? else {
+        return Ok(false);
+    };
+    let named = prs_named(c, &list.body)?;
+    let items = lately(c)?;
+    if moved.is_empty() || !moved.iter().all(|key| ended_here(&items, key)) {
+        return Ok(false);
+    }
+    let mut to_come = false;
+    for key in named.iter().filter(|key| !ended_here(&items, key)) {
+        match last_seen(c, key)?.map(|pr| how(&pr)) {
+            Some(NO_CHECKS) if gets_checks(c, key)? => to_come = true,
+            Some(PASSED | NO_CHECKS) | None => return Ok(false),
+            Some(_) => {}
+        }
+    }
+    Ok(to_come)
+}
+
+/// Whether the repository of the task with the PR `key` has a workflow for GitHub.
+fn gets_checks(c: &Core, key: &str) -> Result<bool, CaptainError> {
+    let prs = c.artifact_list(&ArtifactListParams {
+        kind: Some("pr".into()),
+        ..ArtifactListParams::default()
+    })?;
+    for a in prs {
+        if prs_in(&a.ref_).iter().any(|(k, _)| k == key)
+            && let Some(tree) = c.worktree_for_task(&a.task_id)?
+        {
+            return Ok(has_checks(Path::new(&tree.path)) || has_checks(Path::new(&tree.repo)));
+        }
+    }
+    Ok(false)
 }
 
 fn lately(c: &Core) -> Result<Vec<CaptainMessage>, CaptainError> {

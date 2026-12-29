@@ -123,6 +123,7 @@ fn a_message_taken_back_brings_its_quote(cx: &mut TestAppContext) {
     quote(&app, 1, cx);
     app.window(cx, |w, cx| w.input("先做登录", cx));
     enter(&app, cx);
+    app.window(cx, |w, cx| w.hover("captain-msg-2", cx));
     click(&app, "captain-recall", cx);
     let calls = app.calls(cx);
     let back = calls.iter().rfind(|c| c.method == "captain.recall");
@@ -139,6 +140,7 @@ fn a_message_taken_back_leaves_a_newer_quote_alone(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.input("先做登录", cx));
     enter(&app, cx);
     quote(&app, 0, cx);
+    app.window(cx, |w, cx| w.hover("captain-msg-2", cx));
     click(&app, "captain-recall", cx);
     app.window(cx, |w, _| {
         assert_eq!(

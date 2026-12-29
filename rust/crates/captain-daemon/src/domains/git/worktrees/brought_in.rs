@@ -53,6 +53,15 @@ fn now_ms() -> i64 {
 }
 
 impl Worktrees {
+    /// GitHub made `new` of the PR's commit `old` by merging the default branch in, as Quoll asked it to.
+    pub fn note_merged_on_github(&self, old: &str, new: &str) {
+        let before = Before {
+            sha: old.to_owned(),
+            at_ms: now_ms(),
+        };
+        self.brought_in.set(new, before);
+    }
+
     /// Notes that `new` is `old` with `onto` merged in, if that is the default branch and it is
     /// `done`: another branch would bring in work that the person has not seen there.
     pub(super) async fn note_brought_in(

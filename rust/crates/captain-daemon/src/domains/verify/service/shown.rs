@@ -142,9 +142,25 @@ fn wanted(line: &str) -> Vec<Wanted> {
     named
 }
 
+/// The command behind `capi turn <name> -- `, else `words`: four of seven checks that had waited their
+/// turn were refused, and finished work went back to its agent (real Claude, 12/29).
+fn behind_turn(part: &str) -> &str {
+    let mut words = part.split_whitespace();
+    let program = words.next().and_then(|w| w.rsplit('/').next());
+    let turn = matches!(program, Some("capi" | "quoll")) && words.next() == Some("turn");
+    part.split_once(" -- ")
+        .filter(|_| turn)
+        .map_or(part, |(_, command)| command)
+}
+
 /// Whether `line` of a shell starts `wanted`, not only reads it.
 fn runs(line: &str, wanted: &Wanted) -> bool {
+    // What a verdict says of a command is no run of it: refused once, the same verdict passed.
+    let line = ["capi verdict", "quoll verdict"]
+        .iter()
+        .fold(line, |l, v| l.split(v).next().unwrap_or(l));
     line.split(['\n', ';', '|', '&']).any(|part| {
+        let part = behind_turn(part);
         let mut words = part
             .split_whitespace()
             .skip_while(|w| w.contains('=') || *w == "(");

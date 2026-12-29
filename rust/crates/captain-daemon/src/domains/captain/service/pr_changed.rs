@@ -90,6 +90,15 @@ fn named(items: &[CaptainMessage], url: &str, until: &str) -> Option<(i64, Vec<S
     left_to_us(&mine[at..])
 }
 
+/// The newest message that wants something in the PR at `url` before it goes in, whatever its words, as in
+/// [`named`].
+pub(super) fn first_wish(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<String>)> {
+    let mine: Vec<_> = items.iter().filter(|m| spoken(m, items)).collect();
+    let at = (mine.iter())
+        .rposition(|m| !m.body.contains(['?', '？']) && wants_it_first(&m.body, url))?;
+    left_to_us(&mine[at..])
+}
+
 /// When the first of these messages was, and all of them; None when somebody else is to do it.
 fn left_to_us(mine: &[&CaptainMessage]) -> Option<(i64, Vec<String>)> {
     let words: Vec<String> = mine.iter().map(|m| m.body.clone()).collect();
@@ -146,6 +155,12 @@ mod tests {
         assert_eq!(found(&["#73 能进，不过先写短一点", "我来改"]), None);
         assert_eq!(found(&["#73 写的是什么？"]), None);
         assert_eq!(found(&["#74 先写短一点"]), None);
+        // As written on 12/29: known to nobody, so a card asked what they had said.
+        let list =
+            "1 #72 进\n2 #73 能合，不过那句太啰嗦，就写 No orders.\n3 #74 可以进，但 full 大写";
+        let rows = [row(1, list), row(2, "订单页先不做")];
+        assert_eq!(standing(&rows, url), None);
+        assert_eq!(first_wish(&rows, url).map(|(_, w)| w.len()), Some(2));
     }
 
     #[test]

@@ -14,8 +14,9 @@ use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::{Value, json};
 
 use super::Captain;
+use super::done_news::CHECKS_BEGIN_MS;
 use super::pr_awaited::{asked_for, is_awaited};
-use super::pr_list_spare::{Worth, worth};
+use super::pr_list_spare::{Worth, first_check_to_come, worth};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::chat::ChatRow;
 use crate::domains::sources::pr_checks::last_seen;
@@ -66,7 +67,7 @@ fn standing(items: &[CaptainMessage]) -> Option<&CaptainMessage> {
     items.iter().find(|m| m.id == id)
 }
 
-fn last_list(c: &Core) -> Result<Option<CaptainMessage>, CaptainError> {
+pub(super) fn last_list(c: &Core) -> Result<Option<CaptainMessage>, CaptainError> {
     let page = c.captain_history(&CaptainHistoryParams {
         limit: Some(LOOK_BACK),
         cursor: None,
@@ -489,6 +490,15 @@ impl Captain {
         let gone = due(&ended, now);
         // They go together: one new list says both.
         if gone.is_empty() && (!ended.is_empty() || due(&passed, now).is_empty()) {
+            return;
+        }
+        if let Some(first) = ended.values().min()
+            && now - first < CHECKS_BEGIN_MS
+            && self
+                .store
+                .query(|c| first_check_to_come(c, &gone))
+                .unwrap_or(false)
+        {
             return;
         }
         let news = self.store.query(|c| {
