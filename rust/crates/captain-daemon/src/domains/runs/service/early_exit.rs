@@ -18,6 +18,7 @@ use captain_protocol::{AskReason, CaptainError};
 
 use super::start_again::Tell;
 use super::{Runs, lock};
+use crate::domains::git::ship::is_no_room;
 use crate::run_control::short_id;
 use crate::supervisor::ExitInfo;
 use crate::supervisor::backend::{Backend, MuxBackend};
@@ -137,7 +138,19 @@ impl Runs {
             return;
         }
         let task = run.task_id.as_deref().unwrap_or_default();
-        let mut tell = lock(&self.start_again).failed(task, Instant::now());
+        let words = self.log_path(&run.id).ok().and_then(|p| last_words(&p));
+        let no_room = words.as_deref().is_some_and(is_no_room);
+        let mut tell = {
+            let mut starts = lock(&self.start_again);
+            if no_room {
+                starts.no_room(task, Instant::now())
+            } else {
+                starts.failed(task, Instant::now())
+            }
+        };
+        if no_room {
+            self.rt.count_files("an agent could not start");
+        }
         tracing::warn!(run_id = run.id, ?tell, "an agent ended at its start");
         let again = self.starts_again(run);
         if tell == Tell::Nothing && !again {
@@ -174,10 +187,11 @@ impl Runs {
             (Some(c), _) => format!("exit code {c}"),
             _ => "no exit code".to_owned(),
         };
-        let words = self.log_path(&run.id).ok().and_then(|p| last_words(&p));
+        let most = self.rt.most_files().filter(|_| no_room);
+        let most = most.map_or_else(String::new, |m| format!(" (most open files: {m})"));
         let words = words.map_or_else(
             || "It printed nothing.".to_owned(),
-            |w| format!("Its last words: {w}"),
+            |w| format!("Its last words: {w}{most}"),
         );
         let old = if words.contains("unknown option") {
             format!("\n{TOO_OLD}")

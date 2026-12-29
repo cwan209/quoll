@@ -3,8 +3,11 @@
 //! finished tasks each had a card, and the push went through some minutes later (Luke, 12/29).
 
 /// How the system says it, in lower case; git and ssh pass its words on.
-const FULL: [&str; 3] = [
+const FULL: [&str; 5] = [
     "too many open files",
+    // Bun, and with it Claude Code; Node.
+    "ran out of file descriptors",
+    "file table overflow",
     "resource temporarily unavailable",
     "cannot allocate memory",
 ];

@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 const FIRST: Duration = Duration::from_secs(30);
 const LONGEST: Duration = Duration::from_secs(15 * 60);
+/// How long a computer without room for another program or open file is waited for, as with a
+/// delivery (`ship/offline.rs`): nobody has to do anything, and it passes when something else ends.
+const NO_ROOM: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Default)]
 pub(super) struct StartAgain {
@@ -19,6 +22,8 @@ pub(super) struct StartAgain {
     in_a_row: Vec<String>,
     /// While everything is held: how often the start tried meanwhile failed, and the next one.
     held: Option<(u32, Instant)>,
+    /// Since when every start failed because the computer had no room.
+    no_room: Option<Instant>,
 }
 
 /// What the person should hear after a failure.
@@ -46,7 +51,20 @@ impl StartAgain {
         grown.min(LONGEST)
     }
 
+    /// A start failed because the computer had no room for it.
+    pub(super) fn no_room(&mut self, task: &str, now: Instant) -> Tell {
+        let since = self.no_room.unwrap_or(now);
+        let tell = self.failed(task, now);
+        self.no_room = Some(since);
+        if now.duration_since(since) < NO_ROOM {
+            Tell::Nothing
+        } else {
+            tell
+        }
+    }
+
     pub(super) fn failed(&mut self, task: &str, now: Instant) -> Tell {
+        self.no_room = None;
         let times = self.tasks.get(task).map_or(0, |t| t.0) + 1;
         if !self.in_a_row.iter().any(|t| t == task) {
             self.in_a_row.push(task.to_owned());
@@ -71,6 +89,7 @@ impl StartAgain {
     pub(super) fn works(&mut self, task: &str) {
         self.tasks.remove(task);
         self.in_a_row.clear();
+        self.no_room = None;
         if self.held.take().is_some() {
             self.tasks.clear();
         }
@@ -150,6 +169,20 @@ mod tests {
         assert_eq!(s.next(t1), Some(t1 + 60 * S));
         s.works("c");
         assert!(!s.is_held() && !s.waits(Some("a"), t1));
+    }
+
+    #[test]
+    fn a_computer_without_room_is_waited_for_before_the_person_hears_of_it() {
+        let (mut s, t0) = (StartAgain::default(), Instant::now());
+        assert_eq!(s.no_room("a", t0), Tell::Nothing);
+        assert_eq!(s.no_room("a", t0 + 30 * S), Tell::Nothing);
+        assert_eq!(s.no_room("b", t0 + 60 * S), Tell::Nothing);
+        assert!(s.waits(Some("c"), t0 + 60 * S), "it fails like the others");
+        assert_eq!(s.no_room("a", t0 + NO_ROOM), Tell::Held);
+        s.works("a");
+        assert_eq!(s.no_room("a", t0 + NO_ROOM), Tell::Nothing);
+        // Another reason is told as ever.
+        assert_eq!(s.failed("a", t0 + NO_ROOM), Tell::Alone);
     }
 
     #[test]
