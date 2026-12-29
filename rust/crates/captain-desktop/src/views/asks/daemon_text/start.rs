@@ -199,7 +199,7 @@ mod tests {
         let other = card("/w/app is not a git repository. Fix: capi task set --repo.");
         assert_eq!(
             other,
-            "原因：/w/app 不是 git 仓库。\n在任务页改好，再点「重试」。"
+            "原因：/w/app 不是 git 仓库。\n换一个仓库：右键主任务 →「换仓库…」。就用这个文件夹：在里面运行 git init，再提交一次。\n然后点「重试」。"
         );
     }
 

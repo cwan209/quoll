@@ -143,12 +143,12 @@ fn over(n: &Node) -> Option<String> {
     Some(line.to_owned())
 }
 
-/// Paused before it had an agent: its menu has Resume instead of Start.
+/// Paused before it had an agent. The button is in the tab bar (`page/tab_bar.rs`).
 fn paused(n: &Node) -> Option<String> {
     (n.intent == "blocked").then(|| {
         t!(
-            "暂停了，没有 agent 会开始做。右键任务 → 继续",
-            "Paused: no agent starts on it. Right-click the task → Resume"
+            "暂停了，没有 agent 会开始做。点上面的「继续」",
+            "Paused: no agent starts on it. Click Resume above"
         )
         .to_owned()
     })
@@ -680,7 +680,7 @@ mod tests {
             let Empty::ByItself(line) = kind(&d, d.node("t_1"), false, None) else {
                 panic!("{phase} {intent}");
             };
-            assert!(line.contains(&format!("右键任务 → {entry}")), "{line}");
+            assert!(line.contains(entry), "{line}");
         }
     }
 

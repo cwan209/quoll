@@ -306,6 +306,11 @@ fn a_task_whose_repository_is_away_starts_by_itself() {
         );
         work(&body).unwrap().text
     };
+    // Exploratory 12/29: the card named no place where the repository is changed.
+    assert_eq!(
+        card("/w/shop is not a git repository. Fix: capi task set --repo."),
+        "原因：/w/shop 不是 git 仓库。\n换一个仓库：右键主任务 →「换仓库…」。就用这个文件夹：在里面运行 git init，再提交一次。\n仓库能用了，任务会自己开始。"
+    );
     assert_eq!(
         card(
             "\"Shop\" has work in the repository /w/shop, which is not there. Fix: if you moved it, a link at the old place is enough: ln -s a b."
