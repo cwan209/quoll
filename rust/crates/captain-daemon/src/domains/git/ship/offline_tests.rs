@@ -358,3 +358,23 @@ async fn one_card_each(why: &str) {
     s.ship.not_sent(&away, why).unwrap();
     assert_eq!(s.open_cards().len(), 2);
 }
+
+/// Round 220: the person opened one task's PR by hand, and it stayed listed as not delivered while
+/// the others waited for their own next try.
+#[tokio::test]
+async fn a_task_sent_by_hand_ends_its_wait_and_that_of_the_others() {
+    let s = Setup::new();
+    let [a, b] = signed_out(&s).await;
+    let now = Instant::now();
+    let waits = &s.ship.waits;
+    let none = std::collections::HashSet::new();
+    assert!(waits.take_due(now, &none).is_empty());
+    waits.sent_by_hand("another", now);
+    assert!(waits.take_due(now, &none).is_empty());
+    waits.sent_by_hand(&b.id, now);
+    let mut due = waits.take_due(now, &none);
+    due.sort();
+    let mut both = [a.id, b.id];
+    both.sort();
+    assert_eq!(due, both);
+}

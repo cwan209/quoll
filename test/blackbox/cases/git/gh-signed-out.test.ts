@@ -60,7 +60,11 @@ const cards = async (w: World) =>
   );
 
 describe.skipIf(!realDaemonAvailable())('gh is not signed in', { timeout: 120_000 }, () => {
-  test('one card for all finished tasks, and one click sends them all', async () => {
+  test.each([
+    { how: 'one click on the card', by: 'card' },
+    // Exploratory 220, 12/29: the others waited for their own next try, up to 5 minutes.
+    { how: 'opening the PR of one by hand', by: 'hand' },
+  ])('one card for all finished tasks, and $how sends them all', async ({ by }) => {
     const w = await world({
       github: { viewer: 'luke' },
       agents: { worker: 'commit-task', verifier: 'verify-pass' },
@@ -94,8 +98,12 @@ describe.skipIf(!realDaemonAvailable())('gh is not signed in', { timeout: 120_00
     for (const id of ids) expect(await said(id)).toEqual([[id, card?.id]]);
 
     signIn();
-    await w.cap`ask answer ${card?.id ?? ''} --text ${'Try again'}`;
+    const at = Date.now();
+    if (by === 'card') await w.cap`ask answer ${card?.id ?? ''} --text ${'Try again'}`;
+    else await w.capJson`task pr ${ids.find((id) => id !== card?.taskId) ?? ''}`;
     await until('three PRs', () => Promise.resolve(creates(w).length === 3));
+    // Sooner than any of them tries again by itself.
+    expect(Date.now() - at).toBeLessThan(30_000);
     await until('no card', async () => (await cards(w)).length === 0);
     for (const id of ids) expect(await said(id)).toEqual([]);
   });
