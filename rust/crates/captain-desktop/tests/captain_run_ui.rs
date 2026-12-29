@@ -51,7 +51,7 @@ fn a_shell_block_in_captains_answer_runs_on_play(cx: &mut TestAppContext) {
     for (at, cmd) in [(first, "echo captain-run-ok"), (second, "exit 3")] {
         app.window(cx, |w, cx| {
             w.hover(format!("run-block-{at}"), cx);
-            w.click(format!("run-block-{at}-run"), cx)
+            w.click(format!("run-block-{at}-run"), cx);
         });
         cx.run_until_parked();
         app.window(cx, |w, _| {
