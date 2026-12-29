@@ -79,8 +79,12 @@ impl Worktrees {
 
     /// In git's own folder for the worktree, which goes with it.
     fn last_setup(&self, path: &Path) -> Option<PathBuf> {
+        Some(self.git_dir_of(path)?.join("quoll-set-up"))
+    }
+
+    pub(super) fn git_dir_of(&self, path: &Path) -> Option<PathBuf> {
         match self.git_options(path).pin {
-            Some(GitPin::At { git_dir, .. }) => Some(git_dir.join("quoll-set-up")),
+            Some(GitPin::At { git_dir, .. }) => Some(git_dir),
             _ => None,
         }
     }

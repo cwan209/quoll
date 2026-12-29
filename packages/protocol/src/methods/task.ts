@@ -122,7 +122,7 @@ export const taskMethods = defineMethods('task', {
       title: z.string().min(1).max(256).optional(),
       /** Markdown. Default: the task's brief and acceptance criteria. */
       body: z.string().max(60_000).optional(),
-      /** 1.97: the person's own words that ask for it, copied. Needed from the chat agent. */
+      /** 1.98: the person's own words that ask for it, copied. Needed from the chat agent. */
       words: z.string().min(1).max(2000).optional(),
     }),
     result: z.object({

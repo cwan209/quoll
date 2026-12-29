@@ -37,6 +37,7 @@ impl Verify {
             return Ok(Some(Vec::new()));
         }
         self.checks.end_left(task_id).await;
+        self.bring_settings(task_id).await;
         let jail: Jail = self.jail(cwd).await;
         for _ in 0..ROUNDS {
             let before = self.worktrees.head(task_id).await?;

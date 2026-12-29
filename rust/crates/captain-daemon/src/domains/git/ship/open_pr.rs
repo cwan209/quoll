@@ -29,7 +29,7 @@ pub struct Params {
     pub id: String,
     pub title: Option<String>,
     pub body: Option<String>,
-    /// The person's words that ask for it, from the chat agent (1.97).
+    /// The person's words that ask for it, from the chat agent (1.98).
     pub words: Option<String>,
 }
 

@@ -1649,7 +1649,6 @@
       "destructive": false,
       "perm": {
         "user": "any",
-        "captain": "any",
         "worker": "own_task"
       },
       "cli": {
@@ -1677,11 +1676,6 @@
           },
           "title": {
             "maxLength": 256,
-            "minLength": 1,
-            "type": "string"
-          },
-          "words": {
-            "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           }
@@ -16588,6 +16582,63 @@
         "required": [
           "turnId",
           "runId",
+          "outcome"
+        ],
+        "type": "object"
+      }
+    },
+    "captain.ran": {
+      "mutates": true,
+      "destructive": false,
+      "perm": {
+        "user": "any"
+      },
+      "cli": {
+        "path": null,
+        "positional": [
+          "command"
+        ],
+        "fileArgs": [
+          "output"
+        ],
+        "aliases": {}
+      },
+      "params": {
+        "properties": {
+          "command": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "exitCode": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "output": {
+            "maxLength": 30000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "output"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "delivered",
+              "queued",
+              "asked_user"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
           "outcome"
         ],
         "type": "object"
