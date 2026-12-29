@@ -139,6 +139,25 @@ test('an order that waits for another PR goes once that one is merged', async ()
   expect(await merge(w, 42, words)).toContain('已合并');
 });
 
+// Real Claude, 12/29: "53 前面的都合完了 就合 53" was a "no", as lower numbers were open; #53 stood on #52 alone.
+test('the model sees which PR another one stands on', async () => {
+  const w = await start();
+  const below = { repo: 'acme/app', number: 41, title: 'Spacing', headRef: 'spacing' };
+  const upper = { repo: 'acme/app', number: 42, title: 'Colours', baseRef: 'spacing' };
+  w.github?.set([below, upper]);
+  const words = '#42 前面的都合完了就把它也合了';
+  await say(w, words);
+  reads({ 42: 'no' }, '');
+  expect(await merge(w, 42, words)).toContain('Not done');
+  expect(questions()[0]).toContain('Colours (opened by luke, stands on #41, which is open)');
+  expect(questions()[0]).toContain('Spacing (opened by luke)');
+
+  w.github?.set([{ ...below, state: 'MERGED' }, upper]);
+  reads({ 42: 'merge' }, words);
+  expect(await merge(w, 42, words)).toContain('已合并');
+  expect(questions()[1]).toContain('Colours (opened by luke, stands on #41, which is merged)');
+});
+
 test('what they write while the model reads counts too', async () => {
   const w = await start();
   /** What the merge of `n` says when they write `meanwhile` as the model reads. */
