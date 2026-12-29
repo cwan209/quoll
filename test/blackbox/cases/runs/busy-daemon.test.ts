@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { Run, Task } from '@captain/protocol';
+import type { Ask, Run, Task } from '@captain/protocol';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 import { sleep, until } from '../m3/live-tree.ts';
 
@@ -44,5 +44,27 @@ describe.skipIf(!realDaemonAvailable())('a daemon that is slow to answer', () =>
     }
     const state = async () => (await w.capJson<{ items: Run[] }>`run list`).items[0]?.state;
     await until('at work', async () => (await state()) === 'working', 15_000);
+  });
+
+  // Exploratory 216, 12/29: the question was lost, and the agent stood at a dialog nobody knew of.
+  test('what an agent asks meanwhile is on a card afterwards', { timeout: 60_000 }, async () => {
+    const w = await world({ agents: { worker: 'ask-permission' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'One'} --brief ${'b'}`;
+    await w.capJson`run start ${task.id}`;
+    const pid = pidOf(w);
+    process.kill(pid, 'SIGSTOP');
+    try {
+      await sleep(6000);
+    } finally {
+      process.kill(pid, 'SIGCONT');
+    }
+    const asked = async () => (await w.capJson<{ items: Ask[] }>`ask list --state open`).items;
+    await until('the card', async () => (await asked()).length === 1, 15_000);
+    const [card] = await asked();
+    expect(card).toMatchObject({ kind: 'permission', taskId: task.id });
+    await w.capJson`ask decide ${card?.id ?? ''} --decision allow`;
+    const decided = () => w.agentLog().filter((e) => e.t === 'permission');
+    await until('the answer', () => Promise.resolve(decided().length === 1), 15_000);
+    expect(decided()[0]).toMatchObject({ answer: 'hook', approved: true });
   });
 });
