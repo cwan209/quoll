@@ -451,4 +451,19 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
         "等 bbtest-v1 空出来",
         "Waits until bbtest-v1 is free",
     );
+    // Its verifier does.
+    let waits = d.runs.get_mut("r_2").unwrap().waits_for.take();
+    set(&mut d, "t_2", "verifying");
+    let check = Run {
+        role: "verifier".into(),
+        waits_for: waits,
+        ..run("r_4", "t_2")
+    };
+    d.runs.insert("r_4".into(), check);
+    says(
+        &d,
+        "t_2",
+        "等 bbtest-v1 空出来",
+        "Waits until bbtest-v1 is free",
+    );
 }

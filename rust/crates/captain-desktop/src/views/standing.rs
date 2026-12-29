@@ -83,13 +83,19 @@ pub fn standing(
 /// run. "Working" said the opposite (Luke, 12/28).
 #[must_use]
 pub fn in_line(d: &Data, n: &Node, status: Status) -> Option<String> {
-    if !matches!(status, Status::Running | Status::Idle) {
-        return None;
-    }
-    let on = d.run_of(n).filter(|r| live(r))?.waits_for.as_ref()?;
+    let run = match status {
+        Status::Running | Status::Idle => d.run_of(n),
+        // Whoever checks it: the task's own agent has nothing to do meanwhile.
+        Status::Verifying => d.runs.values().find(|r| {
+            let its = r.role == "verifier" && r.task_id.as_ref() == Some(&n.id);
+            its && live(r) && r.waits_for.is_some()
+        }),
+        _ => None,
+    };
+    let on = run.filter(|r| live(r))?.waits_for.as_ref()?;
     let holder = on.run_id.as_ref().and_then(|id| d.runs.get(id));
     let task = holder.and_then(|r| d.node(r.task_id.as_deref()?));
-    if let Some(t) = task {
+    if let Some(t) = task.filter(|t| t.id != n.id) {
         let title = &t.title;
         return Some(tf!(
             "等「{title}」的测试跑完",
