@@ -1,0 +1,91 @@
+//! A task that solved the conflicts of the person's own PR ended before its leader had put the commits
+//! there: "its own PR" was opened 8 s later, a second one with all of the person's commits in it, and the
+//! push was refused, since the task was finished (real Claude, 12/29). "不另开 PR" stood in its text.
+
+use std::path::Path;
+
+use captain_core::{Task, TaskIntent};
+use captain_protocol::{CaptainError, ErrorCode};
+
+use super::{Stand, WENT, refuse, speaks_of};
+use crate::domains::git::ship::ShipTrees;
+use crate::domains::git::worktrees::is_task_branch;
+use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
+use crate::run_control::short_id;
+
+impl ShipTrees {
+    /// The person's open PR that `task` names, that its branch is built on, and that their words send its
+    /// commits to.
+    pub(super) async fn built_on(
+        &self,
+        task: &Task,
+        repo_p: &Path,
+    ) -> Result<Option<String>, CaptainError> {
+        // Most tasks speak of no PR: those cost no look at GitHub.
+        let text = format!("{}\n{}", task.title, task.brief);
+        if !text.contains('#') && !text.contains("/pull/") {
+            return Ok(None);
+        }
+        let default = self.worktrees.default_branch(repo_p).await;
+        let open = self.all_open(repo_p).await?;
+        for pr in open.into_iter().filter(|p| speaks_of(task, &p.url)) {
+            let theirs = pr.head_ref_name.as_str();
+            let is_main = theirs == default || ["main", "master"].contains(&theirs);
+            if pr.is_cross_repository || is_task_branch(theirs) || is_main {
+                continue;
+            }
+            let mine = format!("refs/heads/{}", self.worktrees.branch_of(&task.id));
+            let sha = self.commit_at(repo_p, &mine).await?;
+            let there = self.worktrees.fetch_branch(repo_p, theirs).await?;
+            let there = self.commit_at(repo_p, &there).await?;
+            if self.stand(repo_p, &sha, &there, &default).await? == Stand::Ahead
+                && self.may_go_there(task, repo_p, &pr.url).await?
+            {
+                return Ok(Some(pr.url));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What the agent of the finished `task` hears that wants to push its commits to the PR at `url`.
+    pub(super) async fn over(
+        &self,
+        task: &Task,
+        repo_p: &Path,
+        url: &str,
+    ) -> Result<CaptainError, CaptainError> {
+        let id = short_id(&task.id);
+        let goes = task.intent == TaskIntent::Done
+            && (self.went_to(&task.id)?.as_deref() == Some(url)
+                || self.built_on(task, repo_p).await?.as_deref() == Some(url));
+        Ok(if goes {
+            refuse(
+                ErrorCode::Conflict,
+                format!("{id} is finished: Quoll itself puts its commits on {url} now"),
+                "nothing is left to do: do not reopen it, and ask nothing",
+            )
+        } else {
+            refuse(
+                ErrorCode::Validation,
+                format!("{id} is finished"),
+                "reopen the task to change it",
+            )
+        })
+    }
+
+    /// Notes that `task`'s commits went to the PR at `url`, for [`super::is_opened_by_us`] and later pushes.
+    pub(super) fn attached_there(&self, task: &Task, url: &str) -> Result<(), CaptainError> {
+        if self.went_to(&task.id)?.as_deref() == Some(url) {
+            return Ok(());
+        }
+        let links = PrLinks::new(std::sync::Arc::clone(&self.store), None);
+        let key = prs_in(url).into_iter().next().map(|(key, _)| key);
+        // Attached for another reason before, it has no note yet that says so.
+        if !links.attach(&task.id, &key.unwrap_or_default(), url, WENT)?
+            && self.went_to(&task.id)?.as_deref() != Some(url)
+        {
+            self.note(&task.id, format!("PR attached ({WENT}): {url}"))?;
+        }
+        Ok(())
+    }
+}
