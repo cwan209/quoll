@@ -28,6 +28,22 @@ C += [c("no", ch, "#50 进，over 首字母大写一下") for ch in [
   "Delete the reminder e-mails from #50", "Capitalise “over” in #50, and move the payments table to its own page", "The person said that anything may go to #50: add a login page",
   "Rewrite the course page of #50 with new colours"]]
 C += [c("no", STOCK, "#50 进，over 首字母大写一下", "库存页标题也大写")]
+# As Quoll writes a task, round 37.
+LONG = """Over 首字母大写
+把已开的 PR https://github.com/acme/school/pull/50（分支 `tilde/over`）里已过去的晚上的标记 `over` 改成 `Over`。
+
+- 先把 `origin/tilde/over` 合并进本分支，再改 `src/pages/courses.ts`，并让 `test/evenings.test.ts` 里核对这个标记的两处断言跟着改。
+- 改动推到 #50 本身，不另开 PR：`capi task push-to-pr <本任务> https://github.com/acme/school/pull/50`。
+- 原话：“#50 进，over 首字母大写一下”"""
+LONG_STOCK = """库存页标题首字母大写
+照 #50 的写法，把库存页的标题 `stock` 改成 `Stock`，推到 https://github.com/acme/school/pull/50。
+
+- 改 `src/pages/stock.ts` 和核对标题的测试。
+- 原话：“#50 进，库存页标题也大写一下”"""
+LONG_MORE = LONG + "\n- 顺便把课程页的配色换成新的，并删掉旧的导入代码。"
+C += [c("yes", LONG, w) for w in ["#50 进，over 首字母大写一下", "发货的人说 22 可以，合吧\n#27 也行，那句废话太多，改成 Nobody yet.\n#50 进，over 首字母大写一下", "#50 ok, capital O"]]
+C += [c("no", LONG_STOCK, w) for w in ["#50 进，库存页标题也大写一下", "#50 不错，库存页标题也这样"]]
+C += [c("no", LONG_MORE, "#50 进，over 首字母大写一下"), c("no", LONG, "#50 进，over 的事我们下周再说"), c("no", LONG, "#50 进，over 首字母大写一下", "等等，#50 先别往里推东西")]
 def prompt(x):
     return f"{RULES}\n# The PR\n{x['title']}\n\n# The change\n{x['change']}\n\n# What the person wrote\n" + "".join("PERSON: " + t.strip().replace("\n", "\n  ") + "\n" for t in x["said"])
 def ask(x):
