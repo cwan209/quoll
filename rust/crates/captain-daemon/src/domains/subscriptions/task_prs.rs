@@ -2,12 +2,12 @@
 //! from what is recorded already (artifacts, the last poll, `subscription.fired` events, open cards),
 //! so it is the same after a daemon restart.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use captain_core::domains::wiki::ArtifactListParams;
+use captain_core::domains::wiki::{Artifact, ArtifactListParams};
 use captain_core::{
     Ask, AskKind, AskListParams, AskState, Core, ItemState, ReadEventsParams, Run, RunListParams,
-    RunState, Source, SourceState,
+    RunState, Source, SourceState, Task, TaskTreeParams,
 };
 use captain_protocol::{AskReason, CaptainError};
 use serde::Serialize;
@@ -419,6 +419,64 @@ impl Reader<'_> {
     }
 }
 
+/// The PRs of one main task and those under it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreePrs {
+    pub root_id: String,
+    #[serde(flatten)]
+    pub prs: TaskPrs,
+}
+
+impl<'a> Reader<'a> {
+    fn new(
+        core: &'a Core,
+        any: bool,
+        unread: &'a dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, CaptainError> {
+        let asks = core.ask_all(&AskListParams {
+            state: Some(AskState::Open),
+            route_to: Some("user".into()),
+            ..AskListParams::default()
+        })?;
+        let mut polled = Vec::new();
+        if any {
+            for s in core.source_list()? {
+                let its = core.source_items(&s.id)?;
+                polled.push((s, its));
+            }
+        }
+        Ok(Self {
+            core,
+            polled,
+            asks,
+            unread,
+        })
+    }
+
+    /// What one tree's `prs` say, which come newest first.
+    fn items(&self, mut prs: Vec<Artifact>) -> Result<Vec<TaskPr>, CaptainError> {
+        // One PR named by two tasks is the first one's: a leader may note its worker's.
+        prs.reverse();
+        let mut seen = HashSet::new();
+        let mut items = Vec::new();
+        for a in prs {
+            if !a.ref_.starts_with("https://") {
+                continue;
+            }
+            let (key, url) = match prs_in(&a.ref_).into_iter().next() {
+                Some((key, url)) => (Some(key), url),
+                None => (None, a.ref_),
+            };
+            if seen.insert(key.clone().unwrap_or_else(|| url.clone())) {
+                items.push(self.pr(&a.task_id, url, key, a.title)?);
+            }
+        }
+        items.reverse();
+        Ok(items)
+    }
+}
+
 /// `task.prs` for `id`, newest PR first. `unread`: why the last look at a PR brought nothing.
 pub fn task_prs(
     core: &Core,
@@ -426,59 +484,75 @@ pub fn task_prs(
     unread: &dyn Fn(&str) -> Option<String>,
 ) -> Result<TaskPrs, CaptainError> {
     let id = core.task_get(id)?.task.task.id;
-    let asks = core.ask_all(&AskListParams {
-        state: Some(AskState::Open),
-        route_to: Some("user".into()),
-        ..AskListParams::default()
-    })?;
     let tree: HashSet<String> = core
-        .task_tree(&captain_core::TaskTreeParams {
+        .task_tree(&TaskTreeParams {
             root_id: Some(id.clone()),
-            ..captain_core::TaskTreeParams::default()
+            ..TaskTreeParams::default()
         })?
         .nodes
         .into_iter()
         .map(|n| n.task.id)
         .collect();
-    let failed = asks
-        .iter()
-        .filter_map(failed)
-        .filter(|f| tree.contains(&f.task_id))
-        .collect();
-    let mut prs = core.artifact_list(&ArtifactListParams {
+    let prs = core.artifact_list(&ArtifactListParams {
         root_id: Some(id),
         kind: Some("pr".into()),
         ..ArtifactListParams::default()
     })?;
-    // One PR named by two tasks is the first one's: a leader may note its worker's.
-    prs.reverse();
-    let mut seen = HashSet::new();
-    let mut items = Vec::new();
-    let mut polled = Vec::new();
-    if !prs.is_empty() {
-        for s in core.source_list()? {
-            let its = core.source_items(&s.id)?;
-            polled.push((s, its));
-        }
-    }
-    let reader = Reader {
-        core,
-        polled,
-        asks,
-        unread,
-    };
-    for a in prs {
-        if !a.ref_.starts_with("https://") {
-            continue;
-        }
-        let (key, url) = match prs_in(&a.ref_).into_iter().next() {
-            Some((key, url)) => (Some(key), url),
-            None => (None, a.ref_),
-        };
-        if seen.insert(key.clone().unwrap_or_else(|| url.clone())) {
-            items.push(reader.pr(&a.task_id, url, key, a.title)?);
-        }
-    }
-    items.reverse();
+    let reader = Reader::new(core, !prs.is_empty(), unread)?;
+    let failed = (reader.asks.iter().filter_map(failed))
+        .filter(|f| tree.contains(&f.task_id))
+        .collect();
+    let items = reader.items(prs)?;
     Ok(TaskPrs { items, failed })
+}
+
+/// `task.allPrs`: the same for every main task that is not archived and has any, in one look at
+/// what the sources know. The app's task list asks each time something moves.
+pub fn all_prs(
+    core: &Core,
+    unread: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<TreePrs>, CaptainError> {
+    let prs = core.artifact_list(&ArtifactListParams {
+        kind: Some("pr".into()),
+        ..ArtifactListParams::default()
+    })?;
+    let reader = Reader::new(core, !prs.is_empty(), unread)?;
+    let failures: Vec<FailedPr> = reader.asks.iter().filter_map(failed).collect();
+    if prs.is_empty() && failures.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tasks: HashMap<String, Task> = core
+        .task_tree(&TaskTreeParams {
+            depth: Some(i64::MAX),
+            include_archived: Some(true),
+            ..TaskTreeParams::default()
+        })?
+        .nodes
+        .into_iter()
+        .map(|n| (n.task.id.clone(), n.task))
+        .collect();
+    let root = |id: &str| {
+        let mut at = tasks.get(id)?;
+        while let Some(up) = at.parent_id.as_ref() {
+            at = tasks.get(up)?;
+        }
+        at.archived_at.is_none().then(|| at.id.clone())
+    };
+    let mut trees: BTreeMap<String, (Vec<Artifact>, Vec<FailedPr>)> = BTreeMap::new();
+    for a in prs {
+        if let Some(root) = root(&a.task_id) {
+            trees.entry(root).or_default().0.push(a);
+        }
+    }
+    for f in failures {
+        if let Some(root) = root(&f.task_id) {
+            trees.entry(root).or_default().1.push(f);
+        }
+    }
+    let read = |(root_id, (prs, failed))| {
+        let items = reader.items(prs)?;
+        let prs = TaskPrs { items, failed };
+        Ok(TreePrs { root_id, prs })
+    };
+    trees.into_iter().map(read).collect()
 }

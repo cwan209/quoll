@@ -170,6 +170,13 @@ impl Domain for SourcesDomain {
                 .query(|c| task_prs::task_prs(c, &p.id, &|key| s.reads.why(key)))
         })?;
         let s = Arc::clone(&self.service);
+        reg.sync("task.allPrs", move |_: Empty, _: &Call| {
+            let trees = s
+                .store()
+                .query(|c| task_prs::all_prs(c, &|key| s.reads.why(key)))?;
+            Ok(serde_json::json!({ "trees": trees }))
+        })?;
+        let s = Arc::clone(&self.service);
         reg.method("source.pr", move |p: PrParams, call: Call| {
             let s = Arc::clone(&s);
             Box::pin(async move { s.pr_for(&call, &p.pr).await })
