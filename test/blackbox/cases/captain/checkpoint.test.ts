@@ -132,8 +132,8 @@ describe.skipIf(!realDaemonAvailable())('captain checkpoint', { timeout: 90_000 
       async () => (await rows(w)).includes('user/assistant_text: Tailscale it is.'),
       'the answer to the later message',
     );
-    const now = await idle(w);
-    expect(now.run?.id).not.toBe(last.runId);
+    // The ending session may have answered both itself, and is idle until the fresh one is up.
+    await until(async () => (await idle(w)).run?.id !== last.runId, 'the fresh session');
     const all = await rows(w);
     const at = (row: string): number => all.indexOf(row);
     for (const row of [
