@@ -209,6 +209,25 @@ export const taskMethods = defineMethods('task', {
     cli: { positional: ['id'], examples: ['capi task prs t_9c1d --json'] },
   }),
 
+  /** Since 1.106.0. */
+  allPrs: method({
+    summary:
+      'What `task prs` says, for every main task that is not archived and has a PR or a branch that did not become one.',
+    params: z.object({}),
+    result: z.object({
+      trees: z.array(
+        z.object({
+          rootId: TaskIdSchema,
+          items: z.array(TaskPrSchema),
+          failed: z.array(FailedPrSchema),
+        }),
+      ),
+    }),
+    mutates: false,
+    perm: READ_ANY,
+    cli: { path: ['task', 'all-prs'], examples: ['capi task all-prs --json'] },
+  }),
+
   /** Since 1.57.0. */
   mergePr: method({
     summary:

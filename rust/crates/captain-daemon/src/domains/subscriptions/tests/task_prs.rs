@@ -267,3 +267,27 @@ async fn a_pr_opened_by_hand_for_a_finished_task_is_shown() {
     // Shipping looks after it: a subscription would do so twice.
     assert!(links.tasks_of(KEY).unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn all_prs_has_every_main_task_with_one() {
+    let h = H::new().await;
+    let all = async || h.ok("task.allPrs", json!({})).await["trees"].clone();
+    assert_eq!(all().await, json!([]));
+    let root = create(&h.store, json!({"title": "Login"}));
+    let child = create(&h.store, json!({"title": "SMS", "parentId": root.id}));
+    let gone = create(&h.store, json!({"title": "Old"}));
+    create(&h.store, json!({"title": "No PR"}));
+    record_pr(&h.store, &child.id, URL);
+    record_pr(&h.store, &root.id, "https://github.com/acme/web/pull/3");
+    record_pr(&h.store, &gone.id, "https://github.com/acme/web/pull/4");
+    set_intent(&h.store, &gone.id, captain_core::TaskIntent::Done);
+    h.ok("task.archive", json!({"id": gone.id})).await;
+    h.observe(&[(KEY, snap(json!({"checks": "PENDING"})))], &[]);
+    let trees = all().await;
+    assert_eq!(trees.as_array().unwrap().len(), 1, "{trees}");
+    assert_eq!(trees[0]["rootId"], root.id);
+    let one = prs(&h, &root.id).await;
+    assert_eq!(one["items"].as_array().unwrap().len(), 2);
+    assert_eq!(trees[0]["items"], one["items"]);
+    assert_eq!(trees[0]["failed"], one["failed"]);
+}
