@@ -124,6 +124,7 @@ pub struct ShipTrees {
     store: Arc<Store>,
     worktrees: Arc<Worktrees>,
     in_flight: Mutex<HashSet<String>>,
+    wish_read: push_to_pr::WishRead,
     /// PRs that conflicted while their task was open (`outgrown.rs`).
     conflicts: InFlightFile<Observed>,
     /// Finished tasks to check once more (`recheck.rs`).
@@ -173,6 +174,7 @@ impl ShipTrees {
             store,
             worktrees,
             in_flight: Mutex::default(),
+            wish_read: push_to_pr::WishRead::default(),
             conflicts,
             rechecks,
             landing: Mutex::default(),
