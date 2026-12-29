@@ -721,6 +721,7 @@ async fn a_pr_an_agent_only_mentions_or_follows_leaves_its_task_alone() {
         event: captain_adapters::AgentEvent::TurnEnded {
             last_message: Some(format!("This builds on {URL}.")),
             background_work: false,
+            waits: None,
         },
     });
     h.watch_as(

@@ -501,6 +501,7 @@ impl Domain for WorkerHandover {
                 let AgentEvent::TurnEnded {
                     last_message,
                     background_work: false,
+                    waits: None,
                 } = &m.event
                 else {
                     return;

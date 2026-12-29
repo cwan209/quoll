@@ -1,0 +1,14 @@
+# A worker that leaves a loop behind, which sleeps until something is free, and ends its turn.
+- spawn_detached: 'until [ -f port-free ]; do sleep 1; done; exec tail -f /dev/null'
+- emit:
+    hook: Stop
+    payload:
+      last_assistant_message: 'The tests start once the port is free.'
+      stop_hook_active: false
+      background_tasks:
+        - id: b1
+          type: shell
+          status: running
+          description: 'Wait for the port'
+          command: 'until [ -f port-free ]; do sleep 1; done; make test'
+- wait_input: { contains: 'never' }

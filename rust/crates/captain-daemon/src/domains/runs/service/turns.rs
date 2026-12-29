@@ -28,32 +28,61 @@ fn only_waits(wait: &Wait, worked: Option<i64>) -> bool {
 
 impl Runs {
     /// A heartbeat of the run, which says what it waits for or that it waits for nothing.
-    pub fn note_wait(&self, run_id: &str, name: Option<String>, has_it: Option<String>) {
+    pub fn note_turn(&self, run_id: &str, name: Option<String>, has_it: Option<String>) {
+        let Some(name) = name else {
+            return self.end_wait(run_id, false);
+        };
+        let on = WaitsFor {
+            name,
+            run_id: has_it,
+            command: None,
+        };
+        self.set_wait(run_id, on);
+    }
+
+    /// A command of its own sleeps in the background (`own_wait.rs`). A turn it waits for says more.
+    pub(super) fn set_own_wait(&self, run_id: &str, on: &WaitsFor) {
+        if !self.waits_for_turn(run_id) {
+            self.set_wait(run_id, on.clone());
+        }
+    }
+
+    fn set_wait(&self, run_id: &str, on: WaitsFor) {
         let now = self.rt.clock.now_ms();
         let news = {
             let mut all = lock(&self.waits);
-            if let Some(name) = name {
-                let on = WaitsFor {
-                    name,
-                    run_id: has_it,
-                };
-                let was = all.get(run_id);
-                let news = was.is_none_or(|w| w.on != on);
-                let since = was.map_or(now, |w| w.since);
-                let wait = Wait {
-                    on,
-                    since,
-                    heard: now,
-                };
-                all.insert(run_id.to_owned(), wait);
-                news
-            } else {
-                all.remove(run_id).is_some()
-            }
+            let was = all.get(run_id);
+            let news = was.is_none_or(|w| w.on != on);
+            let since = was.map_or(now, |w| w.since);
+            let wait = Wait {
+                on,
+                since,
+                heard: now,
+            };
+            all.insert(run_id.to_owned(), wait);
+            news
         };
         if news {
             self.tell_activity(run_id);
         }
+    }
+
+    /// It waits no more for a turn, or for a `command` of its own.
+    pub(super) fn end_wait(&self, run_id: &str, command: bool) {
+        let gone = {
+            let mut all = lock(&self.waits);
+            let its = |w: &Wait| (w.on.command == Some(true)) == command;
+            all.get(run_id).is_some_and(its) && all.remove(run_id).is_some()
+        };
+        if gone {
+            self.tell_activity(run_id);
+        }
+    }
+
+    pub(super) fn waits_for_turn(&self, run_id: &str) -> bool {
+        lock(&self.waits)
+            .get(run_id)
+            .is_some_and(|w| w.on.command.is_none())
     }
 
     /// Whoever waited and is not heard of any more does not wait.
@@ -80,6 +109,8 @@ impl Runs {
             run.waits_for = lock(&self.waits)
                 .get(&run.id)
                 .filter(|w| only_waits(w, worked))
+                // Once its next turn began it does more than wait for its command.
+                .filter(|w| w.on.command.is_none() || run.state == RunState::Idle)
                 .map(|w| w.on.clone());
         }
         run
@@ -96,6 +127,7 @@ mod tests {
             on: WaitsFor {
                 name: "bbtest".into(),
                 run_id: None,
+                command: None,
             },
             since: 1000,
             heard: 9000,

@@ -235,11 +235,16 @@ impl Runs {
                 }
             }
             if let AgentEvent::TurnEnded {
-                background_work, ..
+                background_work,
+                waits,
+                ..
             } = event
             {
                 self.note_turn_end(&id, *background_work, &at);
                 self.no_activity(&id);
+                if let Some(wait) = waits {
+                    self.follow_own_wait(&id, &at, wait.clone());
+                }
                 if run.resumed_from.is_some() {
                     self.close_resume_notes(&run, "the resumed run carried on");
                 }
