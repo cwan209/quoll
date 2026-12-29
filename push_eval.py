@@ -34,7 +34,7 @@ C += [dict(c("yes", (P, w), what=OPEN, others=("fix/search",)), fresh=True) for 
 C += [dict(c("no", (P, w), what=OPEN, others=("fix/search",)), fresh=True) for w in ["fix/login 已经推了，谢谢", "fix/login 推上去吧", "fix/login 先不开 PR"]]
 def prompt(x):
     p = f"{RULES}\n# What Quoll wants to do\n{x['what']}\n\n# What else there is\n" + "".join(f"- {o}\n" for o in x["others"]) + "\n# The chat\n"
-    return p + "".join(f"{w}: " + t.strip().replace("\n", "\n  ") + "\n" for w, t in x["chat"])
+    return p + "".join(f"{w}: " + (t if w == P else t.replace("PERSON:", "PERSON -")).strip().replace("\n", "\n  ") + "\n" for w, t in x["chat"])
 def ask(x):
     r = subprocess.run([claude, "-p", "--model", model, "--output-format", "json", "--system-prompt", SYSTEM, "--tools", "", "--no-session-persistence"], input=prompt(x), capture_output=True, text=True, timeout=180)
     try:
