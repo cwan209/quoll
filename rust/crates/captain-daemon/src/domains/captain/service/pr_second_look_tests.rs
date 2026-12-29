@@ -96,6 +96,31 @@ fn one_of_somebody_else_must_be_named() {
 }
 
 #[test]
+fn a_number_without_a_sharp_names_it_where_an_order_begins() {
+    // Real Claude, 12/29, with other numbers: the model said to merge, and a card asked.
+    let two = "41 发货的人说可以了，合吧。53 你指到 main 上，也合了";
+    let first = ("41 发货的人说可以了，合吧", "发货的人说可以了");
+    assert!(ends(&[("p", two)], first.0, first.1, false));
+    let both = "夜校的 41 我看过了，合。57 管教室的人说行，也合";
+    let mine = ("夜校的 41 我看过了，合", "夜校的 41 我看过了");
+    assert!(ends(&[("p", both)], mine.0, mine.1, false));
+    let last = "夜校的 77 我看过了，合。41 管教室的人说行，也合";
+    let quote = ("41 管教室的人说行，也合", "41 管教室的人说行");
+    assert!(ends(&[("p", last)], quote.0, quote.1, false));
+    for no in [
+        "41 个测试都过了，合吧",
+        "42 发货的人说可以了，合吧",
+        "发货的人说 41 号那天可以，合吧",
+        "410 发货的人说可以了，合吧",
+    ] {
+        assert!(!counts(&[("p", no)], no, false), "{no}");
+    }
+    // Held up afterwards, or by the model's own word.
+    let held = [("p", two), ("p", "#41 先别合")];
+    assert!(!ends(&held, first.0, first.1, false));
+}
+
+#[test]
 fn older_words_must_name_it() {
     let list = (
         "q",
