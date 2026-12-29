@@ -121,7 +121,8 @@ jobs:
               case "$f" in
                 rust/crates/captain-desktop/* | rust/crates/captain-web/*) mac=true ;;
                 rust/Cargo.lock | rust/Cargo.toml | rust/rust-toolchain.toml | rust/crates/*/Cargo.toml) echo "macOS: $f"; mac=true ;;
-                rust/*.rs) if [ -f "$f" ] && grep -qE 'target_os *= *"macos"' "$f"; then echo "macOS: $f"; mac=true; fi ;;
+                # A Mac's disk takes two names that differ in case for one: only there does it show.
+                rust/*.rs) if [ -f "$f" ] && grep -qE 'target_os *= *"macos"|ignorecase' "$f"; then echo "macOS: $f"; mac=true; fi ;;
               esac
             done <<< "$files"
             [ "$count" -ge 3000 ] && mac=true
