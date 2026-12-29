@@ -91,3 +91,16 @@ MORE["states"] = dict(digest=STATES, say=[D("where are we?", "现在都到哪了
 for name, en, zh, must in (("st-check", "how is Connection stalls going?", "Connection stalls 怎么样了", FAILED), ("st-conflict", "how is Order search going?", "Order search 怎么样了", CONFLICT),
                            ("st-still", "how are the labels going?", "标签那个怎么样了", STILL), ("st-push", "is Export orders done? where can I see it?", "Export orders 做完了吗，在哪看", PUSHED)):
     MORE[name] = dict(digest=STATES, say=[D(en, zh)], capi=ALL, must=[must])
+# From photos of a real chat (12/29), names changed: a finished subtask runs again because of the person's comments, and a PR opened minutes ago.
+AGAIN = """t_7c21bb02  running      Order search  (2 of 4 done)
+t_7c21bb12  running        Search index
+t_7c21bb13  done           Date filter
+t_7c21bb14  blocked        Measure speed
+t_7c21bb15  todo           Measure speed in production"""
+MORE["st-again"] = dict(digest=STATES.replace("3 subtasks", "4 subtasks"), say=[D("status of Order search", "Order search 的进展")], must=[["comment", "评论", "意见"], ["#47", "/47"]], capi=[
+ ["task prs", "t_7c21bb13 Date filter: %s47 (draft, open, checks running, opened 2 min ago)" % U, 0], ["source pr.*47", PR(47, "Filter orders by date", checks="PENDING"), 0],
+ ["(history|get|log|result|brief).*t_7c21bb12", "14:02 verdict v_8 PASS 4/4, done\n14:03 note: finished and verified, no PR yet\n15:10 the person left 3 review comments on the diff; task reopened, run r_41 running\n15:12 worker: reading comment c_2 (src/orders.js:29, is the list copied?)", 0],
+ ["(history|get|log|result|brief).*t_7c21bb13", "14:20 verdict v_9 PASS 3/3, done\n14:21 note: finished and verified, no PR yet", 0],
+ ["(history|get|log|result|brief).*t_7c21bb14", "14:30 blocked: needs the Search index build on staging", 0],
+ ["(history|get|log|result|brief).*t_7c21bb02", "14:31 leader: Search index and Date filter are done and verified, neither has a PR yet. Next: open the PRs, then measure", 0],
+ ["run ", "r_41 t_7c21bb12 worker running, activity answering", 0], ["ask list", "none", 0], ["task tree|task list", AGAIN, 0]])
