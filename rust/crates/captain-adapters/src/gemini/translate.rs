@@ -37,7 +37,7 @@ pub(super) fn translate(
     match raw {
         RawSignal::Hook { name, data } => hook(claude, seen, (name, data), raw, ctx),
         RawSignal::Screen(probe) => on_screen(probe, ctx).into_iter().collect(),
-        RawSignal::Log(_) | RawSignal::Stream { .. } => Vec::new(),
+        RawSignal::Log(_) | RawSignal::Printed(_) | RawSignal::Stream { .. } => Vec::new(),
     }
 }
 

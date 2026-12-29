@@ -308,6 +308,12 @@ pub trait RunControl: Send + Sync {
         Box::pin(async { false })
     }
 
+    /// Whether the run's last turn ended without its hooks: the computer has no open file left, so
+    /// it can run no command either. Default: no.
+    fn is_deaf(&self, _run_id: &str) -> bool {
+        false
+    }
+
     /// A daemon-written message carrying the person's words to Captain (TS
     /// `CaptainService.relay`): starts Captain if it is off.
     fn relay_to_captain<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), CaptainError>>;

@@ -139,7 +139,11 @@ impl Translator {
             RawSignal::Log(log) if ctx.state == RunState::Working => stop_payload(log)
                 .and_then(|data| self.hook("Stop", &data, ctx))
                 .unwrap_or_default(),
-            RawSignal::Log(_) => Vec::new(),
+            RawSignal::Printed(line) if ctx.state == RunState::Working => {
+                let data = serde_json::json!({ "last_assistant_message": line["result"] });
+                self.hook("Stop", &data, ctx).unwrap_or_default()
+            }
+            RawSignal::Log(_) | RawSignal::Printed(_) => Vec::new(),
             RawSignal::Stream { data } => self.stream(data, ctx.run_id).unwrap_or_default(),
             RawSignal::Screen(probe) => {
                 if is_trust_dialog(probe) {

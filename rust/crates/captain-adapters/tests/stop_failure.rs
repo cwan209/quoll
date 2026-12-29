@@ -8,6 +8,11 @@ use captain_adapters::{
 use serde_json::{Value, json};
 
 fn events_of(name: &str, data: Value) -> Vec<AgentEvent> {
+    let name = name.into();
+    events_from(&RawSignal::Hook { name, data })
+}
+
+fn events_from(raw: &RawSignal) -> Vec<AgentEvent> {
     let g: Value = serde_json::from_str(include_str!("golden/claude-code.json")).unwrap();
     let spec: SpawnSpec = serde_json::from_value(g["specs"]["plainWorker"].clone()).unwrap();
     let cc = ClaudeCode::new();
@@ -17,11 +22,7 @@ fn events_of(name: &str, data: Value) -> Vec<AgentEvent> {
         state: RunState::Working,
         plan: &plan,
     };
-    let raw = RawSignal::Hook {
-        name: name.into(),
-        data,
-    };
-    cc.translate(&raw, &ctx)
+    cc.translate(raw, &ctx)
 }
 
 fn error_of(data: Value) -> (ErrorKind, String, bool) {
@@ -115,4 +116,24 @@ fn only_what_passes_by_itself_is_worth_another_try() {
         let (_, _, got) = error_of(json!({"error": error, "last_assistant_message": said}));
         assert_eq!(got, passes, "{error}: {said}");
     }
+}
+
+#[test]
+fn a_printed_result_tells_of_the_end_of_a_turn_that_did_not_fail() {
+    let line = |subtype: &str, is_error: bool| RawSignal::Stream {
+        data: json!({"type": "result", "subtype": subtype, "is_error": is_error, "result": "Done."}),
+    };
+    let cc = ClaudeCode::new();
+    assert!(cc.prints_turn_end(&line("success", false)));
+    // An error comes with an event of its own, and nobody is to take it for work that is done.
+    assert!(!cc.prints_turn_end(&line("success", true)));
+    assert!(!cc.prints_turn_end(&line("error_during_execution", true)));
+    let RawSignal::Stream { data } = line("success", false) else {
+        unreachable!()
+    };
+    let got = events_from(&RawSignal::Printed(data));
+    assert!(
+        matches!(&got[..], [AgentEvent::TurnEnded { last_message: Some(m), background_work: false, .. }] if m == "Done."),
+        "{got:?}"
+    );
 }

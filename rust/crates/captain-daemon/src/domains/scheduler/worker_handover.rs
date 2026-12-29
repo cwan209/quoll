@@ -21,6 +21,7 @@ use captain_protocol::{AskReason, CaptainError};
 
 use super::handover_told::{self, Told, has_open_question};
 use super::still_failing;
+use super::unheard_worker::Unheard;
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Domain, Registry};
 use crate::domains::policies::typed_input::{BY_MESSAGE, TYPED_MARK};
@@ -82,18 +83,20 @@ fn is_card(ask: &Ask, reason: AskReason) -> bool {
 }
 
 #[derive(Debug, Default)]
-struct State {
+pub(super) struct State {
     /// Reminded or reported by this daemon, should the run directory not take it.
     told: HashMap<String, Told>,
     /// Blocked tasks a leader was told about, by run and task version.
     blocked: HashSet<(String, i64)>,
+    /// Workers whose hooks do not reach the daemon.
+    pub(super) unheard: Unheard,
     sub: Option<Subscription>,
 }
 
 #[derive(Debug)]
 pub struct WorkerHandover {
-    rt: Arc<Runtime>,
-    store: Arc<Store>,
+    pub(super) rt: Arc<Runtime>,
+    pub(super) store: Arc<Store>,
     state: Mutex<State>,
 }
 
@@ -107,16 +110,16 @@ impl WorkerHandover {
         })
     }
 
-    fn lock(&self) -> OwnGuard<'_, State> {
+    pub(super) fn lock(&self) -> OwnGuard<'_, State> {
         own_lock::lock(&self.state)
     }
 
-    fn told(&self, run_id: &str) -> Told {
+    pub(super) fn told(&self, run_id: &str) -> Told {
         let kept = handover_told::read(&self.rt.config.runs_dir.join(run_id));
         kept.max(self.lock().told.get(run_id).copied().unwrap_or_default())
     }
 
-    fn set_told(&self, run_id: &str, told: Told) {
+    pub(super) fn set_told(&self, run_id: &str, told: Told) {
         self.lock().told.insert(run_id.to_owned(), told);
         handover_told::write(&self.rt.config.runs_dir.join(run_id), told);
     }
@@ -167,7 +170,7 @@ impl WorkerHandover {
         let Some(task_id) = run.task_id.as_deref() else {
             return Ok(());
         };
-        if run.role != RunRole::Worker {
+        if run.role != RunRole::Worker || !self.hears_again(&run).await {
             return Ok(());
         }
         let task = self.store.query(|c| c.task_get(task_id))?.task.task;
@@ -238,6 +241,7 @@ impl WorkerHandover {
                 task.id,
                 waits(&rest)
             );
+            self.lock().unheard.reminded(&run.id);
             rc.send_to_run(&run.id, &text, Origin::System).await?;
             return Ok(());
         }
@@ -492,6 +496,9 @@ impl Domain for WorkerHandover {
         if self.rt.config.flag("CAPTAIN_WORKER_HANDOVER") {
             let me = Arc::clone(&self);
             let sub = self.rt.bus.on(move |m: &AgentEventMsg| {
+                if matches!(m.event, AgentEvent::UserInput { .. }) {
+                    me.lock().unheard.prompt_heard(&m.run_id);
+                }
                 if let AgentEvent::UserInput { origin, .. } = &m.event
                     && *origin != Some(Origin::System)
                     && let Err(err) = me.on_told(&m.run_id)

@@ -50,6 +50,9 @@ impl Runs {
         if status != AgentStatus::Blocked {
             self.close_blocked_asks(&run.id);
         }
+        if status == AgentStatus::Working {
+            self.begins_unheard(&run);
+        }
         self.await_stop(&run.id, status);
         let Some(me) = self.me() else { return };
         let id = run.id;
