@@ -143,15 +143,27 @@ function main(): number {
     process.stdout.write(`${[of?.at ?? '', ...parents].join(' ')}\n`);
     return of === undefined ? 1 : 0;
   }
+  if (args[0] === 'api' && args[2] === 'PUT') return updateBranch(args, stateFile);
+  const landed = /^repos\/.+\/compare\/(.+)\.\.\.main$/.exec(args[1] ?? '');
+  if (args[0] === 'api' && landed !== null) {
+    const known = state.landed.findIndex((c) => c.sha === landed[1]);
+    const came = state.landed.slice(known + 1);
+    const names = args.at(-1)?.includes('.files') === true;
+    const rows = names ? came.flatMap((c) => c.files) : came.map((c) => `${c.sha} ${c.at}`);
+    process.stdout.write(`${rows.join('\n')}\n`);
+    return 0;
+  }
   const compare = /^repos\/(.+)\/compare\/main\.\.\.(.+)$/.exec(args[1] ?? '');
   if (args[0] === 'api' && compare !== null && args.at(-1)?.includes('.files') === true) {
     const files = state.prs.map((p) => p.files[compare[2] ?? '']).find((f) => f !== undefined);
-    process.stdout.write(JSON.stringify(files ?? []));
+    const named = args.at(-1)?.includes('join') === true;
+    const names = (files ?? []).map((f) => f.filename).join('\n');
+    process.stdout.write(named ? names : JSON.stringify(files ?? []));
     return 0;
   }
   if (args[0] === 'api' && compare !== null) {
-    const landed = state.prs.some((p) => p.mergeSha === compare[2]);
-    process.stdout.write(landed ? '0\n' : '1\n');
+    const merged = state.prs.some((p) => p.mergeSha === compare[2]);
+    process.stdout.write(merged ? '0\n' : '1\n');
     return 0;
   }
   const activity = /^repos\/(.+)\/activity$/.exec(args[3] ?? '');
@@ -404,6 +416,22 @@ function patch(args: readonly string[], stateFile: string): number {
   return 0;
 }
 
+/** GitHub merges the base into the PR's branch, and its checks begin. */
+function updateBranch(args: readonly string[], stateFile: string): number {
+  const number = /\/pulls\/(\d+)\/update-branch$/.exec(args[3] ?? '')?.[1];
+  const raw = StateSchema.parse(JSON.parse(readFileSync(stateFile, 'utf8')));
+  const pr = raw.prs.find((p) => p.number === Number(number));
+  if (pr === undefined || !args.includes(`expected_head_sha=${pr.headSha}`)) return 1;
+  const [old, at] = [pr.headSha, new Date().toISOString()];
+  pr.earlier = [{ sha: old, at: pr.pushedAt ?? pr.headAt, parents: pr.parents }, ...pr.earlier];
+  pr.headSha = `${old}2`;
+  pr.parents = [old, raw.landed.at(-1)?.sha ?? 'main'];
+  pr.files[pr.headSha] = pr.files[old] ?? [];
+  [pr.headAt, pr.pushedAt, pr.checks] = [at, at, 'PENDING'];
+  writeState(stateFile, raw);
+  return 0;
+}
+
 function repoCreate(args: readonly string[], stateFile: string, viewer: string): number {
   const name = args[2] ?? '';
   const source = flag(args, '--source');
@@ -425,5 +453,7 @@ function repoCreate(args: readonly string[], stateFile: string, viewer: string):
 
 const [what, how, method] = process.argv.slice(2);
 const changes =
-  (what === 'pr' && !['list', 'view', 'diff'].includes(how ?? '')) || method === 'PATCH';
+  (what === 'pr' && !['list', 'view', 'diff'].includes(how ?? '')) ||
+  method === 'PATCH' ||
+  method === 'PUT';
 process.exitCode = changes ? locked(process.env['FAKE_GH_STATE'] ?? '', main) : main();
