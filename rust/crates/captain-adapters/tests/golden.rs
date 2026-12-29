@@ -10,8 +10,23 @@ use captain_adapters::{
 };
 use serde_json::{Value, json};
 
+/// The data has a long argument (the instructions) as a list with one sentence per line, so that
+/// two changes to different sentences merge; put together again here.
 fn golden() -> Value {
-    serde_json::from_str(include_str!("golden/claude-code.json")).unwrap()
+    let mut g: Value = serde_json::from_str(include_str!("golden/claude-code.json")).unwrap();
+    for plan in g["plans"].as_object_mut().unwrap().values_mut() {
+        for arg in plan["args"].as_array_mut().unwrap() {
+            if let Some(lines) = arg.as_array() {
+                *arg = json!(
+                    lines
+                        .iter()
+                        .map(|l| l.as_str().unwrap())
+                        .collect::<String>()
+                );
+            }
+        }
+    }
+    g
 }
 
 fn plans(g: &Value) -> Vec<(String, LaunchPlan)> {
