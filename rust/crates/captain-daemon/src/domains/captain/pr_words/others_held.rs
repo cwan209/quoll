@@ -1,0 +1,157 @@
+//! "珠子店的 96 合，90 先别合": one sentence orders a PR and holds up another, by numbers without a `#`. The hold was
+//! taken for one of everything, and what was ordered cost a card (three times); "珠子店的 94 等我看过再合", said after a
+//! click on two PRs of the other repository, undid that click (real Claude, 12/29).
+
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::{all, matches, own_lines, regex};
+
+const ENDS: [char; 14] = [
+    '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '（', '）', '(', ')',
+];
+
+/// A clause that holds up PRs by their numbers, and says nothing else. Not "90 也先别合": what else is held stands
+/// somewhere else.
+static HELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let one = r"(?:[^\s\d\p{P}它他她这那跟和与连]{1,8}的\s*)?";
+    let listed = r"(\d{1,7}(?:(?:\s*[、和跟与]\s*|\s+)\d{1,7})*)";
+    regex(&format!(
+        concat!(
+            r"(?i)^(?:嗯|好的?|但是?|不过)?\s*(?:",
+            r"(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:让|把|动|碰|合并?|并)?\s*{one}{listed}\s*(?:进去?|合并?|并|动|上)?|",
+            r"{one}{listed}\s*(?:都)?\s*(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:进去?|合并?|并|动|碰|上)?|",
+            r"{one}{listed}\s*(?:都)?\s*(?:先|得|要)?\s*等\s*[^\d它这那]{{1,16}}?(?:再|才)\s*(?:能|可以)?\s*(?:进去?|合并?|并|动|上|说)|",
+            r"(?:please\s+)?(?:don['’]?t|do not)\s+merge\s+(\d{{1,7}}(?:\s+and\s+\d{{1,7}})*)(?:\s+yet)?",
+            r")\s*(?:了|吧|啊|哦)?\.?$",
+        ),
+        one = one,
+        listed = listed
+    ))
+});
+/// "42 先别合，41 也是": what is said of one is said of the next.
+static ALIKE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(?i)也|还有|一样|同[样理上]|\b(?:too|also|same|either|neither|likewise|and)\b")
+});
+static GOES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)合|进|并|放|送|\b(?:merge|ship|land)\b"));
+static STAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)不|别|没|等|先|停|慢|缓|留|搁|再|\b(?:not|don['’]?t|wait|hold|keep|leave|later|yet)\b|n['’]t\b",
+    )
+});
+
+/// What the person typed in `text`, without the clauses that hold up only PRs of `known` other than the one at
+/// `url`. All of it when any other clause may put this one beside them.
+#[must_use]
+pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String {
+    let own = own_lines(text);
+    let ours = url.rsplit('/').next().unwrap_or_default();
+    let is_open = |n: &str| known.iter().any(|u| u.rsplit('/').next() == Some(n));
+    let numbers = |t: &str| -> Vec<String> {
+        let words = t.split(|c: char| !c.is_ascii_digit());
+        words.filter(|n| !n.is_empty()).map(str::to_owned).collect()
+    };
+    let of_others = |part: &str| {
+        let hit = all(&HELD).and_then(|r| r.captures(part));
+        let listed = hit.and_then(|c| c.iter().skip(1).flatten().next().map(|m| m.as_str()));
+        listed.is_some_and(|l| numbers(l).iter().all(|n| n != ours && is_open(n)))
+    };
+    let parts: Vec<&str> = own.split_inclusive(ENDS).collect();
+    let bare = |p: &str| p.trim_end_matches(ENDS).trim().to_owned();
+    // "41, 42 先别合" is of both.
+    let goes_on = |i: usize| {
+        let leads = parts
+            .get(i)
+            .is_some_and(|p| p.trim_start().starts_with(|c: char| c.is_ascii_digit()));
+        let before = i.checked_sub(1).and_then(|b| parts.get(b));
+        leads && before.is_some_and(|b| bare(b).ends_with(|c: char| c.is_ascii_digit()))
+    };
+    let held: Vec<bool> = (parts.iter().enumerate())
+        .map(|(i, p)| of_others(&bare(p)) && !goes_on(i))
+        .collect();
+    let beside = parts.iter().zip(&held).filter(|(_, h)| !**h).any(|(p, _)| {
+        let p = bare(p);
+        let named = numbers(&p).iter().any(|n| n == ours);
+        let stays = matches(&STAYS, &p);
+        named && stays || matches(&ALIKE, &p) && (stays || !matches(&GOES, &p))
+    });
+    if beside || !held.contains(&true) {
+        return own;
+    }
+    let left = parts.iter().zip(&held).filter(|(_, h)| !**h);
+    left.map(|(p, _)| *p).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Action;
+    use super::super::{holds_up, is_plain_hold, sets_a_wait, undoes, undoes_green};
+    use super::*;
+
+    const PR: &str = "https://github.com/acme/site/pull/41";
+
+    fn left(text: &str) -> String {
+        let of = |n: &str| PR.replace("41", n);
+        without_others(text, PR, &["41", "42", "43"].map(of).into())
+    }
+
+    #[test]
+    fn a_hold_of_another_number_is_not_for_this_one() {
+        for t in [
+            "珠子店的 41 合，42 先别合",
+            "夜校的 40 我看过了，合。珠子店的 41 也合，42 先别合",
+            "42 先别合，41 合了吧",
+            "41 合。42 和 43 先别动",
+            "41 合，先别让 42 进，我还没看",
+            "#41 合，42 先别合",
+            "merge 41, don't merge 42 yet",
+            "珠子店的 42 等我看过再合",
+            "42 等 Rosa 看过再合",
+            "42 43 都先别合",
+        ] {
+            let l = left(t);
+            assert!(!is_plain_hold(&l, PR), "{t}: {l}");
+            assert!(!sets_a_wait(&l, PR), "{t}: {l}");
+            assert!(!holds_up(&l), "{t}: {l}");
+            assert!(
+                !undoes(&l, Action::Merge, PR) || l.contains("41"),
+                "{t}: {l}"
+            );
+            assert!(!undoes_green(&l, PR, true), "{t}: {l}");
+        }
+    }
+
+    #[test]
+    fn what_may_be_of_this_one_too_stays() {
+        for t in [
+            "先别合",
+            "41 先别合",
+            "41, 42 先别合",
+            "41、42 先别合",
+            "42 先别合，41 也是",
+            "42 先别合，41 一样",
+            "42 先别合，41 也先等等",
+            "42 先别合，另一个也别动",
+            "41 先放着，42 先别合",
+            "42 先别合，都先别合",
+            "它跟下面的 42 先别合",
+            "先放着，42 也先别合",
+            "44 先别合",
+            "42 号先别合",
+            "42 个订单先别合",
+            "先别合，42 的人还没问",
+            "don't merge 42, 41 too",
+        ] {
+            assert!(is_plain_hold(&left(t), PR), "{t}: {}", left(t));
+        }
+        assert_eq!(left("41 等我看过再合"), "41 等我看过再合");
+        assert_eq!(
+            left("42 等 Rosa 看过再合，41 也是"),
+            "42 等 Rosa 看过再合，41 也是"
+        );
+        assert_eq!(left("42 等 41 合了再合"), "42 等 41 合了再合");
+    }
+}

@@ -29,6 +29,7 @@ use both::only_about;
 pub use both::{agrees_in_chat, is_aside, offers};
 pub use corrected::{corrected, is_same_too};
 pub use only_others::undoes;
+pub use others_held::without_others;
 pub use plain_hold::{
     holds_by_name, holds_only_others, is_plain_hold, lets_number_go, names, says_number, speaks_of,
 };
@@ -72,6 +73,7 @@ mod given;
 mod held;
 mod in_order;
 mod only_others;
+mod others_held;
 mod own;
 mod plain_hold;
 mod push_it;
