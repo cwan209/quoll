@@ -16,6 +16,7 @@ use super::approval::approval_body;
 use super::own_wait::own_wait;
 use super::screen::{is_trust_dialog, start_dialog};
 use super::tool_summary::{Summary, summarize_tool, summarize_tool_failure};
+use super::turn_in_log::stop_payload;
 use crate::text::fnv1a;
 use crate::types::{
     AgentEvent, BlockedKind, ErrorKind, RawSignal, RunContext, RunState, SessionSource, UsageSource,
@@ -135,6 +136,9 @@ impl Translator {
     pub fn translate(&self, raw: &RawSignal, ctx: &RunContext<'_>) -> Vec<AgentEvent> {
         match raw {
             RawSignal::Hook { name, data } => self.hook(name, data, ctx).unwrap_or_default(),
+            RawSignal::Log(log) if ctx.state == RunState::Working => stop_payload(log)
+                .and_then(|data| self.hook("Stop", &data, ctx))
+                .unwrap_or_default(),
             RawSignal::Log(_) => Vec::new(),
             RawSignal::Stream { data } => self.stream(data, ctx.run_id).unwrap_or_default(),
             RawSignal::Screen(probe) => {

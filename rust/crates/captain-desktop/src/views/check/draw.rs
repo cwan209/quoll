@@ -303,6 +303,10 @@ impl CheckView {
                     .child(marks::prose(order(i), ("check-note", i), said, cx))
                     .into_any_element(),
                 Item::Step(s) => self.step(run, i, s, e.live, cx),
+                // Claude's word for a turn that was cut off, as by a pause.
+                Item::Failed(why) if why.contains("error_during_execution") => {
+                    line(t!("它中途停下了", "It was cut off").into())
+                }
                 Item::Failed(why) => {
                     line(tf!("它出错停下了：{why}", "It stopped on an error: {why}"))
                 }

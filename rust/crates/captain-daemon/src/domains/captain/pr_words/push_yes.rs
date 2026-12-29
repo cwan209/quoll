@@ -17,6 +17,14 @@ static CLEAR: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static WITH_IT: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)\b(?:please|pls|thanks|thank you|thx)\b|谢谢|[啊呀吧了\s\p{P}]"));
+/// What is asked begins with the push itself. "要我取消推送吗？" and "Should I skip the push?" name one too,
+/// and a yes to them was a yes to pushing (exploratory TQ163, 12/29).
+static BEGINS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)^(?:\W|\b(?:to|just|also|now|then|ok|okay|ready|i|we)\b|现在|先|就|直接|帮你|替你|也|再|可以|能|我|你|来|[把将][^推]{1,60})*",
+        r"(?:\b(?:push|open|raise|create|make|submit|file|put up|send)\b|推|开|提|发|建|创建)",
+    ))
+});
 /// How Quoll asks whether it should.
 static LEAD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
@@ -48,7 +56,8 @@ static JOINS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 pub fn is_clear_yes(words: &str) -> bool {
     let own = own_lines(words);
     let left = without(&CLEAR, &own);
-    left != own && without(&WITH_IT, &left).trim().is_empty()
+    // "Looks good?" asks back.
+    !own.contains(['?', '？']) && left != own && without(&WITH_IT, &left).trim().is_empty()
 }
 
 /// The one question of `message`, `None` when it asks several or none.
@@ -79,7 +88,10 @@ pub fn asks_to_push(question: &str, new_pr: bool) -> bool {
     let asked = &parts[from.min(parts.len())..];
     let mine = |p: &&str| {
         let bare = without(&LEAD, p);
-        (matches(&PUSH, &bare) || matches(&OPEN, &bare))
+        let lead = LEAD.as_ref().and_then(|r| r.find(p));
+        let behind = lead.map_or(*p, |m| &p[m.end()..]);
+        matches(&BEGINS, behind)
+            && (matches(&PUSH, &bare) || matches(&OPEN, &bare))
             && !matches(&NOT, &bare)
             && !matches(&LATER, &bare)
             && !matches(&SEVERAL, &bare)
@@ -173,5 +185,45 @@ mod tests {
         assert_eq!(only_question("Done. Push it?").as_deref(), Some("Push it?"));
         assert_eq!(only_question("Push it? Rename it too?"), None);
         assert_eq!(only_question("Done."), None);
+    }
+
+    /// Exploratory TQ163, 12/29.
+    #[test]
+    fn a_yes_to_something_else_about_a_push_is_none() {
+        for q in [
+            "Should I skip the push?",
+            "Should I cancel the push?",
+            "Do you want me to undo the push?",
+            "Should I retry the push?",
+            "要我取消推送吗？",
+            "要我撤回推送吗？",
+            "需要我跳过推送吗？",
+            "Should I leave the push to you?",
+            "要我把推送留给你吗？",
+            "Do you want me to delay the push?",
+            "Should I look into why push hangs?",
+            "Should I make the PR smaller?",
+            "Should I send you the PR link?",
+            "Should I push it to staging?",
+            "要我推到生产环境吗？",
+        ] {
+            assert!(!asks_to_push(q, false), "{q}");
+        }
+        for q in [
+            "Push it?",
+            "推上去吗？",
+            "Ready to push it?",
+            "要我现在就把它推上去吗？",
+            "需要我推送吗？",
+            "Shall I just push it and then open a PR?",
+            "要不要我帮你开个 PR？",
+            "我可以推上去吗？",
+            "Want me to push this branch and create a draft PR for it?",
+        ] {
+            assert!(asks_to_push(q, false), "{q}");
+        }
+        for asks_back in ["looks good?", "ok?", "可以？", "没问题？"] {
+            assert!(!is_clear_yes(asks_back), "{asks_back}");
+        }
     }
 }

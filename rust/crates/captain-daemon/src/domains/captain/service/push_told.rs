@@ -8,7 +8,7 @@ use captain_protocol::CaptainError;
 use super::pr::{FRESH_MS, squeezed};
 use super::pr_green::since;
 use super::pr_order::{row_of, spoken};
-use super::push_agreed::{Look, agreed, tasks, waiting};
+use super::push_agreed::{Look, Named, agreed, names_only_others, tasks, waiting};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{says_push, stops_push};
 use crate::run_control::short_id;
@@ -24,14 +24,15 @@ pub(in crate::domains) fn not_told_to_push(
     now_ms: i64,
 ) -> Result<Option<&'static str>, CaptainError> {
     let (items, cards) = since(c)?;
-    let no = refusal(&items, &cards, task, words, now_ms);
+    let all = tasks(c, &task.id)?;
+    let no = refusal(&items, &cards, task, &all, words, now_ms);
     if no.is_none() || words.trim().is_empty() {
         return Ok(no);
     }
     let look = Look {
         items: &items,
         open: &waiting(c)?,
-        all: &tasks(c, &task.id)?,
+        all: &all,
         id: &task.id,
         new_pr: false,
     };
@@ -42,6 +43,7 @@ fn refusal(
     items: &[CaptainMessage],
     cards: &[Ask],
     task: &Task,
+    all: &[Named],
     words: &str,
     now_ms: i64,
 ) -> Option<&'static str> {
@@ -72,9 +74,13 @@ fn refusal(
     if said.is_empty() {
         return Some("the person did not say this lately");
     }
-    let Some((at, _)) = (said.into_iter().filter(|(_, t)| says_push(t))).max() else {
+    let Some((at, order)) = (said.into_iter().filter(|(_, t)| says_push(t))).max() else {
         return Some("these words do not plainly say to push it or open its PR now");
     };
+    // On a card about this task the answer may name whatever it likes.
+    if !answers.contains(&(at, order)) && names_only_others(order, all, &task.id) {
+        return Some("they said it of another task");
+    }
     let later = (typed
         .iter()
         .map(|m| (m.created_at.as_str(), m.body.as_str())))
@@ -110,8 +116,10 @@ mod tests {
         let st = store(&runtime_with(dir.path(), &[]));
         let task = create(&st, json!({"title": "Connection stalls"}));
         let now = ms_from_iso("2026-12-28T04:30:00.000Z").unwrap();
+        let other = create(&st, json!({"title": "Login page"}));
+        let all = st.query(|c| tasks(c, &task.id)).unwrap();
         let look = |rows: &[CaptainMessage], words: &str, now: i64| {
-            refusal(rows, &[], &task, words, now).unwrap_or("told")
+            refusal(rows, &[], &task, &all, words, now).unwrap_or("told")
         };
         let no = row(1, "don't push that yet", Origin::User);
         let yes = row(2, "I meant you can still push", Origin::User);
@@ -124,6 +132,15 @@ mod tests {
         assert!(look(&both, "you can still push", now + hours).contains("lately"));
         let held = [yes, row(3, "wait, let me look first", Origin::User)];
         assert!(look(&held, "you can still push", now).contains("against it"));
+        let named = |t: &str| [row(2, &format!("push {t}"), Origin::User)];
+        assert_eq!(
+            look(&named("the connection stalls fix"), "push", now),
+            "told"
+        );
+        assert_eq!(look(&named("the fix"), "push", now), "told");
+        for t in ["the Login page", &short_id(&other.id)] {
+            assert!(look(&named(t), "push", now).contains("another task"), "{t}");
+        }
         let agent = [row(2, "you can still push", Origin::Agent)];
         assert!(look(&agent, "you can still push", now).contains("did not say"));
     }
@@ -144,7 +161,7 @@ mod tests {
             ask.closed_by = Some("user".into());
             ask
         };
-        let look = |a: Ask| refusal(&[], &[a], &task, "Push it", now);
+        let look = |a: Ask| refusal(&[], &[a], &task, &[], "Push it", now);
         assert_eq!(
             look(card("Push \"Connection stalls\" and open its PR?")),
             None
