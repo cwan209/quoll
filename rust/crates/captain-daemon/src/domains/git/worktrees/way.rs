@@ -252,6 +252,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_task_takes_in_unsigned_work_whatever_the_person_asks_for_their_own_branch() {
+        let f = fx();
+        let ws = f.tmp.path().join("ws");
+        sh_git(&ws, &["config", "merge.verifySignatures", "true"]);
+        let up = create(&f.store, json!({"title": "up"})).id;
+        let at = f.wt.ensure(&up).await.unwrap().path;
+        let kid = create(&f.store, json!({"title": "kid", "parentId": up})).id;
+        let kid = f.wt.ensure(&kid).await.unwrap();
+        commit_file(Path::new(&kid.path), "new", "1\n");
+        let refused = f.wt.merge_child(&up, Path::new(&at), &kid.branch).await;
+        let refused = refused.unwrap();
+        assert!(refused.is_none(), "{refused:?}");
+    }
+
+    #[tokio::test]
     async fn what_came_after_the_check_stays() {
         let f = fx();
         let (up, at, branch) = left_there(&f, true).await;
