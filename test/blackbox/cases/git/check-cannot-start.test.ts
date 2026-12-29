@@ -60,7 +60,7 @@ describe.skipIf(!realDaemonAvailable())('a check that cannot start', { timeout: 
       env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
     });
 
-  test('repository moved away: one card; moved back and verified again, it finishes', async () => {
+  test('repository moved away: one card; moved back, it is checked again by itself', async () => {
     const w = await start();
     const id = await committed(w);
     renameSync(w.repo, `${w.repo}-moved`);
@@ -69,7 +69,6 @@ describe.skipIf(!realDaemonAvailable())('a check that cannot start', { timeout: 
     await oneCard(w, id);
     rmdirSync(w.repo);
     renameSync(`${w.repo}-moved`, w.repo);
-    await w.capJson`task verify ${id}`;
     await until('done', async () => (await node(w, id)).intent === 'done', 60_000);
     expect(await openAsks(w)).toEqual([]);
     expect((await checkInvariants(w)).violations).toEqual([]);

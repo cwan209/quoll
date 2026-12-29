@@ -49,6 +49,7 @@ mod progress;
 mod proven;
 mod record;
 mod recovery;
+mod repo_back;
 mod reworded;
 mod rework;
 mod seen;
