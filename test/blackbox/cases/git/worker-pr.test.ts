@@ -254,6 +254,25 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       git(w.remote, 'merge-base', '--is-ancestor', before, 'notes');
       expect(there()).toContain(`work on ${forgot.id}`);
 
+      // Rebased by its owner, the PR still has all of the task's work: no card.
+      const rebased = await start('Say good morning in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(rebased.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      expect(await push(rebased.id)).toMatch(/true/);
+      git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'on main');
+      git(w.repo, 'push', '-q', 'origin', 'main');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(w.repo, 'checkout', '-q', '-B', 'notes', 'origin/notes');
+      git(w.repo, 'rebase', '-q', 'main');
+      git(w.repo, 'push', '-qf', 'origin', 'notes');
+      git(w.repo, 'checkout', '-q', 'main');
+      const at6 = git(w.remote, 'rev-parse', 'notes');
+      await w.capJson`task verify ${rebased.id}`;
+      await until('it to ship', async () =>
+        (await notes(w, rebased.id)).some((t) => t.includes('gets no PR of its own')),
+      );
+      expect(git(w.remote, 'rev-parse', 'notes')).toBe(at6);
+
       // Nor when somebody was faster there: both are on it then, and nobody is asked.
       const late = await start('Say hi in #6 again, no PR of its own');
       git(late.dir, 'merge', '-q', '--no-edit', 'origin/notes');

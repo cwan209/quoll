@@ -575,10 +575,15 @@ impl ShipTrees {
             // Or it did, and they rewrote the PR since: told to merge it, an agent would bring back what
             // they took out.
             let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
-            return Ok(match lost {
-                Some(Some(_)) => Stand::Moved,
-                _ => Stand::Apart,
-            });
+            if !matches!(lost, Some(Some(_))) {
+                return Ok(Stand::Apart);
+            }
+        }
+        // They rebased it: the same changes under other names. That was a card (12/29).
+        let other = Box::pin(git(repo_p, &["cherry", theirs, mine], &opts)).await;
+        let all_there = other.code == 0 && !other.stdout.is_empty();
+        if all_there && other.stdout.lines().all(|l| l.starts_with('-')) {
+            return Ok(Stand::There);
         }
         Ok(Stand::Moved)
     }
