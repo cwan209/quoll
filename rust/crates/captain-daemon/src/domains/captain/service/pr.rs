@@ -184,7 +184,7 @@ impl Captain {
         // An order given now goes first: those words are newer.
         let (mut given, standing) = self.any_order(p, anew).await?;
         if p.action == Action::Merge && standing.is_none() {
-            self.wait_as_asked(&p.url, &mut given)?;
+            self.wait_as_asked(p, &mut given).await?;
         }
         let own = self.opened(&p.url)?;
         given.unsaid = self.still_unsaid(p, &given)?;

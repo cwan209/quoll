@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use captain_core::{Ask, CaptainMessage, CaptainMessageKind};
+use captain_core::{Ask, AskListParams, AskState, CaptainMessage, CaptainMessageKind};
 use captain_protocol::CaptainError;
 use regex::Regex;
 
@@ -13,7 +13,7 @@ use super::pr_green::since;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, asks_about_checks, asks_for_later, corrected, is_same_too, once_passed,
-    speaks_of_merging,
+    speaks_of_checks, speaks_of_merging,
 };
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::sources::pr_status::pr_key_of;
@@ -41,7 +41,14 @@ pub(super) fn waits_for_checks(card: &Ask) -> Option<String> {
     (!at_once && asks_for_later(&card.body)).then(|| answer.to_owned())
 }
 
-/// The person's words `source`, a message or a card, when Quoll asked right before whether to merge the
+/// Whether the card `a` of Quoll's was before the person when they wrote at `at`.
+fn is_there(a: &Ask, at: &str) -> bool {
+    a.author == "captain"
+        && a.created_at.as_str() < at
+        && (a.state == AskState::Open || a.answered_at.as_deref().is_some_and(|t| t > at))
+}
+
+/// The person's words `source`, a message or one of `cards`, when Quoll asked right before whether to merge the
 /// PR at `url` after its checks, and they do not say to do it now.
 fn asked_after_checks(
     items: &[CaptainMessage],
@@ -57,10 +64,27 @@ fn asked_after_checks(
         // below the question, and the merge did not wait (black-box suite, 12/29).
         let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
         let asked = before.any(|m| is_read(m, items) && asks_about_checks(&m.body, url));
-        (asked, items[at].body.as_str())
+        // Asked on a card, answered in the chat: merged 39 s before the checks were through (real Claude, 12/29).
+        let on_card =
+            |a: &Ask| is_there(a, &items[at].created_at) && asks_about_checks(&a.body, url);
+        (asked || cards.iter().any(on_card), items[at].body.as_str())
     };
     let at_once = AT_ONCE.as_ref().is_none_or(|re| re.is_match(words));
     (!at_once && asked).then(|| words.to_owned())
+}
+
+/// Whether the message `source` comes right after a question of Quoll's with something about checks beside it, and
+/// does not say to do it now.
+fn answers_talk_of_checks(items: &[CaptainMessage], source: &str) -> bool {
+    let Some(at) = items.iter().position(|m| m.id == source) else {
+        return false;
+    };
+    let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
+    AT_ONCE
+        .as_ref()
+        .is_some_and(|re| !re.is_match(&items[at].body))
+        && before
+            .any(|m| m.body.contains(['?', '？']) && is_read(m, items) && speaks_of_checks(&m.body))
 }
 
 /// Whether they say themselves that the number was wrong.
@@ -164,18 +188,41 @@ pub(super) fn after_checks(
 impl Captain {
     /// Has `given` wait for the checks when it is their yes to a question about a merge after them, and
     /// Quoll has seen that they have not passed.
-    pub(super) fn wait_as_asked(&self, url: &str, given: &mut Given) -> Result<(), CaptainError> {
+    pub(super) async fn wait_as_asked(
+        &self,
+        p: &PrOrder,
+        given: &mut Given,
+    ) -> Result<(), CaptainError> {
+        let url = p.url.as_str();
         if given.condition.is_some() || given.as_told.is_some() {
             return Ok(());
         }
         let key = pr_key_of(url).unwrap_or_default();
         let checks = self.store.query(|c| last_seen(c, &key))?;
         let checks = checks.and_then(|s| s.checks);
-        if checks.is_none_or(|c| c == "SUCCESS") {
+        let Some(checks) = checks.filter(|c| c != "SUCCESS") else {
             return Ok(());
-        }
-        let (items, cards) = self.store.query(since)?;
+        };
+        let (items, _) = self.store.query(since)?;
+        let cards = self.store.query(|c| {
+            c.ask_all(&AskListParams {
+                route_to: Some("user".into()),
+                ..AskListParams::default()
+            })
+        })?;
         given.condition = asked_after_checks(&items, &cards, &given.source, url);
+        // There is no end to the ways to ask it: a model reads what the patterns do not know.
+        let failed = ["FAILURE", "ERROR"].contains(&checks.as_str());
+        if given.condition.is_none()
+            && !failed
+            && self.rt.config.flag("CAPTAIN_MERGE_READER")
+            && answers_talk_of_checks(&items, &given.source)
+        {
+            match self.read_anew(p, true).await {
+                Ok(read) => given.condition = read.and_then(|g| g.condition),
+                Err(e) => tracing::warn!(url, error = %e, "no model read whether a merge waits"),
+            }
+        }
         Ok(())
     }
 
@@ -284,6 +331,37 @@ mod tests {
         // They went on to something else.
         let other = says("m_3", "user", "user_text", "首页的标题改一下");
         assert!(!waits(other, "好，合吧"));
+    }
+
+    #[test]
+    fn a_question_on_a_card_may_be_answered_in_the_chat() {
+        let yes: CaptainMessage = serde_json::from_value(json!({
+            "id": "m_1", "runId": "r_1", "turnId": "t_1", "origin": "user", "kind": "user_text",
+            "body": "嗯，2 也合", "createdAt": "2026-12-26T01:00:30Z",
+        }))
+        .unwrap();
+        let waits =
+            |a: Ask| asked_after_checks(std::slice::from_ref(&yes), &[a], "m_1", URL).is_some();
+        let body = "珠子店的 #2 检查通过后就合并吗？检查还在跑。";
+        // Closed after their words, or open still.
+        assert!(waits(card(body, "")));
+        let open = |body: &str| Ask {
+            state: AskState::Open,
+            answered_at: None,
+            ..card(body, "")
+        };
+        assert!(waits(open(body)));
+        assert!(!waits(open("合并珠子店的 #2 吗？")));
+        assert!(!waits(open("珠子店的 #3 检查通过后就合并吗？")));
+        // Over before they wrote, or made after it.
+        assert!(!waits(Ask {
+            answered_at: Some("2026-12-26T01:00:10Z".into()),
+            ..card(body, "")
+        }));
+        assert!(!waits(Ask {
+            created_at: "2026-12-26T01:00:40Z".into(),
+            ..open(body)
+        }));
     }
 
     #[test]

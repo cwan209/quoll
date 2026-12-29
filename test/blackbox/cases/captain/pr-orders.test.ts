@@ -281,7 +281,12 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
   });
 
   // Real Claude, 12/29: "嗯，55 也合" to this question merged it 11 s before the checks were through.
-  test('a yes to a question of Quoll about the checks waits for them', async () => {
+  test.each([
+    `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`,
+    `capi captain say '#41 上次检查没过，正在重跑。**这次过了，我直接合并，还是等你看过再合？**'`,
+    // Answered in the chat, with no click.
+    `capi ask create '珠子店的 #41 检查通过后就合并吗？检查还在跑。${PR}' --route-to user --options '检查通过后合并 #41' --options '先不合'`,
+  ])('a yes to a question of Quoll about the checks waits for them: %s', async (asks) => {
     const w = await start();
     await w.capJson`source add gh-mine --kind github-pr`;
     const seen = async (checks: 'PENDING' | 'SUCCESS') => {
@@ -290,7 +295,7 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     };
     await seen('PENDING');
     await say(w, `${PR} 做完了吗`);
-    await asCaptain(w, `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`);
+    await asCaptain(w, asks);
     // The turn goes on, and its own text stands below the question.
     await asCaptain(w, `capi captain say '首页的草稿也好了。'`);
     await say(w, '好，合吧');
