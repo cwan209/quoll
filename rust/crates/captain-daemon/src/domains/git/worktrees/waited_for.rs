@@ -173,8 +173,20 @@ impl Worktrees {
         let Ok((_, onto)) = self.fetch_default(repo).await else {
             return true;
         };
+        self.adds_to(repo, task_id, &onto).await
+    }
+
+    /// Whether the default branch, as last fetched, has all of the task's work: a pull request that
+    /// was squashed left it there under another commit.
+    pub async fn is_on_default(&self, repo: &Path, task_id: &str) -> bool {
+        let onto = self.default_ref(repo).await;
+        !self.adds_to(repo, task_id, &onto).await
+    }
+
+    /// `true` as well when git cannot tell.
+    async fn adds_to(&self, repo: &Path, task_id: &str, onto: &str) -> bool {
         let tip = format!("refs/heads/{}", self.branch_of(task_id));
-        let both = ["merge-tree", "--write-tree", &onto, &tip];
+        let both = ["merge-tree", "--write-tree", onto, &tip];
         let (both, tree) = (self.raw(repo, &both).await, format!("{onto}^{{tree}}"));
         let now = self.raw(repo, &["rev-parse", &tree]).await;
         both.code != 0 || now.code != 0 || both.stdout.trim() != now.stdout.trim()

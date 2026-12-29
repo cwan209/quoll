@@ -26,6 +26,7 @@ const IN_TERMINAL: &str = "The agent is waiting for you in its terminal";
 const SAYS: &str = " It says: \"";
 const ANSWER_ONCE: &str =
     "Claude keeps the answer for this repository: later agents do not ask again.";
+const YES_KEPT: &str = "Claude keeps a Yes for this repository: later agents do not ask again. After a No, every agent asks.";
 /// After the name of another program.
 const ASKED_ONCE: &str = " keeps the answer: later agents do not ask again.";
 pub(super) const TOO_OLD: &str =
@@ -219,6 +220,11 @@ pub(super) fn waits_in_terminal(b: &str) -> Option<Said> {
         t!(
             "\n只用回答一次：Claude 会为这个仓库记住，以后的 agent 不再问。",
             "\nOnce is enough: Claude keeps the answer for this repository, and later agents do not ask."
+        )
+    } else if rest.ends_with(YES_KEPT) {
+        t!(
+            "\n选 Yes，Claude 会为这个仓库记住，以后不再问。选 No，每个 agent 都会再问一次。",
+            "\nClaude keeps a Yes for this repository and does not ask again. After a No, every agent asks."
         )
     } else if rest.ends_with(ASKED_ONCE) {
         t!(

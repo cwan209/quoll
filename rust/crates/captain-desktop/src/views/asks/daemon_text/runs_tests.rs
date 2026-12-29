@@ -189,6 +189,9 @@ fn a_question_of_claudes_before_it_starts_says_that_once_is_enough() {
         "{}",
         s.text
     );
+    let trust = body.replace(ANSWER_ONCE, YES_KEPT);
+    let text = said(&ask("stuck", Some("r_1"), &trust)).unwrap().text;
+    assert!(text.contains("\n选 Yes"), "{text}");
     // Not only for this repository, and nothing that Claude keeps.
     let gemini = body.replace(ANSWER_ONCE, &format!("Gemini{ASKED_ONCE}"));
     let text = said(&ask("stuck", Some("r_1"), &gemini)).unwrap().text;
