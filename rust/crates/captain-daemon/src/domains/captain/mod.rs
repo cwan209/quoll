@@ -12,6 +12,7 @@ pub mod skills;
 use std::sync::Arc;
 
 use captain_core::CaptainHistoryParams;
+use captain_protocol::ran::Ran;
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 use serde_json::json;
@@ -38,6 +39,14 @@ struct SayParams {
     text: String,
     #[serde(default)]
     pr_list: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RanParams {
+    command: String,
+    exit_code: Option<i64>,
+    output: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +129,15 @@ impl Domain for CaptainDomain {
         handler!(reg, self, "captain.send", |c, p: TextParams, _call| {
             let (turn_id, run_id, outcome) = c.send(&p.text).await?;
             Ok::<_, CaptainError>(json!({ "turnId": turn_id, "runId": run_id, "outcome": outcome }))
+        });
+        handler!(reg, self, "captain.ran", |c, p: RanParams, _call| {
+            let ran = Ran {
+                command: p.command,
+                exit_code: p.exit_code,
+                output: p.output,
+            };
+            let outcome = c.ran(&ran).await?;
+            Ok::<_, CaptainError>(json!({ "outcome": outcome }))
         });
         handler!(reg, self, "captain.recall", |c, p: RecallParams, _call| c
             .recall(p.text.as_deref())

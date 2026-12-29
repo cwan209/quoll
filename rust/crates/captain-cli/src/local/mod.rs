@@ -15,6 +15,7 @@ mod hook_verdict;
 pub mod hook_writes;
 pub mod mcp;
 pub mod task_open;
+pub mod turn;
 
 use captain_protocol::CaptainError;
 
@@ -61,6 +62,12 @@ pub const LOCAL_COMMANDS: &[LocalCommand] = &[
         summary: "Open a task's code (its worktree, or a no-repo task's directory) in your editor or IDE.",
         usage: task_open::USAGE,
         run: task_open::run,
+    },
+    LocalCommand {
+        path: &["turn"],
+        summary: "Run a command when no other on this machine runs under the same name; waits its turn, up to an hour.",
+        usage: turn::USAGE,
+        run: turn::run,
     },
     LocalCommand {
         path: &["upgrade"],

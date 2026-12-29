@@ -613,9 +613,9 @@ impl Domain for ShipTrees {
 
     fn register(self: Arc<Self>, reg: &mut Registry) -> Result<(), CaptainError> {
         let me = Arc::clone(&self);
-        reg.method("task.openPr", move |p: open_pr::Params, _: Call| {
+        reg.method("task.openPr", move |p: open_pr::Params, call: Call| {
             let me = Arc::clone(&me);
-            async move { me.open_for_worker(&p).await }
+            async move { me.open_when_asked(call.caller.kind, &p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("task.pushToPr", move |p: push_to_pr::Params, _: Call| {

@@ -12,6 +12,7 @@ pub const TASK_SIZING_SKILL: &str = include_str!("task_sizing.md");
 /// SHA-256 of every default this file shipped before, TS included (git history of
 /// `packages/daemon/src/domains/captain/skills.ts`). Add the current one here when you change it.
 const EARLIER_DEFAULTS: &[&str] = &[
+    "cfe4c9a8791469bb2051806b661ddbd3c497c605b6597c16e9bfb4a2c2183036",
     "98239d481cbe6c3fbc695d1f7ceaaa4e500699396e415bc8b840108ebd675003",
     "4ed09e84752897fa8ce837922a07cd137d41200df94b1b326c8a3ea28c9a958e",
     "297c3e46d40b0031a2b5ad64eda9cbe632593455183d9062db6588a8cff6bfcc",
@@ -194,9 +195,30 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default that let Quoll ask three questions in the chat before the plan the person had asked to
+    /// see (12/28, `testdata/task_sizing_plan_asked_1228.md`).
+    fn old_asking_before_a_plan() -> String {
+        let start = TASK_SIZING_SKILL
+            .find("- \"先做计划\", \"先出个 plan")
+            .unwrap();
+        let end = TASK_SIZING_SKILL
+            .find("A task the person made themselves as a draft is")
+            .unwrap();
+        format!(
+            "{}{}{}",
+            &TASK_SIZING_SKILL[..start],
+            include_str!("testdata/task_sizing_plan_asked_1228.md"),
+            &TASK_SIZING_SKILL[end..]
+        )
+        .replace(
+            " Skip it when they ask\nto see a plan as well (\"先出个 plan 我看看\", see \"The person's word comes first\").",
+            "",
+        )
+    }
+
     /// The default that told of a card to come where no pattern knew the promise to merge (12/28).
     fn old_announcing_a_card() -> String {
-        let now = TASK_SIZING_SKILL.replace(
+        let now = old_asking_before_a_plan().replace(
             "then say in one line what\nit tells you to.",
             "then say in one line that a\ncard asks them when it is done.",
         );
@@ -385,7 +407,7 @@ it waits for them. The
     /// Captain sometimes asked three questions first).
     fn old_without_page_go() -> String {
         let page = "  A message that starts with \"新任务，先做计划\" or \"New task, plan first\" comes from the New task page:\n  the person pressed the button, so that is the go-ahead. Create the draft and start its leader at\n  once, without the talk. Ask first only when you cannot tell which repository. Write the questions\n  you would have asked into the brief: the plan answers or raises them, and the person reviews it.\n";
-        assert!(TASK_SIZING_SKILL.contains(page));
+        assert!(old_asking_before_a_plan().contains(page));
         old_naming_the_tui().replace(page, "")
     }
 
@@ -452,10 +474,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "cfe4c9a8791469bb2051806b661ddbd3c497c605b6597c16e9bfb4a2c2183036",
+            "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_asking_before_a_plan(),
             old_announcing_a_card(),
             old_one_task_for_all(),
             old_without_decided(),

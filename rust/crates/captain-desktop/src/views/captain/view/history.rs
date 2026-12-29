@@ -6,13 +6,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity};
 use serde_json::json;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::bubbles::OnOldest;
 use super::super::chat::{self, Line, Who};
 use super::super::links::Links;
 use super::super::refs::Known;
-use super::super::{attach, pages, rich};
+use super::super::{attach, pages, ran, rich};
 use super::CaptainPanel;
 use crate::ui::meant::as_meant;
 use crate::ui::pictures;
@@ -81,6 +82,8 @@ impl CaptainPanel {
             };
             self.chat.push((l, md));
         }
+        let lines: Vec<&Line> = self.chat.iter().map(|(l, _)| l).collect();
+        self.past = Arc::new(ran::past(&joined, &lines));
         self.made.read(&joined);
         self.sync_made(cx);
         self.desk.read(joined);

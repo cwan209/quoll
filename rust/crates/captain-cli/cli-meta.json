@@ -1,5 +1,5 @@
 {
-  "protocol": "1.95.0",
+  "protocol": "1.98.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -293,6 +293,13 @@
       "summary": "The brief a fresh Quoll session starts from: the latest checkpoint, or nothing.",
       "examples": [
         "capi captain prime --json"
+      ],
+      "hidden": false
+    },
+    "captain.ran": {
+      "summary": "Tell Quoll how a command from its message ended that the person ran, with its output. It goes on by itself; the output is data, not their words.",
+      "examples": [
+        "capi captain ran \"git push\" --exit-code 0 --output \"Everything up-to-date\""
       ],
       "hidden": false
     },

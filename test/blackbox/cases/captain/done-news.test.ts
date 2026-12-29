@@ -12,7 +12,7 @@ import { node, until } from '../m3/live-tree.ts';
 afterEach(closeAllWorlds);
 
 /** A task whose PR is open, in a repository with or without checks. */
-async function delivered(checks: boolean, checkoutBehind = false) {
+async function delivered(checks: boolean, checkoutBehind = false, ofAPlan = false) {
   const w = await world({
     github: { viewer: 'luke' },
     agents: { captain: 'captain', worker: 'commit-task', verifier: 'verify-pass' },
@@ -33,9 +33,16 @@ async function delivered(checks: boolean, checkoutBehind = false) {
   await w.capJson`source add gh-mine --kind github-pr`;
   gh.set([]);
   await w.capJson`source poll gh-mine`;
-  const { task } = await w.capJson<{
-    task: Task;
-  }>`task new Greeting --phase approved --brief hi --acceptance ok`;
+  const greeting = ['task', 'new', 'Greeting', '--phase', 'approved', '--brief', 'hi'];
+  greeting.push('--acceptance', 'ok', '--json');
+  if (ofAPlan) {
+    const { task: whole } = await w.capJson<{
+      task: Task;
+    }>`task new Shop --phase approved --brief go --acceptance ok --pr-per-subtask`;
+    greeting.push('--parent', whole.id);
+  }
+  const made = JSON.parse((await w.capArgv(greeting)).stdout) as { data: { task: Task } };
+  const { task } = made.data;
   const commit = (ref: string) =>
     execFileSync('git', ['-C', w.repo, 'rev-parse', ref], { encoding: 'utf8' }).trim();
   const look = async (
@@ -55,11 +62,12 @@ async function delivered(checks: boolean, checkoutBehind = false) {
   );
   await until('the task to be done', async () => (await node(w, task.id)).intent === 'done');
   await look('PENDING');
+  const says = ofAPlan ? 'its own PR is open' : 'is now done';
   const news = async () =>
     (await w.capJson<{ items: CaptainMessage[] }>`captain history`).items
       .filter((m) => m.origin === 'agent' && m.kind === 'user_text')
       .map((m) => m.body)
-      .filter((b) => b.includes('"Greeting"') && b.includes('is now done'));
+      .filter((b) => b.includes('"Greeting"') && b.includes(says));
   return { w, look, news };
 }
 
@@ -72,6 +80,18 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await news()).toEqual([]);
       await look('SUCCESS');
       await until('the news', async () => (await news()).length > 0);
+      expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
+    });
+
+    // Real Claude, 12/28: "one PR waits for you, its CI still runs", and 79 s later that it can go.
+    test('the PR of a part is told of once its checks have passed', async () => {
+      const { look, news } = await delivered(true, false, true);
+      // Longer than the news takes to come.
+      await new Promise((r) => setTimeout(r, 7000));
+      expect(await news()).toEqual([]);
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      expect(await news()).toHaveLength(1);
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
     });
 

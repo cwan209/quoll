@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use captain_protocol::ran::Ran;
 use captain_protocol::renamed;
 use serde::Deserialize as _;
 use serde_json::Value;
@@ -185,7 +186,9 @@ fn seen(history: &Value, rest: &Rest) -> (HashMap<String, bool>, bool) {
         match i.kind.as_str() {
             "user_text" if !unix_seconds(&i.created_at).is_none_or(|at| rest.open(at)) => {}
             "user_text" => {
-                if i.origin == "user" || back.get(turn).is_some_and(|b| !b.is_empty()) {
+                // They pressed Run and wait for what Quoll makes of it.
+                let ran = i.origin == "system" && Ran::is(&i.body);
+                if i.origin == "user" || ran || back.get(turn).is_some_and(|b| !b.is_empty()) {
                     theirs.insert(turn);
                 } else if open.is_empty() {
                     // Everything before it is answered, so this is what Captain goes on with.

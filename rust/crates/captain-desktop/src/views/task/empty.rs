@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::menu::calls::Call;
 use super::menu::is_live;
+use super::rows::in_cancelled_part;
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::model::{Data, Node, ago};
@@ -182,6 +183,15 @@ fn versions(data: &Data, n: &Node) -> Option<String> {
 fn by_itself(data: &Data, n: &Node) -> Option<String> {
     if n.intent != "todo" || data.run_of(n).is_some() || Status::of(data, n) == Status::NeedsYou {
         return None;
+    }
+    if in_cancelled_part(data, &n.id) {
+        return Some(
+            t!(
+                "上级任务已取消，它不会开始。",
+                "The task above is cancelled; this one won't start."
+            )
+            .to_owned(),
+        );
     }
     let parent = data.children(&n.id).next().is_some();
     if parent && n.parent_id.is_some() {

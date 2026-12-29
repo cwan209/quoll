@@ -38,6 +38,7 @@ const LONG: &[&str] = &[
     "agents.list",
     "browser.open",
     "captain.pr",
+    "captain.ran",
     "connector.complete",
     "connector.login",
     "repo.create",
