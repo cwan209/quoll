@@ -325,7 +325,9 @@ impl Runs {
                         self.changed(&r.run);
                     }
                 }
-                AgentEvent::LimitUsedUp { resets_at } => self.on_limit_reset_known(*resets_at),
+                AgentEvent::LimitUsedUp { resets_at } => {
+                    self.on_limit_reset_known(&run.adapter, *resets_at);
+                }
                 AgentEvent::SessionStarted { session_ref, .. } => {
                     self.started(&id, true);
                     self.question_answered(&id);
