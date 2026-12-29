@@ -53,6 +53,28 @@ fn start_or_stop_by_live_run_and_reopen_when_closed() {
     assert!(paused.contains(&Item::Done) && paused.contains(&Item::Cancel));
 }
 
+/// Exploratory 12/29: the task's page said to right-click it and approve it, and the menu of the
+/// picture beside the plan had no such entry.
+#[test]
+fn a_draft_added_to_an_approved_plan_is_approved_from_the_menu() {
+    let mut d = tree();
+    assert!(!items(&d, "t_3").contains(&Item::Approve));
+    d.nodes[3].phase = "draft".into();
+    assert_eq!(by_key(&d, get(&d, "t_3"), 'g'), Some(Item::Approve));
+    let Action::Calls(calls) = action(&d, get(&d, "t_3"), Item::Approve) else {
+        panic!("no call");
+    };
+    assert_eq!(calls[0].method, "plan.approve");
+    assert_eq!(calls[0].params["id"], "t_3");
+    // A new plan is approved as a whole, on its page.
+    d.nodes.iter_mut().for_each(|n| n.phase = "draft".into());
+    assert!(
+        d.nodes
+            .iter()
+            .all(|n| !items(&d, &n.id).contains(&Item::Approve))
+    );
+}
+
 #[test]
 fn a_task_being_archived_is_not_started_stopped_or_archived_again() {
     let mut d = tree();

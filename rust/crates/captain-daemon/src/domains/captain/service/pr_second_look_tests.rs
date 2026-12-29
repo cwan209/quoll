@@ -330,3 +330,35 @@ fn a_list_of_bare_numbers_names_the_persons_own_pr() {
         true
     ));
 }
+
+/// Each lifted a hold on #41, and named a colleague's #41 (exploratory TQ169, 12/29).
+#[test]
+fn a_count_where_an_order_begins_names_no_pr() {
+    let hold = ("p", "先别让 41 进，我还没看");
+    for t in [
+        "41 张图都好了，合吧",
+        "41 家店都说可以了，合吧",
+        "41 位都看过了，合",
+        "41 轮测试都过了，合吧",
+        "41 步都做完了，合吧",
+        "41 周没动了，合吧",
+        "那边的 41 种情况都试了，合吧",
+        "41 号可以，合吧",
+        "41 楼的人说行，合吧",
+        "41 台机器都跑过了，合吧",
+        "41 tests pass, merge",
+        "41 PRs are fine, merge",
+    ] {
+        assert!(!counts(&[("p", t)], t, false), "{t}");
+        assert!(!counts(&[hold, ("p", t)], t, true), "{t}");
+    }
+    for t in [
+        "41 发货的人说可以了，合吧",
+        "夜校的 41 我看过了，合",
+        "41 那边同意了，合",
+        "41 Petra 看过了，合",
+        "41 is fine, merge",
+    ] {
+        assert!(counts(&[("p", t)], t, false), "{t}");
+    }
+}

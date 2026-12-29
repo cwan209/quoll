@@ -15,7 +15,7 @@ use super::pr_list::LOOK_BACK;
 use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_up, is_named, is_of_others, undoes_green, urls, with_sharp,
+    Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
 };
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
@@ -134,7 +134,8 @@ fn address_of(key: &str) -> Option<String> {
 fn against(kept: &Kept, url: &str, items: &[CaptainMessage], cards: &[Ask]) -> Option<String> {
     let since = |at: &str| ms_from_iso(at).is_none_or(|t| t > kept.at_ms);
     let mut next = true;
-    let known = items.iter().flat_map(|m| urls(&m.body)).collect();
+    let all = || items.iter().map(|m| m.body.as_str());
+    let known = unlike_items(all().flat_map(urls), all());
     let typed = items
         .iter()
         .filter(|m| spoken(m, items) && m.id != kept.source && since(&m.created_at))

@@ -16,7 +16,7 @@ use gpui_kit::{
 use super::page::PlanPage;
 use super::sections::{Section, page_of, part_of, way};
 use super::split::{Split, given};
-use super::table::rows::{TaskRow, rows};
+use super::table::rows::{Ready, TaskRow, rows};
 use crate::ui::tone::Tone;
 use crate::views::sidebar::menu::Say;
 use crate::views::tree::picture::{Note, TreeEvent, TreeView, after};
@@ -181,7 +181,7 @@ impl PlanPage {
                 after: (r.after.iter())
                     .map(|a| (a.id.clone(), a.number.clone()))
                     .collect(),
-                ready: r.leaf && r.ready && r.after.is_empty(),
+                ready: r.leaf && r.ready == Some(Ready::AtOnce) && r.after.is_empty(),
                 talk,
                 talk_short,
             };
@@ -343,8 +343,7 @@ impl PlanPage {
 /// group does.
 fn when(r: &TaskRow) -> Option<String> {
     if r.after.is_empty() {
-        let now = t!("可以马上开始", "Can start right away");
-        return (r.leaf && r.ready).then(|| now.to_owned());
+        return r.starts().map(|(said, _)| said.to_owned());
     }
     after(r.after.iter().map(|a| a.number.as_str()))
 }

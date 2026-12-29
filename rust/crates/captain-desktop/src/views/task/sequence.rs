@@ -5,6 +5,7 @@
 use captain_protocol::CaptainError;
 
 use super::menu::calls::Call;
+use crate::views::plan::actions::lacking;
 use crate::{t, tf};
 
 /// What the page shows after an answer.
@@ -52,10 +53,15 @@ impl Sequence {
             Err(e) => call.tolerate.is_some_and(|t| e.body.message.contains(t)),
         };
         if !ok {
-            let why = result
-                .err()
-                .map_or_else(String::new, crate::views::problem::reason);
             self.at = self.calls.len();
+            let e = result.err();
+            let lacks = e
+                .filter(|_| call.method == "plan.approve")
+                .and_then(lacking);
+            if let Some(said) = lacks {
+                return Step::Failed(said);
+            }
+            let why = e.map_or_else(String::new, crate::views::problem::reason);
             return Step::Failed(failure(call, &why));
         }
         if !call.ok.is_empty() {
@@ -92,6 +98,7 @@ fn failure(call: &Call, why: &str) -> String {
     let what = match call.method {
         "run.stop" => t!("停不下运行", "Couldn't stop the run"),
         "run.send" => t!("消息没发出去", "Couldn't send the message"),
+        "plan.approve" => t!("批准不了", "Couldn't approve"),
         "run.start" => t!("启动不了", "Couldn't start"),
         "task.update" => t!("改不了", "Couldn't change"),
         "task.delete" => t!("删不了", "Couldn't delete"),

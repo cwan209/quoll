@@ -34,12 +34,24 @@ fn rows_are_numbered_like_plan_md_with_waits_and_lines() {
     );
     assert_eq!(r[1].model.text, "haiku（默认）");
     assert_eq!(r[1].effort.text, "high（继承）");
-    assert!(!r[2].ready);
+    assert_eq!(r[2].ready, None);
     assert_eq!(r[2].after.len(), 1);
     assert_eq!(
         (r[2].after[0].number.as_str(), r[2].after[0].title.as_str()),
         ("1", "后端")
     );
+}
+
+/// Exploratory 12/29: a task added while the agents worked read "Can start right away" in green, and
+/// nothing would start it before it was approved.
+#[test]
+fn a_draft_added_to_an_approved_plan_waits_for_its_own_yes() {
+    let mut d = tree();
+    d.nodes.iter_mut().for_each(|n| n.phase = "draft".into());
+    let said = |d: &PlanData| rows(d)[2].starts().unwrap();
+    assert_eq!(said(&d), ("可以马上开始", Tone::Success));
+    d.nodes[0].phase = "approved".into();
+    assert_eq!(said(&d), ("批准后就能开始", Tone::Muted));
 }
 
 #[test]

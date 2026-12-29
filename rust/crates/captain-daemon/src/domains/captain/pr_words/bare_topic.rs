@@ -49,12 +49,41 @@ pub fn with_sharp(text: &str, prs: &BTreeSet<String>) -> String {
     )
 }
 
+/// `prs` without those whose number also stands before a line of a list in `texts`: after "2. #12，等 #7", "2 先别合"
+/// may well be of #12 (exploratory TQ170, 12/29).
+pub fn unlike_items<'a>(
+    prs: impl IntoIterator<Item = String>,
+    texts: impl IntoIterator<Item = &'a str>,
+) -> BTreeSet<String> {
+    static ITEM: LazyLock<Option<Regex>> =
+        LazyLock::new(|| regex(r"(?m)^[\s>*-]*(\d{1,3})\s*(?:[.、)）:：]|\s\[?#\d)"));
+    let items: BTreeSet<&str> = all(&ITEM).map_or_else(BTreeSet::new, |r| {
+        let of = |t: &'a str| r.captures_iter(t).filter_map(|c| c.get(1));
+        texts.into_iter().flat_map(of).map(|m| m.as_str()).collect()
+    });
+    let is_item = |u: &String| u.rsplit('/').next().is_some_and(|n| items.contains(n));
+    prs.into_iter().filter(|u| !is_item(u)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{is_plain_hold, undoes_green};
     use super::*;
 
     const PR: &str = "https://github.com/acme/app/pull/41";
+
+    #[test]
+    fn a_number_of_a_list_is_no_pr() {
+        let prs = [2, 12, 41].map(|n| PR.replace("41", &n.to_string()));
+        let left = |t: &str| {
+            let known = unlike_items(prs.clone(), [t]);
+            is_plain_hold(&with_sharp("2 先别合", &known), PR)
+        };
+        assert!(left("1. [#7 登录](x) 可以合\n2. #41，等 #7"));
+        assert!(left("1、#12\n2、#41"));
+        assert!(!left("可以合的有 #2 和 #41"));
+        assert!(!left("- [#2 登录](x)\n- #41"));
+    }
 
     #[test]
     fn a_hold_is_of_the_pr_the_message_begins_with() {

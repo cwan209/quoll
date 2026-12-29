@@ -25,7 +25,7 @@ use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_by_name, holds_only_others, is_named, is_plain_hold, lets_number_go, names,
-    promises_to_solve, says_to_solve, sets_a_wait, urls, with_sharp,
+    promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls, with_sharp,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -265,11 +265,12 @@ fn is_by_number(quote: &str, url: &str) -> Option<bool> {
 
 /// Whether `quote`, an order as the model read it, begins with the bare number of the PR at `url`: "32 发货的人说
 /// 可以了，合吧", "夜校的 77 我看过了，合". The model said to merge them, and a card asked all the same, three of three
-/// (real Claude, 12/29). Not "32 个测试都过了，合吧".
+/// (real Claude, 12/29). Not "32 个测试都过了，合吧": a count taken for a PR lifts its hold, so in doubt it is a count.
 fn is_led_by_number(quote: &str, url: &str) -> bool {
-    const COUNTED: [char; 22] = [
-        '个', '条', '次', '分', '点', '天', '人', '年', '月', '日', '秒', '小', '行', '处', '件',
-        '份', '%', '.', ':', '：', '/', '-',
+    const COUNTED: &str = "个条次分点天人年月日秒小行处件份%.:：/-号家位张种轮遍步组套项段句章节层楼题类倍周期页版篇台名块元米";
+    // "3 tests pass, merge" counts too. "3 Petra 看过了" does not.
+    const SAID_OF_IT: [&str; 9] = [
+        "is", "was", "looks", "can", "may", "has", "got", "ok", "please",
     ];
     let quote = quote.trim_start();
     let at = quote.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
@@ -280,7 +281,14 @@ fn is_led_by_number(quote: &str, url: &str) -> bool {
     let (number, after) = rest.split_at(end);
     let place = before.trim_end();
     let of_place = place.is_empty() || place.ends_with('的') && place.chars().count() <= 8;
-    let counts = after.trim_start().starts_with(COUNTED);
+    let after = after.trim_start();
+    let word = after.split(|c: char| !c.is_ascii_alphabetic()).next();
+    let word = word.filter(|w| !w.is_empty());
+    let counts = after.starts_with(|c| COUNTED.contains(c))
+        || word.is_some_and(|w| {
+            let is_name = w.starts_with(|c: char| c.is_ascii_uppercase()) && !w.starts_with("PR");
+            !is_name && !SAID_OF_IT.contains(&w)
+        });
     of_place && !counts && url.rsplit('/').next() == Some(number)
 }
 
@@ -313,10 +321,11 @@ fn stands<'a>(
     let by_name = bare_yes || names(&line.text, url, known);
     let led = is_led_by_number(&v.quote, url);
     let named = by_number.is_some() || by_name || led || asked.is_some();
+    let by_sharp = unlike_items(known.iter().cloned(), chat.iter().map(|l| l.text.as_str()));
     let mine = |l: &&Line| {
         l.source.is_some()
-            && is_plain_hold(&with_sharp(&l.text, known), url)
-            && !holds_only_others(&l.text, url, known)
+            && is_plain_hold(&with_sharp(&l.text, &by_sharp), url)
+            && !holds_only_others(&l.text, url, &by_sharp)
     };
     let since = chat[at..].iter().any(|l| mine(&l));
     // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，

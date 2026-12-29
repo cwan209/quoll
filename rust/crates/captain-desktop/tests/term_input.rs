@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use captain_desktop::term::input_box::TermInput;
 use gpui_kit::{
-    AppContext as _, Context, TestAppContext, base::Root, px, size, test::TestWindowExt as _,
+    AppContext as _, Context, EntityInputHandler as _, TestAppContext, base::Root, px, size,
+    test::TestWindowExt as _,
 };
 
 #[gpui_kit::test]
@@ -46,6 +47,42 @@ fn enter_sends_the_whole_message_and_clears(cx: &mut TestAppContext) {
         "empty box sends nothing"
     );
     cx.update(|cx| assert_eq!(view.read(cx).input.read(cx).value().as_ref(), ""));
+}
+
+/// ⌘↵ goes past the input method, and sent the letters typed so far instead of the words.
+#[gpui_kit::test]
+fn letters_an_input_method_still_holds_are_not_sent(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let sent = Rc::new(RefCell::new(Vec::<String>::new()));
+    let got = Rc::clone(&sent);
+    let mut view = None;
+    let win = cx.open_window(
+        size(px(600.), px(120.)),
+        |window, cx: &mut Context<Root>| {
+            let on_send = Box::new(move |text, _: &mut _, _: &mut _| got.borrow_mut().push(text));
+            let v = cx.new(|cx| TermInput::new("发消息", on_send, window, cx));
+            view = Some(v.clone());
+            Root::new(v, window, cx)
+        },
+    );
+    let input = cx.update(|cx| view.unwrap().read(cx).input.clone());
+    cx.update_window(win.into(), |_, w, cx| {
+        w.click("term-input", cx);
+        input.update(cx, |s, cx| {
+            s.replace_and_mark_text_in_range(None, "xian", None, w, cx);
+        });
+        w.press("secondary-enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(sent.borrow().is_empty());
+    cx.update_window(win.into(), |_, w, cx| {
+        input.update(cx, |s, cx| s.replace_text_in_range(None, "先", w, cx));
+        w.press("secondary-enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(*sent.borrow(), ["先"]);
 }
 
 #[gpui_kit::test]

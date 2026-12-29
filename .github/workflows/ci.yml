@@ -121,7 +121,8 @@ jobs:
               case "$f" in
                 rust/crates/captain-desktop/* | rust/crates/captain-web/*) mac=true ;;
                 rust/Cargo.lock | rust/Cargo.toml | rust/rust-toolchain.toml | rust/crates/*/Cargo.toml) echo "macOS: $f"; mac=true ;;
-                rust/*.rs) if [ -f "$f" ] && grep -qE 'target_os *= *"macos"' "$f"; then echo "macOS: $f"; mac=true; fi ;;
+                # A Mac's disk takes two names that differ in case for one: only there does it show.
+                rust/*.rs) if [ -f "$f" ] && grep -qE 'target_os *= *"macos"|ignorecase' "$f"; then echo "macOS: $f"; mac=true; fi ;;
               esac
             done <<< "$files"
             [ "$count" -ge 3000 ] && mac=true
@@ -359,7 +360,12 @@ jobs:
       run:
         working-directory: rust
     steps:
+      # One of these hung for 25 minutes and held up a merge (12/29). A download that stands still for a
+      # minute fails, and the action tries again.
       - uses: actions/checkout@v4
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: ${{ inputs.retest && '0' || '1' }}
       # GitHub's own merge commit of a PR (refs/pull/N/merge) stays on the main it was made with.

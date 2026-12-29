@@ -393,6 +393,11 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         )
     };
     match item {
+        Item::Approve => Action::Calls(vec![Call::new(
+            "plan.approve",
+            json!({"id": n.id, "expectVersion": n.version}),
+            tf!("已批准「{t}」", "Approved “{t}”"),
+        )]),
         Item::Start => Action::Calls(vec![Call::new(
             "run.start",
             start_params(d, n),
