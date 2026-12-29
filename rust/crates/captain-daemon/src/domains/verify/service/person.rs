@@ -16,7 +16,10 @@ use crate::domains::text::clip;
 pub(super) mod added;
 
 /// How `task.openPr` notes a PR it opened.
-const OPENED_PR: &str = "note: PR attached (opened by its worker";
+const OPENED_PR: [&str; 2] = [
+    "note: PR attached (opened by its worker",
+    "note: PR attached (opened as the person asked",
+];
 
 /// How much of the subtasks' evidence a check of the whole reads.
 const BELOW_LINES: usize = 20;
@@ -75,7 +78,10 @@ pub(super) fn notes(c: &Core, task_id: &str) -> Result<Notes, CaptainError> {
                 } else {
                     below.push(format!("- {on}{}", clip(&one_line(e), BELOW_CHARS)));
                 }
-            } else if let Some(pr) = text.strip_prefix(OPENED_PR).filter(|_| own) {
+            } else if let Some(pr) = (OPENED_PR.iter())
+                .find_map(|p| text.strip_prefix(p))
+                .filter(|_| own)
+            {
                 prs.extend(prs_in(pr).into_iter().map(|(_, url)| url));
             } else if let Some(n) = text.strip_prefix("note: ")
                 && (n.starts_with(TYPED_MARK)
