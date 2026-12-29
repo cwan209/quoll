@@ -41,6 +41,7 @@ mod pr_as_told;
 pub(in crate::domains) mod pr_awaited;
 mod pr_begun;
 pub(in crate::domains) mod pr_changed;
+mod pr_excerpt;
 mod pr_github;
 mod pr_green;
 mod pr_grew;
