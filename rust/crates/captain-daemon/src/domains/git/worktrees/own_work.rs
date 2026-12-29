@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use captain_core::WorktreeRecord;
+use captain_core::domains::tasks::lands_alone;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
@@ -76,7 +77,7 @@ impl Worktrees {
         let mut others = vec![into.clone()];
         // A worker that mends its PR merges origin's branch, which may be ahead of the local one.
         if let Some(name) = into.strip_prefix("refs/heads/")
-            && self.task(&rec.task_id)?.parent_id.is_none()
+            && lands_alone(&self.task(&rec.task_id)?)
         {
             others.push(self.remote_ref(repo, name).await);
         }
@@ -176,7 +177,7 @@ impl Worktrees {
                 landed,
             });
         }
-        if !landed.is_empty() && self.task(&rec.task_id)?.parent_id.is_some() {
+        if !landed.is_empty() && !lands_alone(&self.task(&rec.task_id)?) {
             let repo = Path::new(&rec.repo);
             let into = self.compared_with(repo, &rec.task_id).await?;
             let tip = format!("refs/heads/{}", rec.branch);
@@ -206,14 +207,14 @@ impl Worktrees {
     ) -> Result<Vec<(String, String)>, CaptainError> {
         let repo = Path::new(&rec.repo);
         let into = self.compared_with(repo, &rec.task_id).await?;
-        let found = if self.task(&rec.task_id)?.parent_id.is_some() {
-            self.merges_of(rec, &into).await
-        } else {
+        let found = if lands_alone(&self.task(&rec.task_id)?) {
             let notes = logged(self.store(), &rec.task_id)?;
             let landings = notes.iter().filter_map(|n| landing_of(n));
             landings
                 .map(|(from, to)| (from.to_owned(), to.to_owned()))
                 .collect()
+        } else {
+            self.merges_of(rec, &into).await
         };
         let mut out: Vec<(String, String)> = Vec::new();
         for (from, to) in found {

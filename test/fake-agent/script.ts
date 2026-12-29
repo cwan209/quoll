@@ -122,6 +122,8 @@ export const ScriptSchema = z.strictObject({
    * wrote back a stale ~/.claude.json (#173). Needs FAKE_AGENT_TRUST=1.
    */
   trust_lost_first_start: z.boolean().default(false),
+  /** Asks about a new MCP server before it starts, until one agent of this $HOME was answered. */
+  start_question: z.boolean().default(false),
   /** How long the session takes to come up before SessionStart, as a loaded machine's does. */
   session_start_delay_ms: z.number().nonnegative().default(0),
   /**

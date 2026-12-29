@@ -323,6 +323,7 @@ impl Runs {
                 AgentEvent::LimitUsedUp { resets_at } => self.on_limit_reset_known(*resets_at),
                 AgentEvent::SessionStarted { session_ref, .. } => {
                     self.started(&id, true);
+                    self.question_answered(&id);
                     if run.session_ref.as_deref() != Some(session_ref.as_str()) {
                         let _ = self.update(
                             &UpdateRunParams {

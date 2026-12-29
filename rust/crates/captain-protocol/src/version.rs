@@ -1,5 +1,5 @@
 /// Wire protocol version, semver (docs/PROTOCOL.md). Must equal the newest snapshot's version.
-pub const PROTOCOL_VERSION: &str = "1.101.0";
+pub const PROTOCOL_VERSION: &str = "1.102.0";
 
 /// Whether a daemon accepts a client's `hello.protocol`: same major version. Within a major,
 /// versions only add, so an older client still finds everything it calls.

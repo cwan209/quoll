@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::PoisonError;
 use std::time::Duration;
 
+use captain_core::domains::tasks::in_another_repo;
 use captain_core::domains::wiki::{Artifact, ArtifactListParams};
 use captain_core::{Task, TaskIntent, TaskTreeParams};
 use captain_protocol::{CaptainError, ErrorCode};
@@ -123,18 +124,23 @@ impl ShipTrees {
         Ok(false)
     }
 
-    /// A finished subtask's own PR. With nowhere to push, its work lands with the whole tree.
+    /// A finished subtask's own PR. With nowhere to push, its work lands with the whole tree, or by
+    /// itself when it is in another repository.
     pub(super) async fn push_unit(
         &self,
         task: &Task,
         repo_p: &Path,
         mode: PullRequestMode,
     ) -> Result<Option<String>, CaptainError> {
-        if has_no_origin(&self.worktrees, repo_p).await? {
+        let nowhere = has_no_origin(&self.worktrees, repo_p).await?;
+        if nowhere && !in_another_repo(task) {
             return Ok(None);
         }
         if !self.on_branch(task).await? {
             return Ok(None);
+        }
+        if nowhere {
+            return self.push(task, &repo_p.to_string_lossy(), mode).await;
         }
         let branch = self.worktrees.branch_of(&task.id);
         for lower in self.worktrees.stacked_on(repo_p, task).await? {
@@ -251,10 +257,11 @@ impl ShipTrees {
                 ..TaskTreeParams::default()
             })
         })?;
-        let split = tree
-            .nodes
-            .iter()
-            .any(|n| n.task.id != root.id && n.task.intent != TaskIntent::Cancelled);
+        let split = tree.nodes.iter().any(|n| {
+            n.task.id != root.id
+                && n.task.intent != TaskIntent::Cancelled
+                && !in_another_repo(&n.task)
+        });
         if !split || self.worktrees.local_origin_dir(repo_p).await.is_none() {
             return Ok(split);
         }

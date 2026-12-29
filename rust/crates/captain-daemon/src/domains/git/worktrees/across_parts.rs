@@ -79,14 +79,19 @@ impl Worktrees {
             }
             at = got.task.task.parent_id;
         }
+        let here = self.repo_root_of(&task.id)?.id;
+        let mut same = Vec::new();
+        for t in out {
+            if self.repo_root_of(&t.id)?.id == here {
+                same.push(t);
+            }
+        }
+        let out = same;
         if out.is_empty() || has_no_origin(self, repo).await? {
             return Ok(out);
         }
         // Another PR's work would go out in this one's too.
-        let pr_of = |id: &str| {
-            let units = self.store().query(|c| c.pr_units_of(id))?;
-            Ok::<_, CaptainError>(units.into_iter().map(|u| u.id).collect::<Vec<_>>())
-        };
+        let pr_of = |id: &str| self.store().query(|c| c.goes_out_in(id));
         let mine = pr_of(&task.id)?;
         let mut same = Vec::new();
         for t in out {

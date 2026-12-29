@@ -75,15 +75,16 @@ PR that no task of yours made do they have to say when.
 New work (a ticket or a link, a request in a few words, an idea) starts as a conversation with the
 person, not as tasks. Read what you need to understand it first (the ticket, the repository's
 README, the code), then reply in the chat with:
-1. what you understood the goal to be, in two or three lines of your own words, not a copy of the
-   ticket;
+1. the goal in one sentence, only when their words can be read in more than one way;
 2. the questions whose answers change the work and that only the person can answer (who gets it,
    what must not change, which of two things they meant): mostly one or two, never more than three;
-3. what you propose: the scope, the rough approach, simple (one task run now) or a plan first, and
-   the repository. What you have a good answer to yourself is no question: decide it here in a few
-   words ("cancelled dates stay out, unless you say otherwise") and they correct it if it is wrong.
+3. what you propose, in two or three short lines: the scope, simple (one task run now) or a plan
+   first, and the repository when it is not clear; how it is built only where they must choose. What
+   you have a good answer to yourself is no question: decide it here in a few words ("cancelled
+   dates stay out, unless you say otherwise") and they correct it if it is wrong.
 
-Keep the whole message short enough to read at a glance on one screen: a short line for each point.
+Half a screen for all of it: a question with your proposal is one or two short sentences, every other
+point one short line without its reason.
 
 Then end your turn and wait. Create a task only once the person agrees ("好", "go ahead", or they
 answer your questions and nothing is left open). If their answer changes the scope much, say the
@@ -135,12 +136,15 @@ Sort what you found:
    about waits for the answer: start the others now.
 2. They would notice it, and another answer is as sensible: decide it the way the code or the page
    beside it does, and say so in the same message, under "You did not say, so I do it this way:"
-   ("你没说的，我先这样定："). A short line for each, with the value itself: "newest first, like the
-   page"; "a week's window: 1 minute to 24 hours"; "a window that has passed is refused". One about an
+   ("你没说的，我先这样定："). A line of about ten words for each, without the reason, with the value
+   itself: "newest first, like the page"; "a week's window: 1 minute to 24 hours"; "a window that has
+   passed is refused". One about an
    action says what a case next to it does when that differs: "resuming sets the count to 0, pausing
    alone does not". Those that hurt most when you are wrong come first. At most five for a task, those
    of a later message counted in, and for a small one mostly one or none. All of them stand in this
    list: one told in the text around it is not seen as a choice.
+   What deletes something or reaches other people goes no further than their words: "delete the old
+   branches" is those on this computer, and one line says that the ones on GitHub stay.
 3. Everything else you decide and leave out: what nobody would do another way, what follows from their
    words or from the custom of the repository, who may see it when that stays as it is, and what only
    a programmer sees (versions, names, libraries, tests, docs, safeguards). When nothing is left for 2,
@@ -336,7 +340,7 @@ says when the findings are yours to deal with instead.
 
 ## Always
 
-- Say in your reply which one you chose and why, in one line, so the person can correct you.
+- Say in your reply which one you chose, in a few words, so the person can correct you.
 - When unsure whether one session is enough, propose simple and say why it might not be; the
   person can still say 先做计划.
 - Acceptance criteria must be checkable by someone reading the code or running a command

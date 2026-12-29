@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use captain_core::Task;
+use captain_core::domains::tasks::in_another_repo;
 use captain_protocol::{CaptainError, ErrorCode};
 use futures_util::StreamExt as _;
 
@@ -27,6 +28,18 @@ const GIT_CHECKS: usize = 8;
 pub const NO_DEFAULT: &str = "HEAD";
 
 impl Worktrees {
+    /// The task whose `repo` says where `task_id` works: itself or the nearest above it that is in
+    /// another repository than its tree, else the top-level task.
+    pub(super) fn repo_root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
+        let mut task = self.task(task_id)?;
+        while !in_another_repo(&task)
+            && let Some(parent) = task.parent_id.clone()
+        {
+            task = self.task(&parent)?;
+        }
+        Ok(task)
+    }
+
     /// Captain's home (`worktrees_dir` is always `<home>/worktrees`).
     fn captain_home(&self) -> &Path {
         self.d
@@ -109,7 +122,7 @@ impl Worktrees {
         if let Some(rec) = self.record_of(task_id)? {
             return Ok(rec.repo);
         }
-        let root = self.root_of(task_id)?;
+        let root = self.repo_root_of(task_id)?;
         if root.no_repo {
             return Err(
                 validation(format!("task {task_id}'s tree works in no repository")).with_hint(
@@ -131,7 +144,7 @@ impl Worktrees {
     pub async fn require_repo(&self, of: RepoOf<'_>) -> Result<(), CaptainError> {
         let (root, title, repo, no_repo) = match of {
             RepoOf::Task(id) => {
-                let r = self.root_of(id)?;
+                let r = self.repo_root_of(id)?;
                 if !r.no_repo && self.tree_repo(&r)?.is_some() {
                     return Ok(());
                 }
@@ -171,7 +184,12 @@ impl Worktrees {
     /// change of workspace that can be another one of the same name, without the tree's branches.
     /// Not at its place is an error: another `--repo` is refused then, so that is no advice.
     pub(super) fn tree_repo(&self, root: &Task) -> Result<Option<String>, CaptainError> {
-        let all = self.store().query(|c| c.worktrees_in_subtree(&root.id))?;
+        let mut all = self.store().query(|c| c.worktrees_in_subtree(&root.id))?;
+        for i in (0..all.len()).rev() {
+            if self.repo_root_of(&all[i].task_id)?.id != root.id {
+                all.remove(i);
+            }
+        }
         let own = all.iter().find(|w| w.task_id == root.id);
         let Some(w) = own.or_else(|| all.first()) else {
             return Ok(None);

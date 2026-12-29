@@ -119,6 +119,18 @@ fn stop(d: &Data, n: &Node) -> (String, &'static str) {
     )
 }
 
+/// The daemon archives a cancelled main task by itself: it was gone from the list a minute later,
+/// and nothing had said so (exploratory HS257, 12/29).
+fn put_away(n: &Node) -> &'static str {
+    if n.parent_id.is_some() {
+        return "";
+    }
+    t!(
+        "过一会儿会自动归档，能从归档页恢复。",
+        "It goes to the archive by itself a little later; you can restore it there."
+    )
+}
+
 /// The question to ask before `item` runs, or None to run it straight away.
 #[must_use]
 pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
@@ -162,8 +174,8 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         }
         Item::Cancel => ask(
             tf!(
-                "取消{what}？{}{}{}",
-                "Cancel {what}? {}{}{}",
+                "取消{what}？{}{}{}{}",
+                "Cancel {what}? {}{}{}{}",
                 if lives > 0 {
                     let runs = plural(lives == 1, "run", "runs");
                     tf!(
@@ -174,7 +186,8 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
                     String::new()
                 },
                 merged(n),
-                waiting(d, n)
+                waiting(d, n),
+                put_away(n)
             )
             .trim_end()
             .to_owned(),
@@ -512,6 +525,17 @@ pub fn ui_menu(d: &Data, n: &Node) -> UiMenu {
         }
     }
     m
+}
+
+/// Whether archiving `n` breaks nothing off: all of it is done or cancelled, no agent runs and no
+/// question waits.
+#[must_use]
+pub fn nothing_open(d: &Data, n: &Node) -> bool {
+    subtree(d, &n.id)
+        .iter()
+        .all(|x| matches!(x.display_state.as_str(), "done" | "cancelled"))
+        && subtree_live_runs(d, n).is_empty()
+        && unanswered(d, n).is_empty()
 }
 
 /// Uncommitted work is kept by the daemon and comes back with the task.

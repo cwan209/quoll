@@ -132,7 +132,7 @@ impl Worktrees {
         if let Ok(Some(rec)) = self.record_of(task_id) {
             return Some(rec.repo);
         }
-        let root = self.root_of(task_id).ok()?;
+        let root = self.repo_root_of(task_id).ok()?;
         if root.no_repo {
             return None;
         }
