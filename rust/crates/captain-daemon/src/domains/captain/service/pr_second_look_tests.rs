@@ -150,6 +150,7 @@ fn older_lines_that_name_an_open_pr_are_shown() {
         url: PR.into(),
         title: "Names".into(),
         by: "rosa".into(),
+        on: String::new(),
     };
     let asked = prompt(&[open], &chat(&rows), None);
     assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
@@ -207,6 +208,7 @@ fn a_click_stands_as_the_whole_question_with_its_answer() {
         url: PR.into(),
         title: "Opening\nhours".into(),
         by: "Quoll".into(),
+        on: String::new(),
     };
     let asked = prompt(&[open], &all, None);
     assert!(asked.contains("- acme/site#41 Opening hours (opened by Quoll)"));
@@ -290,6 +292,7 @@ fn an_older_line_that_names_no_pr_is_shown_too() {
         url: PR.into(),
         title: "Names".into(),
         by: "rosa".into(),
+        on: String::new(),
     };
     let texts: Vec<_> = shown(&all, &[open])
         .iter()

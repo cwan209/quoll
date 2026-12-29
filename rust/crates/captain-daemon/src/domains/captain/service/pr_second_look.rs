@@ -20,6 +20,7 @@ use super::pr_changed::standing;
 use super::pr_green::since;
 use super::pr_mended::wish;
 use super::pr_solved::says_nothing;
+use super::pr_stacked::merged_below;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
@@ -122,10 +123,13 @@ fn bare(text: &str) -> String {
     text.split_whitespace().collect()
 }
 
+fn number_of(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or_default()
+}
+
 /// `acme/site#41`.
 fn name_of(url: &str) -> String {
-    let number = url.rsplit('/').next().unwrap_or_default();
-    format!("{}#{number}", repo_of(url).unwrap_or_default())
+    format!("{}#{}", repo_of(url).unwrap_or_default(), number_of(url))
 }
 
 /// What the person and Quoll said, oldest first. The row of a click has only a piece of its question:
@@ -193,12 +197,18 @@ pub(super) struct Open {
     pub url: String,
     title: String,
     by: String,
+    /// The PR it is stacked on, "#52, which is merged"; empty for one that goes into the default branch.
+    on: String,
 }
 
 impl Open {
     pub fn told(&self) -> String {
         let title = self.title.split_whitespace().collect::<Vec<_>>().join(" ");
-        format!("{} {title} (opened by {})", name_of(&self.url), self.by)
+        let on = match self.on.as_str() {
+            "" => String::new(),
+            on => format!(", stands on {on}"),
+        };
+        format!("{} {title} (opened by {}{on})", name_of(&self.url), self.by)
     }
 }
 
@@ -507,11 +517,16 @@ impl Captain {
         own: &BTreeSet<String>,
     ) -> Result<(BTreeMap<String, String>, Vec<Open>), CaptainError> {
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Row {
             url: String,
             #[serde(default)]
             title: String,
             author: Option<Author>,
+            #[serde(default)]
+            base_ref_name: String,
+            #[serde(default)]
+            head_ref_name: String,
         }
         #[derive(Deserialize)]
         struct Author {
@@ -519,7 +534,12 @@ impl Captain {
         }
         let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
         let args = ["pr", "list", "--repo", repo, "--state", "open"];
-        let more = ["--json", "url,title,author", "--limit", "60"];
+        let more = [
+            "--json",
+            "url,title,author,baseRefName,headRefName",
+            "--limit",
+            "60",
+        ];
         let out = gh(&[&args[..], &more].concat()).await?;
         let rows: Vec<Row> = serde_json::from_str(&out.stdout).map_err(|_| {
             CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read")
@@ -527,6 +547,19 @@ impl Captain {
         let open: BTreeMap<String, String> =
             (rows.iter().map(|r| (r.url.clone(), r.title.clone()))).collect();
         let titles = self.with_task_titles(&open)?;
+        // "53 前面的都合完了 就合 53" was a "no" while lower numbers were open: that #53 stood on #52 alone was
+        // nowhere to be seen (real Claude, 12/29).
+        let mut on = BTreeMap::new();
+        for r in &rows {
+            let below = (rows.iter()).find(|b| b.head_ref_name == r.base_ref_name);
+            if let Some(b) = below.filter(|b| !b.head_ref_name.is_empty()) {
+                on.insert(&r.url, format!("#{}, which is open", number_of(&b.url)));
+            } else if r.url == url
+                && let Some(b) = merged_below(url, &r.base_ref_name).await
+            {
+                on.insert(&r.url, format!("#{}, which is merged", number_of(&b)));
+            }
+        }
         let by = |u: &String| {
             let row = rows.iter().find(|r| r.url == *u);
             let login = row.and_then(|r| r.author.as_ref()).map(|a| a.login.clone());
@@ -540,6 +573,7 @@ impl Captain {
             url: u.clone(),
             title: title.replace('\n', " / "),
             by: by(u),
+            on: on.get(u).cloned().unwrap_or_default(),
         });
         let prs = prs.collect();
         Ok((open, prs))
