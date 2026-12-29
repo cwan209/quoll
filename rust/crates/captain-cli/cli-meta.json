@@ -935,10 +935,11 @@
       "hidden": true
     },
     "task.openPr": {
-      "summary": "Push a top-level task's branch and open a draft PR from it, or push new commits to the PR it already has. Runs in the daemon with the person's git and gh logins, so an agent needs neither in its sandbox. A worker may do this for its own task only.",
+      "summary": "Push a top-level task's branch and open a draft PR from it, or push new commits to the PR it already has. Runs in the daemon with the person's git and gh logins, so an agent needs neither in its sandbox. A worker may do this for its own task only, and Quoll's chat agent only with the person's own words.",
       "examples": [
         "capi task pr t_9c1d --title \"Add login page\" --body-file /tmp/pr.md",
-        "capi task pr t_9c1d"
+        "capi task pr t_9c1d",
+        "capi task pr t_9c1d --words 'you can push it'"
       ],
       "hidden": false
     },

@@ -91,8 +91,12 @@ pub struct Shared {
     pub own: bool,
     /// Nothing more comes: the status strip stays, so the screen leaves it room.
     ended: bool,
+    /// What the program that ended returned; none when a signal ended it.
+    exit_code: Option<i64>,
     /// The person has typed into this pane.
     pub typed: bool,
+    /// The last byte they typed: anything but Enter means they are in the middle of a line.
+    pub last_typed: Option<u8>,
     /// ⌘F state; an empty query highlights nothing.
     pub search: Search,
     /// The link under the pointer while ⌘ is held.
@@ -143,6 +147,7 @@ impl Shared {
     /// Typed input: scrolls back to the live screen and starts the echo clock.
     fn send_typed(&mut self, bytes: &[u8]) {
         self.typed = true;
+        self.last_typed = bytes.last().copied();
         if self.screen.display_offset() > 0 {
             self.screen.scroll(Scroll::Bottom);
         }
@@ -181,6 +186,13 @@ impl Shared {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Room {
+    Own,
+    /// Something that scrolls: the wheel goes on to that once there is nothing more here.
+    List,
+}
+
 #[derive(Debug)]
 pub struct TermPane {
     pub shared: Rc<RefCell<Shared>>,
@@ -193,6 +205,7 @@ pub struct TermPane {
     roots: Option<links::Roots>,
     /// Files dropped on the pane are its program's (`paste.rs`), not the owner's.
     takes_files: bool,
+    room: Room,
     /// How opening a clicked path went.
     notice: Option<SharedString>,
     /// Focus at the last render: losing it hands an agent's run back (`holder.rs`).
@@ -220,7 +233,9 @@ impl TermPane {
             drawn: None,
             own: false,
             ended: false,
+            exit_code: None,
             typed: false,
+            last_typed: None,
             search: Search::default(),
             link: None,
             clipboard: None,
@@ -236,6 +251,7 @@ impl TermPane {
             on_link: false,
             roots: None,
             takes_files: false,
+            room: Room::Own,
             notice: None,
             was_focused: false,
             find: None,
@@ -315,6 +331,23 @@ impl TermPane {
         self.shared.borrow().ended
     }
 
+    #[must_use]
+    pub fn exit_code(&self) -> Option<i64> {
+        self.shared.borrow().exit_code
+    }
+
+    /// All it printed, as far as it is kept.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.shared.borrow().screen.text(usize::MAX)
+    }
+
+    #[must_use]
+    pub const fn inside_a_list(mut self) -> Self {
+        self.room = Room::List;
+        self
+    }
+
     /// Connects at the next layout, in place of a try that failed: the pane keeps its focus and
     /// its splits.
     pub fn connect_again(&mut self, connect: Connect, cx: &mut Context<Self>) {
@@ -388,7 +421,13 @@ impl TermPane {
         let (col, row) = sh.cell_at(ev.position);
         match mouse::wheel(sh.screen.mode(), lines, col, row) {
             Wheel::Send(bytes) => sh.send(&bytes),
-            Wheel::Scroll(n) => sh.screen.scroll(Scroll::Delta(n)),
+            Wheel::Scroll(n) => {
+                let before = sh.screen.display_offset();
+                sh.screen.scroll(Scroll::Delta(n));
+                if self.room == Room::List && sh.screen.display_offset() == before {
+                    return;
+                }
+            }
         }
         drop(sh);
         cx.stop_propagation();
@@ -490,6 +529,7 @@ impl Shared {
                 let full = self.screen.mode().contains(TermMode::ALT_SCREEN);
                 self.drawn = full.then(|| self.screen.size());
                 self.ended = true;
+                self.exit_code = exit_code;
             }
             TermEvent::Error(e) => self.status = Some(e),
         }

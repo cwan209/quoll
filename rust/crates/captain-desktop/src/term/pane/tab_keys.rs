@@ -22,5 +22,11 @@ pub(super) fn ensure(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", NoAction, Some(CONTEXT)),
         KeyBinding::new("shift-tab", NoAction, Some(CONTEXT)),
+        // A pane inside a chat message: the message's own copy and select-all took ⌃C from the
+        // program and ⌘C from the pane.
+        KeyBinding::new("cmd-c", NoAction, Some(CONTEXT)),
+        KeyBinding::new("ctrl-c", NoAction, Some(CONTEXT)),
+        KeyBinding::new("cmd-a", NoAction, Some(CONTEXT)),
+        KeyBinding::new("ctrl-a", NoAction, Some(CONTEXT)),
     ]);
 }

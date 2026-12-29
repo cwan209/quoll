@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::calls::{Action, action};
 use super::*;
-use crate::views::task::fixtures::{get, tree, with_run};
+use crate::views::task::fixtures::{dep, get, node, tree, with_run};
 
 fn items(d: &Data, id: &str) -> Vec<Item> {
     entries(d, get(d, id)).into_iter().map(|e| e.item).collect()
@@ -271,4 +271,30 @@ fn pausing_a_task_that_never_ran_names_no_agent() {
     assert!(!ok(&d).contains("agent") && ok(&d).contains("不会自动开始"));
     with_run(&mut d, "t_3", "r_1", "opus");
     assert!(ok(&d).contains("agent 会停下"));
+}
+
+/// "The work starts" was wrong of a task that waits for others too, and one that waited for a
+/// subtask of the cancelled part began unsaid.
+#[test]
+fn cancelling_a_part_names_only_the_tasks_that_start_without_it() {
+    let mut d = tree();
+    d.nodes.push(node("t_5", Some("t_1")));
+    d.nodes.push(node("t_6", Some("t_1")));
+    d.deps = vec![dep("t_4", "t_3"), dep("t_2", "t_5"), dep("t_6", "t_5")];
+    let ask = |d: &Data, item: Item| {
+        let n = get(d, "t_2");
+        super::calls::confirm(d, n, item).unwrap().text
+    };
+    // Archived or deleted, it holds nothing back either, and the questions did not say so.
+    for item in [Item::Cancel, Item::Archive, Item::Delete] {
+        let said = ask(&d, item);
+        assert!(said.contains("「任务t_3」在等它，会马上开始"), "{said}");
+        assert!(!said.contains("t_5"), "{said}");
+    }
+    // The other one is done: nothing else holds it.
+    for n in d.nodes.iter_mut().filter(|n| n.id == "t_6") {
+        n.intent = "done".into();
+    }
+    let said = ask(&d, Item::Cancel);
+    assert!(said.contains("「任务t_3」、「任务t_5」在等它"), "{said}");
 }

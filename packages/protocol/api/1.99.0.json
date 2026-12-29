@@ -1649,6 +1649,7 @@
       "destructive": false,
       "perm": {
         "user": "any",
+        "captain": "any",
         "worker": "own_task"
       },
       "cli": {
@@ -1676,6 +1677,11 @@
           },
           "title": {
             "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "words": {
+            "maxLength": 2000,
             "minLength": 1,
             "type": "string"
           }
