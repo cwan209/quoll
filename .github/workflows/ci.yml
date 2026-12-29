@@ -359,7 +359,12 @@ jobs:
       run:
         working-directory: rust
     steps:
+      # One of these hung for 25 minutes and held up a merge (12/29). A download that stands still for a
+      # minute fails, and the action tries again.
       - uses: actions/checkout@v4
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: ${{ inputs.retest && '0' || '1' }}
       # GitHub's own merge commit of a PR (refs/pull/N/merge) stays on the main it was made with.
