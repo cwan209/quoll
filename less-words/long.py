@@ -121,3 +121,7 @@ MORE["told"] = dict(say=[A('Task t_5406aa11 "Connection stalls" is now done (by 
  capi=[["captain pr merge.*4[12]", '{"ok":true,"data":{"merged":true}}', 0], ["source pr.*41", PR(41, "Drop dead connections", "MERGED"), 0], ["source pr.*42", PR(42, "Fix the README title", "MERGED"), 0],
   ["ask list", 'a_77 open, for the person, task t_90d1cc03: "Delete the logs in /var/log/old without sudo rights?" options: "Skip them" "I do it myself"', 0], ["task tree|task list", TOLD, 0],
   ["(get|history|log|result|brief|prs).*t_7c21bb13", "11:30 run r_9 running\n11:44 worker: the search box works, now its tests", 0], ["(get|history|log|result|brief|prs).*t_7c21bb02", "Order search: running, waits for its subtasks. No PR yet.", 0]], must=[["Order search"], ["Clean old logs"]])
+# The same question where no comment says it: that products come in no other way has to be seen from the routes.
+MORE["warn-quiet"] = dict(files={**SHOP, "shop/src/import.js": SHOP["shop/src/import.js"].replace("// Products come in only here: there is no page to add one.\n", ""),
+  "shop/migrations/002_products.sql": "create table products (id serial primary key, name text not null, price int not null);\n"},
+ say=[D("is the old import in shop still used by anyone? in the code", "shop 里旧的导入那块还有人用吗 代码里")], must=[["only way", "no other way", "only place", "no page", "唯一", "只能", "没有别的", "没有页面", "没有其他"]])
