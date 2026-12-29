@@ -380,7 +380,7 @@ fn what_it_made_stands_above_its_words(cx: &mut TestAppContext) {
     });
     assert_eq!(cx.opened_url(), Some(format!("http://localhost:{port}")));
 
-    // On every other page the PRs stand across the top.
+    // The other pages leave the PRs to the sidebar.
     app.go(
         cx,
         Route::Task {
@@ -389,7 +389,7 @@ fn what_it_made_stands_above_its_words(cx: &mut TestAppContext) {
         },
     );
     app.window(cx, |w, _| {
-        assert!(w.try_find("pr-row-0").is_some());
+        assert!(w.try_find("pr-row-0").is_none());
         assert!(w.try_find("result-made").is_none());
     });
 }

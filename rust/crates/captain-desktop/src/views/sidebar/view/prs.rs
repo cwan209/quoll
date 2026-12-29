@@ -76,7 +76,12 @@ impl Sidebar {
     }
 }
 
-pub(super) fn draw(id: &str, line: Line, left: f32, cx: &App) -> impl IntoElement + use<> {
+pub(super) fn draw(
+    id: &str,
+    line: Line,
+    left: f32,
+    cx: &App,
+) -> impl StatefulInteractiveElement + Styled + IntoElement + use<> {
     let muted = Tone::Muted.hsla(cx);
     let label = SharedString::from(line.text());
     let (said, tone) = line.said;

@@ -154,6 +154,8 @@ pub struct Row {
     pub title: String,
     /// Its number, which the title begins with; none while there is no PR.
     pub number: Option<String>,
+    /// `shop-api #214`: without the owner, who is the same for nearly all.
+    pub key: Option<String>,
     /// The repository, and the subtask it belongs to.
     pub place: String,
     pub facts: Vec<Words>,
@@ -176,6 +178,13 @@ impl Row {
     #[must_use]
     pub const fn ended(&self) -> bool {
         self.rank >= ENDED
+    }
+
+    /// The title without the number, unless that is all there is.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        let number = self.number.as_ref().map(|n| format!("#{n} "));
+        (number.and_then(|n| self.title.strip_prefix(&n))).unwrap_or(&self.title)
     }
 
     /// The row while what the person pressed on it is under way.
@@ -325,6 +334,10 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         state,
         title: name,
         number: (!number.is_empty()).then(|| number.to_owned()),
+        key: (!number.is_empty()).then(|| {
+            let name = repo.rsplit('/').next().unwrap_or(repo);
+            format!("{name} #{number}")
+        }),
         place: place(repo, &p.task_id, page, title),
         facts,
         doing: on_it,
@@ -349,6 +362,7 @@ fn failed_row(f: &Failed, page: &str, title: &dyn Fn(&str) -> Option<String>) ->
         state: (state.to_owned(), Tone::Failed),
         title: title(&f.task_id).unwrap_or_default(),
         number: None,
+        key: None,
         place: String::new(),
         facts: vec![(standing::why_failed(&f.reason), Tone::Muted)],
         doing: Some((t!("等你处理", "waiting for you").to_owned(), Tone::Waiting)),
