@@ -13,6 +13,9 @@ pub(super) enum LockedOut {
     Git(String),
     /// Signed in, and not allowed to push or to open a PR: true of one repository only.
     NoRight,
+    /// The account in use does not see the repository: with a private one of their other account,
+    /// GitHub says that there is none (exploratory test, 12/29).
+    NotSeen,
     /// The rule of the repository that `refused.rs` names: it stops every branch alike.
     Rule(String),
 }
@@ -37,12 +40,15 @@ impl LockedOut {
         if low.lines().any(no_right) {
             return Some(Self::NoRight);
         }
+        if NOT_SEEN.iter().any(|w| low.contains(w)) {
+            return Some(Self::NotSeen);
+        }
         low.lines().find_map(git).map(Self::Git)
     }
 
     /// Whether it is true of one repository, and says nothing about the others.
     pub(super) const fn is_of_one_repo(&self) -> bool {
-        matches!(self, Self::NoRight | Self::Rule(_))
+        matches!(self, Self::NoRight | Self::NotSeen | Self::Rule(_))
     }
 
     /// Starts the note on a task that waits for the sign-in another task's card asks for.
@@ -51,6 +57,7 @@ impl LockedOut {
             Self::Gh => GH_NOTE,
             Self::Git(_) => GIT_NOTE,
             Self::NoRight => NO_RIGHT_NOTE,
+            Self::NotSeen => NOT_SEEN_NOTE,
             Self::Rule(_) => RULE_NOTE,
         }
     }
@@ -65,11 +72,15 @@ const NO_RIGHT: [&str; 4] = [
     "must be a collaborator",
 ];
 
+/// gh and git, in lower case, about a repository that is gone or that this account may not see.
+const NOT_SEEN: [&str; 2] = ["could not resolve to a repository", "repository not found"];
+
 const GH_NOTE: &str = "gh is not signed in to GitHub: ";
 const GIT_NOTE: &str = "The remote does not let git in: ";
 const NO_RIGHT_NOTE: &str = "This GitHub account may not deliver here: ";
+const NOT_SEEN_NOTE: &str = "The account in use does not see this repository: ";
 const RULE_NOTE: &str = "A rule on GitHub does not let it be pushed: ";
-pub(super) const NOTES: [&str; 4] = [GH_NOTE, GIT_NOTE, NO_RIGHT_NOTE, RULE_NOTE];
+pub(super) const NOTES: [&str; 5] = [GH_NOTE, GIT_NOTE, NO_RIGHT_NOTE, NOT_SEEN_NOTE, RULE_NOTE];
 
 /// Rules that are not about what a task's files or messages hold.
 const EVERY_BRANCH: [&str; 5] = [
@@ -165,6 +176,14 @@ mod tests {
             (
                 "Pushed x, but gh could not open a PR: pull request create failed: GraphQL: Resource not accessible by personal access token (createPullRequest)",
                 Some(LockedOut::NoRight),
+            ),
+            (
+                "Pushed x, but gh could not open a PR: GraphQL: Could not resolve to a Repository with the name 'acme/app'. (repository)",
+                Some(LockedOut::NotSeen),
+            ),
+            (
+                "Could not push x to origin: ERROR: Repository not found.\nfatal: Could not read from remote repository.",
+                Some(LockedOut::NotSeen),
             ),
             ("open x: Permission denied", None),
         ] {
