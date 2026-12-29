@@ -34,6 +34,9 @@ impl Worktrees {
         if let Some(state) = half_way(cwd, &opts).await {
             return Err(internal(state));
         }
+        // Agents' commits are often unsigned, and Quoll's merges always: with this set by the person
+        // no subtask got in (exploratory test, 12/29). It holds for their own branch (`land.rs`).
+        let args = &[&["-c", "merge.verifySignatures=false"], args].concat()[..];
         let first = self.raw(cwd, args).await;
         if first.code == 0 || !self.take_back(cwd, from).await || is_hiccup(cwd, &first) {
             return Ok(first);

@@ -177,6 +177,12 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
+/// Nothing unsigned goes into a branch of a person who asked git for that: it is theirs to say.
+async fn only_signed(repo: &Path, opts: &GitOptions) -> bool {
+    let set = ["config", "--type=bool", "merge.verifySignatures"];
+    Box::pin(git(repo, &set, opts)).await.stdout.trim() == "true"
+}
+
 /// Whether `repo`'s own checkout can take a landing: clean, and on `base`. Else what the person
 /// can do about it.
 pub(super) async fn ready(
@@ -264,6 +270,12 @@ pub(super) async fn ready(
     }
     if !mine.is_empty() {
         return Err(format!("{start} {kept} Then run: {merge}"));
+    }
+    if only_signed(repo, &opts).await {
+        let merge = merge.replacen(" merge ", " merge --no-verify-signatures ", 1);
+        return Err(format!(
+            "{start} your git merges only signed commits (merge.verifySignatures), and Quoll does not sign its own. {kept} To merge it all the same: {merge}"
+        ));
     }
     Ok(())
 }
@@ -589,6 +601,20 @@ mod tests {
         let out = land_tip(&wt, &ws).await;
         assert!(matches!(out, Landing::Merged(..)), "{out:?}");
         assert!(std::fs::read(&win).unwrap().starts_with(b"ONE"));
+    }
+
+    #[tokio::test]
+    async fn a_person_who_takes_only_signed_commits_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (wt, ws) = setup(dir.path());
+        sh_git(&ws, &["checkout", "-q", "main"]);
+        sh_git(&ws, &["config", "merge.verifySignatures", "yes"]);
+        let out = land_tip(&wt, &ws).await;
+        let Landing::Blocked(why) = &out else {
+            panic!("{out:?}")
+        };
+        assert!(why.contains("merge --no-verify-signatures --ff"), "{why}");
+        assert_ne!(head_of(&ws, "main"), head_of(&ws, "captain/t"));
     }
 
     #[tokio::test]
