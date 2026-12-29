@@ -38,6 +38,12 @@ pub(super) struct Look<'a> {
     pub new_pr: bool,
 }
 
+/// Whether `text` names something, and neither `id` nor a part of it.
+pub(super) fn names_only_others(text: &str, all: &[Named], id: &str) -> bool {
+    let hits = found(text, all).0;
+    !hits.is_empty() && !hits.iter().any(|n| n.part || n.id == id)
+}
+
 /// What `text` names, and `text` without those names. The longest first: a title may hold another.
 fn found<'a>(text: &str, all: &'a [Named]) -> (Vec<&'a Named>, String) {
     let mut left = text.to_lowercase();
