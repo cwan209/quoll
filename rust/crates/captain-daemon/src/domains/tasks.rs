@@ -41,6 +41,7 @@ pub struct Tasks {
     reworded: Heard,
     redone: Heard,
     waiting: too_early::Waiting,
+    leave: put_away::Leave,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +55,9 @@ pub struct ArchiveParams {
     pub id: String,
     pub force: Option<bool>,
     pub stop_runs: Option<bool>,
+    /// Only if it still counts as cancelled since then (`put_away.rs`).
+    #[serde(skip)]
+    pub cancelled_until: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,6 +106,7 @@ impl Tasks {
             reworded,
             redone,
             waiting: too_early::Waiting::default(),
+            leave: put_away::Leave::default(),
         })
     }
 
@@ -463,6 +468,7 @@ impl Domain for Tasks {
         if let Err(e) = self.catch_up_reworded() {
             tracing::warn!(error = %e, "could not look for changed tasks nobody was told of");
         }
+        self.start_putting_away();
         Box::pin(async move {
             if let Err(e) = self.look_at_rests(false).await {
                 tracing::warn!(error = %e, "could not look for who waits for the rest of others' work");
@@ -511,6 +517,10 @@ impl Domain for Tasks {
         async_method!(reg, self, "task.archive", |me, p: ArchiveParams, call| me
             .archive(p, &call)
             .await);
+        let me = Arc::clone(&self);
+        reg.sync("task.onScreen", move |p: IdOnly, _: &Call| {
+            me.on_screen(&p.id)
+        })?;
         async_method!(reg, self, "task.unarchive", |me, p: IdOnly, call| me
             .unarchive(p.id, &call)
             .await);
@@ -590,6 +600,7 @@ pub mod input;
 mod moves;
 mod new_tree;
 mod orphans;
+mod put_away;
 mod redecided;
 mod redone;
 mod repo_outside;

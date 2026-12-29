@@ -78,7 +78,10 @@ impl Panel {
         let p = Self { store, win };
         p.step(cx, |w, cx| w.click("captain-input", cx));
         p.step(cx, |w, cx| w.input("草稿", cx));
-        p.step(cx, |w, cx| w.click("run-block-0-run", cx));
+        p.step(cx, |w, cx| {
+            w.hover("run-block-0", cx);
+            w.click("run-block-0-run", cx);
+        });
         p
     }
 

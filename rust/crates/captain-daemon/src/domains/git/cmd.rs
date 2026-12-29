@@ -31,7 +31,9 @@ pub const NOT_THEIRS: &str = "--no-write-fetch-head";
 /// submodules did not follow the work that had landed. `log.showSignature` puts lines of its own
 /// between those of a `log --format`. `diff.noprefix` leaves out the `b/` a patch is read by, and
 /// `status.showUntrackedFiles = no` hides the build output to clear (exploratory tests, 12/26).
-const SAFE: [&str; 30] = [
+/// `core.quotePath` turned `说明.md` into `"\350\257\264…"`: a token found in it was reported for
+/// another file, and a merge conflict in it named no file that exists (12/29).
+const SAFE: [&str; 32] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -62,6 +64,8 @@ const SAFE: [&str; 30] = [
     "diff.mnemonicPrefix=false",
     "-c",
     "status.showUntrackedFiles=normal",
+    "-c",
+    "core.quotePath=false",
 ];
 /// Added unless the call talks to a remote with the person's own ssh and credential setup (a
 /// push): there they must stay, and the pin is what keeps them the person's.
@@ -475,6 +479,8 @@ mod tests {
                 "diff.mnemonicPrefix=false",
                 "-c",
                 "status.showUntrackedFiles=normal",
+                "-c",
+                "core.quotePath=false",
                 "-c",
                 "core.sshCommand=ssh",
                 "-c",

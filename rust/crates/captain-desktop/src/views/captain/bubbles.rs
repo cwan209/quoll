@@ -236,7 +236,8 @@ impl Shown {
         let at = line.at.unwrap_or(now);
         let quote = quote::button(i, line, hover_group(i), &self.marks.on_quote, cx);
         let mark = self.marks.of(i, row, cx);
-        let foot = foot(line.who, stamp(i, at, now, cx), mark, quote);
+        let back = self.back.button(i, hover_group(i), cx);
+        let foot = foot(line.who, stamp(i, at, now, cx), mark, quote, back);
         let bubble = v_flex()
             .w_full()
             .gap_1()
@@ -249,7 +250,7 @@ impl Shown {
                 &self.on_link,
                 cx,
             ))
-            .children(self.back.under(i, line, cx))
+            .children(self.back.stopped(i, line, cx))
             .into_any_element();
         let face = if row.first {
             avatar::avatar(line.who, row.run, cx)
@@ -298,7 +299,7 @@ fn stamp(i: usize, at: i64, now: i64, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The pointer anywhere on message `i` shows its 引用.
+/// The pointer anywhere on message `i` shows its 引用 and 撤回.
 fn hover_group(i: usize) -> SharedString {
     SharedString::from(format!("captain-msg-group-{i}"))
 }
@@ -311,12 +312,24 @@ pub fn text_style(cx: &App) -> TextViewStyle {
         .with_blockquote_style(StyleRefinement::default().border_color(Tone::Muted.hsla(cx)))
 }
 
-/// Under a bubble: its time at the sender's edge, then its marks and 引用.
-fn foot(who: Who, time: AnyElement, marks: Vec<AnyElement>, quote: AnyElement) -> AnyElement {
+/// Under a bubble: its time at the sender's edge, then its marks, 引用 and 撤回, which comes and goes
+/// and so is where it moves none of the others.
+fn foot(
+    who: Who,
+    time: AnyElement,
+    marks: Vec<AnyElement>,
+    quote: AnyElement,
+    back: Option<AnyElement>,
+) -> AnyElement {
     let row = h_flex().w_full().min_h(MARK_HEIGHT).px_1().pt_1().gap_1p5();
     match who {
-        Who::You => row.justify_end().child(quote).children(marks).child(time),
-        Who::Captain => row.child(time).children(marks).child(quote),
+        Who::You => row
+            .justify_end()
+            .children(back)
+            .child(quote)
+            .children(marks)
+            .child(time),
+        Who::Captain => row.child(time).children(marks).child(quote).children(back),
     }
     .into_any_element()
 }

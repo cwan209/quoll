@@ -83,7 +83,9 @@ describe.skipIf(!realDaemonAvailable())(
       await until('a card', async () => (await openAsks(w)).length > 0);
       await sleep(3000);
       const before = await tries(w);
-      await sleep(6000);
+      // One try at a time, after growing pauses: the next may be 6 s and more away.
+      await until('another try', async () => (await tries(w)) > before);
+      expect((await tries(w)) - before).toBe(1);
       const cards = await openAsks(w);
       expect(cards.map((c) => c.body)).toHaveLength(1);
       expect(cards[0]).toMatchObject({ kind: 'stuck', routeTo: 'user' });
@@ -93,10 +95,6 @@ describe.skipIf(!realDaemonAvailable())(
       expect(cards[0]?.body).toContain("error: unknown option '--messaging-socket-path'");
       expect(cards[0]?.body).toContain('claude update');
       expect(cards[0]?.body).toContain('Quoll starts no other agent until one works');
-      // One try at a time, after growing pauses.
-      const more = (await tries(w)) - before;
-      expect(more).toBeGreaterThan(0);
-      expect(more).toBeLessThan(4);
 
       fix();
       await finish(w, tree);

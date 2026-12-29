@@ -51,6 +51,7 @@ mod landing;
 pub mod late;
 mod left_open;
 mod lfs;
+mod locked_out;
 mod missed;
 mod moved_out;
 mod named_branch;

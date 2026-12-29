@@ -13,6 +13,7 @@ pub mod left_behind;
 pub mod output;
 pub mod proc_tree;
 mod shared_servers;
+mod taken;
 pub mod trust;
 pub mod typed_lines;
 
@@ -61,6 +62,8 @@ pub trait SupervisorHooks: Send + Sync {
     fn exited(&self, run_id: &str, info: ExitInfo);
     /// The person submitted a line in a terminal (#343, #344); empty for an Enter without text.
     fn typed(&self, _run_id: &str, _line: String) {}
+    /// A key in a terminal the daemon had handed back: it is the person's again.
+    fn taken_again(&self, _run_id: &str) {}
     /// The agent reported its own status over OSC 7501.
     fn program_status(&self, _run_id: &str, _status: ProgramStatus) {}
 }
@@ -192,7 +195,8 @@ struct Managed {
     view: Mutex<View>,
     stopping: AtomicBool,
     last_look: last_look::LastLook,
-    taken_over: AtomicBool,
+    /// Whose keys reach the pty (`taken.rs`).
+    hold: Mutex<taken::Hold>,
     /// The person's keys reach this pty without a take-over: Captain's own terminal, where a
     /// take-over would hold every agent message while the cursor sits in its pane.
     direct: AtomicBool,
@@ -399,13 +403,6 @@ impl Supervisor {
     pub fn set_direct_input(&self, run_id: &str, on: bool) {
         if let Some(m) = self.get(run_id) {
             m.direct.store(on, Ordering::SeqCst);
-        }
-    }
-
-    pub fn set_taken_over(&self, run_id: &str, on: bool) {
-        if let Some(m) = self.get(run_id) {
-            *lock(&m.typed) = typed_lines::LineBuffer::default();
-            m.taken_over.store(on, Ordering::SeqCst);
         }
     }
 

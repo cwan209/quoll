@@ -17,7 +17,7 @@ use crate::domains::captain::pr_words::{
 /// and then ends the turn with "ok": the chat leaves that out, and here it stood between a draft and
 /// the "post it" to it (real Claude, 12/26). What it answers to a message that came meanwhile is
 /// for the person all the same: that draft was refused too. As `views/captain/quiet.rs` has it.
-fn is_read(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
+pub(super) fn is_read(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
     let of_news = !matches!(m.origin, Origin::User | Origin::CaptainSay);
     let told = |i: &CaptainMessage| i.origin == Origin::CaptainSay && i.turn_id == m.turn_id;
     let words = m.body.trim().trim_end_matches(['.', '。', '!', '！']);

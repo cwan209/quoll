@@ -299,10 +299,39 @@ fn the_cards_read_well() {
 }
 
 #[test]
+fn a_task_whose_repository_is_away_starts_by_itself() {
+    let card = |why: &str| {
+        let body = format!(
+            "Quoll could not start \"Shop\": {why} Once the repository can be used, Quoll starts the task by itself."
+        );
+        work(&body).unwrap().text
+    };
+    assert_eq!(
+        card(
+            "\"Shop\" has work in the repository /w/shop, which is not there. Fix: if you moved it, a link at the old place is enough: ln -s a b."
+        ),
+        "原因：这个任务的代码在仓库 /w/shop 里，现在那里没有这个文件夹。\n把它放回原处；搬走了的话，在原处放一个指向新位置的链接也行。\n仓库能用了，任务会自己开始。"
+    );
+    assert_eq!(
+        card(
+            "git refuses the repository /w/shop: fatal: bad config line 1. Fix: run `git status` there."
+        ),
+        "原因：git refuses the repository /w/shop: fatal: bad config line 1。\n仓库能用了，任务会自己开始。"
+    );
+}
+
+#[test]
 fn the_daemon_still_writes_every_marker() {
     daemon_writes(&[
         ("git/ship/offline.rs", &[KEEPS_TRYING]),
-        ("scheduler/stuck.rs", &["Quoll could not start", START_END]),
+        (
+            "scheduler/stuck.rs",
+            &[
+                "Quoll could not start",
+                START_END.trim_start(),
+                BY_ITSELF.trim_start(),
+            ],
+        ),
         ("scheduler/leaders.rs", &["the leader of"]),
         (
             "git/integration.rs",

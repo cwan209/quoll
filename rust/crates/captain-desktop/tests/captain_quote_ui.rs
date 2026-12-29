@@ -6,8 +6,8 @@
 mod support;
 
 use captain_desktop::store::model::Run;
-use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{SharedString, TestAppContext};
 use serde_json::{Value, json};
 
 /// The chat with one message each way, Captain working on something.
@@ -54,6 +54,15 @@ fn click(app: &support::TestApp, id: &'static str, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// 引用 shows once the pointer is on its message.
+fn quote(app: &support::TestApp, i: usize, cx: &mut TestAppContext) {
+    app.window(cx, |w, cx| {
+        w.hover(SharedString::from(format!("captain-msg-{i}")), cx);
+        w.click(SharedString::from(format!("captain-quote-{i}")), cx);
+    });
+    cx.run_until_parked();
+}
+
 fn enter(app: &support::TestApp, cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.press("enter", cx));
     cx.run_until_parked();
@@ -73,7 +82,7 @@ const QUOTED: &str = "> Quoll: 两个任务： 登录 测试\n\n先做登录";
 #[gpui_kit::test]
 fn a_quoted_message_goes_on_top_of_the_reply(cx: &mut TestAppContext) {
     let app = open(cx);
-    click(&app, "captain-quote-1", cx);
+    quote(&app, 1, cx);
     app.window(cx, |w, _| {
         assert_eq!(
             w.find("captain-quoted").label(),
@@ -93,8 +102,8 @@ fn a_quoted_message_goes_on_top_of_the_reply(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_quote_can_be_dropped_or_replaced(cx: &mut TestAppContext) {
     let app = open(cx);
-    click(&app, "captain-quote-1", cx);
-    click(&app, "captain-quote-0", cx);
+    quote(&app, 1, cx);
+    quote(&app, 0, cx);
     app.window(cx, |w, _| {
         assert_eq!(
             w.find("captain-quoted").label(),
@@ -111,9 +120,10 @@ fn a_quote_can_be_dropped_or_replaced(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_message_taken_back_brings_its_quote(cx: &mut TestAppContext) {
     let app = open(cx);
-    click(&app, "captain-quote-1", cx);
+    quote(&app, 1, cx);
     app.window(cx, |w, cx| w.input("先做登录", cx));
     enter(&app, cx);
+    app.window(cx, |w, cx| w.hover("captain-msg-2", cx));
     click(&app, "captain-recall", cx);
     let calls = app.calls(cx);
     let back = calls.iter().rfind(|c| c.method == "captain.recall");
@@ -126,10 +136,11 @@ fn a_message_taken_back_brings_its_quote(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_message_taken_back_leaves_a_newer_quote_alone(cx: &mut TestAppContext) {
     let app = open(cx);
-    click(&app, "captain-quote-1", cx);
+    quote(&app, 1, cx);
     app.window(cx, |w, cx| w.input("先做登录", cx));
     enter(&app, cx);
-    click(&app, "captain-quote-0", cx);
+    quote(&app, 0, cx);
+    app.window(cx, |w, cx| w.hover("captain-msg-2", cx));
     click(&app, "captain-recall", cx);
     app.window(cx, |w, _| {
         assert_eq!(

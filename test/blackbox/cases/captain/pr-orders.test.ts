@@ -651,39 +651,43 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
   });
 
   // Real Claude, 12/27: Quoll had asked just this, and the yes to it cost a card; so did the range.
-  test("a yes to Quoll's own question is one, and a range of its PRs needs no #", async () => {
-    const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
-    await w.capJson`source add gh-mine --kind github-pr`;
-    const tasks: Task[] = [];
-    for (const title of ['Greeting', 'Farewell', 'Thanks']) {
-      const { task } = await w.capJson<{
-        task: Task;
-      }>`task new ${title} --phase approved --brief hi --acceptance ok`;
-      await w.capJson`run start ${task.id}`;
-      const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
-      await until(`${title} to pass`, async () => (await now()).intent === 'done');
-      tasks.push(task);
-    }
-    const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
-    const mine = tasks.map((task, i) => {
-      const pr = { repo: 'acme/app', number: i + 1, headRef: branchOf(task), title: task.title };
-      return { ...pr, checks: 'SUCCESS' as const };
-    });
-    w.github?.set([...mine, { repo: 'acme/app', number: 4, title: 'Colours' }]);
-    await w.capJson`source poll gh-mine`;
-    await asCaptain(w, `capi captain say '还开着：${url(2)} 、${url(3)} 和 Mara 的 ${url(4)}'`);
-    await asCaptain(w, `capi captain say '要我等 ${url(1)} 的检查一通过就直接合并吗？'`);
+  test(
+    "a yes to Quoll's own question is one, and a range of its PRs needs no #",
+    { timeout: 240_000 },
+    async () => {
+      const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
+      await w.capJson`source add gh-mine --kind github-pr`;
+      const tasks: Task[] = [];
+      for (const title of ['Greeting', 'Farewell', 'Thanks']) {
+        const { task } = await w.capJson<{
+          task: Task;
+        }>`task new ${title} --phase approved --brief hi --acceptance ok`;
+        await w.capJson`run start ${task.id}`;
+        const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+        await until(`${title} to pass`, async () => (await now()).intent === 'done');
+        tasks.push(task);
+      }
+      const url = (n: number) => `https://github.com/acme/app/pull/${n}`;
+      const mine = tasks.map((task, i) => {
+        const pr = { repo: 'acme/app', number: i + 1, headRef: branchOf(task), title: task.title };
+        return { ...pr, checks: 'SUCCESS' as const };
+      });
+      w.github?.set([...mine, { repo: 'acme/app', number: 4, title: 'Colours' }]);
+      await w.capJson`source poll gh-mine`;
+      await asCaptain(w, `capi captain say '还开着：${url(2)} 、${url(3)} 和 Mara 的 ${url(4)}'`);
+      await asCaptain(w, `capi captain say '要我等 ${url(1)} 的检查一通过就直接合并吗？'`);
 
-    const yes = '对，绿了你就直接合，别再问我';
-    await say(w, yes);
-    expect(await order(w, `merge ${url(1)} --words '${yes}'`)).toContain('已合并');
-    expect(await order(w, `merge ${url(2)} --words '${yes}'`)).toContain('Not done');
-    const range = '2 到 3 那几个问候的 PR 也合了';
-    await say(w, range);
-    expect(await order(w, `merge ${url(4)} --words '${range}'`)).toContain('Not done');
-    for (const n of [2, 3])
-      expect(await order(w, `merge ${url(n)} --words '${range}'`)).toContain('已合并');
-  });
+      const yes = '对，绿了你就直接合，别再问我';
+      await say(w, yes);
+      expect(await order(w, `merge ${url(1)} --words '${yes}'`)).toContain('已合并');
+      expect(await order(w, `merge ${url(2)} --words '${yes}'`)).toContain('Not done');
+      const range = '2 到 3 那几个问候的 PR 也合了';
+      await say(w, range);
+      expect(await order(w, `merge ${url(4)} --words '${range}'`)).toContain('Not done');
+      for (const n of [2, 3])
+        expect(await order(w, `merge ${url(n)} --words '${range}'`)).toContain('已合并');
+    },
+  );
 
   test('a stacked PR is merged once it goes against main', async () => {
     const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });

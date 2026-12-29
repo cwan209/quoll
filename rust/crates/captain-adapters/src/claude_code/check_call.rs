@@ -14,6 +14,7 @@ use crate::types::{CheckCall, CheckStage, RawSignal};
 static CHECKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?m)(?:^|[;&|(])\s*(?:\w+=[^\s(]*[ \t]+)*(?:(?:g?timeout\s+\S+|time|nice|npx|bunx|uv\s+run|poetry\s+run)\s+)*",
+        r"(?:(?:\S*/)?(?:capi|quoll)[ \t]+turn[ \t]+\S+[ \t]+--[ \t]+)?",
         r"(?:(?:make|just|task|(?:npm|pnpm|yarn|bun)(?:\s+run)?)[ \t]+(?:[^\s;&|]+[ \t]+)*?",
         r"[\w:./-]*(?:test|check|lint|style|verify|fmt|format|build|typecheck)[\w:./-]*",
         r"|cargo\s+(?:\+\S+\s+)?(?:clippy|fmt|check|build)|go\s+(?:vet|build)",
@@ -110,6 +111,7 @@ mod tests {
         for command in [
             "make test",
             "make -j4 lint",
+            "capi turn shop -- make bbtest-v1",
             "make test-e2e",
             "cd app && npm run lint",
             "cargo clippy --all-targets",
@@ -126,6 +128,7 @@ mod tests {
             "git status",
             "cat Makefile",
             "echo make test",
+            "capi task log t --text 'make test'",
             "grep -rn eslint .",
             "V=$(capi task get t --json)\ncapi task set t --intent verify",
         ] {

@@ -10,6 +10,7 @@ import {
   asCaptain,
   closeAllWorlds,
   realDaemonAvailable,
+  shellQuoted,
   world,
   type World,
 } from '../../harness.ts';
@@ -91,7 +92,7 @@ describe.skipIf(!realDaemonAvailable())('repo outside the workspace', { timeout:
     if (root === undefined) throw new Error('Quoll made no task');
     await asCaptain(
       w,
-      `capi task set ${root.id} --repo ${w.repo} --expect-version ${root.version} --json`,
+      `capi task set ${root.id} --repo ${shellQuoted(w.repo)} --expect-version ${root.version} --json`,
     );
     expect((await getTask(w, root.id)).repo).toBe(w.repo);
     const { items } = await w.capJson<{ items: Ask[] }>`ask list --task-id ${root.id}`;

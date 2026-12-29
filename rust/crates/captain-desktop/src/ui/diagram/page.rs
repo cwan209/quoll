@@ -18,6 +18,7 @@ use super::fit::{Picture, scale, unit};
 use super::view::Drawing;
 use super::zoom::{Pair, Zoom};
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{parts, pictures};
 
@@ -178,27 +179,30 @@ impl PicturePage {
             .border_b_1()
             .border_color(Tone::Border.hsla(cx))
             .child(
-                parts::secondary("diagram-smaller", "−", cx)
-                    .tooltip(t!("缩小", "Smaller"))
+                parts::icon("diagram-smaller", Glyph::Minus, t!("缩小", "Smaller"), cx)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom(1. / STEP, None, cx))),
             )
             .child(
-                parts::secondary("diagram-larger", "+", cx)
-                    .tooltip(t!("放大", "Larger"))
+                parts::icon("diagram-larger", Glyph::Plus, t!("放大", "Larger"), cx)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom(STEP, None, cx))),
             )
             .child(
-                parts::secondary("diagram-fit", t!("适合窗口", "Fit"), cx).on_click(cx.listener(
-                    |this, _, _, cx| {
+                parts::icon("diagram-fit", Glyph::Fit, t!("适合窗口", "Fit"), cx).on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.zoom.fit();
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .when_some(self.path().map(Path::to_owned), |d, path| {
                 d.child(
-                    parts::secondary("picture-system", t!("用系统打开", "Open in viewer"), cx)
-                        .on_click(move |_, _, cx| cx.open_with_system(&path)),
+                    parts::icon(
+                        "picture-system",
+                        Glyph::External,
+                        t!("用系统打开", "Open in viewer"),
+                        cx,
+                    )
+                    .on_click(move |_, _, cx| cx.open_with_system(&path)),
                 )
             })
             .child(div().text_xs().text_color(Tone::Muted.hsla(cx)).child(hint))

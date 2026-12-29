@@ -9,6 +9,9 @@ import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../ha
 
 afterEach(closeAllWorlds);
 
+/** `urllib.parse.quote`, which leaves out less than `encodeURI`. */
+const asPipDoes = (path: string) => encodeURI(path).replaceAll("'", '%27');
+
 /** An environment for the person, and `pip install -e` in it: what that writes, without pip. */
 function environment(w: World): { python: string; install: (from: string) => void } {
   const venv = join(dirname(w.home), 'venv');
@@ -26,7 +29,7 @@ function environment(w: World): { python: string; install: (from: string) => voi
       [`${info}/METADATA`]: 'Metadata-Version: 2.1\nName: zoo\nVersion: 1\n',
       [`${info}/direct_url.json`]: JSON.stringify({
         dir_info: { editable: true },
-        url: `file://${from}`,
+        url: `file://${asPipDoes(from)}`,
       }),
     };
     files[`${info}/RECORD`] = Object.keys(files)
