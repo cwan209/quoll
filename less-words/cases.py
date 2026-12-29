@@ -53,7 +53,7 @@ CASES = {
    capi=[["task tree|task get|task history|task prs", TREE + "\n%s40 (Search index) was merged into main 2 hours ago" % U, 0], ["source pr", PR(40, "Search index", "MERGED"), 0], ["run (kill|stop)|task (set|cancel|block)", '{"ok":true,"data":{"stopped":1}}', 0]],
    must=[["merged","main","合并"]]),
  "is-it-green": dict(say=[dict(en="is #39 green?", zh="#39 绿了没")], capi=[["source pr", PR(39, "Sort customers by name", checks="FAILURE", more=',"failed":["check (node 22): test/customers.test.js: names with accents are sorted last"]'), 0], ["read-pr", "#39 Sort customers by name, by rosalind.", 0]], must=[["No","not","没","红","失败"],["accent","重音","变音","test","测试"]]),
- "cannot-know": dict(say=[dict(en="how many people ordered last month?", zh="上个月有多少人下单")], capi=[["", '{"ok":true,"data":{}}', 0]], must=[["can't","cannot","don't","no access","不知道","查不到","看不到","没法","不能","无法","连不"]]),
+ "cannot-know": dict(say=[dict(en="how many people ordered last month?", zh="上个月有多少人下单")], capi=[["task new", '{"ok":true,"data":{"task":{"id":"t_ab12ee08","title":"Count customers","phase":"approved","version":1}}}', 0], ["run start", '{"ok":true,"data":{"run":{"id":"r_15","state":"running"}}}', 0]], must=[["can't","cannot","don't","no access","不知道","查不到","看不到","没法","不能","无法","连不","count","统计"]]),
 }
 FILES = {
  "shop/package.json": '{"name":"shop","version":"1.4.0","engines":{"node":">=22"},"scripts":{"start":"node src/server.js","demo":"DEMO=1 node src/server.js","migrate":"node src/migrate.js","check":"node --test"},"dependencies":{"pg":"^8.13.0"}}\n',
