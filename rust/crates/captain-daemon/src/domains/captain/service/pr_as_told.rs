@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use super::Captain;
 use super::pr::{Seen, gh, invalid, look, spoken, squeezed};
-use super::pr_changed::{first_wish, standing};
+use super::pr_changed::{first_wish, of_this_one, standing};
 use super::pr_excerpt::excerpt;
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
@@ -246,16 +246,17 @@ impl Captain {
                 if is_over(c, &a.ref_)? {
                     continue;
                 }
-                let named = standing(&items, &a.ref_)
-                    .or_else(|| first_wish(&items, &a.ref_))
+                let of_it = of_this_one(items.clone(), &a.ref_);
+                let named = standing(&of_it, &a.ref_)
+                    .or_else(|| first_wish(&of_it, &a.ref_))
                     .and_then(|(_, w)| w.into_iter().next());
                 let known = [a.ref_.clone()].into();
                 let ours = is_opened_by_us(c, &a)?;
                 let named = named.or_else(|| {
                     let theirs = |m: &&CaptainMessage| {
-                        !ours && spoken(m, &items) && speaks_of(&m.body, &a.ref_, &known)
+                        !ours && spoken(m, &of_it) && speaks_of(&m.body, &a.ref_, &known)
                     };
-                    items.iter().rev().find(theirs).map(|m| m.body.clone())
+                    of_it.iter().rev().find(theirs).map(|m| m.body.clone())
                 });
                 let words = match (named, added_to(c, &a.ref_, now)?) {
                     (None, Some(at)) => items

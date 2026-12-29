@@ -633,6 +633,30 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     ).toEqual([url]);
   });
 
+  // Real Claude, 12/29: "嗯，55 也合" was about the #55 of one repository, and quoted for the other's.
+  test('a number that two repositories have merges only the one spoken of last', async () => {
+    const w = await captainIn({ worker: 'pr-task', verifier: 'verify-pass' });
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new Greeting --phase approved --brief hi --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+    await until('the task to pass', async () => (await now()).intent === 'done');
+    w.github?.set([
+      { repo: 'acme/app', number: 1, headRef: branchOf(task), title: 'Greeting page' },
+    ]);
+    const url = 'https://github.com/acme/app/pull/1';
+    const merged = () => writes(w).filter((a) => a[1] === 'merge').length;
+
+    await say(w, 'https://github.com/acme/shop/pull/1 怎么样了？');
+    await say(w, '#1 合了吧');
+    expect(await order(w, `merge ${url} --words '#1 合了吧'`)).toContain('Not done');
+    expect(merged()).toBe(0);
+    await say(w, '合并 app #1');
+    expect(await order(w, `merge ${url} --words '合并 app #1'`)).toContain('已合并');
+    expect(merged()).toBe(1);
+  });
+
   // Real Claude, 12/27: a colleague's PR on the list was merged along, twice more after the first fix,
   // which only knew Quoll's own PRs in the second look.
   test("'merge them all' leaves out a colleague's PR, and one held up by its name", async () => {
