@@ -187,7 +187,7 @@ impl Captain {
             self.wait_as_asked(&p.url, &mut given)?;
         }
         let own = self.opened(&p.url)?;
-        given.unsaid = self.still_unsaid(p, &given, own)?;
+        given.unsaid = self.still_unsaid(p, &given)?;
         let source = given.source.as_str();
         let seen = look(&p.url).await?;
         let (action, url) = (p.action.name(), p.url.as_str());
@@ -390,7 +390,7 @@ impl Captain {
         grew(&self.opts.home, url, seen, (given.at, given.solves && ours)).await
     }
 
-    fn opened(&self, url: &str) -> Result<bool, CaptainError> {
+    pub(super) fn opened(&self, url: &str) -> Result<bool, CaptainError> {
         Ok(self.own_prs()?.iter().any(|u| u == url))
     }
 
