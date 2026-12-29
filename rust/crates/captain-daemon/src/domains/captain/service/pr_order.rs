@@ -10,8 +10,8 @@ use super::pr_waits::{is_free, typed, waits};
 use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, Said, card_refusal, holds_up, is_named, is_of_others, is_the_yes, refusal,
-    speaks_of_merging, takes_back, undoes,
+    Action, Said, card_refusal, holds_up, is_named, is_of_others, is_the_yes, is_the_yes_to_close,
+    refusal, speaks_of_merging, takes_back, undoes,
 };
 use crate::run_control::short_id;
 
@@ -23,6 +23,16 @@ pub(super) type Names = (BTreeMap<String, String>, BTreeMap<String, String>);
 
 fn is_choice(card: &Ask, answer: &str) -> bool {
     card.options.iter().any(|o| o.trim() == answer.trim())
+}
+
+/// Whether `answer` is the one choice of the card that says yes to `p`, in whichever words Quoll put it.
+fn is_clicked(card: &Ask, answer: &str, p: &PrOrder, text: Option<&str>) -> bool {
+    let (question, options) = (&card.body, &card.options);
+    match p.action {
+        Action::Comment => text.is_some_and(|t| is_the_yes(question, options, answer, &p.url, t)),
+        Action::Close => is_the_yes_to_close(question, options, answer, &p.url),
+        _ => false,
+    }
 }
 
 /// How the row of an answer to the card with the id `card` begins in the chat.
@@ -150,8 +160,7 @@ pub(super) fn order(
         if !theirs || !squeezed(answer).contains(&words) {
             continue;
         }
-        let clicked = p.action == Action::Comment
-            && text.is_some_and(|t| is_the_yes(&a.body, &a.options, answer, &p.url, t));
+        let clicked = is_clicked(a, answer, p, text);
         let no = card_refusal(&a.body, answer, p.action, &p.url, text).filter(|_| !clicked);
         let no = no.or_else(|| waits(a, answer, &typed, p));
         match allowed(&a.id, at, no) {

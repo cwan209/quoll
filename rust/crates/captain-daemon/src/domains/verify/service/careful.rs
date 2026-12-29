@@ -3,6 +3,10 @@
 //! stronger model, and passes only once it made things go wrong. The checks of a photo library ran on
 //! the cheapest model and passed all; one locked file stopped a whole move, in 5 of 12 cases with no
 //! way on or back, and no check had tried one (real Claude, 12/26).
+//!
+//! The last check of a big tree is such a one too, marked or not (Luke 12/28): of three features built
+//! side by side nobody had marked one, haiku passed them after a single look, and three exports at
+//! once stopped the program that sends the alarms.
 
 use std::collections::HashSet;
 
@@ -27,6 +31,40 @@ const LOCK: &str = if cfg!(target_os = "macos") {
 const LEAST: usize = 3;
 const TRIED: &str = "tried ";
 
+/// So many subtasks make a tree a big one.
+const MANY: usize = 3;
+
+fn stands(n: &TaskNode) -> bool {
+    n.task.intent != TaskIntent::Cancelled && n.task.archived_at.is_none()
+}
+
+/// The subtasks that somebody worked on under the main task `task`, when they are many and land
+/// together; else none.
+pub(super) fn many_parts(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
+    if task.parent_id.is_some() || task.no_repo {
+        return Ok(Vec::new());
+    }
+    let nodes = c.task_nodes_around(&[&task.id])?;
+    let kids = |id: &str| -> Vec<&TaskNode> {
+        let below = |n: &&TaskNode| n.task.parent_id.as_deref() == Some(id) && stands(n);
+        nodes.values().filter(below).collect()
+    };
+    let (mut out, mut open) = (Vec::new(), kids(&task.id));
+    while let Some(n) = open.pop() {
+        // Its own PR is out already, with a check of its own.
+        if c.is_pr_unit(&n.task)? {
+            continue;
+        }
+        let its = kids(&n.task.id);
+        if its.is_empty() {
+            out.push(n.task.clone());
+        }
+        open.extend(its);
+    }
+    out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+    Ok(if out.len() < MANY { Vec::new() } else { out })
+}
+
 /// What is marked at or below `task`: the reason for a careful check. Empty for any other.
 pub(super) fn marked(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
     let own = |t: &Task| t.verify == Some(TaskVerify::Own);
@@ -37,7 +75,7 @@ pub(super) fn marked(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
         let mut kids: Vec<&TaskNode> = nodes
             .values()
             .filter(|n| n.task.parent_id.as_ref() == Some(&id))
-            .filter(|n| n.task.intent != TaskIntent::Cancelled && n.task.archived_at.is_none())
+            .filter(|n| stands(n))
             .collect();
         kids.sort_by(|a, b| a.task.created_at.cmp(&b.task.created_at));
         for n in kids {
@@ -52,6 +90,9 @@ pub(super) fn marked(c: &Core, task: &Task) -> Result<Vec<Task>, CaptainError> {
 
 /// Beside a verifier that goes through the criteria (`breaks.rs`).
 const BESIDE: &str = "## A mistake here costs a lot\n\nThis work can lose or show somebody's things. The parts below were marked for that, and at most tried alone. Try them in the finished program, the way the person meets them: make it go wrong on purpose, and see what the person is told and what they can still do.";
+
+/// The same for a big tree with nothing marked.
+const TOGETHER: &str = "## Nobody tried these together\n\nThe parts below were built side by side, and most were finished by their own tests alone. Try them in the finished program, the way the person meets them: make it go wrong on purpose, above all where one part meets another, and see what the person is told and what they can still do.";
 
 /// `alone`: this verifier has the criteria to go through as well.
 fn how(alone: bool) -> String {
@@ -77,6 +118,7 @@ fn how(alone: bool) -> String {
 - It moves, changes or deletes files or records: {LOCK}, a name that is taken, a file that changed or went away after it was listed, no room left, the program stopped half-way (stop only what you started). Put the bad one in the middle of several: the others after it must still get done. Try it on every way the program has: each of its actions, within one disk and to another one (a disk image does), in the folder it takes from and in the one it puts into. What holds on one way says nothing of the others.\n\
 - It holds private data, or some may do more than others: ask for each address or command without signing in, as another person, and after access was taken away; look for what an error, a log or a link gives away.\n\
 - It takes orders, money or a sign-in: the same thing sent twice, a wrong password many times, broken input, a step that fails after another one is done.\n\
+- Several people use it, or it runs beside another program: its heaviest action on a lot of data, several at once, while all the rest goes on. Is anything refused, lost or stopped, and does each program still run afterwards?\n\
 - What the plan or the code itself treats as special (a disk format it cannot fully write, a record without a date, an empty list, a name as long as real ones get): make that for real and go through the program with it, also next to ordinary ones.\n\n\
 After each, go on and undo, too, where the program offers it, and look at the things themselves, not only at the message: is anything lost, overwritten, there twice or shown to somebody who may not see it? Does the person learn what is wrong? Can they go on, and can they go back? A test of the repository counts as one try only when you read what it does and saw it pass. Use made-up data only, under `$TMPDIR`, in a copy of any database, and nothing outside this computer; take the locks off again when you are done.\n\n\
 {lines} (`Tried`, `held`, `fault` and `accepted` stay English): `Tried <what you made go wrong>: <held | fault>, <what happened>`. It is a fault when something is lost, overwritten or shown to the wrong person, or when the person is stuck: one bad file stops all the others, or there is no way on or no way back. That counts although no criterion names it: {counts} `- [fail] <what goes wrong>: <what happens>`. A message that could be clearer is a note, no fault. What the person accepted in words quoted in this brief is `accepted`."
@@ -92,6 +134,11 @@ fn below(task: &Task, marked: &[Task]) -> Vec<String> {
 pub(super) fn to_break(task: &Task, marked: &[Task]) -> Option<String> {
     let below = below(task, marked);
     (!below.is_empty()).then(|| format!("{BESIDE}\n\n{}\n\n{}", below.join("\n"), how(false)))
+}
+
+pub(super) fn to_break_together(parts: &[Task]) -> Option<String> {
+    let parts: Vec<String> = parts.iter().map(|t| format!("- {}", t.title)).collect();
+    (!parts.is_empty()).then(|| format!("{TOGETHER}\n\n{}\n\n{}", parts.join("\n"), how(false)))
 }
 
 fn section(task: &Task, marked: &[Task]) -> String {
@@ -146,7 +193,7 @@ fn check(p: &RecordParams) -> Result<(), CaptainError> {
     if held < LEAST {
         return refused(
             format!(
-                "a mistake in this work costs a lot, and the summary names {held} of at least {LEAST} things this check made go wrong and saw held"
+                "this check is there to make things go wrong, and the summary names {held} of at least {LEAST} things this check made go wrong and saw held"
             ),
             "try them now, as your brief says (a locked file or a folder without write access, a stop half-way, somebody without permission, the same thing twice), look at what is left, and add a line `Tried <what you made go wrong>: <held | fault>, <what happened>` for each under Details (these words stay English)",
         );
@@ -177,11 +224,14 @@ impl Verify {
 
     /// The model where nobody chose one.
     pub(super) fn own_choice(&self, task: &Task) -> Result<String, CaptainError> {
-        let marked = self.store.query(|c| marked(c, task))?;
-        Ok(if marked.is_empty() {
-            self.model.clone()
+        let (marked, parts) = self
+            .store
+            .query(|c| Ok((marked(c, task)?, many_parts(c, task)?)))?;
+        let last = !parts.is_empty() || marked.iter().any(|t| t.id != task.id);
+        Ok(if last || !marked.is_empty() {
+            careful_model(&self.rt.config, last)
         } else {
-            careful_model(&self.rt.config, marked.iter().any(|t| t.id != task.id))
+            self.model.clone()
         })
     }
 
@@ -191,8 +241,12 @@ impl Verify {
         run: &Run,
         p: &RecordParams,
     ) -> Result<(), CaptainError> {
-        if self.in_halves(&task.id) && !self.only_breaks(&task.id, &run.id) {
-            return Ok(());
+        if self.in_halves(&task.id) {
+            return if self.only_breaks(&task.id, &run.id) {
+                check(p)
+            } else {
+                Ok(())
+            };
         }
         if run.role != RunRole::Verifier || !self.is_careful(task)? || self.only_took_in(task)? {
             return Ok(());

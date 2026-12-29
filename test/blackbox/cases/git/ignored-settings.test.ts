@@ -61,4 +61,13 @@ describe.skipIf(!realDaemonAvailable())('settings git ignores', { timeout: 90_00
     await until('a failed check', async () => (await failed()) !== undefined);
     expect((await failed())?.body).toContain("`DATABASE_URL` is set in the person's terminal");
   });
+
+  test('a waiting task is checked again once the person lists the file', async () => {
+    const { w, id } = await start(SETTINGS);
+    const cards = async () => (await w.capJson<{ items: Ask[] }>`ask list --state open`).items;
+    await until('a failed check', async () => (await cards()).length > 0);
+    writeFileSync(join(w.repo, '.worktreeinclude'), '.env\n');
+    await until('done', async () => (await node(w, id)).intent === 'done');
+    expect(await cards()).toEqual([]);
+  });
 });

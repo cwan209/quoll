@@ -11,7 +11,8 @@
 1.51.0（12/23）：`plan.approve` 加可选 `seen`（批准的人看到的计划：正文版本、每个任务的版本、依赖）。有一项变了就不批准：`conflict`，`data.changed` 写明变了什么。不带它的客户端照旧只比 `expectVersion`。
 1.52.0（12/23）：加 `browser.press`（按一个有名字的键，可带 `shift`）和 `browser.resize`（标签页的宽和高，CSS 像素）。权限同 `browser.click`。
 1.73.0（12/25）：加 `plan.setMockup`（`capi plan mockup`：计划里网页的样子，一个自带样式和脚本的 HTML 文件，每页一个 `#名字`；不需要时写 `without` 说为什么）和 `plan.mockupFile`（文件在哪里）。`plan` 加可选 `mockup`，算在计划的 `version` 里，所以批准的就是看到的那一版。decision 和它的选项加可选 `page`（选这个会是什么样子，指 mockup 的一页）。
-1.97.0（12/28）：新增 `task.onScreen`：app 说「这个人正开着这个任务」。取消的顶层任务约一分钟后自动归档，开着页面时先不动。不写事件。
+1.99.0（12/28）：新增 `task.onScreen`：app 说「这个人正开着这个任务」。取消的顶层任务约一分钟后自动归档，开着页面时先不动。不写事件。
+1.97.0（12/29）：新增 `captain.ran`：人在对话里运行了 Quoll 给的命令，结束后把退出码和输出交给 Quoll。输出是数据，不算人说的话，也不算批准。
 1.96.0（12/28）：`system.status` 多一个 `maxWorkers`：同时最多几个 worker 在忙；准备好的任务超出时排队。手动模式（不自动启动）时不写。
 1.95.0（12/28）：`system.status` 多一个 `settingUp`：正在准备文件夹（装依赖）的任务、跑的命令和开始时间。这时它们还没有 agent。没有就不写。
 1.94.0（12/28）：任务的 `verify` 多一个 `tests`：没有子任务的小主任务，带来的测试由 Quoll 看到通过就算完成，不再另派 verifier。改动大、没带测试、或碰到登录、权限、钱、数据迁移的，仍然验收。

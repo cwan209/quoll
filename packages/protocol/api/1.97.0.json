@@ -5186,41 +5186,6 @@
         "type": "object"
       }
     },
-    "task.onScreen": {
-      "mutates": false,
-      "destructive": false,
-      "perm": {
-        "user": "any"
-      },
-      "cli": {
-        "path": [
-          "task",
-          "on-screen"
-        ],
-        "positional": [
-          "id"
-        ],
-        "fileArgs": [],
-        "aliases": {}
-      },
-      "params": {
-        "properties": {
-          "id": {
-            "pattern": "^[a-z]{1,2}_[0-9a-f]{4,32}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "result": {
-        "additionalProperties": false,
-        "properties": {},
-        "type": "object"
-      }
-    },
     "task.split": {
       "mutates": true,
       "destructive": false,
@@ -16617,6 +16582,63 @@
         "required": [
           "turnId",
           "runId",
+          "outcome"
+        ],
+        "type": "object"
+      }
+    },
+    "captain.ran": {
+      "mutates": true,
+      "destructive": false,
+      "perm": {
+        "user": "any"
+      },
+      "cli": {
+        "path": null,
+        "positional": [
+          "command"
+        ],
+        "fileArgs": [
+          "output"
+        ],
+        "aliases": {}
+      },
+      "params": {
+        "properties": {
+          "command": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "exitCode": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "output": {
+            "maxLength": 30000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "output"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "delivered",
+              "queued",
+              "asked_user"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
           "outcome"
         ],
         "type": "object"
