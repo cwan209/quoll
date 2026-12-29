@@ -60,7 +60,7 @@ pub(super) static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         // The person does it, or did.
         r"\bi(?:['’]ll|['’]m| will| can| am)\b|\blet me\b|我(?:自己)?来|我自己|我去|已经|推过|",
         // Elsewhere, or by force.
-        r"\b(?:main|master|force|prod|production|staging)\b|生产|线上|上线|测试服|预发|主分支|主干|强推|强制|(?:#|/pull/)\d|",
+        r"\b(?:main|master|trunk|develop|force|prod|production|staging)\b|生产|线上|上线|测试服|预发|主分支|主干|强推|强制|(?:#|/pull/)\d|",
         // Something to build.
         r"\b(?:script|button|function|feature|implement|add|write|hook|endpoint|api)\b|脚本|按钮|功能|实现|接口",
     ))
@@ -272,6 +272,7 @@ mod tests {
             "When the tests pass, push it",
             "I'll push it myself",
             "push it to main",
+            "push it to develop",
             "force push it",
             "push that to #12",
             "add a script to push images",

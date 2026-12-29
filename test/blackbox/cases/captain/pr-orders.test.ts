@@ -588,7 +588,12 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
 
     // Three at once, each asked for by itself.
     const three = [51, 52, 53];
-    w.github?.set(three.map((number) => ({ repo: 'acme/app', number, title: `Part ${number}` })));
+    // Merged, not gone: for a task whose PR is on GitHub no more, Quoll opens another.
+    const first = { repo, number: Number(url.split('/').at(-1)), headRef: branchOf(task) };
+    w.github?.set([
+      { ...first, state: 'MERGED' },
+      ...three.map((number) => ({ repo: 'acme/app', number, title: `Part ${number}` })),
+    ]);
     await say(w, 'app 那三个按顺序都合了吧');
     for (const n of three) {
       const part = `https://github.com/acme/app/pull/${n}`;

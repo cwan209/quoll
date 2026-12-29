@@ -36,7 +36,7 @@ static LEAD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// Where the PR goes is no push to that branch.
 static INTO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)(?P<pr>\b(?:prs?|pull requests?)) (?:to|into|against|for) (?:the )?(?:main|master)\b",
+        r"(?i)(?P<pr>\b(?:prs?|pull requests?)) (?:to|into|against|for) (?:the )?(?:main|master|trunk)\b",
     )
 });
 /// More than the one thing, or a choice.

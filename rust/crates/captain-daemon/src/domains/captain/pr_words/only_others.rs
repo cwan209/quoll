@@ -219,8 +219,9 @@ fn goes_on_about_them(sentence: &str) -> bool {
             r"(?P<rest>[^#]*?\p{Han}[^#]*)$",
         ))
     });
-    static MERGED: LazyLock<Option<Regex>> =
-        LazyLock::new(|| regex(r"(?i)合|并|收(?:了|进|掉|下)|进\s*(?:main|master|主干|主分支)"));
+    static MERGED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"(?i)合|并|收(?:了|进|掉|下)|进\s*(?:main|master|trunk|主干|主分支)")
+    });
     static MORE_WORK: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
             r"^(?:这个|那个|我)*(?:还|再)?(?:要|得|需要|在)(?:再|继续)?(?:改|修|补|写|调)(?:完|好)?(?:一?(?:[下点段行处些]|会儿?))?[吧了呢]?$",
@@ -259,7 +260,7 @@ fn goes_on_about_them(sentence: &str) -> bool {
 fn says_no_more(part: &str) -> bool {
     static ORDER: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(concat!(
-            r"(?i)合(?:并|上|掉|进去?|进来)?|并(?:进去?|掉)|收(?:进去?|掉|下)?|(?:放|推)?进\s*(?:main|master|主干|主分支)|",
+            r"(?i)合(?:并|上|掉|进去?|进来)?|并(?:进去?|掉)|收(?:进去?|掉|下)?|(?:放|推)?进\s*(?:main|master|trunk|主干|主分支)|",
             r"我?(?:都|也|全)?(?:看|检查|试|测)(?:过|完|好)?了|没(?:什么)?问题|检查|测试|\bci\b|(?:通|都)?过了|变?绿了|",
             r"都|也|一起|一块儿?|一并|可以|能|直接|现在|一下|帮我|麻烦|给我|把|啦|了|吧|呢|哈|请|你|我看|完?告诉我(?:一声)?|[\s、。！!~～]",
         ))
@@ -455,5 +456,14 @@ mod tests {
         ] {
             assert!(!of_others(words), "{words}");
         }
+    }
+
+    #[test]
+    fn a_default_branch_that_is_not_main() {
+        let of_others =
+            |words: &str| is_only_of_others(words, "https://github.com/acme/app/pull/2");
+        assert!(of_others("#62 #63 #64 一块儿进 trunk 吧"));
+        assert!(!of_others("#3 和 #4 合并，trunk 冻结了"));
+        assert!(!of_others("#3 和 #4 都别进 trunk"));
     }
 }

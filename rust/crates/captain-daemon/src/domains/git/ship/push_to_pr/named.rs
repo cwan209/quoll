@@ -59,7 +59,7 @@ static OWN_AFTER_ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 /// "别推到 main" says nothing about the PR.
 static MAIN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| regex(r"(?i)\b(?:main|master)\b|主分支|主干"));
+    LazyLock::new(|| regex(r"(?i)\b(?:main|master|trunk|develop)\b|主分支|主干"));
 /// Commits for the PR, or a change of it.
 static WORK_ON_IT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
@@ -327,6 +327,7 @@ mod tests {
             "再加一个测试，别改接口",
             "不用另开 PR",
             "别推到 main",
+            "别推到 develop",
             "#7 的标题改短一点",
             "#7 是做什么的？",
             "把按钮换成红色",
