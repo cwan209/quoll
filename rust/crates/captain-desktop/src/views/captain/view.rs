@@ -43,6 +43,7 @@ use crate::term::pane::{Connect, TermPane};
 use crate::term::source::Source;
 use crate::ui::draft::{self, Draft, Writing};
 use crate::ui::tone::Tone;
+use crate::ui::typing::sends;
 use crate::ui::{open_path, parts};
 use crate::views::failed;
 use crate::views::problem::was_offline;
@@ -173,16 +174,7 @@ impl CaptainPanel {
                 this.rows = None;
                 cx.notify();
             }),
-            cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter {
-                    shift: false,
-                    secondary,
-                } = ev
-                    && !(*secondary && this.just_said(cx))
-                {
-                    this.send(window, cx);
-                }
-            }),
+            cx.subscribe_in(&input, window, Self::on_key),
             cx.observe_global_in::<mode::Wanted>(window, Self::take_switch),
             cx.subscribe_in(&runs, window, Self::ran_changed),
         ];
@@ -245,6 +237,21 @@ impl CaptainPanel {
         // ⌘J or a new task on another page built this one.
         this.take_switch(window, cx);
         this
+    }
+
+    fn on_key(
+        &mut self,
+        input: &Entity<TextareaState>,
+        ev: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let InputEvent::PressEnter { secondary, .. } = ev else {
+            return;
+        };
+        if sends(ev, input, window, cx) && !(*secondary && self.just_said(cx)) {
+            self.send(window, cx);
+        }
     }
 
     /// ⌘↵ pressed twice on the new-task page: the second one is not for the draft that waits here.

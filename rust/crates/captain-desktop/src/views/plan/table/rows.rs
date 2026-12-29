@@ -4,6 +4,7 @@
 use super::super::data::{Inherited, PlanData, PlanDoc, PlanNode};
 use super::super::sections::part_of;
 use super::says::{says, starts_at_once};
+use crate::ui::tone::Tone;
 use crate::{t, tf};
 
 /// One done-when line: `prefix` is the list marker it was written with (`- `, `1. `), kept when
@@ -31,6 +32,15 @@ pub struct After {
     pub part: Option<u8>,
 }
 
+/// When a task that waits for no other one starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ready {
+    /// With the plan.
+    AtOnce,
+    /// The plan was approved before this draft came into it: it waits for its own yes.
+    OnceApproved,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskRow {
     pub id: String,
@@ -49,10 +59,24 @@ pub struct TaskRow {
     pub open_comments: usize,
     pub option: bool,
     pub leaf: bool,
-    /// Nothing has to finish first, and it has not started.
-    pub ready: bool,
+    /// Set when nothing has to finish first and it has not started.
+    pub ready: Option<Ready>,
     /// The part of the plan it is or belongs to, which has a colour (`sections.rs`).
     pub part: Option<u8>,
+}
+
+impl TaskRow {
+    /// The words for [`Self::ready`]; a group says nothing, its tasks do.
+    #[must_use]
+    pub fn starts(&self) -> Option<(&'static str, Tone)> {
+        self.ready.filter(|_| self.leaf).map(|r| match r {
+            Ready::AtOnce => (t!("可以马上开始", "Can start right away"), Tone::Success),
+            Ready::OnceApproved => (
+                t!("批准后就能开始", "Can start once you approve it"),
+                Tone::Muted,
+            ),
+        })
+    }
 }
 
 /// The rows under the root, depth-first in the order `task.tree` returns (sibling `ord`).
@@ -127,7 +151,14 @@ fn row(d: &PlanData, n: &PlanNode, parent: &str, number: &str, depth: usize) -> 
         open_comments: d.open_on(&n.id),
         option: n.is_option,
         leaf: children(d, &n.id).is_empty(),
-        ready: n.phase == "draft" && !n.is_option && starts_at_once(d, &n.id),
+        ready: (n.phase == "draft" && !n.is_option && starts_at_once(d, &n.id)).then(|| {
+            let running = d.node(&d.root_id).is_some_and(|r| r.phase != "draft");
+            if running {
+                Ready::OnceApproved
+            } else {
+                Ready::AtOnce
+            }
+        }),
         part: part_of(d, &n.id),
     }
 }

@@ -41,6 +41,23 @@ fn a_stale_write_says_to_look_again() {
 }
 
 #[test]
+fn a_refused_approval_says_what_the_task_lacks() {
+    let mut d = tree();
+    d.nodes[3].phase = "draft".into();
+    let Action::Calls(calls) = action(&d, get(&d, "t_3"), Item::Approve) else {
+        unreachable!()
+    };
+    let mut e = err("the plan has 1 problem(s): \"A\" has no brief");
+    e.body.data = Some(json!({"problems": [
+        {"taskId": "t_3", "problem": "no_brief", "message": "\"A\" has no brief"},
+    ]}));
+    assert_eq!(
+        Sequence::new(calls).answer(Err(&e)),
+        Step::Failed("批准被拒：「A」缺说明".into())
+    );
+}
+
+#[test]
 fn what_takes_long_says_so_at_once_and_the_line_stays() {
     use crate::views::settings::browser::is_pending;
     let d = tree();

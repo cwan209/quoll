@@ -18,6 +18,8 @@ pub mod calls;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Item {
+    /// A draft that came into a plan after its approval: no review asks about it.
+    Approve,
     Start,
     Stop,
     Rerun,
@@ -41,7 +43,8 @@ pub enum Item {
     Delete,
 }
 
-const ALL: [Item; 19] = [
+const ALL: [Item; 20] = [
+    Item::Approve,
     Item::Start,
     Item::Stop,
     Item::Rerun,
@@ -67,6 +70,7 @@ impl Item {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
+            Self::Approve => t!("批准并开始", "Approve and start"),
             Self::Start => t!("启动运行", "Start run"),
             Self::Stop => t!("停止运行", "Stop run"),
             Self::Rerun => t!("换模型重跑…", "Rerun with another model…"),
@@ -93,8 +97,7 @@ impl Item {
     }
 
     /// The single key that picks the entry while the menu is open: lower case (`ui::menu` folds
-    /// case). Unique within a menu: Start and Stop never show together, nor do
-    /// Resume and Reopen.
+    /// case). Unique within a menu: those that share one never show together.
     #[must_use]
     pub const fn key(self) -> char {
         match self {
@@ -107,7 +110,8 @@ impl Item {
             Self::Browser => 'w',
             Self::Editor => 'i',
             Self::Edit => 'e',
-            Self::Repo => 'g',
+            // Only a top-level task has the one, only a subtask the other.
+            Self::Approve | Self::Repo => 'g',
             Self::Move => 'm',
             Self::Dep => 'l',
             Self::Done => 'd',
@@ -123,6 +127,7 @@ impl Item {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Approve => "approve",
             Self::Start => "start",
             Self::Stop => "stop",
             Self::Rerun => "rerun",
@@ -155,7 +160,8 @@ impl Item {
     #[must_use]
     pub const fn group(self) -> u8 {
         match self {
-            Self::Start
+            Self::Approve
+            | Self::Start
             | Self::Stop
             | Self::Rerun
             | Self::Verify
@@ -260,10 +266,19 @@ fn closed(n: &Node) -> bool {
     matches!(n.intent.as_str(), "done" | "cancelled")
 }
 
+/// Whether `n` is a draft in a plan that was approved already (`plan::edits::starts_alone`).
+fn came_later(d: &Data, n: &Node) -> bool {
+    let above = n.parent_id.as_deref().and_then(|p| d.node(p));
+    n.phase == "draft" && !n.is_option && above.is_some_and(|p| p.phase != "draft")
+}
+
 /// The menu for `n`, in draw order; group changes are where separators go.
 #[must_use]
 pub fn entries(d: &Data, n: &Node) -> Vec<Entry> {
     let mut items = Vec::new();
+    if came_later(d, n) {
+        items.push(Item::Approve);
+    }
     if live_run(d, n).is_some() {
         items.push(Item::Stop);
     } else if !closed(n) && n.intent != "blocked" {
@@ -305,11 +320,21 @@ pub fn entries(d: &Data, n: &Node) -> Vec<Entry> {
         .map(|item| Entry {
             item,
             disabled: match item {
-                Item::Start | Item::Stop | Item::Resume | Item::Archive | Item::Delete
+                Item::Approve
+                | Item::Start
+                | Item::Stop
+                | Item::Resume
+                | Item::Archive
+                | Item::Delete
                     if archiving =>
                 {
                     Some(t!("正在归档", "It is being archived"))
                 }
+                // The yes covers those too, and only the plan shows them.
+                Item::Approve => parent.then_some(t!(
+                    "它下面还有子任务：在「计划」页的列表里看过再批准",
+                    "It has subtasks: look at them in the plan's list and approve there"
+                )),
                 Item::Start | Item::Rerun => {
                     (n.parent_id.is_some() && open_below(d, n)).then_some(t!(
                         "它由子任务来做：启动要跑的那个子任务",

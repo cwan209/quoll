@@ -318,9 +318,9 @@ impl TaskTable {
     fn waits(&self, r: &TaskRow, cx: &mut Context<Self>) -> Option<AnyElement> {
         let muted = Tone::Muted.hsla(cx);
         let waits = !r.after.is_empty();
-        let ready = r.leaf && r.ready;
+        let starts = r.starts();
         let down = is_asked(&self.data, &r.id);
-        if !waits && !ready && !down {
+        if !waits && starts.is_none() && !down {
             return None;
         }
         let line = h_flex()
@@ -368,11 +368,7 @@ impl TaskTable {
                     .text_color(Tone::Caution.hsla(cx))
                     .child(t!("已让负责人看怎么拆", "The leader looks at it"))
             }))
-            .children(ready.then(|| {
-                div()
-                    .text_color(Tone::Success.hsla(cx))
-                    .child(t!("可以马上开始", "Can start right away"))
-            }));
+            .children(starts.map(|(said, tone)| div().text_color(tone.hsla(cx)).child(said)));
         Some(line.into_any_element())
     }
 

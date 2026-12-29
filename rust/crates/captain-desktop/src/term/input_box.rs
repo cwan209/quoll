@@ -9,6 +9,8 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Focusable as _, SharedString, Subscription, Window, div};
 
+use crate::ui::typing::sends;
+
 /// The box starts one row tall and grows with ⇧⏎ lines up to this many before it scrolls.
 const MIN_ROWS: usize = 1;
 const MAX_ROWS: usize = 6;
@@ -54,7 +56,7 @@ impl TermInput {
             window,
             move |_, input, ev: &InputEvent, window, cx| {
                 // Plain ⏎ sends; ⇧⏎ has already put its newline in the text.
-                if let InputEvent::PressEnter { shift: false, .. } = ev
+                if sends(ev, input, window, cx)
                     && let Some(text) = take(input, window, cx)
                 {
                     on_send(text, window, cx);
