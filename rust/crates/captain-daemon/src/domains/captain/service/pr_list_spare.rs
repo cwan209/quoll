@@ -10,7 +10,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Captain;
 use super::pr::DONE;
-use super::pr_list::{LOOK_BACK, PASSED, how, last_list, prs_named};
+use super::pr_list::{LOOK_BACK, PASSED, how, last_list, named_and_parts};
 use crate::clock::ms_from_iso;
 use crate::domains::sources::pr_checks::{has_checks, last_seen};
 use crate::domains::sources::pr_status::NO_CHECKS;
@@ -72,7 +72,7 @@ pub(super) fn first_check_to_come(c: &Core, moved: &[String]) -> Result<bool, Ca
     let Some(list) = last_list(c)? else {
         return Ok(false);
     };
-    let named = prs_named(c, &list.body)?;
+    let named = named_and_parts(c, &list.body)?;
     let items = lately(c)?;
     if moved.is_empty() || !moved.iter().all(|key| ended_here(&items, key)) {
         return Ok(false);

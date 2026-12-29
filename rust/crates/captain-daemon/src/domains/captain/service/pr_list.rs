@@ -133,6 +133,38 @@ pub(super) fn prs_named(c: &Core, list: &str) -> Result<Vec<String>, CaptainErro
     Ok(keys)
 }
 
+/// Those, and the open PRs of the other parts of their tasks: one that has to wait for another is in no list
+/// until its turn, and four lists named #43 before that (real Claude, 12/29).
+pub(super) fn named_and_parts(c: &Core, list: &str) -> Result<Vec<String>, CaptainError> {
+    let mut keys = prs_named(c, list)?;
+    let of = |root_id: Option<String>| {
+        c.artifact_list(&ArtifactListParams {
+            kind: Some("pr".into()),
+            root_id,
+            ..ArtifactListParams::default()
+        })
+    };
+    let named: BTreeSet<String> = keys.iter().cloned().collect();
+    let mut tops = BTreeSet::new();
+    for a in of(None)? {
+        if prs_in(&a.ref_).iter().any(|(key, _)| named.contains(key)) {
+            let mut top = a.task_id;
+            while let Ok(Some(up)) = c.task_row(&top).map(|t| t.parent_id) {
+                top = up;
+            }
+            tops.insert(top);
+        }
+    }
+    for top in tops {
+        for (key, _) in of(Some(top))?.iter().flat_map(|a| prs_in(&a.ref_)) {
+            if !keys.contains(&key) && last_seen(c, &key)?.is_some_and(|pr| pr.state == "OPEN") {
+                keys.push(key);
+            }
+        }
+    }
+    Ok(keys)
+}
+
 /// The PRs of a list that is fresh enough for the person to be at it: they are looked at more
 /// often, so that the list follows what they merge.
 pub(in crate::domains) fn prs_at_hand(c: &Core, now_ms: i64) -> Result<Vec<String>, CaptainError> {
@@ -252,7 +284,7 @@ fn moved_on(
     if news.is_empty() {
         return Ok(beside);
     }
-    let mut others = prs_named(c, list)?;
+    let mut others = named_and_parts(c, list)?;
     others.retain(|key| !gone.contains(&key.as_str()));
     let is_due = match worth(c, &gone, &others)? {
         Worth::Nothing if approved.is_empty() => return Ok(beside),
