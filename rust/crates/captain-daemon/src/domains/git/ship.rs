@@ -457,6 +457,9 @@ impl ShipTrees {
                 // noise (Mac mini 12/17), and stopping at the push left the default branch behind,
                 // so the next tree started from old code (#347). The tree lands locally instead.
                 if self.worktrees.local_origin_dir(repo_p).await.is_some() {
+                    if self.waits_for_below(task, repo_p).await? {
+                        return Ok(None);
+                    }
                     self.note(
                         &task.id,
                         format!("Pushed {branch} to origin, a local repository: no PR to open."),
