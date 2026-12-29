@@ -52,7 +52,7 @@ impl Worktrees {
         let mut all = from.to_owned();
         for m in self.merges_since(repo, task_id, tip).await? {
             if theirs.iter().any(|branch| is_merge_of(&m.subject, branch)) {
-                all = self.with_merge(repo, all, &m).await;
+                all = self.with_merge(repo, task_id, from, all, &m).await?;
             }
         }
         // An agent with nothing of its own yet just moved on to theirs, without a merge.
@@ -61,7 +61,7 @@ impl Worktrees {
             let shared = ["merge-base", "--all", &branch, tip];
             for sha in self.raw(repo, &shared).await.stdout.lines() {
                 if !self.took_ours(repo, from, tip, &branch, sha).await {
-                    all = self.with(repo, &all, sha).await.unwrap_or(all);
+                    all = self.with_theirs(repo, task_id, from, all, sha).await?;
                 }
             }
         }
@@ -71,12 +71,20 @@ impl Worktrees {
     /// `all` and what `m` changed on the branch: with the conflicts solved as they were there, and
     /// right too where theirs was rewritten since an earlier merge. Where that builds on this
     /// task's own change, what was merged by itself, and nothing when that conflicts.
-    async fn with_merge(&self, repo: &Path, all: String, m: &Merge) -> String {
+    async fn with_merge(
+        &self,
+        repo: &Path,
+        task_id: &str,
+        from: &str,
+        all: String,
+        m: &Merge,
+    ) -> Result<String, CaptainError> {
         if self.is_ancestor(repo, &m.brought, &all).await {
-            return all;
+            return Ok(all);
         }
-        if self.is_ancestor(repo, &all, &m.brought).await {
-            return m.brought.clone();
+        let ours = self.ours_inside(repo, task_id, from, &m.brought).await?;
+        if ours.is_none() && self.is_ancestor(repo, &all, &m.brought).await {
+            return Ok(m.brought.clone());
         }
         let files = format!("{}^{{tree}}", m.sha);
         let mut args = self.ident(repo).await;
@@ -88,10 +96,10 @@ impl Worktrees {
                 .merged_commit(repo, &all, theirs.trim(), before, "base")
                 .await;
             if let Ok(Ok(both)) = both {
-                return both;
+                return Ok(both);
             }
         }
-        self.with(repo, &all, &m.brought).await.unwrap_or(all)
+        self.with_theirs(repo, task_id, from, all, &m.brought).await
     }
 
     /// Where the work of `rec` starts when all that follows up to `tip` is its own, handed on or merged
@@ -163,7 +171,7 @@ impl Worktrees {
     }
 
     /// A commit that has `all` and `more`. `None` when they conflict, or git is too old to say.
-    async fn with(&self, repo: &Path, all: &str, more: &str) -> Option<String> {
+    pub(super) async fn with(&self, repo: &Path, all: &str, more: &str) -> Option<String> {
         if self.is_ancestor(repo, more, all).await {
             return Some(all.to_owned());
         }
@@ -180,7 +188,7 @@ impl Worktrees {
         self.on_line(repo, from, tip, sha).await && !self.on_line(repo, from, other, sha).await
     }
 
-    async fn on_line(&self, repo: &Path, from: &str, tip: &str, sha: &str) -> bool {
+    pub(super) async fn on_line(&self, repo: &Path, from: &str, tip: &str, sha: &str) -> bool {
         let range = format!("{from}..{tip}");
         let line = ["rev-list", "--first-parent", &range];
         self.raw(repo, &line).await.stdout.lines().any(|c| c == sha)
