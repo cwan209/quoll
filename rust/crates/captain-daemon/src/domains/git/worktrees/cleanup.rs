@@ -496,11 +496,7 @@ pub(super) fn refused(dirty: &[DirtyDir]) -> CaptainError {
 }
 
 pub(super) fn remove_all(path: &Path) -> Result<(), CaptainError> {
-    match std::fs::remove_dir_all(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(internal(format!("rm {}: {e}", path.display()))),
-    }
+    crate::files::remove_tree(path).map_err(|e| internal(format!("rm {}: {e}", path.display())))
 }
 
 /// The files `git status --porcelain=v1 -z` names, build junk left out. A renamed or copied file

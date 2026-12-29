@@ -1,8 +1,9 @@
-//! Writing the daemon's own state files: whole or not at all, and for the person's eyes only.
+//! Writing the daemon's own state files: whole or not at all, and for the person's eyes only. And
+//! deleting a directory whatever is in it.
 
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -120,10 +121,50 @@ pub fn settle(home: &Path) {
     });
 }
 
+/// Deletes `dir` and all in it, read-only directories too: Go makes those for every module it
+/// downloads, and a finished task's stayed on the disk for good (round 221). No error when it is
+/// not there.
+pub fn remove_tree(dir: &Path) -> std::io::Result<()> {
+    let gone = match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            open_up(dir);
+            std::fs::remove_dir_all(dir)
+        }
+        out => out,
+    };
+    match gone {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        out => out,
+    }
+}
+
+/// Lets this user into `dir` and every directory below it. Never through a link, whose other end
+/// may be the person's; what cannot be opened is named by the deletion that follows.
+fn open_up(dir: &Path) {
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(dir) = left.pop() {
+        let Ok(m) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if !m.is_dir() {
+            continue;
+        }
+        let mode = m.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700));
+        }
+        let Ok(inside) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let dirs = inside
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        left.extend(dirs.map(|e| e.path()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
-
     use super::*;
 
     fn names(dir: &Path) -> Vec<String> {
@@ -206,5 +247,33 @@ mod tests {
         assert_eq!(got.len(), 64 * 1024);
         assert!(got.iter().all(|b| *b == got[0]), "two writers mixed");
         assert_eq!(names(dir.path()), ["atl.json"]);
+    }
+
+    /// Root may delete anything, so as root this shows only that a link is left alone.
+    #[test]
+    fn a_directory_goes_with_the_read_only_ones_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shut = |p: &Path| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o555)).unwrap();
+        };
+        let theirs = dir.path().join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("file"), "x").unwrap();
+        shut(&theirs);
+        let tree = dir.path().join("tree");
+        let module = tree.join("mod/example.com@v1/pkg");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("a.go"), "x").unwrap();
+        std::os::unix::fs::symlink(&theirs, module.join("link")).unwrap();
+        for d in module.ancestors().take(4) {
+            shut(d);
+        }
+        remove_tree(&tree).unwrap();
+        assert!(!tree.exists());
+        assert!(theirs.join("file").exists());
+        let mode = std::fs::metadata(&theirs).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o555);
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o755)).unwrap();
+        remove_tree(&tree).unwrap();
     }
 }
