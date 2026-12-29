@@ -11,8 +11,9 @@ use crate::app::nav;
 use crate::app::routes::Route;
 use crate::app::shell::KEYS;
 use crate::problems::store::{Problem, Problems};
-use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
+use crate::{t, tf};
 
 #[derive(Debug)]
 pub struct Shelf {
@@ -82,17 +83,22 @@ pub fn buttons(cx: &mut App) -> impl IntoElement + use<> {
         .gap_1()
         .child(parts::with_keys(
             "report-problem-keys",
-            parts::secondary("report-problem", t!("报告问题", "Report a problem"), cx)
-                .on_click(|_, window, cx| super::compose::open(window, cx)),
+            parts::icon_for_keys(
+                "report-problem",
+                Glyph::Bug,
+                t!("报告问题", "Report a problem"),
+                cx,
+            )
+            .on_click(|_, window, cx| super::compose::open(window, cx)),
             t!(
-                "截下现在这个窗口，记一句话",
-                "Take a picture of this window and say what is wrong"
+                "报告问题：截下现在这个窗口，记一句话",
+                "Report a problem: takes a picture of this window for you to say what is wrong"
             ),
             parts::key(KEYS[5]),
         ))
         .when(n > 0, |b| {
             b.child(
-                parts::secondary("problem-count", n.to_string(), cx)
+                parts::secondary("problem-count", tf!("{n} 个问题", "{n} noted"), cx)
                     .tooltip(t!("看记下的问题", "See the noted problems"))
                     .on_click(|_, _, cx| nav::go(Route::Problems, cx)),
             )

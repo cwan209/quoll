@@ -11,6 +11,7 @@ use gpui_kit::{AnyElement, App, Entity, SharedString, TestSupportExt as _, Windo
 
 use super::attach;
 use super::chat::{Line, Who};
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::asks::quiet::plain;
@@ -203,24 +204,16 @@ pub fn on_quote(bar: &Entity<QuoteBar>, input: &Entity<TextareaState>) -> OnQuot
     })
 }
 
-/// 引用 beside message `i`'s time, seen while the pointer is on the message (`group`): one on every
-/// message at once is a wall of buttons.
+/// 引用 beside message `i`'s time, seen while the pointer is on the message (`group`).
 pub fn button(i: usize, line: &Line, group: SharedString, on: &OnQuote, cx: &App) -> AnyElement {
     let (on, line) = (Arc::clone(on), line.clone());
-    div()
-        .opacity(0.)
-        .group_hover(group, |s| s.opacity(1.))
-        .child(
-            parts::secondary(
-                SharedString::from(format!("captain-quote-{i}")),
-                t!("引用", "Quote"),
-                cx,
-            )
-            .xsmall()
-            // Tab would stop once on every message, with nothing to see.
-            .tab_stop(false)
-            .on_click(move |_, window, cx| on(&line, window, cx)),
-        )
+    let id = SharedString::from(format!("captain-quote-{i}"));
+    let quote = parts::icon(id, Glyph::Quote, t!("引用", "Quote"), cx);
+    parts::on_hover(quote, group)
+        .xsmall()
+        // Tab would stop once on every message of a long conversation.
+        .tab_stop(false)
+        .on_click(move |_, window, cx| on(&line, window, cx))
         .into_any_element()
 }
 
@@ -242,13 +235,17 @@ impl Render for QuoteBar {
                 .text_color(Tone::Muted.hsla(cx))
                 .child(div().flex_1().min_w_0().truncate().child(text))
                 .child(
-                    parts::secondary("captain-quoted-remove", "✕", cx)
-                        .xsmall()
-                        .tooltip(t!("不引用了", "Remove the quote"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.quote = None;
-                            cx.notify();
-                        })),
+                    parts::icon(
+                        "captain-quoted-remove",
+                        Glyph::Close,
+                        t!("不引用了", "Remove the quote"),
+                        cx,
+                    )
+                    .xsmall()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.quote = None;
+                        cx.notify();
+                    })),
                 )
         });
         div().w_full().children(quote)

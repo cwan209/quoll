@@ -209,7 +209,7 @@ pub struct Run {
     /// What it works on right now, as its tools show it (protocol 1.59.0): coding, testing,
     /// debugging, reading.
     pub activity: Option<String>,
-    /// It only waits for its turn at something (protocol 1.101.0).
+    /// It only waits for its turn at something (protocol 1.102.0).
     pub waits_for: Option<WaitsFor>,
     /// Which version of an eval it works on.
     pub variant: Option<u32>,

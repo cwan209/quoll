@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use captain_core::TaskTreeParams;
 use captain_core::domains::tasks::IdParams;
-use captain_protocol::CaptainError;
+use captain_protocol::{CaptainError, ErrorCode};
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 
@@ -111,10 +111,16 @@ impl Tasks {
             extra.insert("stopRuns".into(), json!(s));
         }
         let core_p = IdParams { id: p.id, extra };
-        let archived = match self
-            .store
-            .command(call, |c, ctx| c.task_archive(ctx, &core_p))
-        {
+        let until = p.cancelled_until.as_deref();
+        let archived = match self.store.command(call, |c, ctx| {
+            if let Some(until) = until
+                && !c.cancelled_until(until)?.contains(&core_p.id)
+            {
+                let changed = "the task was taken up again meanwhile";
+                return Err(CaptainError::new(ErrorCode::Conflict, changed));
+            }
+            c.task_archive(ctx, &core_p)
+        }) {
             Ok(r) => r.archived.len(),
             Err(e) => {
                 self.worktrees.unsave(&saved).await;

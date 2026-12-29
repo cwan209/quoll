@@ -66,7 +66,10 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
             .to_owned();
         assert!(meta.ends_with(" · 2 个任务 · $0.41"), "{meta}");
     });
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |w, _| {
         let armed = w.find("armed-t_old").label().unwrap_or_default().to_owned();
         assert_eq!(
@@ -84,14 +87,23 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     assert_eq!(first.len(), 1);
     assert!(first[0].dry_run && !first[0].confirmed);
     // The delete button again takes the question back; it never deletes.
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     folded(&app, cx);
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, cx| w.click("delete-keep", cx));
     folded(&app, cx);
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, cx| {
@@ -100,7 +112,10 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     });
     folded(&app, cx);
     assert!(deletes(&app, cx).iter().all(|c| c.dry_run));
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, cx| w.click("delete-confirm", cx));
@@ -115,7 +130,10 @@ fn restore_and_two_step_delete(cx: &mut TestAppContext) {
     app.window(cx, |w, _| {
         assert_eq!(w.find("strip-words").label(), Some("已彻底删除「旧任务」"));
     });
-    app.window(cx, |w, cx| w.double_click("restore-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.double_click("restore-t_old", cx);
+    });
     let restored: Vec<_> = app
         .calls(cx)
         .into_iter()
@@ -153,7 +171,10 @@ fn a_delete_that_leaves_changes_behind_says_so(cx: &mut TestAppContext) {
         });
     });
     app.go(cx, Route::Archive);
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, cx| {
@@ -175,7 +196,10 @@ fn a_double_click_on_delete_only_asks(cx: &mut TestAppContext) {
             .update(cx, |s, _| s.answer_with(|m, p| Ok(daemon(m, p))));
     });
     app.go(cx, Route::Archive);
-    app.window(cx, |w, cx| w.double_click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.double_click("delete-t_old", cx);
+    });
     app.window(cx, |_, _| ());
     settle(cx);
     app.window(cx, |w, _| {
@@ -213,7 +237,10 @@ fn a_delete_names_the_uncommitted_files_before_they_go(cx: &mut TestAppContext) 
         });
     });
     app.go(cx, Route::Archive);
-    app.window(cx, |w, cx| w.click("delete-t_old", cx));
+    app.window(cx, |w, cx| {
+        w.hover("archived-t_old", cx);
+        w.click("delete-t_old", cx);
+    });
     app.window(cx, |w, cx| {
         let armed = w.find("armed-t_old").label().unwrap_or_default().to_owned();
         assert!(armed.contains("1 个任务有没提交的改动"), "{armed}");
@@ -340,4 +367,41 @@ fn the_search_box_goes_on_in_the_archive(cx: &mut TestAppContext) {
         });
         app.go(cx, Route::Home);
     }
+}
+
+/// The row's buttons wait for the pointer, and the keyboard finds them without it.
+#[gpui_kit::test]
+fn the_buttons_of_a_row_show_when_pointed_at_or_reached_by_keyboard(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    cx.update(|cx| {
+        app.store
+            .update(cx, |s, _| s.answer_with(|m, p| Ok(daemon(m, p))));
+    });
+    app.go(cx, Route::Archive);
+    let shown = |cx: &mut TestAppContext| {
+        ["restore-t_old", "delete-t_old"].map(|id| app.window(cx, |w, _| w.find(id).visible()))
+    };
+    assert_eq!(shown(cx), [false, false]);
+    app.window(cx, |w, cx| w.hover("archived-t_old", cx));
+    assert_eq!(shown(cx), [true, true]);
+    app.window(cx, |w, cx| w.hover("sidebar-home", cx));
+    assert_eq!(shown(cx), [false, false]);
+    for _ in 0..60 {
+        app.window(cx, |w, cx| {
+            // A key first: only the keyboard's focus shows. The search box keeps Tab itself here.
+            w.press("tab", cx);
+            w.focus_next(cx);
+        });
+        if shown(cx) == [true, false] {
+            break;
+        }
+    }
+    assert_eq!(shown(cx), [true, false], "the keyboard came to 恢复");
+    app.window(cx, |w, cx| w.press("enter", cx));
+    cx.run_until_parked();
+    let calls = app.calls(cx);
+    assert!(
+        calls.iter().any(|c| c.method == "task.unarchive"),
+        "{calls:?}"
+    );
 }

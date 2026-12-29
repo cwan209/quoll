@@ -25,14 +25,14 @@ static NO_WAITING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)(?:不用|不必|无需|不要|别)再?(?:等|问)[^，,。；;！!\n]{0,8}|\b(?:don['’]?t|do not|no need to) (?:wait|ask)(?: for)?(?: me)?\b",
     )
 });
-static PUSH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static PUSH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\bpush\b|推|",
         r"\b(?:open|raise|create|make|submit|file|put up|send)\b.{0,20}\b(?:prs?|pull requests?)\b|",
         r"(?:开|提|发|建|创建|提交)(?:[一两几]?个|一下|出|上|吧)*\s*(?:draft|草稿)?\s*的?\s*(?:prs?\b|pull request)",
     ))
 });
-static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\b(?:open|raise|create|make|submit|file|put up|send)\b.{0,20}\b(?:prs?|pull requests?)\b|",
         r"(?:开|提|发|建|创建|提交)(?:[一两几]?个|一下|出|上|吧)*\s*(?:draft|草稿)?\s*的?\s*(?:prs?\b|pull request)",
@@ -46,7 +46,7 @@ static PUSHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 /// Beside the push, in the same part of a sentence.
-static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)n['’]t\b|\b(?:dont|cant|wont|no|not|never|without|stop|cannot|avoid|instead of|failed)\b|不|别|勿|没|未|停|失败|",
         // The person does it, or did.
@@ -58,7 +58,7 @@ static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 /// Anywhere in the sentence: not now, or not surely.
-static LATER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static LATER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)\b(?:if|unless|until|once|when|whenever|after|before|later|tomorrow|wait|hold|maybe|should (?:i|we|you))\b|",
         r"等|如果|要是|万一|除非|以后|之后|之前|[推完好]后|前先|明天|回头|稍后|晚点|再说|先(?:给|让|发)我",
@@ -81,7 +81,7 @@ static HOLD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
-fn sentences(own: &str) -> impl Iterator<Item = &str> {
+pub(super) fn sentences(own: &str) -> impl Iterator<Item = &str> {
     own.split_inclusive(['。', '；', ';', '！', '!', '？', '?', '\n'])
         .flat_map(|s| s.split(". "))
         .filter(|s| !s.trim().is_empty())

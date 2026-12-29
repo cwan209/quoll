@@ -148,6 +148,18 @@ fn line(action: Action, merged: bool, title: &str, url: &str, text: &str, zh: bo
     }
 }
 
+/// The words of an order that has some: a comment or a label.
+fn text_of(p: &PrOrder) -> Result<&str, CaptainError> {
+    let text = p.text.as_deref().map(str::trim).unwrap_or_default();
+    let needs_text = matches!(p.action, Action::Comment | Action::Label);
+    if needs_text == text.is_empty() {
+        return Err(invalid(
+            "--text is the comment or the label, and only for those",
+        ));
+    }
+    Ok(text)
+}
+
 impl Captain {
     pub async fn pr(&self, caller: Option<&str>, p: &PrOrder) -> Result<Value, CaptainError> {
         match self.carry_out(caller, p).await {
@@ -166,13 +178,7 @@ impl Captain {
         if !is_pr(&p.url) {
             return Err(invalid("give the PR's full URL, https://…/pull/<number>"));
         }
-        let text = p.text.as_deref().map(str::trim).unwrap_or_default();
-        let needs_text = matches!(p.action, Action::Comment | Action::Label);
-        if needs_text == text.is_empty() {
-            return Err(invalid(
-                "--text is the comment or the label, and only for those",
-            ));
-        }
+        let text = text_of(p)?;
         let begun = self.pr_orders.lock().await;
         let heard = self.newest_said()?;
         // An order given now goes first: those words are newer.
@@ -232,6 +238,10 @@ impl Captain {
         }
         if !done {
             self.nothing_new(heard.as_ref())?;
+            if own && p.action == Action::Merge {
+                self.tested_together(p, &given, &seen).await?;
+                self.nothing_new(heard.as_ref())?;
+            }
         }
         begun.begin(&row, self.rt.clock.now_ms());
         let mut merged = done;
@@ -251,6 +261,7 @@ impl Captain {
         tracing::info!(action, url, source, done, "PR order carried out");
         if matches!(p.action, Action::Merge | Action::Close) {
             self.merge_green.over(url);
+            self.together.over(url);
             self.rt.bus.emit(&PrMoved);
         }
         if p.action == Action::Comment {

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use captain_protocol::{CaptainError, ErrorCode};
 
+pub(super) const MAY_NOT_READ: &str = "Quoll may not read ";
+
 /// The folder, or the `.git` in it, that may not be read. Blocking: macOS may ask the person first.
 pub(super) fn closed(dir: &Path) -> Option<PathBuf> {
     [dir.to_path_buf(), dir.join(".git")]
@@ -29,7 +31,7 @@ pub(super) async fn check_open(dir: &Path) -> Result<(), CaptainError> {
 fn refuse(dir: &Path) -> CaptainError {
     CaptainError::new(
         ErrorCode::Internal,
-        format!("Quoll may not read {}", dir.display()),
+        format!("{MAY_NOT_READ}{}", dir.display()),
     )
     .with_hint(if cfg!(target_os = "macos") {
         "allow it in System Settings > Privacy & Security > Files and Folders, then: capi daemon restart"

@@ -136,6 +136,7 @@ pub fn install(build: impl FnOnce(&mut Context<Store>) -> Store, cx: &mut App) -
     ]);
     super::tab_keys::install(cx);
     super::task_keys::install(cx);
+    super::on_screen::install(cx);
     crate::views::library::keys::install(cx);
     shell
 }

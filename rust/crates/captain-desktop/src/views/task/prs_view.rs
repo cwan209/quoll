@@ -24,6 +24,7 @@ use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::status_ring::{Ring, StatusRing};
 use crate::ui::tone::Tone;
@@ -316,13 +317,23 @@ impl PrStrip {
             .as_ref()
             .map(|d| h_flex().flex_none().gap_1().child(words(d, cx)));
         let refresh = (r.refresh && !r.busy).then(|| {
-            parts::secondary(id("refresh"), t!("刷新状态", "Refresh status"), cx)
-                .xsmall()
-                .on_click(cx.listener(|this, _, _, cx| this.look(cx)))
+            parts::icon(
+                id("refresh"),
+                Glyph::Refresh,
+                t!("刷新状态", "Refresh status"),
+                cx,
+            )
+            .xsmall()
+            .on_click(cx.listener(|this, _, _, cx| this.look(cx)))
         });
         let act = match r.act.clone() {
-            Act::Open(url) => parts::secondary(id("open"), t!("打开", "Open"), cx)
-                .on_click(move |_, _, cx| cx.open_url(&url)),
+            Act::Open(url) => parts::icon(
+                id("open"),
+                Glyph::External,
+                t!("在浏览器打开", "Open in browser"),
+                cx,
+            )
+            .on_click(move |_, _, cx| cx.open_url(&url)),
             Act::Handle(task) => parts::secondary(id("handle"), t!("去处理", "Handle"), cx)
                 .on_click(move |_, _, cx| {
                     let to = Route::Task {

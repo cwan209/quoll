@@ -25,6 +25,7 @@ use crate::app::routes::Route;
 use crate::app::strip;
 use crate::store::Changed;
 use crate::store::model::Node;
+use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, scroll};
 use crate::views::call::failed;
@@ -310,8 +311,10 @@ impl ArchivePage {
             meta.push_str(&tf!(" · 里面有「{title}」", " · with “{title}” in it"));
         }
         let (rid, did) = (id.clone(), id.clone());
+        let group = SharedString::from(format!("archived-{id}"));
         v_flex()
-            .id(SharedString::from(format!("archived-{id}")))
+            .id(group.clone())
+            .group(group.clone())
             .test_support()
             .aria_label(SharedString::from(e.root.title.clone()))
             .border_t_1()
@@ -340,10 +343,14 @@ impl ArchivePage {
                             ),
                     )
                     .child(
-                        parts::secondary(
-                            SharedString::from(format!("restore-{id}")),
-                            t!("恢复", "Restore"),
-                            cx,
+                        parts::on_hover(
+                            parts::icon(
+                                SharedString::from(format!("restore-{id}")),
+                                Glyph::Restore,
+                                t!("恢复", "Restore"),
+                                cx,
+                            ),
+                            group.clone(),
                         )
                         .on_click(parts::once(cx.listener(
                             move |p, _, window, cx| {
@@ -353,10 +360,14 @@ impl ArchivePage {
                         ))),
                     )
                     .child(
-                        parts::secondary(
-                            SharedString::from(format!("delete-{id}")),
-                            t!("删除", "Delete"),
-                            cx,
+                        parts::on_hover(
+                            parts::icon(
+                                SharedString::from(format!("delete-{id}")),
+                                Glyph::Delete,
+                                t!("删除", "Delete"),
+                                cx,
+                            ),
+                            group,
                         )
                         .on_click(cx.listener(
                             move |p, ev: &ClickEvent, window, cx| {
