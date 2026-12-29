@@ -1,7 +1,8 @@
 //! Which task rows the sidebar shows and which is selected. The rules are the TUI's (#418, Luke
 //! 12/20): the current main task shows its subtasks without being asked, moving to another main
 //! task folds everything else back up, and a tree folded by hand stays folded while current. A
-//! subtask with subtasks of its own opens when it is gone to.
+//! subtask with subtasks of its own opens when it is gone to. Finished main tasks stand at the
+//! bottom under one line, folded unless the person opened it (Luke 12/29).
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,6 +34,28 @@ impl Line<'_> {
     }
 }
 
+/// The rows laid out.
+#[derive(Debug)]
+pub struct Layout<'a> {
+    pub lines: Vec<Line<'a>>,
+    /// Where the line over the finished ones is, if there are any.
+    pub done_at: Option<f32>,
+    pub height: f32,
+}
+
+/// The finished main tasks.
+#[derive(Debug, Default, Clone)]
+pub struct Done {
+    pub ids: HashSet<String>,
+    pub open: bool,
+    /// The main task of the page: its row shows, folded or not, so that the page has one.
+    pub on: Option<String>,
+}
+
+/// How tall the line over them is, and what it is called where trees open and close.
+pub const DONE: f32 = 32.;
+pub const DONE_TREE: &str = "done";
+
 /// How tall a task's row is.
 pub type Height<'f> = &'f mut dyn FnMut(&Row) -> f32;
 /// How far a task's tree is open now (0 to 1), given whether it should be.
@@ -44,6 +67,7 @@ pub struct Rows {
     expanded: HashSet<String>,
     /// Trees folded by hand while current.
     folded: HashSet<String>,
+    pub done: Done,
 }
 
 impl Rows {
@@ -56,6 +80,10 @@ impl Rows {
 
     /// The visible rows laid out under each other, those of a tree still closing too.
     pub fn lines<'a>(&self, d: &'a Data, height: Height, openness: Openness) -> Vec<Line<'a>> {
+        self.layout(d, height, openness).lines
+    }
+
+    pub fn layout<'a>(&self, d: &'a Data, height: Height, openness: Openness) -> Layout<'a> {
         // One pass over the tasks, not one for every row: this runs on every redraw.
         let mut kids: Kids = HashMap::new();
         for n in d.nodes.iter().filter(|n| n.archived_at.is_none()) {
@@ -69,10 +97,28 @@ impl Rows {
             y: 0.,
             out: Vec::new(),
         };
-        for n in kids.get(&None).into_iter().flatten() {
+        let top = kids.get(&None).into_iter().flatten().copied();
+        let (done, going): (Vec<&Node>, Vec<&Node>) =
+            top.partition(|n| self.done.ids.contains(&n.id));
+        for n in going {
             walk.task(n, 0);
         }
-        walk.out
+        let mut done_at = None;
+        if !done.is_empty() {
+            done_at = Some(walk.y);
+            walk.y += DONE;
+            let share = (walk.openness)(DONE_TREE, self.done.open);
+            if share > 0. {
+                walk.under(&done, 0, share);
+            } else if let Some(n) = done.iter().find(|n| self.done.on.as_ref() == Some(&n.id)) {
+                walk.task(n, 0);
+            }
+        }
+        Layout {
+            lines: walk.out,
+            done_at,
+            height: walk.y,
+        }
     }
 
     /// The selected task, while it is still shown; else the first row.
@@ -161,7 +207,7 @@ impl Rows {
     pub fn current_root(&self, d: &Data) -> Option<String> {
         match self.sel.as_deref().filter(|s| d.node(s).is_some()) {
             Some(s) => Some(d.root_of(s).to_owned()),
-            None => d.top_level().next().map(|n| n.id.clone()),
+            None => (d.top_level().find(|n| !self.done.ids.contains(&n.id))).map(|n| n.id.clone()),
         }
     }
 
@@ -211,12 +257,16 @@ impl<'a> Walk<'a, '_> {
             return;
         }
         let share = (self.openness)(&node.id, row.open);
-        if share <= 0. {
-            return;
+        if share > 0. {
+            self.under(kids, depth + 1, share);
         }
+    }
+
+    /// The rows of `kids`, `share` of them out from under the edge.
+    fn under(&mut self, kids: &[&'a Node], depth: usize, share: f32) {
         let (top, first) = (self.y, self.out.len());
         for c in kids {
-            self.task(c, depth + 1);
+            self.task(c, depth);
         }
         if share < 1. {
             let edge = top + (self.y - top) * share;

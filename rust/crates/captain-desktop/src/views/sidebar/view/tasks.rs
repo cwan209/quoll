@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::super::rollup::Rollup;
-use super::super::rows::{Line, Row};
+use super::super::rows::Row;
 use super::{Sidebar, TASKS, sized, text_scale};
 use crate::app::nav;
 use crate::app::palette::none_yet;
@@ -177,7 +177,7 @@ impl Sidebar {
         self.places = (places.into_iter())
             .map(|(id, place)| (id.to_owned(), place))
             .collect();
-        let lines = self.rows.lines(
+        let layout = self.rows.layout(
             d,
             &mut |r| self.height(d, r, &below, width, window),
             &mut |id, open| {
@@ -185,7 +185,7 @@ impl Sidebar {
                 now.unwrap_or(if open { 1. } else { 0. })
             },
         );
-        let height = lines.last().map_or(LINE, Line::bottom);
+        let (lines, height) = (layout.lines, layout.height.max(LINE));
         let mut up = match route {
             Route::Task { id, .. } => Some(id.as_str()),
             _ => None,
@@ -222,7 +222,7 @@ impl Sidebar {
                 visible: l.shown,
             })
             .collect();
-        let rows = if lines.is_empty() {
+        let mut rows = if lines.is_empty() && layout.done_at.is_none() {
             let none = div()
                 .px(sized(SIDE))
                 .text_sm()
@@ -236,6 +236,7 @@ impl Sidebar {
             let row = |r: &Shown| self.task_row(r, &below, width, window, cx);
             shown.iter().filter_map(row).collect()
         };
+        rows.extend(layout.done_at.map(|y| self.done_line(y, cx)));
         Tasks {
             rows,
             height,

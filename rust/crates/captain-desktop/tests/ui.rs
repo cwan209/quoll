@@ -110,6 +110,8 @@ mod report_ui;
 mod result_ui;
 #[path = "settings_ui.rs"]
 mod settings_ui;
+#[path = "sidebar_done_ui.rs"]
+mod sidebar_done_ui;
 #[path = "sidebar_ui.rs"]
 mod sidebar_ui;
 #[path = "strip_ui.rs"]
