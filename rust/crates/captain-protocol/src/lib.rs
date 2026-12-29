@@ -28,7 +28,7 @@ pub use brief::for_the_person;
 pub use error::{CaptainError, ErrorBody, ErrorCode};
 pub use go_on::only_go_on;
 pub use id::{Id, IdKind};
-pub use product::renamed;
+pub use product::{renamed, with_command};
 pub use version::{PROTOCOL_VERSION, is_compatible_protocol};
 
 /// Added by `capi hook` to a hook's payload: the Claude process that ran the hook. Not Claude's own

@@ -185,6 +185,11 @@ pub fn lines(history: &Value) -> Vec<Line> {
                 _ => return None,
             };
             let text = answer_line(body);
+            // Before anything reads the line, so that what is shown, copied and run is the same.
+            let shown = match who {
+                Who::Captain => captain_protocol::with_command(&text).into_owned(),
+                Who::You => text.clone(),
+            };
             let stopped = who == Who::You && interrupted.contains(&i.turn_id);
             let sent = if recalled.is_some() || stopped {
                 Sent::Stopped
@@ -193,9 +198,9 @@ pub fn lines(history: &Value) -> Vec<Line> {
             } else {
                 Sent::Plain
             };
-            (!text.is_empty()).then_some(Line {
+            (!shown.is_empty()).then_some(Line {
                 who,
-                text,
+                text: shown,
                 at: crate::store::model::unix_seconds(&i.created_at),
                 sent,
                 turn: i.turn_id,
@@ -311,6 +316,21 @@ mod tests {
     fn pasted_text_keeps_its_lines_and_loses_its_controls() {
         assert_eq!(plain("a\r\nb\tc\rd\n"), "a\nb\tc\nd\n");
         assert_eq!(plain("\u{1b}[31mred\u{7}"), "[31mred");
+    }
+
+    #[test]
+    fn a_command_of_quolls_reads_quoll_and_the_persons_words_stay() {
+        let said = json!({"items": [
+            {"id": "1", "origin": "user", "kind": "user_text", "turnId": "a",
+             "body": "why capi task pr?"},
+            {"id": "2", "origin": "user", "kind": "assistant_text", "turnId": "a",
+             "body": "```bash\ncapi task pr t_1\n```"},
+        ]});
+        let shown: Vec<String> = lines(&said).into_iter().map(|l| l.text).collect();
+        assert_eq!(
+            shown,
+            ["why capi task pr?", "```bash\nquoll task pr t_1\n```"]
+        );
     }
 
     #[test]

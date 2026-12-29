@@ -41,7 +41,7 @@ pub struct Opened {
     pub base: String,
 }
 
-fn refuse(message: impl Into<String>, hint: &str) -> CaptainError {
+pub(super) fn refuse(message: impl Into<String>, hint: &str) -> CaptainError {
     CaptainError::new(ErrorCode::Validation, message).with_hint(hint)
 }
 
