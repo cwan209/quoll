@@ -62,6 +62,23 @@ pub fn language_nudge(text: &str, reply: Option<ReplyLanguage>) -> Option<&'stat
     }
 }
 
+/// Beside every prompt of a task's agent, a message from Quoll or the end of a background command
+/// too. The instructions are fixed when a session starts, so without it one that was running kept
+/// the language from before a switch in the app (12/28).
+#[must_use]
+pub fn task_nudge(text: &str, app: Option<ReplyLanguage>) -> Option<String> {
+    if text.trim_start().starts_with('/') {
+        return None;
+    }
+    let language = match app? {
+        ReplyLanguage::En => "English",
+        ReplyLanguage::Zh => "Chinese (中文)",
+    };
+    Some(format!(
+        "(Quoll: the person reads you in {language}. In this turn too, write the text in your terminal, the short notes between commands included, and every ask, log entry and answer in {language}, unless the person asked you to write to them in another language. Code, comments, commits and files keep the language of their repository, or the one the task asks for.)"
+    ))
+}
+
 fn is_han(c: char) -> bool {
     matches!(u32::from(c),
         0x2E80..=0x2FDF | 0x3005 | 0x3007 | 0x3021..=0x3029 | 0x3038..=0x303B | 0x3400..=0x4DBF
@@ -110,5 +127,9 @@ mod tests {
             assert!(language_nudge(text, zh).unwrap().contains("in Chinese"));
         }
         assert!(language_nudge("/compact", zh).is_none());
+        assert!(task_nudge("你好", en).unwrap().contains("in English"));
+        assert!(task_nudge("hello", zh).unwrap().contains("in Chinese"));
+        assert!(task_nudge("你好", None).is_none());
+        assert!(task_nudge("/compact", en).is_none());
     }
 }
