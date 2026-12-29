@@ -196,20 +196,39 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default before a talk about new work had to fit half a screen (12/29).
+    fn old_long_talk() -> String {
+        let old = include_str!("testdata/task_sizing_talk_1229.md");
+        let places = [
+            (
+                "1. the goal in one sentence",
+                "Then end your turn and wait.",
+            ),
+            ("2. They would notice it", "3. Everything else you decide"),
+            ("- Say in your reply which one", "- When unsure whether one"),
+        ];
+        let mut now = TASK_SIZING_SKILL.to_owned();
+        for ((start, end), old) in places.into_iter().zip(old.split("=====\n")) {
+            let start = now.find(start).unwrap();
+            let end = start + now[start..].find(end).unwrap();
+            now.replace_range(start..end, old);
+        }
+        now
+    }
+
     /// The default that let Quoll ask three questions in the chat before the plan the person had asked to
     /// see (12/28, `testdata/task_sizing_plan_asked_1228.md`).
     fn old_asking_before_a_plan() -> String {
-        let start = TASK_SIZING_SKILL
-            .find("- \"先做计划\", \"先出个 plan")
-            .unwrap();
-        let end = TASK_SIZING_SKILL
+        let now = old_long_talk();
+        let start = now.find("- \"先做计划\", \"先出个 plan").unwrap();
+        let end = now
             .find("A task the person made themselves as a draft is")
             .unwrap();
         format!(
             "{}{}{}",
-            &TASK_SIZING_SKILL[..start],
+            &now[..start],
             include_str!("testdata/task_sizing_plan_asked_1228.md"),
-            &TASK_SIZING_SKILL[end..]
+            &now[end..]
         )
         .replace(
             " Skip it when they ask\nto see a plan as well (\"先出个 plan 我看看\", see \"The person's word comes first\").",
@@ -371,10 +390,11 @@ Keep the whole message short enough to read at a glance on one screen: a short l
 only when the check is over, some minutes later: until then say that it is being checked, not that
 it waits for them. The
 ";
+        let before = old_with_findings_told();
         for now in [questions, submits] {
-            assert!(TASK_SIZING_SKILL.contains(now));
+            assert!(before.contains(now));
         }
-        old_with_findings_told()
+        before
             .replace(questions, "2. the questions whose answers change the work (scope, what is left out, which repository,
    constraints, how the result is checked): only those, at most about five;
 3. what you propose: the scope, the rough approach, simple (one task run now) or a plan first, and
@@ -475,10 +495,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "cf5292597c312169e364b6792d3cee5734d170aa4fc69ccafbf2f0ff483a2145",
+            "f1528d88e9e3507faa849c7710062df443715437f1098a249223b28fc5f4796c",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_long_talk(),
             old_asking_before_a_plan(),
             old_announcing_a_card(),
             old_one_task_for_all(),
