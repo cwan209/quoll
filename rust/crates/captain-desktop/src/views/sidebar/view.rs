@@ -31,6 +31,7 @@ use crate::views::settings::browser;
 use crate::{t, tf};
 
 mod done;
+mod prs;
 mod tasks;
 
 /// How long a menu pick's outcome stays under the tasks.
@@ -62,6 +63,7 @@ pub struct Sidebar {
     nav: Entity<Nav>,
     rows: Rows,
     unseen: Unseen,
+    prs: prs::TaskPrs,
     /// The main task of the page, and whether it was news when the page opened: it keeps its place
     /// until the person leaves, or its row would go from under the pointer.
     page: Option<(String, bool)>,
@@ -145,6 +147,7 @@ impl Sidebar {
                     }
                 }
                 this.sort_done(cx);
+                this.read_prs(cx);
                 cx.notify();
             }),
             cx.observe(&nav, |this, nav, cx| {
@@ -178,6 +181,7 @@ impl Sidebar {
             nav,
             rows,
             unseen,
+            prs: prs::TaskPrs::default(),
             page: None,
             lessons_at: None,
             notice: None,
@@ -196,6 +200,7 @@ impl Sidebar {
             _subs: subs,
         };
         this.sort_done(cx);
+        this.read_prs(cx);
         this
     }
 

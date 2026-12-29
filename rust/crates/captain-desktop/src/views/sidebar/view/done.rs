@@ -1,6 +1,6 @@
 //! 已完成 · N: the line at the bottom of the task list that the finished main tasks are folded under
-//! (Luke 12/29: "默认把完成的放在下面折叠怎么样"). One that needs the person, or that finished since they
-//! last looked, stays among the others.
+//! (Luke 12/29: "默认把完成的放在下面折叠怎么样"). One that needs the person, that finished since they
+//! last looked, or that has a PR still open stays among the others.
 
 use gpui_kit::component::{Icon, IconName, h_flex};
 use gpui_kit::prelude::*;
@@ -39,8 +39,11 @@ impl Sidebar {
     pub(super) fn sort_done(&mut self, cx: &mut Context<Self>) {
         let d = self.store.read(cx).data();
         let below = Rollup::new(d);
-        let stays =
-            |id: &str| self.unseen.is_new(id) || matches!(&self.page, Some((on, true)) if on == id);
+        let stays = |id: &str| {
+            self.prs.known.is_open(id)
+                || self.unseen.is_new(id)
+                || matches!(&self.page, Some((on, true)) if on == id)
+        };
         self.rows.done.ids = (d.top_level())
             .filter(|n| below.kept(d, n) == Status::Done && !stays(&n.id))
             .map(|n| n.id.clone())

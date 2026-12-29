@@ -1,6 +1,7 @@
 //! The left sidebar: Home, the main tasks with the current one unfolded,
 //! and the entries at the bottom. Platform-free state here; the GPUI view draws it.
 
+pub mod prs;
 pub mod rollup;
 pub mod rows;
 pub mod unseen;
