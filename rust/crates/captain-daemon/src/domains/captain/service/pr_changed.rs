@@ -12,7 +12,7 @@ use regex::Regex;
 use super::pr::{FRESH_MS, spoken};
 use super::pr_green::since;
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{Said, ToMend, names, to_mend, urls};
+use crate::domains::captain::pr_words::{Said, ToMend, names, says_number, to_mend, urls};
 use crate::domains::sources::pr_checks::sees_only;
 
 /// Somebody else is to change it.
@@ -88,6 +88,32 @@ fn named(items: &[CaptainMessage], url: &str, until: &str) -> Option<(i64, Vec<S
         return None;
     }
     left_to_us(&mine[at..])
+}
+
+/// What the person wrote from their newest message before `made` on that names the PR at `url`, whatever it
+/// says of it: what it wants is for a model to read. None as in [`wanted_since`].
+pub(in crate::domains) fn named_since(
+    c: &Core,
+    url: &str,
+    made: &str,
+) -> Result<Option<Vec<String>>, CaptainError> {
+    let (items, _) = since(c)?;
+    let known = [url.to_owned()].into();
+    let mine: Vec<_> = items.iter().filter(|m| spoken(m, &items)).collect();
+    let named = |m: &&CaptainMessage| {
+        m.created_at.as_str() <= made
+            && (names(&m.body, url, &known) || says_number(&m.body, url))
+            && !m.body.starts_with("Answer to your question ")
+    };
+    let found = mine
+        .iter()
+        .rposition(named)
+        .and_then(|at| left_to_us(&mine[at..]));
+    let (Some((wished, words)), Some(at)) = (found, ms_from_iso(made)) else {
+        return Ok(None);
+    };
+    let sure = items.iter().any(|m| urls(&m.body).contains(url)) || sees_only(c, url)?;
+    Ok(((0..=FRESH_MS).contains(&(at - wished)) && sure).then_some(words))
 }
 
 /// The newest message that wants something in the PR at `url` before it goes in, whatever its words, as in

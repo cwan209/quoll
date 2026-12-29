@@ -8,6 +8,7 @@
 
 mod named;
 mod pushed;
+mod read_wish;
 
 use std::path::Path;
 
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::theirs::TRIES;
 use super::{ShipTrees, gh_read};
 use crate::domains::app_language::{answer_in, app_language};
-use crate::domains::captain::service::pr_changed::wanted_since;
+use crate::domains::captain::service::pr_changed::{named_since, wanted_since};
 use crate::domains::captain::service::pr_solved::is_to_be_solved;
 use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
@@ -30,6 +31,7 @@ use crate::domains::subscriptions::pr_links::{PrLinks, prs_in, record_pr};
 use crate::run_control::short_id;
 use named::is_named;
 pub use pushed::went_by_us;
+pub(super) use read_wish::WishRead;
 
 /// In the note about the PR a task's commits went to; shipping finds that PR by it.
 const WENT: &str = "its commits went there, as the person asked";
@@ -230,29 +232,59 @@ impl ShipTrees {
         if !prs_in(&text).iter().any(|(_, u)| u == url) && !by_number() {
             return Ok(false);
         }
-        let Some(wanted) = self
-            .store
-            .query(|c| wanted_since(c, url, &task.created_at))?
-        else {
+        let made = &task.created_at;
+        let (wanted, named) = (self.store)
+            .query(|c| Ok((wanted_since(c, url, made)?, named_since(c, url, made)?)))?;
+        if wanted.is_none() && named.is_none() {
             return Ok(false);
+        }
+        let Some(title) = self.title_of_theirs(repo_p, url).await? else {
+            return Ok(false);
+        };
+        let wanted = match (wanted, named) {
+            (Some(words), _) => words,
+            (None, Some(words)) => {
+                let pr = format!("#{number} {title}");
+                if !self.wish_read.wants(&self.rt, &pr, task, &words).await {
+                    return Ok(false);
+                }
+                words
+            }
+            (None, None) => return Ok(false),
         };
         let as_if = [format!("推到 #{number}")].into_iter();
         let words: Vec<String> = as_if.chain(wanted).chain(said).collect();
-        Ok(is_named(&words, url) && self.is_theirs(repo_p, url).await?)
+        Ok(is_named(&words, url))
     }
 
-    /// Whether the open PR at `url` is of the person's own account: to a colleague's nothing goes unasked.
-    async fn is_theirs(&self, repo_p: &Path, url: &str) -> Result<bool, CaptainError> {
+    /// What the open PR at `url` is called when it is of the person's own account: to a colleague's nothing
+    /// goes unasked.
+    async fn title_of_theirs(
+        &self,
+        repo_p: &Path,
+        url: &str,
+    ) -> Result<Option<String>, CaptainError> {
         #[derive(Deserialize)]
         struct Mine {
             url: String,
+            #[serde(default)]
+            title: String,
         }
         let args = [
-            "pr", "list", "--state", "open", "--author", "@me", "--json", "url", "--limit", "200",
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--author",
+            "@me",
+            "--json",
+            "url,title",
+            "--limit",
+            "200",
         ];
         let found = gh_read::about_named(&args, &self.gh(repo_p).await).await?;
         let mine: Vec<Mine> = serde_json::from_str(&found).unwrap_or_default();
-        Ok(mine.iter().any(|p| p.url == url))
+        Ok(mine.into_iter().find(|p| p.url == url).map(|p| p.title))
     }
 
     /// Whether the person ordered the merge of the PR at `url` with its conflicts solved, and all that
