@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use captain_core::Task;
+use captain_core::domains::tasks::TaskTreeParams;
+use captain_core::{Core, Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
@@ -23,6 +24,7 @@ const MODEL: &str = "sonnet";
 const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
 const LONGEST: usize = 2000;
+const PARTS: usize = 5;
 
 #[derive(Debug, Deserialize)]
 struct Answer {
@@ -47,10 +49,36 @@ fn stands(a: &Answer, words: &[String]) -> bool {
     a.say == "yes" && !quote.is_empty() && words.iter().any(|w| bare(w).contains(&quote))
 }
 
-fn prompt(pr: &str, task: &Task, words: &[String]) -> String {
+/// What `task` changes, as Quoll wrote it down, with its parts: "检查 #63" had "删掉这两行" below it, and the model
+/// saw only a check that changes nothing (real Claude, 12/29).
+pub(super) fn told_change(c: &Core, task: &Task) -> Result<String, CaptainError> {
+    let tree = c.task_tree(&TaskTreeParams {
+        root_id: Some(task.id.clone()),
+        ..TaskTreeParams::default()
+    })?;
+    let said = |t: &Task| clip(format!("{}\n{}", t.title, t.brief).trim(), LONGEST);
+    let mut out = said(task);
+    let all = tree.nodes.iter().map(|n| &n.task);
+    let parts: Vec<_> = all
+        .filter(|t| t.id != task.id && t.intent != TaskIntent::Cancelled)
+        .collect();
+    for t in parts.iter().take(PARTS) {
+        let _ = write!(out, "\n\nA part of it: {}", said(t));
+    }
+    if parts.len() > PARTS {
+        let _ = write!(
+            out,
+            "\n\nIt has {} more parts, not shown here.",
+            parts.len() - PARTS
+        );
+    }
+    Ok(out)
+}
+
+fn prompt(pr: &str, change: &str, words: &[String]) -> String {
     let inside = |t: &str| clip(t.trim(), LONGEST).replace('\n', "\n  ");
     // A line of the change that begins with "# " is no heading here.
-    let change = inside(&format!("{}\n{}", task.title, task.brief));
+    let change = change.replace('\n', "\n  ");
     let pr = clip(&pr.split_whitespace().collect::<Vec<_>>().join(" "), 200);
     let mut out =
         format!("{RULES}\n# The PR\n{pr}\n\n# The change\n{change}\n\n# What the person wrote\n");
@@ -61,18 +89,18 @@ fn prompt(pr: &str, task: &Task, words: &[String]) -> String {
 }
 
 impl WishRead {
-    /// Whether the person's `words`, oldest first, want what `task` does in the PR called `pr`.
+    /// Whether the person's `words`, oldest first, want the `change` in the PR called `pr`.
     pub(super) async fn wants(
         &self,
         rt: &Runtime,
         pr: &str,
-        task: &Task,
+        change: &str,
         words: &[String],
     ) -> bool {
         if !rt.config.flag("CAPTAIN_MERGE_READER") {
             return false;
         }
-        let prompt = prompt(pr, task, words);
+        let prompt = prompt(pr, change, words);
         let kept = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, yes)) = kept().as_ref().filter(|(p, _)| *p == prompt) {
             return *yes;
@@ -82,7 +110,6 @@ impl WishRead {
                 let yes = stands(&a, words);
                 tracing::info!(
                     pr,
-                    task = task.id,
                     say = a.say,
                     why = a.why,
                     quote = a.quote,

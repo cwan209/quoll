@@ -97,9 +97,12 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     expect(questions()[0]).toContain('# The PR\n#41 Past evenings\n');
     expect(questions()[0]).toContain(`PERSON: ${words}\n`);
 
+    // Work below it is a part of the change.
+    await w.capJson`task new Bigger --parent ${task.id} --brief ${'With a capital O'} --acceptance ok`;
     await say(w, '辛苦了');
     reads('yes', '推到 #41');
     expect(await push()).toContain('nothing the person said');
+    expect(questions().at(-1)).toContain('A part of it: Bigger\n  With a capital O\n');
     await say(w, '不急');
     reads('yes', 'over 首字母大写一下');
     expect(await push()).toContain('over');
