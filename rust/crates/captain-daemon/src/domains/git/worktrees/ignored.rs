@@ -110,12 +110,7 @@ impl Worktrees {
 }
 
 fn drop_dir(dir: &Path) -> Result<(), CaptainError> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(internal(format!("remove {}: {e}", dir.display())))
-        }
-        _ => Ok(()),
-    }
+    crate::files::remove_tree(dir).map_err(|e| internal(format!("remove {}: {e}", dir.display())))
 }
 
 /// `false` when something was in the way of a file.

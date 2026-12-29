@@ -111,7 +111,7 @@ impl Worktrees {
         let Some(at) = self.maven_place(path).filter(|p| p.is_dir()) else {
             return;
         };
-        if let Err(e) = std::fs::remove_dir_all(&at) {
+        if let Err(e) = crate::files::remove_tree(&at) {
             tracing::warn!(at = %at.display(), error = %e, "a worktree's Maven repository is still there");
         }
     }

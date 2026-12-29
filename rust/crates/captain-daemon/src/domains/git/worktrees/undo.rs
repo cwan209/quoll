@@ -91,7 +91,7 @@ impl Worktrees {
         for p in &changes.untracked {
             let full = dir.join(p);
             let _ = if full.is_dir() && !full.is_symlink() {
-                std::fs::remove_dir_all(&full)
+                crate::files::remove_tree(&full)
             } else {
                 std::fs::remove_file(&full)
             };

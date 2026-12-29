@@ -146,11 +146,8 @@ fn fresh(root: &Path, id: &str) -> io::Result<PathBuf> {
 }
 
 fn remove(dir: &Path) {
-    match fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            tracing::warn!(dir = %dir.display(), error = %e, "temporary directory not removed");
-        }
-        _ => {}
+    if let Err(e) = crate::files::remove_tree(dir) {
+        tracing::warn!(dir = %dir.display(), error = %e, "temporary directory not removed");
     }
 }
 
