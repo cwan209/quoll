@@ -11,6 +11,7 @@
 1.51.0（12/23）：`plan.approve` 加可选 `seen`（批准的人看到的计划：正文版本、每个任务的版本、依赖）。有一项变了就不批准：`conflict`，`data.changed` 写明变了什么。不带它的客户端照旧只比 `expectVersion`。
 1.52.0（12/23）：加 `browser.press`（按一个有名字的键，可带 `shift`）和 `browser.resize`（标签页的宽和高，CSS 像素）。权限同 `browser.click`。
 1.73.0（12/25）：加 `plan.setMockup`（`capi plan mockup`：计划里网页的样子，一个自带样式和脚本的 HTML 文件，每页一个 `#名字`；不需要时写 `without` 说为什么）和 `plan.mockupFile`（文件在哪里）。`plan` 加可选 `mockup`，算在计划的 `version` 里，所以批准的就是看到的那一版。decision 和它的选项加可选 `page`（选这个会是什么样子，指 mockup 的一页）。
+1.105.0（12/29）：run 的 `activity` 多了 `answering`：agent 在回复用户写在 diff 上的评论，还没改代码。
 1.104.0（12/29）：`waitsFor` 加可选 `command`：这一轮已经结束，但它留在后台的命令还在睡着等（比如等端口空出来）。`name` 是命令的说明，`runId` 是命令里点名的那个任务的 agent。
 1.102.0（12/29）：run 新增 `waitsFor`：agent 只是在排队等一样东西（`capi turn`），`run.heartbeat` 用 `waitsFor`、`waitsForRun` 来报告。
 1.101.0（12/28）：新增 `task.onScreen`：app 说「这个人正开着这个任务」。取消的顶层任务约一分钟后自动归档，开着页面时先不动。不写事件。

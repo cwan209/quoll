@@ -181,6 +181,7 @@ impl Activity {
                 moved(1.6, 1.2),
                 800,
             )],
+            Self::Answering => answering(),
         }
     }
 }
@@ -194,6 +195,24 @@ fn pulse() -> Part {
     };
     let dot = part!(r##"<circle cx="12" cy="12" r="6.5" fill="#000" stroke="none"/>"##);
     sways(dot, small, REST, 800)
+}
+
+/// A speech bubble whose dots come and go.
+fn answering() -> Vec<Part> {
+    vec![
+        still(part!(
+            r#"<path d="M5 3.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 4v-4H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/>"#
+        )),
+        sways(
+            part!(r#"<path stroke-width="2.4" d="M7.8 10h.01M12 10h.01M16.2 10h.01"/>"#),
+            Pose {
+                alpha: 0.25,
+                ..REST
+            },
+            REST,
+            800,
+        ),
+    ]
 }
 
 #[derive(Debug, IntoElement)]
@@ -265,6 +284,7 @@ mod tests {
             Activity::Checking,
             Activity::Planning,
             Activity::Reading,
+            Activity::Answering,
         ];
         for (i, a) in all.iter().enumerate() {
             assert!(a.parts().iter().any(|p| p.way.is_some()), "{a:?}");
