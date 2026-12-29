@@ -342,7 +342,13 @@ jobs:
   rust:
     # Captain v2 (docs/proposals/V2-RUST.md): the Rust workspace under rust/, on every PR and on main's
     # heavy runs, which `changes` finds by this job's name.
-    name: rust (ubuntu-latest)
+    # Part 0 is everything but the daemon's own unit tests, which run in three parts beside it
+    # (rust/scripts/test-part.sh). It keeps the name that `changes` and scripts/merge-plan.ts look for.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    name: ${{ matrix.part == 0 && 'rust (ubuntu-latest)' || format('rust daemon ({0}/3)', matrix.part) }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -371,9 +377,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-          # A re-test runs on main's ref: code nobody merged must not fill main's cache.
-          save-if: ${{ !inputs.retest }}
-      - run: cargo fmt --all --check
+          # A re-test runs on main's ref: code nobody merged must not fill main's cache. The parts
+          # share one entry: its key has the job's id, not the matrix.
+          save-if: ${{ !inputs.retest && matrix.part == 0 }}
+      - if: matrix.part == 0
+        run: cargo fmt --all --check
       # The files a PR changes, for the two steps that judge only those. Without a list (not a PR, or
       # GitHub did not answer) they judge everything.
       - id: changed
@@ -388,13 +396,16 @@ jobs:
             echo "list=$list" >> "$GITHUB_OUTPUT"
           fi
       # Small files keep parallel lines out of each other's way (scripts/file-size.sh).
-      - run: scripts/file-size.sh
+      - if: matrix.part == 0
+        run: scripts/file-size.sh
         env:
           CHANGED_FILES: ${{ steps.changed.outputs.list || steps.retest.outputs.list }}
       # Nothing outside captain-adapters may lean on one agent program (scripts/agent-neutral.sh).
-      - run: scripts/agent-neutral.sh
+      - if: matrix.part == 0
+        run: scripts/agent-neutral.sh
       # The product is called Quoll: no new text says Captain.
-      - run: scripts/product-name.sh
+      - if: matrix.part == 0
+        run: scripts/product-name.sh
       # On a PR, only the crates it changed and every crate depending on them; anything the script
       # cannot place in one crate means the whole workspace (.github/scripts/rust-scope.py).
       - id: scope
@@ -408,11 +419,12 @@ jobs:
           fi
           echo "crates: $pkgs"
           echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
-      - run: cargo clippy ${{ steps.scope.outputs.pkgs }} --all-targets --locked -- -D warnings
+      - if: matrix.part == 0
+        run: cargo clippy ${{ steps.scope.outputs.pkgs }} --all-targets --locked -- -D warnings
       # As on macOS, whose temp dir lies behind a symlink: a test that compares such a path with the one
       # git reports passed here and failed on every Mac check (#970, #1091).
       - run: mkdir /tmp/real && ln -s /tmp/real /tmp/link
-      - run: cargo test ${{ steps.scope.outputs.pkgs }} --locked
+      - run: scripts/test-part.sh ${{ matrix.part }} 3 ${{ steps.scope.outputs.pkgs }}
         env:
           TMPDIR: /tmp/link
 
