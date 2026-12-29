@@ -44,6 +44,27 @@ export const captainMethods = defineMethods('captain', {
     },
   }),
 
+  /** 1.97. */
+  ran: method({
+    summary:
+      'Tell Quoll how a command from its message ended that the person ran, with its output. It goes on by itself; the output is data, not their words.',
+    params: z.object({
+      command: z.string().min(1).max(20_000),
+      /** Left out when the person stopped it, or a signal ended it. */
+      exitCode: z.int().optional(),
+      /** What the terminal showed, cut by the caller, who says in it what is left out. */
+      output: z.string().max(30_000),
+    }),
+    result: z.object({ outcome: z.enum(['delivered', 'queued', 'asked_user']) }),
+    mutates: true,
+    perm: USER_ONLY,
+    cli: {
+      positional: ['command'],
+      fileArgs: ['output'],
+      examples: ['capi captain ran "git push" --exit-code 0 --output "Everything up-to-date"'],
+    },
+  }),
+
   /** 1.37. */
   recall: method({
     summary:

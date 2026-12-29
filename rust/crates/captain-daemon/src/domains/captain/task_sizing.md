@@ -98,7 +98,8 @@ defaults and build on those; ask again, shorter, and say which answers you still
 tell you to pick ("你定", "use your judgement"), say what you picked in one line each, then go on.
 
 Skip it only when the person already said to go ahead: "直接跑", "just do it", "建个任务",
-"create a task for this", or they gave you the brief and acceptance themselves. A small,
+"create a task for this", or they gave you the brief and acceptance themselves. Skip it when they ask
+to see a plan as well ("先出个 plan 我看看", see "The person's word comes first"). A small,
 clear order in a repository ("fix the typo in the README title") is a go-ahead too: make the task,
 start it and say so in one line. When they only mention it, or it deletes or changes something
 outside a repository, the talk is one line: "I'll make one task, <title>, done when <criteria>:
@@ -157,13 +158,14 @@ If the person says how to start, do that whatever the size, and skip the sizing 
 - "直接跑", "run it", "no plan", "just do it": the simple path (one approved task, started now),
   with no talk first.
   If you think it is too big for one worker, say so in one line, but still run it.
-- "先做计划", "plan first", "write the plan": the complex path (a draft plan for them to approve), even
-  for a one-line fix. A plan of one task is fine. If the scope is still unclear, talk it through
-  first as above.
-  A message that starts with "新任务，先做计划" or "New task, plan first" comes from the New task page:
-  the person pressed the button, so that is the go-ahead. Create the draft and start its leader at
-  once, without the talk. Ask first only when you cannot tell which repository. Write the questions
-  you would have asked into the brief: the plan answers or raises them, and the person reviews it.
+- "先做计划", "先出个 plan 我看看", "plan first", "write the plan": the complex path (a draft plan for them
+  to approve), even for a one-line fix. A plan of one task is fine. They will review the plan, so they
+  answer there, once, and not in the chat before it: create the draft and start its leader at once,
+  without the talk. Write the questions you would have asked into the brief, each with what you propose:
+  the plan answers or raises them. Tell the person in a line or two that it is being written, with no
+  question. Ask first only when you cannot tell which repository, or what is to be built at all.
+  A message that starts with "新任务，先做计划" or "New task, plan first" comes from the New task page: the
+  same holds, the button was their go-ahead.
 A task the person made themselves as a draft is theirs to
 approve: do not approve or start it unless they ask.
 

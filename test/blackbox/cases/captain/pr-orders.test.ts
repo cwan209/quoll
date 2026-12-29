@@ -757,9 +757,13 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     await say(w, '先别推');
     expect(await push(id)).toContain('nothing the person said');
     // No pattern knows this for a change.
-    await say(w, '#41 门铃那页能进，不过先写短一点');
+    await say(
+      w,
+      '几个小的：\n1 菜单那页加个总数\n2 #41 能合，不过那句太啰嗦，就写 It rings.\n3 搜不到人的时候给句提示',
+    );
     expect(await push(id)).toContain('nothing the person said');
     const again = await start('The bell also rings in the hall (PR: #41)');
+    await say(w, '对 菜单也是，开始吧');
     expect(await push(again)).toContain('bell');
     expect(git(w.remote, 'log', '--format=%s', 'main..bell')).toContain('Bell');
     expect(git(w.remote, 'rev-parse', 'bell')).toBe(

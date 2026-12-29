@@ -39,7 +39,7 @@ impl Worktrees {
             return None;
         }
         Some(format!(
-            "Docker is shared with the person and other tasks. {COMPOSE_PROJECT} is set to `{project}`, so that Compose keeps this task's containers and volumes apart from theirs: leave it set. For a second project beside it use `docker compose -p {project}-<name>`. Never stop, replace or remove containers, volumes or networks of other projects. If a port is taken, use another one. When you no longer need yours, run `docker compose down`, without `-v` where the file gives a volume a fixed `name:`, since that one is the person's too."
+            "Docker is shared with the person and other tasks. {COMPOSE_PROJECT} is set to `{project}`, so that Compose keeps this task's containers and volumes apart from theirs: leave it set. For a second project beside it use `docker compose -p {project}-<name>`. Never stop, replace or remove containers, volumes or networks of other projects. If a port is taken, use another one. A script or make target of the repository that fixes the project itself (`-p <name>`), a container's name (`container_name:`, `docker run --name`) or a port is not kept apart: two tasks running it at once use the same containers, and either can fail or show the other's result. If it takes the name and port as variables, give it your own (`make <target> <VARIABLE>=...`). If not, run it as `capi turn <that name> -- <command>`, in the background when it is slow: it waits until no other task runs it, starts at once then, and ends with the command's own exit code. Never look in a loop whether it is free. If Docker is not running, never stop or restart it: `open -a Docker` starts Docker Desktop on a Mac. When you no longer need yours, run `docker compose down`, without `-v` where the file gives a volume a fixed `name:`, since that one is the person's too."
         ))
     }
 }
@@ -70,5 +70,6 @@ mod tests {
         let w = f.wt.ensure(&t.id).await.unwrap();
         let said = f.wt.about_compose(Path::new(&w.path)).await.unwrap();
         assert!(said.contains(&format!("`{}`", t.id)), "{said}");
+        assert!(said.contains("capi turn "), "{said}");
     }
 }

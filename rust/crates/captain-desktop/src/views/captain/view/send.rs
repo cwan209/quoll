@@ -135,6 +135,15 @@ impl CaptainPanel {
         self.list.to_end(cx);
     }
 
+    /// Clears the thinking bubble of a Captain that never reports working.
+    pub(super) fn thinks_no_longer_than_it_may(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SENT_GRACE).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
     pub(super) fn send_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = chat::plain(text);
         // A live Captain gets the words in its terminal; with none, captain.send starts one.
@@ -152,12 +161,7 @@ impl CaptainPanel {
         let md = markdown(&line.text, &self.links.known, cx);
         self.pending.push((line, md));
         self.rows = None;
-        // Clears the thinking bubble of a Captain that never reports working.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SENT_GRACE).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+        Self::thinks_no_longer_than_it_may(cx);
         let task = self
             .store
             .read(cx)

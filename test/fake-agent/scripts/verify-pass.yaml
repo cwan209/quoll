@@ -1,6 +1,19 @@
 # A verifier that judges every criterion met and records its verdict through capi (#102).
 - print: 'Reading the diff…'
-- sh: |
-    set -e
-    capi verdict record --result pass --passed 1 --total 1 --summary "all criteria hold" --json
+- branch:
+    cases:
+      # The one that only makes things go wrong has to say what it tried.
+      - contains: '# Make it go wrong'
+        steps:
+          - sh: |
+              set -e
+              capi verdict record --result pass --passed 1 --total 1 --summary "all held
+              Details:
+              - Tried an empty list: held
+              - Tried a long name: held
+              - Tried two at once: held" --json
+    default:
+      - sh: |
+          set -e
+          capi verdict record --result pass --passed 1 --total 1 --summary "all criteria hold" --json
 - stop: 'Verdict recorded.'

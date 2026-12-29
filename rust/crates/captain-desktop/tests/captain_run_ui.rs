@@ -1,5 +1,5 @@
-//! Headless test of ▶ on shell blocks in Captain's messages: a click opens the command's pane
-//! under the conversation, closing it takes the pane away. Real frame, fake store.
+//! Headless test of ▶ on shell blocks in Captain's messages: a click runs the command at
+//! its block, where its output stays. Real frame, fake store.
 #![cfg(any(target_os = "macos", captain_desktop_linux))]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -45,24 +45,40 @@ fn a_shell_block_in_captains_answer_runs_on_play(cx: &mut TestAppContext) {
             w.find(format!("run-block-{second}")).label(),
             Some("exit 3")
         );
-        assert!(w.try_find("captain-run").is_none());
+        assert!(w.try_find(format!("run-block-{first}-out")).is_none());
     });
     // Each block's ▶ runs its own command, the second as much as the first.
-    for (at, cmd) in [(first, "echo captain-run-ok"), (second, "exit 3")] {
+    for (at, cmd) in [(first, "echo"), (second, "exit 3")] {
+        // The output of the first moved the second: a press right then may be meant for elsewhere.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
         app.window(cx, |w, cx| {
             w.hover(format!("run-block-{at}"), cx);
             w.click(format!("run-block-{at}-run"), cx);
         });
         cx.run_until_parked();
         app.window(cx, |w, _| {
-            let run = w.find("captain-run");
-            let label = run.label().unwrap_or_default();
-            assert!(label.starts_with(&format!("{cmd} · ")), "{label}");
+            let block = w.find(format!("run-block-{at}")).bounds();
+            let out = w.find(format!("run-block-{at}-out"));
+            assert_eq!(out.label(), Some("运行中…"), "{cmd}");
+            let out = out.bounds();
+            assert!(
+                block.top() < out.top() && out.bottom() <= block.bottom(),
+                "{out:?} in {block:?}"
+            );
         });
     }
-    app.window(cx, |w, cx| w.click("captain-run-close", cx));
+    // Each goes on until it is stopped or ends.
+    app.window(cx, |w, cx| w.click(format!("run-block-{second}-stop"), cx));
     cx.run_until_parked();
-    app.window(cx, |w, _| assert!(w.try_find("captain-run").is_none()));
+    let state = |cx: &mut TestAppContext, at: usize| {
+        app.window(cx, |w, _| {
+            let out = w.find(format!("run-block-{at}-out"));
+            out.label().unwrap_or_default().to_owned()
+        })
+    };
+    assert_eq!(state(cx, second), "■ 已停止");
+    assert_eq!(state(cx, first), "运行中…");
 }
 
 /// Shows `answers` as Captain's in the chat.
@@ -202,7 +218,7 @@ fn a_bash_block_runs_in_bash() {
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(said, format!("$ {code}\nit's / gone\n"));
+    assert_eq!(said, "it's / gone\n");
     assert_eq!(out.status.code(), Some(3));
 }
 
@@ -222,16 +238,16 @@ fn a_command_that_just_came_does_not_run_from_a_press_meant_for_the_last(cx: &mu
             msg.click("run-block-0-run", cx);
         });
         cx.run_until_parked();
-        app.window(cx, |w, _| {
-            w.try_find("captain-run")
-                .map(|r| r.label().unwrap_or_default().to_owned())
-        })
+        app.window(cx, |w, _| w.try_find("run-block-0-out").is_some())
     };
-    assert_eq!(press(cx), None);
+    assert!(!press(cx));
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
-    let ran = press(cx).expect("it runs once it stood still");
-    assert!(ran.starts_with("echo new"), "{ran}");
+    assert!(press(cx), "it runs once it stood still");
+    app.window(cx, |w, _| {
+        let out = w.within("captain-msg-1").try_find("run-block-0-out");
+        assert!(out.is_some(), "the one that was pressed");
+    });
 }
 
 /// A press right after scrolling by hand is for the command it lands on.
@@ -259,5 +275,5 @@ fn a_command_runs_right_after_the_person_scrolled_to_it(cx: &mut TestAppContext)
         msg.click("run-block-0-run", cx);
     });
     cx.run_until_parked();
-    app.window(cx, |w, _| assert!(w.try_find("captain-run").is_some()));
+    app.window(cx, |w, _| assert!(w.try_find("run-block-0-out").is_some()));
 }

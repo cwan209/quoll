@@ -11,7 +11,7 @@ use super::settings::{McpHook, Writes, build_settings};
 use crate::role_prompt::{role_prompt, task_language, with_less_sandbox};
 use crate::types::{
     AgentRole, AutoApprove, Confine, LaunchKind, LaunchPlan, PermissionMode, PlanError,
-    Precondition, SetupFile, SpawnSpec,
+    Precondition, ReplyLanguage, SetupFile, SpawnSpec,
 };
 
 /// Variables copied from the daemon's environment, beside [`network_env`] and [`tools_env`]. Everything else is dropped: a daemon started
@@ -296,7 +296,7 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
         _ => Vec::new(),
     };
     let own: Vec<String> = mcp_servers.keys().cloned().collect();
-    let settings = build_settings(
+    let mut settings = build_settings(
         &spec.cap_path,
         sandbox.as_ref(),
         claude_ai_connectors(spec),
@@ -314,6 +314,14 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
             (None, None) => Writes::Unchecked,
         },
     );
+    // The person's own `language` setting ("always respond in Chinese, comments too") beat the role
+    // prompt in 5 of 6 runs with the app in English (real Claude, 12/28). Not set for Chinese: a
+    // worker would then write the comments of an English repository in it.
+    if p.reply_language == Some(ReplyLanguage::En)
+        && let Some(s) = settings.as_object_mut()
+    {
+        s.insert("language".into(), json!("english"));
+    }
     let mut setup_files = vec![SetupFile {
         path: settings_path,
         content: pretty(&settings)?,

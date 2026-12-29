@@ -1,5 +1,6 @@
 //! Running git and gh. Agents can write to every worktree, so nothing in a repository may make git
-//! execute code for the daemon: hooks and fsmonitor are off, the system config is not read, and
+//! execute code for the daemon: hooks and fsmonitor are off, the system config is read only to talk to
+//! a remote (a company sets its proxy, certificates and logins there, and no agent can write it), and
 //! neither tool ever prompts (§22.5). `gh` uses the person's own login (§14.2), never a token
 //! Captain stores.
 //!
@@ -15,6 +16,7 @@ use std::time::Duration;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::hiccup;
+use super::shell_net::way_out;
 use crate::domains::proc::{self, Output, Spec};
 
 /// For every fetch in the person's repository: `git pull` reads `FETCH_HEAD` after its own fetch, so a
@@ -207,7 +209,9 @@ fn git_env(opts: &GitOptions) -> BTreeMap<String, String> {
         // A caller's GIT_DIR or GIT_WORK_TREE would point every command at another repository.
         .filter(|(k, _)| !k.starts_with("GIT_"))
         .collect();
-    env.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+    if !opts.network {
+        env.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+    }
     env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
     env.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
     // Captain reads what git says, in English, whatever language the person's shell has.
@@ -257,7 +261,7 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
     let env = git_env(opts);
     let timeout = timeout_for(args, opts, &env);
     let started = std::time::Instant::now();
-    let once = |timeout| {
+    let once = |timeout, env: &BTreeMap<String, String>| {
         proc::run(Spec {
             program: "git",
             args: full_args(args, opts),
@@ -274,7 +278,13 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
             said: None,
         })
     };
-    let mut out = once(timeout).await;
+    let mut out = once(timeout, &env).await;
+    if opts.network
+        && out.code != 0
+        && let Some(theirs) = way_out(&out.stderr, &env).await
+    {
+        out = once(timeout, &theirs).await;
+    }
     if hiccup::only_reads(args) {
         for pause in hiccup::PAUSES {
             if !hiccup::is_hiccup(cwd, &out) {
@@ -284,7 +294,7 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
             tracing::warn!(cwd = %cwd.display(), command, code, stderr, "git could not look; asking again");
             tokio::time::sleep(pause).await;
             let slow = out.timed_out && opts.timeout.is_none();
-            out = once(if slow { SECOND_TIMEOUT } else { timeout }).await;
+            out = once(if slow { SECOND_TIMEOUT } else { timeout }, &env).await;
             if out.timed_out {
                 break;
             }
@@ -407,16 +417,23 @@ pub async fn run_gh(args: &[&str], opts: &GhOptions<'_>) -> Output {
     if let Some(repo) = &opts.repo {
         env.insert("GH_REPO".into(), repo.clone());
     }
-    proc::run(Spec {
-        program: "gh",
-        args: args.iter().map(|s| (*s).to_owned()).collect(),
-        cwd: opts.cwd,
-        env,
-        stdin: Some(opts.input.unwrap_or("")),
-        timeout: opts.timeout.unwrap_or(DEFAULT_TIMEOUT),
-        ..Spec::default()
-    })
-    .await
+    let once = |env| {
+        proc::run(Spec {
+            program: "gh",
+            args: args.iter().map(|s| (*s).to_owned()).collect(),
+            cwd: opts.cwd,
+            env,
+            stdin: Some(opts.input.unwrap_or("")),
+            timeout: opts.timeout.unwrap_or(DEFAULT_TIMEOUT),
+            ..Spec::default()
+        })
+    };
+    let out = once(env.clone()).await;
+    // It never got there, so nothing is done twice.
+    match way_out(&out.stderr, &env).await {
+        Some(theirs) if out.code != 0 => once(theirs).await,
+        _ => out,
+    }
 }
 
 #[cfg(test)]
@@ -483,6 +500,8 @@ mod tests {
         };
         let args = full_args(&["merge"], &opts);
         assert!(!args.iter().any(|a| a == "credential.helper="));
+        assert!(!git_env(&opts).contains_key("GIT_CONFIG_NOSYSTEM"));
+        assert!(git_env(&GitOptions::default()).contains_key("GIT_CONFIG_NOSYSTEM"));
         assert_eq!(
             args.iter().rev().take(3).rev().collect::<Vec<_>>(),
             ["--git-dir=/r/.git/worktrees/t", "--work-tree=/w/t", "merge"]
