@@ -274,6 +274,29 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       await until('a card', async () => (await cards()).length > 0);
       expect((await cards()).map((a) => a.body).join()).toContain('somebody pushed to notes');
       expect(there().split('\n')[0]).toBe('d.md');
+
+      // Nor those of a PR they rewrote from its first commit on: it got a second one that had them (12/29).
+      const whole = await start('Say night in #6 too, no PR of its own');
+      git(w.repo, 'fetch', '-q', 'origin');
+      git(whole.dir, 'merge', '-q', '--no-edit', 'origin/notes');
+      git(w.repo, 'checkout', '-q', '-B', 'notes', 'main');
+      git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'afresh');
+      git(w.repo, 'push', '-qf', 'origin', 'notes');
+      git(w.repo, 'checkout', '-q', 'main');
+      const said = await push(whole.id);
+      expect(said).toContain('somebody pushed to notes');
+      const old = git(whole.dir, 'rev-parse', 'HEAD^2');
+      expect(said).toContain(`git rebase --onto ${git(w.repo, 'rev-parse', 'notes')} ${old}`);
+      await w.capJson`task verify ${whole.id}`;
+      await until('its card', async () => (await cards()).length > 1);
+      expect(there()).toBe('afresh');
+      const next = await start('Say good night in #6 too, no PR of its own');
+      git(next.dir, 'merge', '-q', '--no-edit', old);
+      expect(await push(next.id)).toContain('took out');
+      git(next.dir, 'rebase', '-q', '--onto', 'origin/notes', old);
+      expect(await push(next.id)).toMatch(/true/);
+      expect(there()).toContain('afresh');
+      expect(there()).not.toContain('a.md');
       expect((w.github?.calls() ?? []).filter((a) => a[1] === 'create')).toEqual([]);
     },
   );

@@ -473,7 +473,7 @@ impl ShipTrees {
                 ),
             )
         };
-        match self.stand(repo_p, &sha, &there, default).await? {
+        match self.stand(repo_p, &sha, &theirs, default).await? {
             Stand::There => return Ok((there, false)),
             Stand::Ahead => {}
             Stand::Apart => {
@@ -487,18 +487,30 @@ impl ShipTrees {
                     ),
                 ));
             }
-            Stand::Moved if self.worktrees.lost_there(repo_p, &mine, &theirs).await => {
-                return Err(moved());
-            }
-            Stand::Moved => {
-                return Err(refuse(
-                    ErrorCode::Conflict,
-                    format!("{MOVED} {branch} since this task took it in: nothing was pushed"),
-                    format!(
-                        "in the task's worktree run `git merge {there}`, check that both still work, then run this again. No need to ask the person: nobody's commits are lost. Ask only when the two sides contradict each other"
-                    ),
-                ));
-            }
+            Stand::Moved => match self.worktrees.taken_out_there(repo_p, &sha, &theirs).await {
+                None => return Err(moved()),
+                // After a yes the same refusal came again, and a merge brings back what they took out.
+                Some(Some(old)) => {
+                    return Err(refuse(
+                        ErrorCode::Conflict,
+                        format!(
+                            "{MOVED} {branch} and took out commits that this task has: nothing was pushed"
+                        ),
+                        format!(
+                            "in the task's worktree run `git rebase --onto {there} {old}`: that keeps this task's own commits only. Check that they still work, then run this again. No need to ask the person. Do not merge or put back what was taken out"
+                        ),
+                    ));
+                }
+                Some(None) => {
+                    return Err(refuse(
+                        ErrorCode::Conflict,
+                        format!("{MOVED} {branch} since this task took it in: nothing was pushed"),
+                        format!(
+                            "in the task's worktree run `git merge {there}`, check that both still work, then run this again. No need to ask the person: nobody's commits are lost. Ask only when the two sides contradict each other"
+                        ),
+                    ));
+                }
+            },
         }
         self.upload_lfs(repo_p, &self.worktrees.branch_of(&task.id))
             .await
@@ -554,7 +566,13 @@ impl ShipTrees {
         let main = self.worktrees.fetch_branch(repo_p, default).await?;
         // What both have is on the default branch: the task never took in what is the PR's own.
         if base.is_empty() || within(base, &main).await {
-            return Ok(Stand::Apart);
+            // Or it did, and they rewrote the PR since: told to merge it, an agent would bring back what
+            // they took out.
+            let lost = self.worktrees.taken_out_there(repo_p, mine, theirs).await;
+            return Ok(match lost {
+                Some(Some(_)) => Stand::Moved,
+                _ => Stand::Apart,
+            });
         }
         Ok(Stand::Moved)
     }
