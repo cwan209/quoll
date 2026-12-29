@@ -190,6 +190,16 @@ impl Waits {
         w.sign_in = true;
     }
 
+    /// It waits for other work, not for the network. Whether it did not wait yet.
+    pub(super) fn plan_after(&self, task: &str, at: Instant) -> bool {
+        let mut all = self.lock();
+        let first = !all.contains_key(task);
+        let w = all.entry(task.to_owned()).or_default();
+        w.at = Some(at);
+        w.sign_in = false;
+        first
+    }
+
     pub(super) fn is_for_sign_in(&self, task: &str) -> bool {
         self.lock().get(task).is_some_and(|w| w.sign_in)
     }

@@ -35,7 +35,7 @@ impl Worktrees {
     /// The units `unit` waits for, in the order they are named: its own blockers, then those of the
     /// parts it is in. Waiting for something inside another unit is waiting for that unit's branch,
     /// and waiting for a part is waiting for everything in it.
-    fn waits_for(&self, unit: &Task) -> Result<Vec<Task>, CaptainError> {
+    pub(super) fn waits_for(&self, unit: &Task) -> Result<Vec<Task>, CaptainError> {
         let others = self.other_units(unit)?;
         let mut found: Vec<Task> = Vec::new();
         let mut at = Some(unit.id.clone());
