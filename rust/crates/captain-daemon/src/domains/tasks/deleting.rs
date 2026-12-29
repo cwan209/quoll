@@ -171,7 +171,7 @@ impl Tasks {
     /// The PRs of a task's subtree that stay open on GitHub, where nothing here points to them any
     /// more. As last read: one nobody has looked at yet is not among them.
     fn open_prs(&self, id: &str) -> Result<Vec<String>, CaptainError> {
-        let prs = self.store.query(|c| task_prs(c, id, &|_| None))?;
+        let prs = self.store.query(|c| task_prs(c, id, &[], &|_| None))?;
         let open = prs
             .items
             .into_iter()

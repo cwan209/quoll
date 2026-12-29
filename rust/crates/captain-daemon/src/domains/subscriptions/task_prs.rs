@@ -14,8 +14,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::pr_links::prs_in;
-use crate::domains::git::ship::UNVERIFIED_MARK;
 use crate::domains::git::ship::outgrown::sent_back;
+use crate::domains::git::ship::{UNVERIFIED_MARK, Undelivered};
 use crate::domains::sources::pr_status::{PrStatus, pr_status_of};
 
 /// What a PR needs someone for.
@@ -146,6 +146,26 @@ fn failed(ask: &Ask) -> Option<FailedPr> {
     let text = [" passed verification. ", UNVERIFIED_MARK]
         .iter()
         .find_map(|m| Some(ask.body.split_once(m)?.1))?;
+    not_out(ask.task_id.clone()?, ask.id.clone(), text)
+}
+
+/// Those of `waits` whose own card is not among `failed` already.
+fn waiting(waits: &[Undelivered], failed: &[FailedPr]) -> Vec<FailedPr> {
+    waits
+        .iter()
+        .filter(|w| failed.iter().all(|f| f.task_id != w.task_id))
+        .filter_map(|w| not_out(w.task_id.clone(), w.ask_id.clone(), &w.why))
+        .collect()
+}
+
+fn failures(reader: &Reader<'_>, waits: &[Undelivered]) -> impl Iterator<Item = FailedPr> {
+    let own: Vec<FailedPr> = reader.asks.iter().filter_map(failed).collect();
+    let others = waiting(waits, &own);
+    own.into_iter().chain(others)
+}
+
+/// `text`: what git or gh said, after shipping's own words.
+fn not_out(task_id: String, ask_id: String, text: &str) -> Option<FailedPr> {
     let (step, branch, reason) = if let Some(rest) = text.strip_prefix("Could not push ") {
         let (branch, why) = rest.split_once(" to origin: ")?;
         (Step::Push, branch, why)
@@ -155,8 +175,8 @@ fn failed(ask: &Ask) -> Option<FailedPr> {
         (Step::Open, branch, why)
     };
     Some(FailedPr {
-        task_id: ask.task_id.clone()?,
-        ask_id: ask.id.clone(),
+        task_id,
+        ask_id,
         step,
         branch: branch.to_owned(),
         reason: reason.chars().take(REASON_MAX).collect(),
@@ -477,10 +497,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// `task.prs` for `id`, newest PR first. `unread`: why the last look at a PR brought nothing.
-pub fn task_prs(
+/// `task.prs` for `id`, newest PR first. `waits`: finished tasks not delivered yet. `unread`: why
+/// the last look at a PR brought nothing.
+pub(crate) fn task_prs(
     core: &Core,
     id: &str,
+    waits: &[Undelivered],
     unread: &dyn Fn(&str) -> Option<String>,
 ) -> Result<TaskPrs, CaptainError> {
     let id = core.task_get(id)?.task.task.id;
@@ -499,7 +521,7 @@ pub fn task_prs(
         ..ArtifactListParams::default()
     })?;
     let reader = Reader::new(core, !prs.is_empty(), unread)?;
-    let failed = (reader.asks.iter().filter_map(failed))
+    let failed = failures(&reader, waits)
         .filter(|f| tree.contains(&f.task_id))
         .collect();
     let items = reader.items(prs)?;
@@ -508,8 +530,9 @@ pub fn task_prs(
 
 /// `task.allPrs`: the same for every main task that is not archived and has any, in one look at
 /// what the sources know. The app's task list asks each time something moves.
-pub fn all_prs(
+pub(crate) fn all_prs(
     core: &Core,
+    waits: &[Undelivered],
     unread: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Vec<TreePrs>, CaptainError> {
     let prs = core.artifact_list(&ArtifactListParams {
@@ -517,7 +540,7 @@ pub fn all_prs(
         ..ArtifactListParams::default()
     })?;
     let reader = Reader::new(core, !prs.is_empty(), unread)?;
-    let failures: Vec<FailedPr> = reader.asks.iter().filter_map(failed).collect();
+    let failures: Vec<FailedPr> = failures(&reader, waits).collect();
     if prs.is_empty() && failures.is_empty() {
         return Ok(Vec::new());
     }

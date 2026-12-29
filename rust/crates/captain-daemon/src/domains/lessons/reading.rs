@@ -126,7 +126,9 @@ impl Reading {
         if tree.archived_at.is_some() {
             return Ok(false);
         }
-        let prs = self.store.query(|c| task_prs(c, &tree.id, &|_| None))?;
+        let prs = self
+            .store
+            .query(|c| task_prs(c, &tree.id, &[], &|_| None))?;
         Ok(prs.items.iter().any(|pr| {
             let state = pr.status.as_ref().map(|s| s.state.as_str());
             !matches!(state, Some("MERGED" | "CLOSED"))

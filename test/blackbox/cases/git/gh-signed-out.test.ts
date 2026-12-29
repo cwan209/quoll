@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Ask, Task } from '@captain/protocol';
+import type { Ask, ResultOf, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 
@@ -85,10 +85,19 @@ describe.skipIf(!realDaemonAvailable())('gh is not signed in', { timeout: 120_00
     const [card, ...more] = await cards(w);
     expect(more).toEqual([]);
 
+    // Exploratory 215, 12/29: only the one with the card said that it had not gone out.
+    const said = async (id: string) =>
+      (await w.capJson<ResultOf<'task.prs'>>`task prs ${id}`).failed.map((f) => [
+        f.taskId,
+        f.askId,
+      ]);
+    for (const id of ids) expect(await said(id)).toEqual([[id, card?.id]]);
+
     signIn();
     await w.cap`ask answer ${card?.id ?? ''} --text ${'Try again'}`;
     await until('three PRs', () => Promise.resolve(creates(w).length === 3));
     await until('no card', async () => (await cards(w)).length === 0);
+    for (const id of ids) expect(await said(id)).toEqual([]);
   });
 
   // Exploratory round 161 (12/26): the agent heard that the person's open PR takes no more commits.
