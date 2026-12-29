@@ -10,6 +10,7 @@ use captain_protocol::ran::Ran;
 use super::pr::{FRESH_MS, squeezed};
 use super::pr_green::since;
 use super::pr_order::{row_of, spoken};
+use super::push_agreed::{Look, Named, agreed, waiting};
 use super::push_told::NEWEST;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{says_open_pr, stops_push};
@@ -34,11 +35,28 @@ pub(in crate::domains) fn not_told_to_open(
     now_ms: i64,
 ) -> Result<Option<&'static str>, CaptainError> {
     let (items, cards) = since(c)?;
-    Ok(refusal(&items, &cards, wanted, words, now_ms))
+    let no = refusal(&items, &cards, wanted, words, now_ms);
+    if no.is_none() || words.trim().is_empty() {
+        return Ok(no);
+    }
+    let named = |b: &String| Named {
+        name: b.clone(),
+        id: b.clone(),
+        part: false,
+    };
+    let all: Vec<Named> = wanted.all.iter().map(named).collect();
+    let look = Look {
+        items: &items,
+        open: &waiting(c)?,
+        all: &all,
+        id: wanted.branch,
+        new_pr: true,
+    };
+    Ok(no.filter(|_| !agreed(&look, words, now_ms)))
 }
 
 /// `name` stands in `text` as a whole: not `fix/login` in `fix/login-page`.
-fn names(text: &str, name: &str) -> bool {
+pub(super) fn names(text: &str, name: &str) -> bool {
     let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/');
     text.match_indices(name).any(|(at, _)| {
         let after = &text[at + name.len()..];

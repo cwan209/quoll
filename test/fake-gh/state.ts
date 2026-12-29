@@ -59,9 +59,13 @@ export const FakePrSchema = z.object({
   comments: z.array(CommentSchema).default([]),
 });
 export type FakePr = z.input<typeof FakePrSchema>;
+const LandedSchema = z.object({ sha: z.string(), at: z.string(), files: z.array(z.string()) });
+export type Landed = z.input<typeof LandedSchema>;
 export const StateSchema = z.object({
   viewer: z.string(),
   prs: z.array(FakePrSchema),
+  /** What came into main, oldest first; a PR that names none of these commits lacks them all. */
+  landed: z.array(LandedSchema).default([]),
   /** Repositories the login cannot see: deleted, or no access any more. */
   gone: z.array(z.string()).default([]),
   /** What the repository of `FAKE_GH_REPO` is called now: its old name is still understood. */

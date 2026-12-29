@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CaptainError, ErrorBodySchema } from '@captain/protocol';
 import { z } from 'zod';
-import { locked, writeState, type FakePr } from '../fake-gh/state.ts';
+import { locked, writeState, type FakePr, type Landed } from '../fake-gh/state.ts';
 import { startStubDaemon, type StubDaemon } from './stub-daemon.ts';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -81,10 +81,11 @@ export interface FakeGitHub {
   /**
    * What GitHub shows from now on; the next poll sees it. `as`: another login ('' = logged out).
    * `gone`: repositories it no longer finds. `renamed`: what acme/app is called from now on.
+   * `landed`: what came into main, oldest first.
    */
   set(
     prs: readonly FakePr[],
-    opts?: { as?: string; gone?: readonly string[]; renamed?: string },
+    opts?: { as?: string; gone?: readonly string[]; renamed?: string; landed?: readonly Landed[] },
   ): void;
   /** argv of every gh call so far. */
   calls(): string[][];
@@ -177,10 +178,10 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
     const callsFile = join(root, 'gh-calls.jsonl');
     let viewer = opts.github.viewer;
     github = {
-      set(prs, { as, gone = [], renamed } = {}) {
+      set(prs, { as, gone = [], renamed, landed = [] } = {}) {
         viewer = as ?? viewer;
         locked(stateFile, () => {
-          writeState(stateFile, { viewer, prs, gone, renamed });
+          writeState(stateFile, { viewer, prs, gone, renamed, landed });
         });
       },
       calls: () =>
