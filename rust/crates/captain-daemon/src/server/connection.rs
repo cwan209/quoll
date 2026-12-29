@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use captain_protocol::frame::{FrameDecoder, encode_frame};
+use captain_protocol::frame::FrameDecoder;
 use captain_protocol::terminal::{
-    TerminalFrameDecoder, TerminalFrameType, decode_credit, decode_resize, encode_terminal_frame,
+    TerminalFrameDecoder, TerminalFrameType, decode_credit, decode_resize,
 };
 use captain_protocol::{
     Api, CaptainError, ErrorBody, ErrorCode, PROTOCOL_VERSION, Role, is_compatible_protocol,
@@ -29,6 +29,7 @@ use crate::runtime::Runtime;
 use crate::terminal::{TerminalClient, TerminalSink, encode_snapshot};
 
 use super::credit::{Flow, snapshot_screen_len};
+use super::outbox::{Out, Outbox};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Calls that run the repository's checks, install its dependencies, remove whole worktrees or wait
@@ -119,97 +120,6 @@ enum ClientFrame {
 enum Mode {
     Control,
     Terminal,
-}
-
-enum Out {
-    Bytes(Vec<u8>),
-    /// Flush what is queued, then close.
-    End,
-}
-
-/// The connection's write side: a queue drained by one writer task, with the queued byte count
-/// as the backpressure signal.
-#[derive(Clone)]
-struct Outbox {
-    tx: mpsc::UnboundedSender<Out>,
-    queued: Arc<AtomicUsize>,
-    /// Told after each frame the peer took.
-    drained: Arc<Notify>,
-    ended: Arc<AtomicBool>,
-}
-
-impl Outbox {
-    fn bytes(&self, b: Vec<u8>) {
-        if self.ended.load(Ordering::SeqCst) {
-            return;
-        }
-        self.queued.fetch_add(b.len(), Ordering::SeqCst);
-        let _ = self.tx.send(Out::Bytes(b));
-    }
-
-    fn frame(&self, frame: &Value) {
-        match encode_frame(frame) {
-            Ok(b) => self.bytes(b),
-            Err(e) => tracing::error!(error = %e, "could not encode a server frame"),
-        }
-    }
-
-    /// A call's answer. One that can't be sent becomes an error: the client waits for a frame with
-    /// this id, for good if none comes.
-    fn answer(&self, id: u64, method: &str, result: Result<Value, ErrorBody>) {
-        let frame = match result {
-            Ok(result) => json!({ "t": "res", "id": id, "ok": true, "result": result }),
-            Err(error) => json!({ "t": "res", "id": id, "ok": false, "error": error }),
-        };
-        match encode_frame(&frame) {
-            Ok(b) => self.bytes(b),
-            Err(e) => {
-                tracing::error!(error = %e, method, "could not send an answer");
-                let error = CaptainError::new(
-                    e.code(),
-                    format!(
-                        "the answer to {method} is too large to send: {}",
-                        e.body.message
-                    ),
-                )
-                .with_hint("ask for less: one task, a smaller limit or, for task.tree, maxText");
-                self.frame(&json!({ "t": "res", "id": id, "ok": false, "error": error.body }));
-            }
-        }
-    }
-
-    fn terminal(&self, kind: TerminalFrameType, payload: &[u8]) {
-        match encode_terminal_frame(kind, payload) {
-            Ok(b) => self.bytes(b),
-            Err(e) => tracing::error!(error = %e, "could not encode a terminal frame"),
-        }
-    }
-
-    fn end(&self) {
-        if !self.ended.swap(true, Ordering::SeqCst) {
-            let _ = self.tx.send(Out::End);
-        }
-    }
-
-    fn backlog(&self) -> usize {
-        self.queued.load(Ordering::SeqCst)
-    }
-
-    /// Waits until the peer has read most of what is queued for it. A peer that asks and does not
-    /// read would otherwise have every answer kept in memory.
-    async fn room(&self, closed: &CancellationToken) {
-        while self.backlog() > MAX_BACKLOG && !closed.is_cancelled() {
-            tokio::select! {
-                () = self.drained.notified() => {}
-                () = closed.cancelled() => {}
-            }
-        }
-    }
-
-    fn reject(&self, error: &ErrorBody) {
-        self.frame(&json!({ "t": "reject", "error": error }));
-        self.end();
-    }
 }
 
 struct Sub {

@@ -70,7 +70,7 @@ daemon:domains/code/service/browse.rs | search failed: | search failed: timed ou
 daemon:domains/code/service/browse.rs | is not a file | libs/sub is not a file
 daemon:domains/code/service/changes.rs | is not in this diff | a.rs is not in this diff
 core:domains/wiki/commands.rs | is taken | slug "x" is taken
-daemon:server/connection.rs | is too large to send | the answer to task.report is too large to send: frame of 17000000 bytes exceeds 16777216
+daemon:server/outbox.rs | is too large to send | the answer to task.report is too large to send: frame of 17000000 bytes exceeds 16777216
 core:domains/tasks/commands.rs | is at version | task t_1 is at version 5, not 4
 core:domains/comments.rs | is archived | task t_1 is archived
 daemon:domains/git/worktrees/repos.rs | has no repository to run in | "x" (t_1) has no repository to run in: /x is not a git repository
