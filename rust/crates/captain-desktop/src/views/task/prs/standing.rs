@@ -173,7 +173,7 @@ fn on_it(p: &Pr, lead: Option<Problem>, now_s: i64) -> Option<Words> {
 }
 
 /// Why a finished task did not become a PR, in a few words; its card has all of it.
-pub(super) fn why_failed(reason: &str) -> String {
+pub(in crate::views::task) fn why_failed(reason: &str) -> String {
     let low = reason.to_lowercase();
     let offline = [
         "could not resolve host",

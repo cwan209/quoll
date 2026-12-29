@@ -18,10 +18,11 @@ use serde_json::{Value, json};
 use super::menu::calls::Call;
 use super::pr_track;
 use super::prs::{self, Act, Look, Pr, Prs, Row, Words};
+use super::prs_again;
 use super::prs_buttons::Pressed;
 use super::prs_failed::Cards;
 use crate::app::nav;
-use crate::app::routes::{Route, TaskTab};
+use crate::app::routes::Route;
 use crate::store::Store;
 use crate::t;
 use crate::ui::glyph::Glyph;
@@ -287,7 +288,11 @@ impl PrStrip {
     pub(super) fn rows(&self, cx: &App) -> Vec<Row> {
         let data = self.store.read(cx).data();
         let title = |id: &str| data.node(id).map(|n| n.title.clone());
-        prs::rows(&self.prs, &self.task, &title, &self.look, now_s())
+        let mut rows = prs::rows(&self.prs, &self.task, &title, &self.look, now_s());
+        for r in &mut rows {
+            prs_again::by_its_card(r, data);
+        }
+        rows
     }
 
     /// How many of `rows` are on screen.
@@ -357,14 +362,15 @@ impl PrStrip {
                 cx,
             )
             .on_click(move |_, _, cx| cx.open_url(&url)),
-            Act::Handle(task) => parts::secondary(id("handle"), t!("去处理", "Handle"), cx)
+            Act::Handle(id_of, tab) => parts::secondary(id("handle"), t!("去处理", "Handle"), cx)
                 .on_click(move |_, _, cx| {
                     let to = Route::Task {
-                        id: task.clone(),
-                        tab: TaskTab::Work,
+                        id: id_of.clone(),
+                        tab,
                     };
                     nav::go(to, cx);
                 }),
+            Act::Again(task) => self.again_button(id("again"), task, cx),
         };
         let first = h_flex()
             .gap_2()
