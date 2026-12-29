@@ -181,6 +181,9 @@ impl ShipTrees {
                 {
                     return Box::pin(self.push_unit(task, repo_p, mode)).await;
                 }
+                if let Some(now) = self.renamed_base(repo_p, base, &why).await {
+                    return Box::pin(self.open_pr(task, repo_p, branch, &now, mode)).await;
+                }
                 self.not_sent(
                     task,
                     &format!("Pushed {branch}, but gh could not open a PR: {why}"),
@@ -200,5 +203,18 @@ impl ShipTrees {
         record_pr(&self.store, &task.id, &url);
         tracing::info!(task = task.id, url, "finished tree shipped");
         Ok(Some(url))
+    }
+
+    /// Where a PR goes that GitHub refused (`why`) since the default branch has another name now.
+    async fn renamed_base(&self, repo_p: &Path, base: &Base, why: &str) -> Option<Base> {
+        let refused = why.contains(BASE_GONE) && base.below.is_none();
+        if !refused || !self.worktrees.default_renamed(repo_p, &base.branch).await {
+            return None;
+        }
+        Some(Base {
+            branch: self.worktrees.default_branch(repo_p).await,
+            also: base.also.clone(),
+            ..Base::default()
+        })
     }
 }

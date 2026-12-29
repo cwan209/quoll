@@ -18,6 +18,7 @@ pub(super) const REFUSED: &str = "git refuses the repository";
 pub(super) const NO_REPO: &str = "has no repository to run in";
 pub(super) const NOT_THERE: &str = ", which is not there";
 use super::pin::{check_registered, pin_repo};
+use super::renamed_default::NO_SUCH_REF;
 use super::scan::Scan;
 use super::{Repos, Worktrees, after_prefix, exists, same_path, validation};
 use crate::domains::proc;
@@ -448,9 +449,14 @@ impl Worktrees {
     /// (`waited_for.rs`).
     pub(super) async fn fresh_default_sha(&self, repo: &Path) -> Result<String, CaptainError> {
         if !has_no_origin(self, repo).await? {
-            let name = self.default_branch(repo).await;
-            let onto = self.remote_ref(repo, &name).await;
-            let got = self.look_at_origin(repo, &name, &onto).await;
+            let mut name = self.default_branch(repo).await;
+            let mut onto = self.remote_ref(repo, &name).await;
+            let mut got = self.look_at_origin(repo, &name, &onto).await;
+            if got.stderr.contains(NO_SUCH_REF) && self.default_renamed(repo, &name).await {
+                name = self.default_branch(repo).await;
+                onto = self.remote_ref(repo, &name).await;
+                got = self.look_at_origin(repo, &name, &onto).await;
+            }
             if got.code != 0 {
                 tracing::warn!(
                     repo = %repo.display(),
@@ -489,7 +495,7 @@ impl Worktrees {
         let onto = self.remote_ref(repo, &name).await;
         let got = self.look_at_origin(repo, &name, &onto).await;
         // Origin answered: it has no such branch, now or later.
-        if got.code == 0 || got.stderr.contains("couldn't find remote ref") {
+        if got.code == 0 || got.stderr.contains(NO_SUCH_REF) {
             return Ok(());
         }
         Err(super::internal(format!(
