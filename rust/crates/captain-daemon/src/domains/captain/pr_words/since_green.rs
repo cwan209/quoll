@@ -33,8 +33,8 @@ static GIVES_UP: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)把\s*(?:它|[这那]个\s*(?:pr)?)\s*(?:先|给)*关|[这那]个\s*pr\s*(?:先|就|也)*\s*(?:不要|不用|作废|关|放)|(?:它|[这那]个\s*pr)\s*的?(?:做法|思路|方向|改法)?(?:不对|有问题)|(?:它|[这那]个\s*pr).{0,12}(?:重写|重做|重来)|",
         r"(?:取消|撤回|撤销|收回|作废)\s*(?:刚才|刚刚|之前|前面|上面|上一)(?:那|说|讲|的?[吧。！!\s]*$)|(?:刚才|刚刚|之前)(?:说|讲)的.{0,6}(?:取消|作废|不算|撤回|收回)|",
-        r"(?:main|master|主分支|主干)\s*(?:先|上|现在|已经|都|被|又|给)*\s*(?:冻结|锁|弄?坏|挂|红)|(?:冻结|锁住?|弄坏了?)\s*(?:main|master|主分支|主干)|什么都(?:先)?(?:别|不要)动|^\s*(?:下?周[一二三四五六日末天]?|明天|后天|过几天|改天)\s*再(?:说|弄[吧。！!\s]*$)|",
-        r"\b(?:scrap|drop|close|abandon|cancel) (?:it|(?:that|this)(?: (?:pr|one))?)\s*(?:[.,!]|$)|\b(?:freeze|lock) (?:main|master)\b|\b(?:main|master) is (?:frozen|locked|broken|red)\b|\bnothing (?:goes|gets|lands) (?:in|into|on) (?:main|master)\b",
+        r"(?:main|master|trunk|develop|主分支|主干)\s*(?:先|上|现在|已经|都|被|又|给)*\s*(?:冻结|锁|弄?坏|挂|红)|(?:冻结|锁住?|弄坏了?)\s*(?:main|master|trunk|develop|主分支|主干)|什么都(?:先)?(?:别|不要)动|^\s*(?:下?周[一二三四五六日末天]?|明天|后天|过几天|改天)\s*再(?:说|弄[吧。！!\s]*$)|",
+        r"\b(?:scrap|drop|close|abandon|cancel) (?:it|(?:that|this)(?: (?:pr|one))?)\s*(?:[.,!]|$)|\b(?:freeze|lock) (?:main|master|trunk|develop)\b|\b(?:main|master|trunk|develop) is (?:frozen|locked|broken|red)\b|\bnothing (?:goes|gets|lands) (?:in|into|on) (?:main|master|trunk|develop)\b",
     ))
 });
 /// Waits for a PR that it names.
@@ -160,6 +160,8 @@ mod tests {
             "撤回刚才说的",
             "周一再说",
             "main 先冻结",
+            "trunk 先冻结",
+            "develop 先冻结",
             "#3 把 main 弄坏了，什么都别动",
             "等 #3 合了再说",
             "等 #3 先进去",
@@ -167,6 +169,7 @@ mod tests {
             "#3 要先进去",
             "scrap that PR",
             "freeze main until Monday",
+            "freeze develop until Monday",
             "nothing goes into main today",
             "wait for #3",
         ] {

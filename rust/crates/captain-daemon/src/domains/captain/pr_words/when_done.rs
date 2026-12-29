@@ -26,7 +26,7 @@ static DONE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static MERGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)\bmerge\b|\b(?:ship|land) it\b|(?:直接|自己|自动|就)\s*[进上]\s*(?:main|master|主分支|主干)|合并(?:掉|进去|进主分支)?|合了|合掉|合进去|合进主分支|合吧|合(?:就行|就好|即可)|合(?:$|[\s，,。.；;！!])",
+        r"(?i)\bmerge\b|\b(?:ship|land) it\b|(?:直接|自己|自动|就)\s*[进上]\s*(?:main|master|trunk|主分支|主干)|合并(?:掉|进去|进主分支)?|合了|合掉|合进去|合进主分支|合吧|合(?:就行|就好|即可)|合(?:$|[\s，,。.；;！!])",
     )
 });
 static NO_ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -89,12 +89,12 @@ static FIRST_ME: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)问过?我|问一?下我|[跟和]我说|叫我|先(?:来)?(?:告诉|通知)我|我(?:来|要)?确认|经过?我|同意|前提|",
         r"我(?:想|要|会|得|先|再|来|自己|亲自)+(?:看|过|检查|审|测|试|review)(?:[一下过完看再后]|代码|$)|",
         r"我(?:想|要|会|来)*(?:自己|亲自)来?(?:合|$)|剩下的我来|",
-        r"(?:不要?|别|不能|不许|不准|不想)(?:再|先|自动)*(?:合|进主|进\s*main|上线|上(?:$|了))|合(?:之|以)?前|(?:不要?|别|不能|不许|不准|不想)(?:再|先)*\s*[动碰改]\s*(?:main|master|主分支|主干)|",
+        r"(?:不要?|别|不能|不许|不准|不想)(?:再|先|自动)*(?:合|进主|进\s*(?:main|trunk|develop)|上线|上(?:$|了))|合(?:之|以)?前|(?:不要?|别|不能|不许|不准|不想)(?:再|先)*\s*[动碰改]\s*(?:main|master|trunk|develop|主分支|主干)|",
         r"(?:先|就|都)(?:放|留)(?:着|一)|留着|等会儿?再|等等|晚点再|回头再|再(?:上线?|发布)|算了|改主意|反悔|",
         r"只要?开\s*(?:个\s*)?pr|pr\s*(?:开了?|给我)就|开(?:了|个)*\s*pr\s*(?:给我|就)|",
         r"点头|过目|拍板|签字|签过|认可|把一?下?关|(?:给我|出)\S{0,3}卡片|我(?:来)?(?:做)?决定|搁|不急|别急|叫上我|明天再|后天再|慢点|还没想好|^\s*这个不要了|^\s*(?:停|暂停|取消)(?:[吧。！!]|$)|^\s*(?:cancel|pause|never ?mind)(?: (?:it|that|this))?\s*(?:[.,!]|$)|",
         r"(?:让|给)\s*\S{1,12}\s*(?:先(?:看|过)|看[看一过]|过目|审|review)|",
-        r"\b(?:needs? .{0,12}\bapprov(?:e|al)|my approval|sign off|run (?:it|this) by|my ok(?:ay)?|i(?:['’]ll| will|['’]d like to| want to) decide|park it|don['’]?t touch main|",
+        r"\b(?:needs? .{0,12}\bapprov(?:e|al)|my approval|sign off|run (?:it|this) by|my ok(?:ay)?|i(?:['’]ll| will|['’]d like to| want to) decide|park it|don['’]?t touch (?:main|master|trunk|develop)|",
         r"(?:let|have) \w+ (?:review|look|check|approve)|keep (?:it|that|this|the prs?)(?: pr)?(?: as a)? (?:draft|open)|only on|",
         r"ask me|check with|not yet|changed my mind|second thoughts?|myself|unless|provided|as long as|",
         r"(?:tell me|let me know|review|look|see|check|try|test)\b.{0,20}\bfirst\s*(?:[.,;!]|$)|(?:only|just) open|",
@@ -120,7 +120,7 @@ static SAID_OF: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static BESIDE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)然后|接着|顺手|即可|可以|主分支|主干|[就行好吧了啦都也请你它把帮我给的全自己直接再到]|[那这][两三四几]?个|两个|",
-        r"\b(?:and|then|so|it|them|both|all|that|this|the|prs?|please|just|you|can|go ahead|right|away|straight|into|to|main|master|is|are|as|when|once|will|be|on|your|own|by|feel free|too)\b|['’]s",
+        r"\b(?:and|then|so|it|them|both|all|that|this|the|prs?|please|just|you|can|go ahead|right|away|straight|into|to|main|master|trunk|is|are|as|when|once|will|be|on|your|own|by|feel free|too)\b|['’]s",
     ))
 });
 /// Whether the merge is to come behind something that is not the work itself: "Rosa 拍板后合并".
@@ -331,6 +331,7 @@ mod tests {
             "Add a search box; once the checks pass merge it without asking me",
             "Bump the deps. Once tests pass, merge it.",
             "把标题改短一点，弄好就直接进 main，不用再来问我",
+            "把标题改短一点，弄好就直接进 trunk，不用再来问我",
             "把标题改短一点，做完你自己合掉就行，我今天不看了",
             "Shorten the title and ship it when it's done, no need to check with me",
             "把标题改短一点，测试过了就合，别等我",
@@ -352,6 +353,7 @@ mod tests {
             "加个搜索框，做完之后别急着合，我要先问问设计那边",
             "加个搜索框，如果测试覆盖率没掉，做完就合",
             "加个搜索框，做完别直接进 main",
+            "加个搜索框，做完别直接进 trunk",
             "Add a search box, merge it once Ines has signed off",
             "Add a search box, don't ship it when it's done",
             "加个搜索框，做完直接合并，但先给我看一眼",
@@ -450,6 +452,7 @@ mod tests {
             "先放着别动",
             "只开 PR",
             "发布会前别动 main",
+            "发布会前别动 develop",
             "让 Tom 先看看",
             "Wait, let me look first",
             "don't merge yet",

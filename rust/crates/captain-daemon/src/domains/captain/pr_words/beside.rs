@@ -44,7 +44,7 @@ fn without_names(asked: &str) -> String {
             r"^\s*(?:留|保留|放|搁|缓|暂|改用|换|用|由|被|它|其|基于|依赖|跳过|略过|除|但|而|只|仅|",
             r"(?:leave|leaving|keep|keeping|skip|hold|park|drop|use|replace[ds]?|superseded|based|built|depends|its?|that|which|but|for|by|instead)\b)|",
             r"如果|要是|除非|只要|等|先|再|[之以][前后]|或|还是|不|别|没|到|成|主干|主分支|分支|",
-            r"\b(?:if|once|when|after|before|unless|until|or|not|no|in|into|to|of|from|with|on|then|main|master|branch)\b",
+            r"\b(?:if|once|when|after|before|unless|until|or|not|no|in|into|to|of|from|with|on|then|main|master|trunk|develop|branch)\b",
         ))
     });
     let Some(named) = all(&NAMED) else {

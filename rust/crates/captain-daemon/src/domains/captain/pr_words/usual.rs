@@ -12,7 +12,7 @@ use super::regex;
 /// Each with what it is read as. Only where nothing but a merge can be meant: "收到了", "收尾" and
 /// "可以上了" stay as they are.
 static USUAL: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
-    let main = r"\s*(?:到\s*)?(?:main|master|主分支|主干)(?:\s*(?:里面?|上|去))?";
+    let main = r"\s*(?:到\s*)?(?:main|master|trunk|主分支|主干)(?:\s*(?:里面?|上|去))?";
     let words = [
         (format!("(?i)(?:合并|收|放|并|合){}{main}", "(?:进|到|入)"), "合并"),
         ("(^|[^合])(?:收|并)进去".to_owned(), "${1}合并"),
@@ -67,6 +67,7 @@ mod tests {
             "#41 并掉",
             "#41 并了吧",
             "把 #41 收进 main",
+            "把 #41 收进 trunk",
             "#41 放进主分支吧",
             "那就收了吧",
             "#41 收进去吧",
@@ -93,6 +94,7 @@ mod tests {
         for words in [
             "#41 测试一过就并掉",
             "#41 测试跑完没红就收进 main",
+            "#41 测试跑完没红就收进 trunk",
             "#41 跑绿了就放进 main 吧",
             "#41 检查跑完没红的话就收进去吧",
             "#41 CI 一绿就合",

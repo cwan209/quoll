@@ -52,7 +52,7 @@ static IN_A_CHANGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// "都合了吧" as soon as anything was pushed to it (exploratory TQ137, 12/27).
 static OF_THE_MERGE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)我(?:还|也|真|都|再)?(?:不|没)|没(?:有)?我|同意|点头|批|没看|看(?:完|过)|要了|收|进|合|\b(?:main|master)\b|主干|",
+        r"(?i)我(?:还|也|真|都|再)?(?:不|没)|没(?:有)?我|同意|点头|批|没看|看(?:完|过)|要了|收|进|合|\b(?:main|master|trunk)\b|主干|",
         r"\b(?:i|me|my|merg\w*|until|ready|sure|agree\w*|approv\w*|review\w*)\b",
     ))
 });

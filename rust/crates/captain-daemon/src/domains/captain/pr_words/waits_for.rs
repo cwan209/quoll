@@ -30,7 +30,7 @@ const THEN: &str = r"\s*(?:了|以后|之后|后|的话)*\s*[，,]?\s*你?(?:就
 /// The condition, up to the merge.
 static WAITS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(&format!(
-        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:没有?\s*)?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?(?:合|进\s*(?:#|main|主))"
+        r"(?i)(?:等到?|只要|如果|要是|一旦)?\s*(?:{WHO}{AND})?{WHO}{BESIDE}(?:没有?\s*)?(?:{AGREES}|{LOOKS}){THEN}[^。；;！!？?\n]{{0,8}}?(?:合|进\s*(?:#|main|trunk|develop|主))"
     ))
 });
 /// "先问 Judith，她同意就合".
@@ -87,7 +87,7 @@ static THEN_MERGE_IT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// No name, or a yes still to come.
 static NO_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
-        r"(?i)^(?:(?:.*[-_])?(?:ci|checks?|tests?|build|lint|mini|staging|preview)|prs?|main|master|(?:it|this|that)(?:['’]?s)?|they|everything|all|things|others?|both|code|diff|branch|changes?|pipeline|you|we|merge|nobody|noone|none|everyone|not|who|prod(?:uction)?|deploy|release|e2e|api|ui|db|docs?|readme|demo|safari|chrome|firefox|ios|android|windows|linux|mac(?:os)?|if|once|when|after|until|ok|okay|yes|no)$|",
+        r"(?i)^(?:(?:.*[-_])?(?:ci|checks?|tests?|build|lint|mini|staging|preview)|prs?|main|master|trunk|develop|(?:it|this|that)(?:['’]?s)?|they|everything|all|things|others?|both|code|diff|branch|changes?|pipeline|you|we|merge|nobody|noone|none|everyone|not|who|prod(?:uction)?|deploy|release|e2e|api|ui|db|docs?|readme|demo|safari|chrome|firefox|ios|android|windows|linux|mac(?:os)?|if|once|when|after|until|ok|okay|yes|no)$|",
         r"^[小老](?:样|是|了|的|时)",
     ))
 });

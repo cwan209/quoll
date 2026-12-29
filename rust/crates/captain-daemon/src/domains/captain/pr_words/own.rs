@@ -38,8 +38,9 @@ static OF_SOMETHING_ELSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 /// Where the PR goes anyway, and so nothing else: "把 #41 合进 main".
-static INTO_MAIN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| regex(r"(?i)合并?(?:进|到|入|回)去?\s*(?:main|master|主干|主线|主分支)\b"));
+static INTO_MAIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(r"(?i)合并?(?:进|到|入|回)去?\s*(?:main|master|trunk|主干|主线|主分支)\b")
+});
 /// What may stand in one part of a sentence with "merge" and the PR, beside [`super::FILLER`]. The
 /// person speaks freely in the parts around it; here any other word may be what is to be merged:
 /// "#41 表格的两列合并", "merge the two tables in #41".
@@ -521,6 +522,7 @@ mod tests {
         }
         for (words, prs) in [
             ("把 #41 合进 main", vec![41]),
+            ("把 #41 合进 trunk", vec![41]),
             ("#41 没问题，合了吧", vec![41]),
             ("那 #41 也赶紧合了吧", vec![41]),
             ("嗯 #41 合了吧", vec![41]),
