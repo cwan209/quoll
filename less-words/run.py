@@ -5,7 +5,8 @@ import json, os, re, stat, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from cases import CASES, DIGEST, FILES
 from long import MORE
-CASES = {**CASES, **MORE}
+from decide import ORDERS
+CASES = {**CASES, **MORE, **ORDERS}
 args = sys.argv[1:]; only = args[args.index("--") + 1:] if "--" in args else list(CASES)
 args = args[:args.index("--")] if "--" in args else args
 out, n = args[0], int(args[1]); variants = dict(a.split("=", 1) for a in args[2:])
@@ -80,7 +81,7 @@ def one(job):
     for at, groups in c.get("must_at", {}).items():
         t = "\n".join(x for _, x in turns[at]["read"]).lower() if len(turns) > at else ""
         missing += [f"turn {at + 1}: {g[0]}" for g in groups if not any(w.lower() in t for w in g)]
-    return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err, turns=turns)
+    return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:9000 if a[:2] in (["task", "new"], ["task", "set"]) else 300] for a in calls], cost=cost, err=err, turns=turns)
 def size(t):
     """What the eye reads: Chinese characters plus words of other scripts; no code block, no address behind a link."""
     t = re.sub(r"```.*?```", " ", t, flags=re.S); t = re.sub(r"\]\([^)]*\)", "]", t)
