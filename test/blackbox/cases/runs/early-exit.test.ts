@@ -24,7 +24,11 @@ const openAsks = async (w: World) =>
  * An agent program that refuses its arguments, until `fix` is called, in the directories whose path
  * contains `only` (all, when empty).
  */
-function oldAgent(): { entry: string; only: (part: string) => void; fix: () => void } {
+function oldAgent(says = "error: unknown option '--messaging-socket-path'"): {
+  entry: string;
+  only: (part: string) => void;
+  fix: () => void;
+} {
   const dir = mkdtempSync(join(tmpdir(), 'old-agent-'));
   const entry = join(dir, 'main.ts');
   const only = (part: string) => {
@@ -35,7 +39,7 @@ function oldAgent(): { entry: string; only: (part: string) => void; fix: () => v
     entry,
     `import { readFileSync } from 'node:fs';
 if (process.cwd().includes(readFileSync(${JSON.stringify(join(dir, 'only'))}, 'utf8'))) {
-  console.error("error: unknown option '--messaging-socket-path'");
+  console.error(${JSON.stringify(says)});
   process.exit(1);
 }
 await import(${JSON.stringify(FAKE_AGENT)});
@@ -137,6 +141,20 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await openAsks(w)).toEqual([]);
       await finish(w, tree);
       expect(await openAsks(w)).toEqual([]);
+    });
+
+    // The real Claude Code without an open file left (12/29): it passes when something else ends.
+    test('no open file left on the computer: waited for, without a card', async () => {
+      const says = 'error: bun ran out of file descriptors (ProcessFdQuotaExceeded)';
+      const { entry, fix } = oldAgent(says);
+      const w = await start(entry);
+      const tree = await approvedTree(w, ['A', 'B', 'C']);
+      await approve(w, tree.root);
+      await until('several tries', async () => (await tries(w)) > 3, 40_000);
+      expect(await openAsks(w)).toEqual([]);
+      fix();
+      await finish(w, tree);
+      expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
     });
   },
 );
