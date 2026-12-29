@@ -67,6 +67,8 @@ pub(super) struct Standing {
     pub facts: Vec<Words>,
     /// Who is on it, where the state does not say so.
     pub doing: Option<Words>,
+    /// The same in two or three words, about what has to be fixed.
+    pub brief: Option<&'static str>,
 }
 
 pub(super) fn standing(p: &Pr, s: &PrStatus, now_s: i64) -> Standing {
@@ -102,7 +104,21 @@ pub(super) fn standing(p: &Pr, s: &PrStatus, now_s: i64) -> Standing {
         state: (word.to_owned(), tone),
         facts,
         doing: on_it(p, lead, now_s),
+        brief: lead.and_then(|_| brief(doing, about)),
     }
+}
+
+/// Red and yellow alone did not say whether anyone is on it (Luke's photo, 12/29).
+fn brief(doing: &str, about: Option<&str>) -> Option<&'static str> {
+    Some(match doing {
+        "told" => t!("已告诉 agent", "agent told"),
+        "watching" if about == Some("review") => t!("等审阅者再看", "reviewer’s turn"),
+        // Its agent's work is on the PR, and the checks have not run on it yet.
+        "watching" => t!("已推修改", "fix pushed"),
+        "nobody" => t!("没人在处理", "no agent"),
+        "you" => t!("等你处理", "needs you"),
+        _ => return None,
+    })
 }
 
 fn at_work(on: Option<Problem>) -> &'static str {

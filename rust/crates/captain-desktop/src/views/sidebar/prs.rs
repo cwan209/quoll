@@ -84,7 +84,9 @@ fn line(rows: &[Row]) -> Option<Line> {
         let said = if one.ended() {
             quiet(one)
         } else {
-            one.state.clone()
+            let (state, tone) = &one.state;
+            let on_it = one.brief.map(|who| format!(" · {who}"));
+            (format!("{state}{}", on_it.unwrap_or_default()), *tone)
         };
         return Some(Line { which, said });
     }
@@ -170,6 +172,20 @@ mod tests {
             one("MERGED", json!({})),
             ("#88 · 已合并".into(), Tone::Muted)
         );
+    }
+
+    #[test]
+    fn one_that_needs_work_says_who_is_on_it() {
+        for (doing, words, tone) in [
+            ("nobody", "#88 · CI 没过 · 没人在处理", Tone::Failed),
+            ("told", "#88 · CI 没过 · 已告诉 agent", Tone::Caution),
+            ("watching", "#88 · CI 没过 · 已推修改", Tone::Caution),
+            ("you", "#88 · CI 没过 · 等你处理", Tone::Failed),
+        ] {
+            let mut p = pr(88, "OPEN", &json!({"checks": "FAILURE"}));
+            p["doing"] = json!({"state": doing, "about": "ci"});
+            assert_eq!(said(&json!([p])), Some((words.into(), tone)));
+        }
     }
 
     #[test]
