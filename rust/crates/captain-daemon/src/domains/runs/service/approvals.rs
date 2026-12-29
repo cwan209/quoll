@@ -81,7 +81,8 @@ impl Runs {
         if !run.taken_over || run.state.is_terminal() {
             return;
         }
-        self.give_back(run_id);
+        // Their last key was the answer to the dialog.
+        self.give_back(run_id, std::time::Duration::ZERO);
     }
 
     pub(super) fn needs_user(

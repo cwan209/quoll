@@ -15,6 +15,17 @@ pub(super) enum Hold {
     Lent,
 }
 
+impl Hold {
+    /// Lends it, unless the person touched a key within `quiet`.
+    fn lend(&mut self, quiet: Duration) -> bool {
+        let typed = matches!(self, Self::Person(at) if at.elapsed() < quiet);
+        if !typed {
+            *self = Self::Lent;
+        }
+        !typed
+    }
+}
+
 impl Managed {
     /// A key of the person's; whether it may go in.
     pub(super) fn key(&self, hooks: &dyn SupervisorHooks) -> bool {
@@ -48,11 +59,10 @@ impl Supervisor {
         }
     }
 
-    /// The daemon hands the run back by itself; the person's next key takes it over again.
-    pub fn lend(&self, run_id: &str) {
-        if let Some(m) = self.get(run_id) {
-            *lock(&m.hold) = Hold::Lent;
-        }
+    /// The daemon hands the run back by itself; the person's next key takes it over again. `false`
+    /// when they typed within `quiet`, after the daemon looked: it stays theirs.
+    pub fn lend(&self, run_id: &str, quiet: Duration) -> bool {
+        self.get(run_id).is_none_or(|m| lock(&m.hold).lend(quiet))
     }
 
     /// How long the person has touched no key; `None` when they do not have the terminal, whatever
@@ -92,7 +102,21 @@ fn report(bytes: &[u8]) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
-    use super::only_mouse;
+    use std::time::{Duration, Instant};
+
+    use super::{Hold, only_mouse};
+
+    #[test]
+    fn a_key_typed_as_it_goes_back_keeps_it_theirs() {
+        let minute = Duration::from_secs(60);
+        let now = Hold::Person(Instant::now());
+        let mut hold = now;
+        assert!(!hold.lend(minute));
+        assert_eq!(hold, now);
+        assert!(hold.lend(Duration::ZERO));
+        assert_eq!(hold, Hold::Lent);
+        assert!(Hold::Quoll.lend(minute));
+    }
 
     #[test]
     fn clicks_and_the_wheel_are_no_typing() {
