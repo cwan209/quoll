@@ -3,7 +3,10 @@
 //!
 //! Every button in `views/**` and `app/**` is made here (a test in `tests` below fails the build
 //! otherwise), so how a button looks is decided in one place. Luke 12/21: buttons must not read as
-//! text, and a button's shortcut shows when the pointer rests on it, not in its label.
+//! text, and a button's shortcut shows when the pointer rests on it, not in its label. Luke 12/28:
+//! too many words, too noisy. So what works on the page is an [`icon`], what belongs to one message
+//! or row shows [`on_hover`], and words stay where a picture could be misread or a wrong press
+//! costs something (merge, approve, stop, an answer). No outlines; only [`primary`] is filled.
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::Sizable as _;
@@ -18,6 +21,7 @@ use gpui_kit::{
     Stateful, Window, div,
 };
 
+use super::glyph::Glyph;
 use super::tone::Tone;
 use crate::t;
 
@@ -54,36 +58,77 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butt
     button(id).primary().label(label)
 }
 
-/// Every other action: a tinted face with an outline, on the background and on a card alike.
-/// (gpui-kit's outline button takes the card's own grey as its border and vanished on cards.)
+/// Every other action in words: a soft grey face, on the background and on a card alike.
 /// Built on gpui-kit's custom variant so disabled, hover and pressed still look like they should.
 pub fn secondary(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     tinted(id, cx).label(label)
 }
 
-/// The other choices beside a [`primary`] one: an outline and grey words, so that the main one
+/// The other choices beside a [`primary`] one: a fainter face and grey words, so that the main one
 /// stands out (Luke 12/22: a card with four equal buttons was noise).
 pub fn lesser(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     let text = Tone::Text.hsla(cx);
     let face = ButtonCustomVariant::new(cx)
-        .color(text.opacity(0.3))
+        .color(text.opacity(0.24))
         .foreground(text.opacity(0.75))
-        .hover(text.opacity(0.2))
-        .active(text.opacity(0.32));
-    button(id).custom(face).outline().label(label)
+        .hover(text.opacity(0.16))
+        .active(text.opacity(0.24));
+    button(id).custom(face).label(label)
+}
+
+/// No face until pointed at: for what stands in a bar or a row and is known by its shape or place.
+fn bare(id: impl Into<ElementId>, cx: &App) -> Button {
+    let text = Tone::Text.hsla(cx);
+    let face = ButtonCustomVariant::new(cx)
+        .foreground(text.opacity(0.62))
+        .hover_foreground(text)
+        .hover(text.opacity(0.12))
+        .active(text.opacity(0.2));
+    button(id).custom(face)
+}
+
+/// An action as a picture. `name` is what a screen reader says and what the tooltip shows; a
+/// `tooltip` set after this replaces only the latter.
+pub fn icon(
+    id: impl Into<ElementId>,
+    glyph: Glyph,
+    name: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    let name = name.into();
+    icon_for_keys(id, glyph, name.clone(), cx).tooltip(name)
+}
+
+/// [`icon`] without a tooltip of its own, for [`with_keys`], which has one: two would show.
+pub fn icon_for_keys(
+    id: impl Into<ElementId>,
+    glyph: Glyph,
+    name: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    bare(id, cx).icon(glyph.icon()).accessibility_label(name)
+}
+
+/// Seen while the pointer is on `group` (the message or the row it belongs to), and when the
+/// keyboard gets to it: one on every row at once is a wall of buttons. It keeps its place, so
+/// nothing moves under the pointer.
+pub fn on_hover(button: Button, group: impl Into<SharedString>) -> Button {
+    button
+        .opacity(0.)
+        .group_hover(group.into(), |s| s.opacity(1.))
+        .focus_visible(|s| s.opacity(1.))
 }
 
 fn tinted(id: impl Into<ElementId>, cx: &App) -> Button {
     let text = Tone::Text.hsla(cx);
-    // An outlined custom button fills with this at 20% and draws its border at 40%: a 15% face
-    // and a 30% outline of the text colour, which shows on white, a grey card and near-black.
+    // gpui-kit fills with a fifth of this at rest, and with the other two as given.
     let face = ButtonCustomVariant::new(cx)
-        .color(text.opacity(0.75))
+        .color(text.opacity(0.34))
         .foreground(text)
         // Hover has to read on video and at a glance, not only to the pixel (Mac mini 12/21).
-        .hover(text.opacity(0.32))
-        .active(text.opacity(0.42));
-    button(id).custom(face).outline()
+        .hover(text.opacity(0.22))
+        .active(text.opacity(0.32));
+    button(id).custom(face)
 }
 
 /// [`secondary`] for a label that may be a whole sentence: it wraps and grows, where a button's own
@@ -109,20 +154,34 @@ pub fn wrapping(
         .child(div().w_full().min_w_0().whitespace_normal().child(label))
 }
 
-/// One option of a pick-one row (model, repo, a connector's roles): the chosen one filled, the
-/// others [`secondary`]. A variant set after `secondary` would only tint it.
+/// One option of a row of them (model, repo, a connector's roles): a face for the chosen one only.
+/// Never white, which is for the page's main action. For one that stands alone, use [`toggle`]:
+/// with no row around it, bare words do not read as a button.
 pub fn choice(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     on: bool,
     cx: &App,
 ) -> Button {
-    let b = if on {
-        primary(id, label)
-    } else {
-        secondary(id, label, cx)
-    };
-    b.aria_selected(on)
+    let b = if on { tinted(id, cx) } else { bare(id, cx) };
+    b.label(label).aria_selected(on)
+}
+
+/// A switch on its own (评论, 选这个): a face either way, a stronger one while on.
+pub fn toggle(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Button {
+    let text = Tone::Text.hsla(cx);
+    let held = ButtonCustomVariant::new(cx)
+        .color(text)
+        .foreground(text)
+        .hover(text.opacity(0.28))
+        .active(text.opacity(0.36));
+    let b = tinted(id, cx).label(label).aria_selected(on);
+    if on { b.custom(held) } else { b }
 }
 
 /// A few views of the same thing in one strip (时间线 / 时长 / 花费), the pill sliding to the chosen
@@ -156,14 +215,15 @@ pub fn closable(
         .gap_1()
         .child(div().flex_1().min_w_0().child(line))
         .when(failed, |d| {
-            d.child(
-                secondary(SharedString::from(format!("{id}-close")), "✕", cx)
-                    .xsmall()
-                    .flex_none()
-                    .tooltip(t!("关掉这条提示", "Dismiss"))
-                    .on_click(on_close),
-            )
+            d.child(dismiss(SharedString::from(format!("{id}-close")), cx).on_click(on_close))
         })
+}
+
+/// The ✕ that puts away a line of news.
+pub fn dismiss(id: impl Into<ElementId>, cx: &App) -> Button {
+    icon(id, Glyph::Close, t!("关掉这条提示", "Dismiss"), cx)
+        .xsmall()
+        .flex_none()
 }
 
 /// Not an action but a place: a tab or a breadcrumb, where the row itself says "click me". Never

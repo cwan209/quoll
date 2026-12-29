@@ -13,7 +13,9 @@ use super::super::land::has_no_origin;
 use super::super::repo_guard;
 use super::closed::check_open;
 
-const REFUSED: &str = "git refuses the repository";
+pub(super) const REFUSED: &str = "git refuses the repository";
+pub(super) const NO_REPO: &str = "has no repository to run in";
+pub(super) const NOT_THERE: &str = ", which is not there";
 use super::pin::{check_registered, pin_repo};
 use super::scan::Scan;
 use super::{Repos, Worktrees, after_prefix, exists, same_path, validation};
@@ -172,11 +174,7 @@ impl Worktrees {
                     || "give it --repo <directory under the workspace>, or --no-repo when the work is not code in a repository (`capi repos` lists them)".to_owned(),
                     |r| format!("capi task set {} --repo <directory under the workspace> --expect-version {}, or --no-repo when the work is not code in a repository (`capi repos` lists them)", r.id, r.version),
                 );
-                Err(validation(format!(
-                    "{name} has no repository to run in: {}",
-                    e.body.message
-                ))
-                .with_hint(hint))
+                Err(validation(format!("{name} {NO_REPO}: {}", e.body.message)).with_hint(hint))
             }
             Err(e) => Err(e),
         }
@@ -200,7 +198,7 @@ impl Worktrees {
             return Ok(Some(w.repo.clone()));
         }
         let said = format!(
-            "\"{}\" has work in the repository {}, which is not there",
+            "\"{}\" has work in the repository {}{NOT_THERE}",
             root.title, w.repo
         );
         Err(

@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 
-use super::super::tests::{record, started};
+use super::super::tests::{intent, record, started, until};
 use super::*;
-use crate::testkit::Harness;
+use crate::testkit::{Harness, RunCall};
 
 fn params(result: &str, passed: i64, total: i64, summary: &str) -> RecordParams {
     let v = json!({"result": result, "passed": passed, "total": total, "summary": summary});
@@ -93,6 +93,26 @@ async fn one_looks_at_the_criteria_and_one_makes_it_go_wrong() {
         (&json!("partial"), &json!(1))
     );
     assert!(all[0]["summary"].as_str().unwrap().contains("disk"));
+}
+
+#[tokio::test]
+async fn each_half_is_stopped_once_it_has_answered() {
+    let h = Harness::new(true).await;
+    let (id, judge, breaker) = library(&h).await;
+    let stopped = |run: &str| {
+        let is_it = |c: &RunCall| matches!(c, RunCall::Stop(r) if r == run);
+        h.runs.calls().iter().filter(|c| is_it(c)).count()
+    };
+    let v = json!({"result": "pass", "passed": 1, "total": 1, "summary": HELD});
+    record(&h, &breaker, &id, v).await;
+    until(|| stopped(&breaker) == 1).await;
+    assert_eq!(stopped(&judge), 0, "still at work");
+    assert!(verdicts(&h, &id).await.is_empty());
+    let v = json!({"result": "pass", "passed": 2, "total": 2, "summary": "all 2 criteria hold"});
+    record(&h, &judge, &id, v).await;
+    until(|| stopped(&judge) == 1).await;
+    until(|| intent(&h, &id) == captain_core::TaskIntent::Done).await;
+    assert_eq!(verdicts(&h, &id).await.len(), 1);
 }
 
 #[tokio::test]

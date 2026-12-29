@@ -1,0 +1,4 @@
+# Asks about the repository's new MCP server before it starts, then does its work.
+start_question: true
+steps:
+  - stop: 'Ready.'

@@ -578,11 +578,15 @@ impl Render for CaptainPanel {
                     )
                     .child(parts::with_keys(
                         "captain-mode-keys",
-                        parts::secondary("captain-mode", mode::label(self.terminal), cx).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.show(!this.terminal, window, cx);
-                            }),
-                        ),
+                        parts::icon_for_keys(
+                            "captain-mode",
+                            mode::glyph(self.terminal),
+                            mode::label(self.terminal),
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.show(!this.terminal, window, cx);
+                        })),
                         mode::tip(self.terminal),
                         parts::key(shell::KEYS[4]),
                     )),

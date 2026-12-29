@@ -18,7 +18,7 @@ use captain_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Runs, lock};
+use super::{Runs, lock, signed_out};
 use crate::files::{keep, keep_json};
 use crate::run_control::StoppedBy;
 
@@ -44,6 +44,19 @@ struct Limit {
     /// The run being tried.
     #[serde(default)]
     tried: Option<String>,
+    /// Not the usage limit: Claude does not accept the sign-in or the account (`signed_out.rs`).
+    #[serde(default)]
+    sign_in: bool,
+}
+
+impl Limit {
+    const fn stopped_by(&self) -> StoppedBy {
+        if self.sign_in {
+            StoppedBy::SignIn
+        } else {
+            StoppedBy::Limit
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -63,25 +76,36 @@ enum Due {
 
 impl LimitState {
     fn next_try(&self, times: u32, first: i64, now: i64) -> i64 {
+        // Nobody says when the person signs in, and a try costs nothing.
+        if self.is_sign_in() {
+            return now + first;
+        }
         let grown = first.saturating_mul(1_i64 << times.saturating_sub(1).min(10));
         self.resets_at
             .filter(|t| *t > now)
             .map_or(now + grown.min(LONGEST_MS), |t| t + MARGIN_MS)
     }
 
+    fn is_sign_in(&self) -> bool {
+        self.limit.as_ref().is_some_and(|l| l.sign_in)
+    }
+
     /// A run ended its turn at the limit. True when that is news.
-    fn hit(&mut self, run: Option<&str>, first: i64, now: i64) -> bool {
+    fn hit(&mut self, run: Option<&str>, sign_in: bool, first: i64, now: i64) -> bool {
         let known = self.limit.is_some();
-        let mut l = self.limit.take().unwrap_or_default();
+        let l = self.limit.get_or_insert_default();
         if !known || (run.is_some() && l.tried.as_deref() == run) {
             l.times += 1;
             l.tried = None;
-            l.until = self.next_try(l.times, first, now);
+            l.sign_in = sign_in;
+            let times = l.times;
+            let until = self.next_try(times, first, now);
+            self.limit.get_or_insert_default().until = until;
         }
+        let l = self.limit.get_or_insert_default();
         if let Some(r) = run.filter(|r| !l.waiting.iter().any(|w| w == r)) {
             l.waiting.push(r.to_owned());
         }
-        self.limit = Some(l);
         !known
     }
 
@@ -107,7 +131,7 @@ impl LimitState {
 }
 
 fn is_ours(a: &Ask) -> bool {
-    a.is_card(AskReason::UsageLimit, LEAD)
+    a.is_card(AskReason::UsageLimit, LEAD) || signed_out::is_card(a)
 }
 
 impl Runs {
@@ -141,11 +165,12 @@ impl Runs {
         }
     }
 
-    pub(super) fn on_limit(&self, run: &Run, said: &str) {
+    pub(super) fn on_limit(&self, run: &Run, said: &str, sign_in: bool) {
         let goes_on =
             run.role == RunRole::Captain || (run.task_id.is_some() && !self.is_follow_up(&run.id));
         let news = lock(&self.limit).hit(
             goes_on.then_some(run.id.as_str()),
+            sign_in,
             self.first_pause(),
             self.rt.clock.now_ms(),
         );
@@ -154,18 +179,31 @@ impl Runs {
             tracing::warn!(
                 run_id = run.id,
                 said,
-                "usage limit reached: no new agent starts"
+                sign_in,
+                "usage limit reached or signed out: no new agent starts"
             );
             self.wait_for_limit();
         }
-        if self.limit_cards().is_empty() {
+        // As it stands now: the one that was tried may have met the other of the two.
+        let sign_in = lock(&self.limit).is_sign_in();
+        let (ours, other): (Vec<Ask>, Vec<Ask>) =
+            (self.limit_cards().into_iter()).partition(|a| signed_out::is_card(a) == sign_in);
+        for a in other {
+            self.dismiss(&a.id, "something else is in the way now");
+        }
+        if ours.is_empty() {
+            let (lead, reason) = if sign_in {
+                (signed_out::LEAD, AskReason::FailedTurn)
+            } else {
+                (LEAD, AskReason::UsageLimit)
+            };
             let said: String = said.trim().chars().take(MAX_SAID).collect();
             let p = CreateAskParams {
                 body: format!(
-                    "{LEAD}. Quoll starts no new agent. It tries again by itself, and once that works every agent goes on from where it stopped. Close this card to try right now.\nThe agent says: {said}"
+                    "{lead}. Quoll starts no new agent. It tries again by itself, and once that works every agent goes on from where it stopped. Close this card to try right now.\nThe agent says: {said}"
                 ),
                 kind: Some(AskKind::Stuck),
-                reason: Some(AskReason::UsageLimit),
+                reason: Some(reason),
                 route_to: Some("user".into()),
                 ..CreateAskParams::default()
             };
@@ -185,7 +223,11 @@ impl Runs {
         }
         st.resets_at = Some(at);
         let now = self.rt.clock.now_ms();
-        if let Some(l) = st.limit.as_mut().filter(|l| l.tried.is_none() && at > now) {
+        if let Some(l) = st
+            .limit
+            .as_mut()
+            .filter(|l| l.tried.is_none() && !l.sign_in && at > now)
+        {
             l.until = at + MARGIN_MS;
         }
         drop(st);
@@ -202,6 +244,10 @@ impl Runs {
         if l.waiting.contains(&run.id) {
             drop(st);
             self.lift_limit(Some(&run.id));
+        } else if l.sign_in && turn_ended && self.is_main_program(run) {
+            // The sign-in is the same for all.
+            drop(st);
+            self.lift_limit(None);
         } else if run.role == RunRole::Captain && turn_ended && l.tried.is_none() {
             l.until = 0;
         }
@@ -227,13 +273,14 @@ impl Runs {
         }
         let Some(me) = self.me() else { return };
         let went_on = went_on.map(str::to_owned);
+        let by = l.stopped_by();
         tokio::spawn(async move {
             for id in l.waiting {
                 if went_on.as_ref() != Some(&id) {
                     while me.is_starting(&id) && !me.rt.shutdown.is_cancelled() {
                         tokio::time::sleep(STARTING_POLL).await;
                     }
-                    me.tell_to_go_on(&id, StoppedBy::Limit).await;
+                    me.tell_to_go_on(&id, by).await;
                 }
             }
         });
@@ -262,6 +309,7 @@ impl Runs {
         }
         let text = match by {
             StoppedBy::Limit => GO_ON,
+            StoppedBy::SignIn => signed_out::GO_ON,
             StoppedBy::Outage => super::outage::GO_ON,
         };
         match self.send_to_run(id, text, Origin::System).await {
@@ -322,7 +370,9 @@ impl Runs {
                 Due::Try(id) if self.is_starting(&id) => return self.try_soon(),
                 Due::Try(id) => {
                     self.save_limit();
-                    if self.tell_to_go_on(&id, StoppedBy::Limit).await {
+                    let by = (lock(&self.limit).limit.as_ref())
+                        .map_or(StoppedBy::Limit, Limit::stopped_by);
+                    if self.tell_to_go_on(&id, by).await {
                         return;
                     }
                     self.forget_waiting(&id);
@@ -389,12 +439,12 @@ mod tests {
     #[test]
     fn one_is_tried_at_a_time_after_growing_pauses() {
         let mut s = LimitState::default();
-        assert!(s.hit(Some("a"), 100, 1000));
-        assert!(!s.hit(Some("b"), 100, 1010), "the same limit");
+        assert!(s.hit(Some("a"), false, 100, 1000));
+        assert!(!s.hit(Some("b"), false, 100, 1010), "the same limit");
         assert_eq!(s.due(100, 1099), Due::NotYet);
         assert_eq!(s.due(100, 1100), Due::Try("a".into()));
         assert_eq!(s.due(100, 1101), Due::NotYet, "it is being tried");
-        assert!(!s.hit(Some("a"), 100, 1110));
+        assert!(!s.hit(Some("a"), false, 100, 1110));
         assert_eq!(s.due(100, 1309), Due::NotYet);
         assert_eq!(s.due(100, 1310), Due::Try("b".into()));
     }
@@ -405,15 +455,36 @@ mod tests {
             resets_at: Some(900_000),
             ..LimitState::default()
         };
-        s.hit(Some("a"), 100, 1000);
+        s.hit(Some("a"), false, 100, 1000);
         assert_eq!(s.due(100, 900_000), Due::NotYet);
         assert_eq!(s.due(100, 900_000 + MARGIN_MS), Due::Try("a".into()));
     }
 
     #[test]
+    fn a_sign_in_is_tried_at_an_even_pace_and_can_turn_into_the_limit() {
+        let mut s = LimitState {
+            resets_at: Some(900_000),
+            ..LimitState::default()
+        };
+        assert!(s.hit(Some("a"), true, 100, 1000));
+        for at in [1100, 1200, 1300] {
+            assert_eq!(s.due(100, at - 1), Due::NotYet);
+            assert_eq!(s.due(100, at), Due::Try("a".into()));
+            s.hit(Some("a"), true, 100, at);
+        }
+        // Another agent's error does not say what the one that is tried meets.
+        s.hit(Some("b"), false, 100, 1310);
+        assert!(s.is_sign_in());
+        assert_eq!(s.due(100, 1400), Due::Try("a".into()));
+        s.hit(Some("a"), false, 100, 1410);
+        assert!(!s.is_sign_in());
+        assert_eq!(s.due(100, 899_000), Due::NotYet);
+    }
+
+    #[test]
     fn nobody_waits_nothing_to_try() {
         let mut s = LimitState::default();
-        s.hit(None, 100, 0);
+        s.hit(None, false, 100, 0);
         assert_eq!(s.due(100, 100), Due::Nobody);
     }
 }

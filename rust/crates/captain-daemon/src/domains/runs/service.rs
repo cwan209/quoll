@@ -36,6 +36,7 @@ mod early_signal;
 mod failed_in_log;
 mod failed_turn;
 mod follow_up;
+mod hand_back;
 mod held;
 mod last_answer;
 mod lifecycle;
@@ -66,12 +67,15 @@ mod reviving;
 mod safe_mode;
 mod session_home;
 mod signals;
+mod signed_out;
 mod signing;
 mod start;
 mod start_again;
+mod start_dialog;
 mod started_over;
 mod surroundings;
 mod trust;
+mod turns;
 mod unanswered;
 mod unchecked;
 mod unread;
@@ -299,6 +303,8 @@ struct State {
     allowed_calls: HashSet<(String, String)>,
     /// Runs taken over while a terminal-only permission ask was open: handed back once it closes.
     for_dialog: HashSet<String>,
+    /// Cards that say what waits for a taken-over run, by run (`hand_back.rs`).
+    waits_told: HashMap<String, String>,
     /// Last pty output per run (clock ms) and when it was last written to the row (§6.2).
     last_output: HashMap<String, (i64, i64)>,
     awake: Awake,
@@ -330,6 +336,8 @@ struct State {
     /// The connectors each run was started with, by run (`new_tools.rs`).
     tools: HashMap<String, Tools>,
     trust_retries: HashMap<String, Request>,
+    /// Agents that ask about their repository before they start, by run (`start_dialog.rs`).
+    at_question: HashMap<String, start_dialog::Question>,
     requests: HashMap<String, Request>,
     /// What went into Captain's session, and from whom (`written.rs`).
     written: written::Written,
@@ -382,6 +390,8 @@ pub struct Runs {
     pub(super) captain: std::sync::OnceLock<Arc<dyn crate::run_control::CaptainInbox>>,
     /// What each agent works on right now (`activity.rs`).
     activities: Mutex<activity::Activities>,
+    /// Which agents only wait for their turn (`turns.rs`).
+    waits: Mutex<turns::Waits>,
     /// How far each run's session log was read for refused calls (`unchecked.rs`).
     checked_logs: Mutex<HashMap<String, u64>>,
     /// Messages that are safe but whose sender has no answer yet (`unanswered.rs`).
@@ -416,6 +426,11 @@ impl SupervisorHooks for Hooks {
     fn exited(&self, run_id: &str, info: ExitInfo) {
         if let Some(r) = self.0.upgrade() {
             r.on_exited(run_id, info);
+        }
+    }
+    fn taken_again(&self, run_id: &str) {
+        if let Some(r) = self.0.upgrade() {
+            r.taken_again(run_id);
         }
     }
     fn program_status(&self, run_id: &str, status: supervisor::ProgramStatus) {
@@ -549,6 +564,7 @@ impl Runs {
                 outages: Mutex::default(),
                 captain: std::sync::OnceLock::new(),
                 activities: Mutex::default(),
+                waits: Mutex::default(),
                 checked_logs: Mutex::default(),
                 start_again: Mutex::new(StartAgain::new(start_again)),
                 started_over: Mutex::default(),

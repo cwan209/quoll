@@ -243,6 +243,7 @@ impl RunsDomain {
                     r = advanced.changed() => if r.is_err() { break },
                 }
                 runs.reap();
+                runs.end_silent_waits();
                 runs.sweep_tmp();
             }
         });
@@ -507,6 +508,7 @@ impl Domain for RunsDomain {
                 return Err(forbidden("run.heartbeat is for agent runs only"));
             };
             me.runs.heartbeat(&run.id, p.note.as_deref());
+            me.runs.note_wait(&run.id, p.waits_for, p.waits_for_run);
             Ok(json!({}))
         })?;
         async_handler!(reg, self, "run.send", |me, p: SendParams, call| {
@@ -516,6 +518,9 @@ impl Domain for RunsDomain {
                 Origin::Agent
             };
             // The person and Captain can write to a run that ended: its session is resumed.
+            if call.caller.kind == Role::Captain {
+                me.runs.give_back_for_quoll(&p.id);
+            }
             let outcome = if matches!(call.caller.kind, Role::User | Role::Captain) {
                 let outcome = me.write(&p.id, &p.text, &p.text, origin).await?;
                 if call.caller.kind == Role::Captain
@@ -606,6 +611,7 @@ impl Domain for RunsDomain {
             if !self.runs.opts.safe_mode {
                 self.start_reaper();
             }
+            self.runs.watch_taken_over();
             Ok(())
         })
     }

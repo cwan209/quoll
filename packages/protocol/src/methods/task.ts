@@ -487,6 +487,22 @@ export const taskMethods = defineMethods('task', {
     cli: { positional: ['id'], examples: ['capi task unarchive t_7f3a'] },
   }),
 
+  /** Since 1.101.0. Nothing is written: the daemon only waits with what it does by itself. */
+  onScreen: method({
+    summary:
+      'The person has this task open. A cancelled one is archived by itself, but not in the next minute after this.',
+    params: z.object({ id: IdRefSchema }),
+    result: z.object({}),
+    mutates: false,
+    perm: USER_ONLY,
+    cli: {
+      hidden: true,
+      path: ['task', 'on-screen'],
+      positional: ['id'],
+      examples: ['capi task on-screen t_7f3a'],
+    },
+  }),
+
   /** Since 1.91.0. */
   split: method({
     summary:

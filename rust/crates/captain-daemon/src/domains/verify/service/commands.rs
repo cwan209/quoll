@@ -55,7 +55,7 @@ impl Verify {
                 }
                 results
             };
-            let results = tokio::select! {
+            let mut results = tokio::select! {
                 r = checked => r,
                 () = self.dropped(task_id, since) => {
                     tracing::info!(task = task_id, "the check was dropped: its commands are stopped");
@@ -63,6 +63,8 @@ impl Verify {
                 }
             };
             if before == self.worktrees.head(task_id).await? || !self.in_commands(task_id, since) {
+                self.note_red_before(task_id, cwd, &mut results, since)
+                    .await;
                 return Ok(Some(results));
             }
             tracing::info!(task = task_id, "a commit came during the verify commands");
@@ -186,7 +188,7 @@ impl Verify {
         matches!(self.lock().in_flight.get(task_id), Some(Flight::Commands(s)) if *s == since)
     }
 
-    async fn dropped(&self, task_id: &str, since: i64) {
+    pub(super) async fn dropped(&self, task_id: &str, since: i64) {
         while self.in_commands(task_id, since) {
             tokio::time::sleep(LOOK).await;
         }

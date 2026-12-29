@@ -346,6 +346,18 @@ pub struct Run {
     /// What it works on right now (1.59). The daemon fills it in for clients; it is in no column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<RunActivity>,
+    /// It only waits for its turn at something (1.98). In no column either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<WaitsFor>,
+}
+
+/// What a run waits for its turn at, and the run that has it, unless that is no agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitsFor {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 /// A run as the daemon sees it: the wire [`Run`] plus process details and the run token, which

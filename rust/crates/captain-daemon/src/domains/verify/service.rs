@@ -49,6 +49,8 @@ mod progress;
 mod proven;
 mod record;
 mod recovery;
+mod red_before;
+mod repo_back;
 mod reworded;
 mod rework;
 mod seen;
@@ -265,6 +267,7 @@ pub struct Verify {
     checks: Checks,
     /// What the daemon saw pass, for the verifier's brief.
     proven: Arc<Proven>,
+    red_before: red_before::RedBefore,
     /// Leaders told of a person's answer: the tasks to check again when their turn ends.
     after_turn_of: InFlightFile<Vec<String>>,
     /// Held while a verdict is acted on; stopping waits for it.
@@ -304,6 +307,7 @@ impl Verify {
             trials: OnceLock::new(),
             saved,
             proven,
+            red_before: red_before::RedBefore::default(),
             after_turn_of,
             acting: tokio::sync::RwLock::default(),
         })

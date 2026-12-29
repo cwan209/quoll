@@ -36,6 +36,6 @@ describe.skipIf(!realDaemonAvailable())('an error of Claude', { timeout: 60_000 
     expect(await state()).toBe('errored');
     const [card, ...more] = await open(w);
     expect(more).toHaveLength(0);
-    expect(card?.body).toContain('Once the cause is gone');
+    expect(card?.body).toContain('Close this card to try right now');
   });
 });

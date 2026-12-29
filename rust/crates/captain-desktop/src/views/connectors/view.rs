@@ -19,6 +19,7 @@ use super::page::{sent_name, sent_url};
 use super::{Act, Conn, Page, ROLES, Status, parse_list};
 use crate::app::nav::{self, Moved};
 use crate::app::routes::Route;
+use crate::ui::glyph::Glyph;
 use crate::ui::kept;
 use crate::ui::menu::{Menu, MenuExt as _};
 use crate::ui::parts;
@@ -311,6 +312,8 @@ impl ConnectorsPage {
                     cx,
                 )
                 .compact()
+                // Who may use it is access: a grey face alone read as one more button beside 登录.
+                .when(has, |b| b.icon(Glyph::Check.icon()))
                 .on_click(cx.listener(move |p, _, _, cx| {
                     p.act(Act::ToggleRole(n.clone(), role), cx);
                 })),

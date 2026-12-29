@@ -127,7 +127,7 @@ impl Menu {
 }
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-pub use attach::{Build, MenuExt, Pick, choose};
+pub use attach::{Build, MenuExt, Pick, choose, choose_from};
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod attach {
@@ -165,7 +165,7 @@ mod attach {
     }
 
     /// [`choose`] for an item of `build`'s menu, whose question can go out of date while it is open.
-    fn choose_from(build: &Build, item: &Item, pick: &Pick, window: &mut Window, cx: &mut App) {
+    pub fn choose_from(build: &Build, item: &Item, pick: &Pick, window: &mut Window, cx: &mut App) {
         let Some(question) = item.confirm.clone() else {
             pick(item.id, window, cx);
             return;

@@ -52,6 +52,8 @@ impl Captain {
                     .map_or_else(String::new, |p| format!(" under {}", short_id(p)));
                 format!("Task {what} was created{under} by {by}.")
             }
+            // It was cancelled, which was the news; now it went out of the list by itself.
+            "task.archived" if actor == "system" => return None,
             "task.archived" => {
                 format!("Task {what} was archived by {by}, with its subtasks: treat it as closed.")
             }

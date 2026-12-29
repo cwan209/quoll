@@ -56,6 +56,24 @@ pub fn running(cx: &mut App) -> usize {
         .count()
 }
 
+/// The tasks with a shell that is not over, or only those where one runs a program now. Lets go of
+/// none: it is asked on every change of the store, also while that has no tasks yet.
+pub fn tasks(at_work: bool, cx: &mut App) -> Vec<String> {
+    let kept = &cx.default_global::<Kept>().0;
+    let kept: Vec<_> = kept.iter().map(|(t, a)| (t.clone(), a.clone())).collect();
+    let holds = |a: &Entity<TermSplits>| {
+        if at_work {
+            let panes = a.read(cx).panes();
+            return panes.iter().any(|p| p.read(cx).runs_something());
+        }
+        a.read(cx).others().any(|p| !p.read(cx).ended())
+    };
+    kept.into_iter()
+        .filter(|(_, area)| holds(area))
+        .map(|(task, _)| task)
+        .collect()
+}
+
 fn factory(task: String, dir: String) -> Factory {
     Box::new(move |_, cx| {
         // A fake store (tests) starts no program: its scheduler refuses a pty's threads.

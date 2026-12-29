@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, ElementId, Entity, Global, SharedString,
@@ -250,10 +250,7 @@ impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let words = self.words.as_ref().map(|w| {
             let close = w.failed.then(|| {
-                parts::secondary("strip-close", "✕", cx)
-                    .xsmall()
-                    .flex_none()
-                    .tooltip(t!("关掉这条提示", "Dismiss"))
+                parts::dismiss("strip-close", cx)
                     .on_click(cx.listener(|s, _, _, cx| s.close_words(cx)))
             });
             let edge = if w.failed { Tone::Failed } else { Tone::Border };

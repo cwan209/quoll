@@ -333,6 +333,8 @@ pub enum StoppedBy {
     Outage,
     /// The account's usage limit.
     Limit,
+    /// Claude did not accept the sign-in.
+    SignIn,
 }
 
 /// Captain's inbox as the runs domain forwards to it (the Captain domain implements it), so the

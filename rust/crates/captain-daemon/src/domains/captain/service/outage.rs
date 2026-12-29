@@ -20,7 +20,8 @@ impl Captain {
         }
         let why = match by {
             StoppedBy::Outage => unanswered::OUTAGE,
-            StoppedBy::Limit => unanswered::LIMIT,
+            // Signed out only when that came while it waited for the limit.
+            StoppedBy::Limit | StoppedBy::SignIn => unanswered::LIMIT,
         };
         let text = match self.cut_off_by(why, run_id) {
             Ok(Some(text)) => text,

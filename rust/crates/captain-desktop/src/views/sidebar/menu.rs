@@ -14,7 +14,7 @@ use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
 use crate::t;
-use crate::ui::menu::Build;
+use crate::ui::menu::{Build, Pick, choose_from};
 use crate::ui::tone::Tone;
 use crate::views::failed;
 use crate::views::settings::browser::{self, Open};
@@ -24,7 +24,7 @@ use crate::views::task::form_state::{FormSend, Tell};
 use crate::views::task::forms_view::{Send, open_child, open_edit, open_pick, open_rerun};
 use crate::views::task::leftovers_view;
 use crate::views::task::menu::Item;
-use crate::views::task::menu::calls::{Action, Call, Form, action, ui_menu};
+use crate::views::task::menu::calls::{Action, Call, Form, action, nothing_open, ui_menu};
 use crate::views::task::repo_view::open_repo;
 use crate::views::task::run::{Outcome, outcome};
 use crate::views::task::sequence::waiting;
@@ -41,6 +41,21 @@ pub fn of(store: &Entity<Store>, id: &str) -> Build {
         let d = store.read(cx).data();
         Rc::new(d.node(&id).map(|n| ui_menu(d, n)).unwrap_or_default())
     })
+}
+
+/// Archives task `id` for its button. What is finished goes at once, since it can come back; what
+/// would stop an agent or close a question asks first, as the menu does.
+pub fn archive(store: &Entity<Store>, id: &str, pick: &Pick, window: &mut Window, cx: &mut App) {
+    let menu = of(store, id);
+    let Some(item) = (menu(cx).items().find(|i| i.id == Item::Archive.id())).cloned() else {
+        return;
+    };
+    let d = store.read(cx).data();
+    if d.node(id).is_some_and(|n| nothing_open(d, n)) {
+        pick(item.id, window, cx);
+    } else {
+        choose_from(&menu, &item, pick, window, cx);
+    }
 }
 
 /// Runs `item` on task `id`; the outcome goes to `say` (the page's notice line).

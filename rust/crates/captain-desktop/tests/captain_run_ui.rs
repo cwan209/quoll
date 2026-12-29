@@ -52,7 +52,10 @@ fn a_shell_block_in_captains_answer_runs_on_play(cx: &mut TestAppContext) {
         // The output of the first moved the second: a press right then may be meant for elsewhere.
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
-        app.window(cx, |w, cx| w.click(format!("run-block-{at}-run"), cx));
+        app.window(cx, |w, cx| {
+            w.hover(format!("run-block-{at}"), cx);
+            w.click(format!("run-block-{at}-run"), cx);
+        });
         cx.run_until_parked();
         app.window(cx, |w, _| {
             let block = w.find(format!("run-block-{at}")).bounds();
@@ -230,7 +233,9 @@ fn a_command_that_just_came_does_not_run_from_a_press_meant_for_the_last(cx: &mu
     say(cx, &app, &[&old, &new]);
     let press = |cx: &mut TestAppContext| {
         app.window(cx, |w, cx| {
-            w.within("captain-msg-1").click("run-block-0-run", cx);
+            let mut msg = w.within("captain-msg-1");
+            msg.hover("run-block-0", cx);
+            msg.click("run-block-0-run", cx);
         });
         cx.run_until_parked();
         app.window(cx, |w, _| w.try_find("run-block-0-out").is_some())
@@ -265,7 +270,9 @@ fn a_command_runs_right_after_the_person_scrolled_to_it(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_ne!(at(cx), before, "the chat scrolled");
     app.window(cx, |w, cx| {
-        w.within("captain-msg-9").click("run-block-0-run", cx);
+        let mut msg = w.within("captain-msg-9");
+        msg.hover("run-block-0", cx);
+        msg.click("run-block-0-run", cx);
     });
     cx.run_until_parked();
     app.window(cx, |w, _| assert!(w.try_find("run-block-0-out").is_some()));

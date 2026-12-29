@@ -66,6 +66,38 @@ describe.skipIf(!realDaemonAvailable())('a model Claude does not know', { timeou
     expect(await open(w, task.id)).toEqual([]);
   });
 
+  // Exploratory round 203 (12/29): each agent of the tree wanted the same answer again.
+  test('one answer is for every agent that was refused the same model', async () => {
+    const w = await world({ agents: { worker: 'knows-models' } });
+    const top = async (title: string) =>
+      (
+        await w.capJson<{
+          task: Task;
+        }>`task new ${title} --brief ${'b'} --model ${'claude-9'}`
+      ).task.id;
+    const root = await top('Shop');
+    const kid = async (title: string) =>
+      (await w.capJson<{ task: Task }>`task new ${title} --brief ${'b'} --parent ${root}`).task.id;
+    const kids = [await kid('One'), await kid('Two')];
+    const apart = await top('Another task');
+    for (const id of [...kids, apart]) await w.capJson`run start ${id}`;
+    const [one] = await Promise.all([...kids, apart].map((id) => card(w, id)));
+
+    await w.capJson`ask answer ${one?.id ?? ''} --text ${'sonnet'}`;
+    await until('both on sonnet', async () => {
+      const all = await Promise.all(kids.map((id) => runs(w, id)));
+      return all.every((r) => r.some((x) => x.model === 'sonnet' && x.state === 'idle'));
+    });
+    expect(await model(w, root)).toBe('sonnet');
+    for (const id of kids) {
+      expect(await model(w, id)).toBeNull();
+      expect(await open(w, id)).toEqual([]);
+    }
+    // The person named the model there too, but for another task.
+    expect(await model(w, apart)).toBe('claude-9');
+    expect(await open(w, apart)).toHaveLength(1);
+  });
+
   test('a second bad name gets a card of its own; stopping the run closes it', async () => {
     const w = await world({ agents: { worker: 'knows-models' } });
     const { task } = await w.capJson<{

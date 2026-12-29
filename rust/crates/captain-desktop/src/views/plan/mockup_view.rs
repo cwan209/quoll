@@ -306,7 +306,7 @@ impl PlanPage {
             t!("选这个", "Pick this")
         };
         Some(
-            parts::choice("plan-mockup-pick", label, on, cx)
+            parts::toggle("plan-mockup-pick", label, on, cx)
                 .on_click(cx.listener(move |p, _, _, cx| p.pick(&d, l.side, cx)))
                 .into_any_element(),
         )
@@ -315,7 +315,7 @@ impl PlanPage {
     /// Writes about the page on show; from then on a click in it says which part is meant.
     fn comment_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let on = self.on_mockup();
-        parts::choice("plan-mockup-comment", t!("评论", "Comment"), on, cx).on_click(cx.listener(
+        parts::toggle("plan-mockup-comment", t!("评论", "Comment"), on, cx).on_click(cx.listener(
             move |p, _, window, cx| {
                 if on {
                     p.let_go(cx);

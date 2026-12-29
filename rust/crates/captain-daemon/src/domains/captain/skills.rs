@@ -52,6 +52,8 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "1c643c8672e4a27d8d0c725c17da8448f9dadc49ebb932ebd5820f9fd4f4b329",
     "c675fae5927e273174fac21e6485397a9f75f3745e932015a55401377dff0aef",
     "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
+    "36a694aa9d352ea39a90c87a78a7bdbbcc5bac734a5a631a4b8f0d4e1596fd75",
+    "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -215,10 +217,38 @@ mod tests {
         )
     }
 
+    /// The default before a talk about new work had to fit half a screen (12/29).
+    fn old_long_talk() -> String {
+        let old = include_str!("testdata/task_sizing_talk_1229.md");
+        let places = [
+            (
+                "1. the goal in one sentence",
+                "Then end your turn and wait.",
+            ),
+            ("2. They would notice it", "3. Everything else you decide"),
+            ("- Say in your reply which one", "- When unsure whether one"),
+        ];
+        let mut now = old_with_one_repo();
+        for ((start, end), old) in places.into_iter().zip(old.split("=====\n")) {
+            let start = now.find(start).unwrap();
+            let end = start + now[start..].find(end).unwrap();
+            now.replace_range(start..end, old);
+        }
+        now
+    }
+
+    /// The default that told agents to look whether the test container was gone (12/29).
+    fn old_without_turns() -> String {
+        let now = old_long_talk();
+        let start = now.find("## Tests that only one task at a time").unwrap();
+        let end = now.find("## Model and effort: no more").unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
     /// The default that let Quoll ask three questions in the chat before the plan the person had asked to
     /// see (12/28, `testdata/task_sizing_plan_asked_1228.md`).
     fn old_asking_before_a_plan() -> String {
-        let now = old_with_one_repo();
+        let now = old_without_turns();
         let start = now.find("- \"先做计划\", \"先出个 plan").unwrap();
         let end = now
             .find("A task the person made themselves as a draft is")
@@ -389,10 +419,11 @@ Keep the whole message short enough to read at a glance on one screen: a short l
 only when the check is over, some minutes later: until then say that it is being checked, not that
 it waits for them. The
 ";
+        let before = old_with_findings_told();
         for now in [questions, submits] {
-            assert!(TASK_SIZING_SKILL.contains(now));
+            assert!(before.contains(now));
         }
-        old_with_findings_told()
+        before
             .replace(questions, "2. the questions whose answers change the work (scope, what is left out, which repository,
    constraints, how the result is checked): only those, at most about five;
 3. what you propose: the scope, the rough approach, simple (one task run now) or a plan first, and
@@ -493,11 +524,13 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "2807f5ff00ce4010a75bb853807b697784e520e92cacebf062cd19c3d70b5257",
+            "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
             old_with_one_repo(),
+            old_long_talk(),
+            old_without_turns(),
             old_asking_before_a_plan(),
             old_announcing_a_card(),
             old_one_task_for_all(),

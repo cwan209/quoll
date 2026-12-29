@@ -8,6 +8,7 @@ use captain_protocol::CaptainError;
 use super::pr::{FRESH_MS, squeezed};
 use super::pr_green::since;
 use super::pr_order::{row_of, spoken};
+use super::push_agreed::{Look, agreed, tasks, waiting};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{says_push, stops_push};
 use crate::run_control::short_id;
@@ -23,7 +24,18 @@ pub(in crate::domains) fn not_told_to_push(
     now_ms: i64,
 ) -> Result<Option<&'static str>, CaptainError> {
     let (items, cards) = since(c)?;
-    Ok(refusal(&items, &cards, task, words, now_ms))
+    let no = refusal(&items, &cards, task, words, now_ms);
+    if no.is_none() || words.trim().is_empty() {
+        return Ok(no);
+    }
+    let look = Look {
+        items: &items,
+        open: &waiting(c)?,
+        all: &tasks(c, &task.id)?,
+        id: &task.id,
+        new_pr: false,
+    };
+    Ok(no.filter(|_| !agreed(&look, words, now_ms)))
 }
 
 fn refusal(

@@ -133,11 +133,8 @@ fn nothing_is_kept_of_a_shell_that_is_over_or_a_task_that_is_gone(cx: &mut TestA
     assert!(panes(cx).is_empty());
 }
 
-/// Quitting said nothing of these and ended what ran there.
-#[gpui_kit::test]
-fn a_program_beside_an_agent_counts_for_the_quit_question(cx: &mut TestAppContext) {
-    let (app, shell) = open_with_shell(cx);
-    assert_eq!(cx.update(shells::running), 0, "a shell at its prompt");
+/// Puts a real program into `shell`.
+fn run_something(shell: &Entity<TermPane>, cx: &mut TestAppContext) {
     let argv = ["/bin/sh", "-c", "set -m; sleep 30; :"].map(str::to_owned);
     let (source, _output) = Source::shell(&argv, None, 80, 24).unwrap();
     let started = std::time::Instant::now();
@@ -146,6 +143,38 @@ fn a_program_beside_an_agent_counts_for_the_quit_question(cx: &mut TestAppContex
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     cx.update(|cx| shell.read(cx).shared.borrow_mut().source = Some(source));
+}
+
+/// Quitting said nothing of these and ended what ran there.
+#[gpui_kit::test]
+fn a_program_beside_an_agent_counts_for_the_quit_question(cx: &mut TestAppContext) {
+    let (app, shell) = open_with_shell(cx);
+    assert_eq!(cx.update(shells::running), 0, "a shell at its prompt");
+    run_something(&shell, cx);
     app.go(cx, Route::Home);
     assert_eq!(cx.update(shells::running), 1);
+}
+
+/// The daemon archives a cancelled task a minute later: the command's folder was deleted under it
+/// (exploratory HS256, 12/29).
+#[gpui_kit::test]
+fn a_cancelled_task_stays_while_the_persons_command_runs_in_it(cx: &mut TestAppContext) {
+    let (app, shell) = open_with_shell(cx);
+    app.go(cx, Route::Home);
+    let mut data = with_run("r_1", "exited");
+    let root = data.nodes.iter_mut().find(|n| n.id == "t_root").unwrap();
+    root.intent = "cancelled".into();
+    app.set_data(cx, data);
+    let told = |cx: &mut TestAppContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(31));
+        cx.run_until_parked();
+        let calls = app.calls(cx);
+        calls.iter().filter(|c| c.method == "task.onScreen").count()
+    };
+    assert_eq!(told(cx), 0, "a shell at its prompt loses nothing");
+    run_something(&shell, cx);
+    let now = told(cx);
+    assert!(now > 0);
+    assert!(told(cx) > now, "for as long as it runs");
 }
