@@ -20,6 +20,7 @@ use super::pr_track;
 use super::prs::{self, Act, Look, Pr, Prs, Row, Words};
 use super::prs_buttons::Pressed;
 use super::prs_failed::Cards;
+use super::prs_room::Room;
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
@@ -295,23 +296,32 @@ impl PrStrip {
         let id = |what: &str| SharedString::from(format!("pr-{what}-{n}"));
         let going = self.pressed.under_way(r);
         let r = going.as_ref().unwrap_or(r);
+        // Where it stands is worth more than where it is from: what has no room goes from the end.
         let place = (r.place.clone(), Tone::Muted);
-        let facts: Vec<_> = std::iter::once(&place)
-            .chain(&r.facts)
-            .filter(|(text, _)| !text.is_empty())
-            .map(|f| words(f, cx))
-            .collect();
-        // Across the window there is room beside the title, and they give way before it does. In
-        // the box a common title left "C…" of them, next to the button that merges.
+        let facts = r.facts.iter().chain(std::iter::once(&place));
+        let facts: Vec<_> = facts.filter(|(text, _)| !text.is_empty()).collect();
+        // The box has no room beside a title, and there they have a line of their own.
         let (beside, below) = if self.boxed {
             let below = h_flex().pl(rems(MARK_WIDE)).flex_wrap().gap_x_3();
             let some = !facts.is_empty();
-            let below = below.id(id("facts")).test_support().children(facts);
-            (None, some.then_some(below))
+            let below = below.id(id("facts")).test_support();
+            let below = below.children(facts.into_iter().map(|f| words(f, cx)));
+            (Vec::new(), some.then_some(below))
         } else {
-            let beside = h_flex().min_w_0().flex_shrink(8.).gap_3();
-            (Some(beside.children(facts)), None)
+            let beside = facts.into_iter().enumerate().map(|(i, f)| {
+                let id = id(&format!("fact-{i}"));
+                words(f, cx).id(id).test_support().into_any_element()
+            });
+            (beside.collect(), None)
         };
+        let title = div().truncate().text_sm().child(r.title.clone());
+        let title = title.id(id("title")).test_support();
+        let known = div()
+            .id(id("known"))
+            .flex_1()
+            .min_w_0()
+            .tooltip(parts::whole(r.whole()))
+            .child(Room::new(title, beside, matches!(r.act, Act::Handle(_))));
         let doing = r
             .doing
             .as_ref()
@@ -354,9 +364,7 @@ impl PrStrip {
                     .text_color(r.state.1.hsla(cx))
                     .child(r.state.0.clone()),
             )
-            .child(div().min_w_0().truncate().text_sm().child(r.title.clone()))
-            .children(beside)
-            .child(div().flex_1())
+            .child(known)
             .children(doing)
             .children(refresh)
             .children(self.press_buttons(n, r, cx))

@@ -18,7 +18,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, ClickEvent, Div, ElementId, Hsla, KeyBinding, Keystroke, NoAction, SharedString,
-    Stateful, Window, div,
+    Stateful, Window, div, rems,
 };
 
 use super::glyph::Glyph;
@@ -107,6 +107,37 @@ pub fn icon_for_keys(
     cx: &App,
 ) -> Button {
     bare(id, cx).icon(glyph.icon()).accessibility_label(name)
+}
+
+/// A page of the app as a picture, `on` while it is open. Its name shows as soon as the pointer is
+/// there: a place to go to is looked for, where an action's tooltip only explains. `count` is what
+/// waits there. The button has `id`; what is given back is the box around it.
+pub fn page_icon(
+    id: &'static str,
+    glyph: Glyph,
+    name: impl Into<SharedString>,
+    count: usize,
+    on: bool,
+    cx: &App,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let mut name: SharedString = name.into();
+    if count > 0 {
+        name = format!("{name} {count}").into();
+    }
+    let button = if on { tinted(id, cx) } else { bare(id, cx) };
+    let button = button
+        .icon(glyph.icon())
+        .when(count > 0, |b| b.label(count.to_string()))
+        .accessibility_label(name.clone())
+        .aria_selected(on)
+        .w_full()
+        .on_click(open);
+    div()
+        .id(SharedString::from(format!("{id}-named")))
+        .child(button)
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        .tooltip_show_delay(std::time::Duration::ZERO)
 }
 
 /// Seen while the pointer is on `group` (the message or the row it belongs to), and when the
@@ -267,8 +298,12 @@ pub fn whole(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) ->
     let text = text.into();
     move |window, cx| {
         let text = text.clone();
-        Tooltip::element(move |_, _| div().id("whole-text").test_support().child(text.clone()))
-            .build(window, cx)
+        Tooltip::element(move |_, _| {
+            // A long line ran out of the window.
+            let all = div().id("whole-text").test_support().max_w(rems(40.));
+            all.child(text.clone())
+        })
+        .build(window, cx)
     }
 }
 

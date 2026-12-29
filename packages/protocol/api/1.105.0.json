@@ -1,5 +1,5 @@
 {
-  "version": "1.103.0",
+  "version": "1.105.0",
   "methods": {
     "system.whoami": {
       "mutates": false,
@@ -12023,6 +12023,9 @@
               "waitsFor": {
                 "additionalProperties": false,
                 "properties": {
+                  "command": {
+                    "type": "boolean"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -12439,6 +12442,9 @@
               "waitsFor": {
                 "additionalProperties": false,
                 "properties": {
+                  "command": {
+                    "type": "boolean"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -12799,6 +12805,9 @@
               "waitsFor": {
                 "additionalProperties": false,
                 "properties": {
+                  "command": {
+                    "type": "boolean"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -13160,6 +13169,9 @@
               "waitsFor": {
                 "additionalProperties": false,
                 "properties": {
+                  "command": {
+                    "type": "boolean"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -13546,6 +13558,9 @@
                 "waitsFor": {
                   "additionalProperties": false,
                   "properties": {
+                    "command": {
+                      "type": "boolean"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -16624,6 +16639,9 @@
                   "waitsFor": {
                     "additionalProperties": false,
                     "properties": {
+                      "command": {
+                        "type": "boolean"
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -17804,6 +17822,9 @@
               "waitsFor": {
                 "additionalProperties": false,
                 "properties": {
+                  "command": {
+                    "type": "boolean"
+                  },
                   "name": {
                     "type": "string"
                   },

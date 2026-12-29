@@ -15,6 +15,11 @@ fn meta_lists_verdict_phase_run_and_where_it_works() {
     let repo = |id: &str| detail(&d, get(&d, id)).repo;
     assert_eq!(repo("t_1").as_deref(), Some("仓库 captain"));
     assert_eq!(repo("t_3"), None);
+    let at = d.nodes.iter().position(|n| n.id == "t_3").unwrap();
+    d.nodes[at].repo = Some("flags".into());
+    let there = detail(&d, get(&d, "t_3"));
+    assert_eq!(there.repo.as_deref(), Some("仓库 flags"));
+    assert!(!there.repo_changes);
     let t = &detail(&d, get(&d, "t_1")).tiles;
     assert_eq!(
         (t[0].value.as_str(), t[0].label.as_str()),

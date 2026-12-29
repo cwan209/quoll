@@ -81,7 +81,8 @@ pub fn standing(
 }
 
 /// Its agent does nothing but wait for its turn: tests with Docker that only one task at a time can
-/// run. "Working" said the opposite (Luke, 12/28).
+/// run, or for a command of its own that sleeps in the background. "Working" said the opposite (Luke,
+/// 12/28).
 #[must_use]
 pub fn in_line(d: &Data, n: &Node, status: Status) -> Option<String> {
     let run = match status {
@@ -98,12 +99,18 @@ pub fn in_line(d: &Data, n: &Node, status: Status) -> Option<String> {
     let task = holder.and_then(|r| d.node(r.task_id.as_deref()?));
     if let Some(t) = task.filter(|t| t.id != n.id) {
         let title = &t.title;
+        if on.command == Some(true) {
+            return Some(tf!("等「{title}」", "Waits for “{title}”"));
+        }
         return Some(tf!(
             "等「{title}」的测试跑完",
             "Waits for the tests of “{title}”"
         ));
     }
     let name = &on.name;
+    if on.command == Some(true) {
+        return Some(tf!("等后台命令：{name}", "Waits for a command: {name}"));
+    }
     Some(tf!("等 {name} 空出来", "Waits until {name} is free"))
 }
 

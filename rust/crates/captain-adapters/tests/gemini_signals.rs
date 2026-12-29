@@ -148,7 +148,8 @@ fn a_command_that_ends_in_the_background_wakes_it() {
         ended,
         [AgentEvent::TurnEnded {
             last_message: Some("It runs.".into()),
-            background_work: true
+            background_work: true,
+            waits: None,
         }]
     );
     let woken = run.hook(RunState::Idle, "PreInvocation", &log, &nothing());

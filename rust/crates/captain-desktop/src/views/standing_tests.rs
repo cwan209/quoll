@@ -461,6 +461,7 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
     let mut on = WaitsFor {
         name: "bbtest-v1".into(),
         run_id: Some("r_3".into()),
+        command: None,
     };
     d.runs.get_mut("r_2").unwrap().waits_for = Some(on.clone());
     let title = get(&d, "t_3").title.clone();
@@ -480,6 +481,34 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
         "等 bbtest-v1 空出来",
         "Waits until bbtest-v1 is free",
     );
+    // Its turn is over, and a loop of its own sleeps until a port is free.
+    let mut own = WaitsFor {
+        name: "Wait for port 7010".into(),
+        run_id: None,
+        command: Some(true),
+    };
+    let turns = d
+        .runs
+        .get_mut("r_2")
+        .unwrap()
+        .waits_for
+        .replace(own.clone());
+    says(
+        &d,
+        "t_2",
+        "等后台命令：Wait for port 7010",
+        "Waits for a command: Wait for port 7010",
+    );
+    assert_eq!(word(&d, get(&d, "t_2"), Status::Running), "等待中");
+    own.run_id = Some("r_3".into());
+    d.runs.get_mut("r_2").unwrap().waits_for = Some(own);
+    says(
+        &d,
+        "t_2",
+        &format!("等「{title}」"),
+        &format!("Waits for “{title}”"),
+    );
+    d.runs.get_mut("r_2").unwrap().waits_for = turns;
     // Its verifier does.
     let waits = d.runs.get_mut("r_2").unwrap().waits_for.take();
     set(&mut d, "t_2", "verifying");

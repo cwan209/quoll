@@ -2,11 +2,13 @@
 //! (exploratory D3, 12/22). The scheduler starts a task once, so with its run marked killed the
 //! task waited in todo for good, and nobody was told.
 
-use captain_core::{Run, RunRole, RunState, Task};
+use captain_core::{Run, RunRole, RunState, Task, TaskPhase};
 
 use super::quiet_resume::Later;
 use super::resume_again::Again;
 use super::{InterruptedRun, RESUME_NOTE_LOSSY, RecoveryReport, Runs, task_brief};
+use crate::domains::lessons::giving;
+use crate::domains::scheduler::took::sized_brief;
 use crate::run_control::{Resume, StartRunRequest};
 
 /// Whether a queued run is started again. Captain's is the Captain domain's, a verifier's the
@@ -28,6 +30,27 @@ impl Runs {
                 .is_ok_and(|a| a.names_own_session())
     }
 
+    /// What a new session is given when `run`'s own is gone: all that its first start gave it. With
+    /// the task alone a leader did not know that it leads, nor that it was to write a plan
+    /// (exploratory test, 12/29).
+    pub(super) fn brief_again(&self, run: &Run, task: Option<&Task>) -> String {
+        let Some(t) = task else {
+            return String::new();
+        };
+        // The lessons picked before are in it; none are picked now, which takes a model seconds.
+        let brief =
+            giving::prepared(&self.rt, &self.store, &t.id, run.role).unwrap_or_else(|err| {
+                tracing::warn!(task = t.id, error = %err, "could not read a task's whole brief");
+                task_brief(&t.title, &t.brief, &t.acceptance)
+            });
+        if run.role == RunRole::Leader {
+            let planning = t.phase == TaskPhase::Draft;
+            sized_brief(&self.rt, &self.store, &brief, &t.id, planning)
+        } else {
+            brief
+        }
+    }
+
     /// Starts `item`'s work again if its process never ran, or left no session to go on with;
     /// `false` when it can be resumed.
     pub(super) async fn start_never_started(
@@ -42,9 +65,7 @@ impl Runs {
         if !never_ran || self.was_idle(&run.id, item.was) {
             return false;
         }
-        let brief = task
-            .map(|t| task_brief(&t.title, &t.brief, &t.acceptance))
-            .unwrap_or_default();
+        let brief = self.brief_again(run, task);
         let mut req = StartRunRequest::new(
             run.task_id.as_deref().unwrap_or_default(),
             run.role,

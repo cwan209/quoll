@@ -416,7 +416,7 @@ impl DetailPanel {
     /// `仓库 x ▾`: a click opens 换仓库…. Plain text where the page has no menu.
     fn repo(&self, x: &Detail, cx: &App) -> Option<AnyElement> {
         let text = x.repo.clone()?;
-        let Some(say) = self.say.clone() else {
+        let Some(say) = self.say.clone().filter(|_| x.repo_changes) else {
             return Some(line("detail-repo", text, Tone::Muted, cx));
         };
         let (store, id) = (self.store.clone(), x.id.clone());

@@ -68,8 +68,10 @@ pub struct Detail {
     /// `草稿 · sonnet · high · 大小 M · 批次 2 · 关键`: the grey line of what matters
     /// less; the verdict, progress, cost and run are the badge and tiles above it (Luke 12/21).
     pub meta: String,
-    /// `仓库 x`, on a top-level task: a click changes it.
+    /// `仓库 x`, on a top-level task and on a subtask in another repository.
     pub repo: Option<String>,
+    /// A click on it changes it: on a top-level task.
+    pub repo_changes: bool,
     /// The tasks it waits on, and those waiting on it.
     pub waits: Vec<TaskRef>,
     pub holds: Vec<TaskRef>,
@@ -194,7 +196,7 @@ pub fn meta(d: &Data, n: &Node) -> String {
 
 /// Where a tree works, on its top-level task only: subtasks share it.
 fn repo_line(n: &Node) -> Option<String> {
-    if n.parent_id.is_some() || n.is_option {
+    if n.is_option || n.parent_id.is_some() && n.repo.is_none() {
         return None;
     }
     match Place::of(n) {
@@ -326,6 +328,7 @@ pub fn detail(d: &Data, n: &Node) -> Detail {
         standing: standing(d, n, status, below.doing(n, status), None).filter(|_| !said),
         meta: meta(d, n),
         repo: repo_line(n),
+        repo_changes: n.parent_id.is_none(),
         waits: blockers(true),
         holds: blocked(true),
         before: blockers(false),

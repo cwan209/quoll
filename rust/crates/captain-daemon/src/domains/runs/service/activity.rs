@@ -19,8 +19,8 @@ pub(super) type Activities = HashMap<String, (RunActivity, i64)>;
 /// `None`: the tools do not say.
 fn after(was: Option<(RunActivity, i64)>, step: ToolStep, now: i64) -> Option<(RunActivity, i64)> {
     let held = was.filter(|(a, at)| match a {
-        // Until something is changed or the tests pass.
-        // Until something is changed: all it looks at and runs is for its answer.
+        // Until something is changed or the tests pass. All that one who answers looks at and runs
+        // is for its answer.
         RunActivity::Debugging | RunActivity::Answering => true,
         RunActivity::Coding | RunActivity::Testing => now - at < HOLD_MS,
         RunActivity::Reading => false,

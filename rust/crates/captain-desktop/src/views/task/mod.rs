@@ -48,6 +48,8 @@ pub mod prs_buttons;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod prs_failed;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod prs_room;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod prs_view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod repo_view;

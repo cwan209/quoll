@@ -22,6 +22,22 @@ fn parse_time(s: &str) -> Option<Duration> {
     Some(Duration::from_secs(secs.checked_add(days)?) + Duration::from_millis(hundredths * 10))
 }
 
+/// Whether a process below `root` is a `sleep`: a shell loop starts one between two looks.
+fn sleeps_in(stdout: &str, root: i32) -> bool {
+    let row = |line: &str| {
+        let mut it = line.split_whitespace();
+        let (pid, parent) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+        // macOS writes the whole path.
+        let name = it.next()?.rsplit('/').next()? == "sleep";
+        let used = Duration::ZERO;
+        Some((Row { pid, parent, used }, name))
+    };
+    let (rows, sleep): (Vec<Row>, Vec<bool>) = stdout.lines().filter_map(row).unzip();
+    let below = descendants(&rows, root);
+    let mut all = rows.iter().zip(sleep);
+    all.any(|(r, sleep)| sleep && below.contains_key(&r.pid))
+}
+
 fn parse(stdout: &str) -> Vec<Row> {
     let row = |line: &str| {
         let mut it = line.split_whitespace();
@@ -47,19 +63,25 @@ fn descendants(rows: &[Row], root: i32) -> HashMap<i32, Duration> {
     found
 }
 
-/// The processor time of every process below `root`, by pid. Blocking.
-pub fn below(root: i32) -> std::io::Result<HashMap<i32, Duration>> {
+fn ps(columns: &str) -> std::io::Result<String> {
     let out = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,time="])
+        .args(["-A", "-o", columns])
         .env("LC_ALL", "C")
         .output()?;
     if !out.status.success() {
         return Err(std::io::Error::other(format!("ps exited {}", out.status)));
     }
-    Ok(descendants(
-        &parse(&String::from_utf8_lossy(&out.stdout)),
-        root,
-    ))
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The processor time of every process below `root`, by pid. Blocking.
+pub fn below(root: i32) -> std::io::Result<HashMap<i32, Duration>> {
+    Ok(descendants(&parse(&ps("pid=,ppid=,time=")?), root))
+}
+
+/// Whether anything below `root` sleeps right now. Blocking.
+pub fn sleeps_below(root: i32) -> std::io::Result<bool> {
+    Ok(sleeps_in(&ps("pid=,ppid=,comm=")?, root))
 }
 
 #[cfg(test)]
@@ -89,6 +111,13 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_of_the_agent_sleeps_and_not_one_of_another() {
+        let ps = "10 1 claude\n11 10 /bin/zsh\n12 11 /bin/sleep\n20 1 zsh\n21 20 make\n";
+        assert!(sleeps_in(ps, 10));
+        assert!(!sleeps_in(ps, 20));
+    }
+
+    #[test]
     fn a_child_that_sleeps_is_found() {
         let mut child = std::process::Command::new("sleep")
             .arg("30")
@@ -96,9 +125,11 @@ mod tests {
             .unwrap();
         let mine = i32::try_from(std::process::id()).unwrap();
         let found = below(mine).unwrap();
+        let sleeps = sleeps_below(mine).unwrap();
         let pid = i32::try_from(child.id()).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(found.get(&pid), Some(&Duration::ZERO));
+        assert!(sleeps);
     }
 }

@@ -272,6 +272,7 @@ mod tests {
             AgentEvent::TurnEnded {
                 last_message: Some(text.to_owned()),
                 background_work: false,
+                waits: None,
             },
         )
         .await;

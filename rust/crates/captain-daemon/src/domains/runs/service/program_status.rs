@@ -86,6 +86,10 @@ impl Runs {
         if status != AgentStatus::Blocked || run.state == RunState::Starting || run.taken_over {
             return;
         }
+        // One card for all asks for the sign-in already, and goes to no run (real Claude, 12/29).
+        if kind == Some(AgentStatusKind::Auth) && self.waits_for_limit(&run.id) {
+            return;
+        }
         let open = self
             .store
             .query(|c| c.ask_open_of_run(&run.id))

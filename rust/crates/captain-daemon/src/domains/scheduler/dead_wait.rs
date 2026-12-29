@@ -32,6 +32,8 @@ pub(super) struct Wait {
     last: Used,
     worked: Duration,
     passes: u32,
+    /// Those there at every look: a loop starts another `sleep` each time.
+    stayed: HashSet<i32>,
     told: HashSet<i32>,
 }
 
@@ -46,17 +48,23 @@ impl Wait {
         let first = self.passes == 0;
         self.last = now;
         self.worked += worked;
+        self.stayed.retain(|pid| self.last.contains_key(pid));
         if first || self.worked >= IDLE {
             self.worked = Duration::ZERO;
             self.passes = 1;
+            self.stayed = self.last.keys().copied().collect();
             return false;
         }
         self.passes += 1;
-        if self.passes <= PASSES || self.last.keys().all(|pid| self.told.contains(pid)) {
+        if self.passes <= PASSES {
+            return false;
+        }
+        // The next look begins another ten minutes, with what is there then.
+        self.passes = 0;
+        if self.stayed.is_subset(&self.told) {
             return false;
         }
         self.told = self.last.keys().copied().collect();
-        self.passes = 0;
         true
     }
 }
@@ -135,6 +143,15 @@ mod tests {
         assert_eq!(told_after(&mut wait, hangs), None);
         // Another one hangs beside it.
         assert!(told_after(&mut wait, |_| used(&[(7, 40), (9, 0)])).is_some());
+    }
+
+    #[test]
+    fn a_loop_that_sleeps_is_told_once() {
+        let mut wait = Wait::default();
+        let pid = |n: u64| 100 + i32::try_from(n).unwrap();
+        assert!(told_after(&mut wait, |n| used(&[(7, 0), (pid(n), 0)])).is_some());
+        let later = |n| used(&[(7, 0), (pid(n + 200), 0)]);
+        assert_eq!(told_after(&mut wait, later), None);
     }
 
     #[test]
