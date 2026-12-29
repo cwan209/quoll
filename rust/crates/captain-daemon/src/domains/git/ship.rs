@@ -24,6 +24,7 @@ use crate::bus::Subscription;
 use crate::config::DaemonConfig;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
 use crate::domains::heard::Heard;
+use crate::domains::sources::pace::PrMoved;
 use crate::domains::subscriptions::pr_links::record_pr;
 use crate::domains::subscriptions::service::Observed;
 use crate::domains::verify::in_flight::InFlightFile;
@@ -344,6 +345,7 @@ impl ShipTrees {
         self.upload_lfs(repo_p, branch).await?;
         let pushed = self.worktrees.push(repo_p, branch).await;
         if pushed.code == 0 {
+            self.rt.bus.emit(&PrMoved);
             return Ok(());
         }
         Err(format!(
@@ -457,6 +459,9 @@ impl ShipTrees {
                 // noise (Mac mini 12/17), and stopping at the push left the default branch behind,
                 // so the next tree started from old code (#347). The tree lands locally instead.
                 if self.worktrees.local_origin_dir(repo_p).await.is_some() {
+                    if self.waits_for_below(task, repo_p).await? {
+                        return Ok(None);
+                    }
                     self.note(
                         &task.id,
                         format!("Pushed {branch} to origin, a local repository: no PR to open."),

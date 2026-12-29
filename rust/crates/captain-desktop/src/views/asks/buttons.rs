@@ -192,15 +192,13 @@ pub(super) fn said_buttons(d: &Data, a: &Ask, said: &Said, node: Option<&Node>) 
             .into_iter()
             .chain([dismiss])
             .collect(),
-        Next::Connectors => vec![
-            button(t!("去连接器页", "Open connectors"), Act::OpenConnectors),
-            dismiss,
-        ],
+        Next::Connectors => vec![connectors(), dismiss],
         Next::Resume => [answer_with(a, t!("接着做", "Go on"), daemon_text::GO_ON)]
             .into_iter()
             .chain(open)
             .chain([dismiss])
             .collect(),
+        Next::Nudge => nudge_buttons(a, dismiss),
         Next::Start { leader } => {
             let leads = a.run_id.as_ref().and_then(|r| d.runs.get(r));
             let leader = leader || leads.is_some_and(|r| r.role == "leader");
@@ -253,6 +251,25 @@ pub(super) fn said_buttons(d: &Data, a: &Ask, said: &Said, node: Option<&Node>) 
     };
     add_tell_captain(&mut out, a, next);
     out
+}
+
+/// To the agent.
+const LOOK_AND_GO_ON: &str = "Nothing was heard from you for a while. If you waited for a command in the background, look whether it still runs and what it wrote; if it is gone without a result, run it again. Then go on with your task.";
+
+fn connectors() -> Button {
+    button(t!("去连接器页", "Open connectors"), Act::OpenConnectors)
+}
+
+/// "Open task" did nothing for who had the task open already (Luke, 12/29).
+fn nudge_buttons(a: &Ask, dismiss: Button) -> Vec<Button> {
+    vec![
+        answer_with(a, t!("叫它继续", "Tell it to go on"), LOOK_AND_GO_ON),
+        button(
+            t!("给它留话", "Leave it a note"),
+            Act::Text(TextKind::Answer),
+        ),
+        dismiss,
+    ]
 }
 
 fn in_order(

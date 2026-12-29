@@ -13,6 +13,12 @@ fn raised(now: u64, most: u64) -> Option<u64> {
     (to > now).then_some(to)
 }
 
+/// This process's own limit.
+#[must_use]
+pub fn limit() -> Option<u64> {
+    getrlimit(Resource::RLIMIT_NOFILE).ok().map(|(now, _)| now)
+}
+
 /// Raises this process's own limit, and so that of the agents it starts, as far as that needs no
 /// rights. Failing changes nothing.
 pub fn raise_limit() {

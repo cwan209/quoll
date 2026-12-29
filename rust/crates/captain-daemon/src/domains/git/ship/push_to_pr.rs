@@ -25,6 +25,7 @@ use crate::domains::captain::service::pr_solved::is_to_be_solved;
 use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
 use crate::domains::git::worktrees::{Theirs, is_task_branch};
+use crate::domains::sources::pace::PrMoved;
 use crate::domains::subscriptions::pr_links::{PrLinks, prs_in, record_pr};
 use crate::run_control::short_id;
 use named::is_named;
@@ -468,6 +469,7 @@ impl ShipTrees {
         let out = self.worktrees.push_commit(repo_p, &sha, branch).await;
         if out.code == 0 {
             pushed::record(&self.rt.config.home, &sha, self.rt.clock.now_ms());
+            self.rt.bus.emit(&PrMoved);
             return Ok((sha, true));
         }
         let why = out.stderr.trim();

@@ -1,5 +1,7 @@
 // Luke, 12/29: with too many files open on the computer Claude could not start its hooks. The run
 // read as working after its turn, and 15 min later a card sent the person to look at it.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
@@ -31,5 +33,14 @@ describe.skipIf(!realDaemonAvailable())('a lost Stop hook', { timeout: 60_000 },
         w.agentLog().some((e) => e.t === 'input' && String(e['text']).includes('is still todo')),
       ),
     );
+
+    // What held the open files is kept: names of programs and numbers, nothing about the work.
+    const file = join(w.home, 'logs', 'open-files.json');
+    await until('the count of open files', () => Promise.resolve(existsSync(file)));
+    const count = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect(count).toMatchObject({ why: "an agent's hook did not run" });
+    expect(count['daemon']).toBeGreaterThan(0);
+    expect(count['startedByDaemon']).toBeGreaterThan(0);
+    expect(count['programs']).not.toEqual([]);
   });
 });

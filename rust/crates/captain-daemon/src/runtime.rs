@@ -19,6 +19,7 @@ use crate::domains::absent::Apps;
 use crate::domains::disk::DiskState;
 use crate::domains::programs::Looks;
 use crate::events::{EventLog, MemoryEventLog};
+use crate::files_held::FilesHeld;
 use crate::permissions::{ScopeLookup, TaskRef};
 use crate::run_control::{NoRuns, RunControl};
 use crate::setting_up::SettingUp;
@@ -52,6 +53,7 @@ pub struct Runtime {
     pub shutdown: CancellationToken,
     pub started_at: String,
     pub disk: DiskState,
+    pub files_held: FilesHeld,
     pub archiving: Archiving,
     /// Finished subtasks whose merge into their tree, or the card about it, is still under way.
     pub joining: Archiving,
@@ -136,6 +138,7 @@ impl Runtime {
             shutdown: CancellationToken::new(),
             started_at,
             disk: DiskState::default(),
+            files_held: FilesHeld::default(),
             archiving: Archiving::default(),
             joining: Archiving::default(),
             setting_up: SettingUp::default(),

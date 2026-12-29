@@ -255,6 +255,10 @@ impl ShipTrees {
         if !no_room && !is_offline(why) {
             return self.ask(task, why);
         }
+        if no_room {
+            self.rt
+                .count_files("a finished task could not be delivered");
+        }
         match self.waits.plan(&task.id, Instant::now()) {
             Next::Quiet(n) => {
                 tracing::info!(
