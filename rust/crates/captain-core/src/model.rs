@@ -208,8 +208,8 @@ pub struct Task {
     pub size: Option<Size>,
     pub leader_run_id: Option<String>,
     pub picked_run_id: Option<String>,
-    /// The repository a top-level task's tree works in (§15.1); null on subtasks and for the
-    /// workspace itself. Events before 1.4.0 have none.
+    /// The repository a top-level task's tree works in (§15.1); null for the workspace itself, and
+    /// on a subtask unless it works in another one than its tree. Events before 1.4.0 have none.
     #[serde(default)]
     pub repo: Option<String>,
     /// A plan option (#108). Events before 1.10.0 have none.
