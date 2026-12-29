@@ -282,7 +282,37 @@ test('a hold without a # ends with a yes without one', async () => {
   expect(await merge(w, 41, words)).toContain('已合并');
 });
 
-// Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
+// Real Claude, 12/29: both repositories had a #90, and "夜校的 90" was read as the one of the bead shop.
+test('what Quoll calls a repository says whose number it is', async () => {
+  const w = await start();
+  const twin = 'https://github.com/acme/shop/pull/41';
+  w.github?.set([
+    { repo: 'acme/app', number: 41, title: 'Spacing' },
+    { repo: 'acme/shop', number: 41, title: 'Till' },
+  ]);
+  await w.capJson`source poll gh-mine`;
+  await run(
+    w,
+    `capi captain say '开着两个：
+- 夜校 [#41 间距](${url(41)})：能合
+- 珠子店 [#41 钱箱](${twin})：能合'`,
+  );
+  const words = '夜校的 41 送进去吧';
+  await say(w, words);
+  writeFileSync(
+    answer,
+    JSON.stringify({
+      is_error: false,
+      result: JSON.stringify({
+        prs: ['app', 'shop'].map((r) => ({ pr: `acme/${r}#41`, say: 'merge', quote: words })),
+      }),
+    }),
+  );
+  const other = await run(w, `capi captain pr merge ${twin} --words '${words}'`);
+  expect(other).toContain('Not done');
+  expect(await merge(w, 41, words)).toContain('已合并');
+});
+
 // Real Claude, 12/29: "珠子店的 96 合，90 先别合" cost a card for #96, and a wait on another PR undid a click.
 test('a hold of another PR without a # holds up nothing else', async () => {
   const w = await start();
@@ -313,6 +343,7 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
   expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
 });
 
+// Real Claude, 12/27: no model was asked, as Quoll had no PR there yet and had seen others elsewhere.
 test('a PR on a card is known by it, and the wait for it names it for the yes', async () => {
   const w = await start();
   w.github?.set([

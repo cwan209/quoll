@@ -24,8 +24,9 @@ use super::pr_stacked::merged_below;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, holds_only_others, is_named, is_plain_hold, lets_number_go, names,
-    promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls, with_sharp, without_others,
+    Action, holds_by_name, holds_only_others, is_named, is_placed_here, is_plain_hold,
+    lets_number_go, names, promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls,
+    with_sharp, without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -483,7 +484,8 @@ impl Captain {
             return Ok(None);
         }
         let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
-        if is_used(&items, p, &id) || has_twin(&line.text, &p.url, &others) {
+        let placed = || is_placed_here(&line.text, chat.iter().map(|l| l.text.as_str()), &p.url);
+        if is_used(&items, p, &id) || has_twin(&line.text, &p.url, &others) && !placed() {
             return Ok(None);
         }
         let now = self.rt.clock.now_ms();
