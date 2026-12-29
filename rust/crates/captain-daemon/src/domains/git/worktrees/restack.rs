@@ -301,7 +301,7 @@ impl Worktrees {
         !matches!(self.taken_out_there(repo, mine, theirs).await, Some(None))
     }
 
-    /// The last of those commits, or `None` when nothing says what was there before.
+    /// The one of those commits that has most of them, or `None` when nothing says what was there before.
     pub async fn taken_out_there(
         &self,
         repo: &Path,
@@ -311,13 +311,17 @@ impl Worktrees {
         let seen = self
             .raw(repo, &["log", "-g", "--format=%H", theirs, "--"])
             .await;
+        let mut last: Option<&str> = None;
         for sha in seen.stdout.lines() {
-            if self.is_ancestor(repo, sha, mine).await && !self.is_ancestor(repo, sha, theirs).await
+            if self.is_ancestor(repo, sha, mine).await
+                && !self.is_ancestor(repo, sha, theirs).await
+                // Cut more than once, it was at some of what `mine` has after it was at all of it.
+                && self.is_ancestor(repo, last.unwrap_or(sha), sha).await
             {
-                return Some(Some(sha.to_owned()));
+                last = Some(sha);
             }
         }
-        (seen.code == 0 && !seen.stdout.trim().is_empty()).then_some(None)
+        (seen.code == 0 && !seen.stdout.trim().is_empty()).then(|| last.map(str::to_owned))
     }
 
     /// Merges `theirs`, which is `branch` on origin, into `unit`'s branch, which is at `old`.

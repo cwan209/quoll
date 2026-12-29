@@ -19,6 +19,8 @@ pub mod report;
 pub mod result;
 pub mod steps;
 pub mod text;
+#[cfg(test)]
+mod told;
 pub mod tree;
 pub mod upkeep;
 pub mod version;

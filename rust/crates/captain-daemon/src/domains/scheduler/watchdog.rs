@@ -124,14 +124,14 @@ impl Why {
                 short_id(run)
             ),
             Self::HeldUp => format!(
-                "If what it waited for is settled, let it go on (`capi task set {task} --intent todo`)."
+                "If what it waited for is settled, let it go on (`capi task set {task} --intent todo --expect-version <v>`)."
             ),
             Self::Waiting(run) => format!(
                 "Look at its terminal (`capi run attach {}`).",
                 short_id(run)
             ),
             Self::OnlyDrafts(titles) => format!(
-                "Approve them on the plan page (or `capi plan approve <draft>`), or delete those no longer needed. Drafts: {}.",
+                "Approve them on the plan page (or `capi plan approve <draft> --expect-version <v>`), or delete those no longer needed. Drafts: {}.",
                 named(titles)
             ),
         }
