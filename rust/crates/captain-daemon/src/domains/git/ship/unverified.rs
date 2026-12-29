@@ -4,9 +4,10 @@
 
 use std::path::Path;
 
+use captain_core::domains::asks::DismissParams;
 use captain_core::domains::tasks::HistoryItem;
 use captain_core::domains::tasks::lands_alone;
-use captain_core::{Ask, AskListParams, Task, VerdictResult};
+use captain_core::{Ask, AskListParams, AskState, Task, VerdictResult};
 use captain_protocol::{AskReason, CaptainError};
 
 use super::restored::still_told;
@@ -134,6 +135,22 @@ impl ShipTrees {
         self.close_left_open(task)?;
         let text = format!("{OFFER}{branch}, not in {base}.{more}{left}");
         self.card(task, &text, &[answer], AskReason::WorkOffered)
+    }
+
+    /// The person was asked whether to deliver the work, finished the task once more instead, and
+    /// another card says now what stands in the way: two cards for one thing (12/29).
+    pub(super) fn close_offers(&self, task: &Task) -> Result<(), CaptainError> {
+        for ask in self.asks_of(task)? {
+            if ask.state == AskState::Open && is_offer(&ask) {
+                let p = DismissParams {
+                    id: ask.id,
+                    reason: Some("another card says what is in the way".into()),
+                };
+                self.store
+                    .command_as("system", |c, ctx| c.ask_dismiss(ctx, &p))?;
+            }
+        }
+        Ok(())
     }
 
     /// Why a card with the offer has nothing left to ask, if so. Reopening and a merge into the
