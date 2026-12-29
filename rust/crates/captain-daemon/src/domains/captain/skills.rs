@@ -51,6 +51,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "0145e0f62ec75d645df9a9a24b81d5462811abd8c86b994b361abb4124fb18d9",
     "1c643c8672e4a27d8d0c725c17da8448f9dadc49ebb932ebd5820f9fd4f4b329",
     "c675fae5927e273174fac21e6485397a9f75f3745e932015a55401377dff0aef",
+    "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -195,20 +196,38 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when a subtask could not be in another repository (Luke 12/29).
+    fn old_with_one_repo() -> String {
+        let now = TASK_SIZING_SKILL;
+        let start = now
+            .find("- The work is in another repository than the tree")
+            .unwrap();
+        let end = now
+            .find("- Finished, with or without subtasks: add an")
+            .unwrap();
+        let now = format!("{}{}", &now[..start], &now[end..]);
+        let start = now.find("(\"that should be a child task\")").unwrap();
+        let end = now.find("A new top-level task is refused once").unwrap();
+        format!(
+            "{}, `capi task move` it.\n\n{}",
+            now[..start].trim_end(),
+            &now[end..]
+        )
+    }
+
     /// The default that let Quoll ask three questions in the chat before the plan the person had asked to
     /// see (12/28, `testdata/task_sizing_plan_asked_1228.md`).
     fn old_asking_before_a_plan() -> String {
-        let start = TASK_SIZING_SKILL
-            .find("- \"先做计划\", \"先出个 plan")
-            .unwrap();
-        let end = TASK_SIZING_SKILL
+        let now = old_with_one_repo();
+        let start = now.find("- \"先做计划\", \"先出个 plan").unwrap();
+        let end = now
             .find("A task the person made themselves as a draft is")
             .unwrap();
         format!(
             "{}{}{}",
-            &TASK_SIZING_SKILL[..start],
+            &now[..start],
             include_str!("testdata/task_sizing_plan_asked_1228.md"),
-            &TASK_SIZING_SKILL[end..]
+            &now[end..]
         )
         .replace(
             " Skip it when they ask\nto see a plan as well (\"先出个 plan 我看看\", see \"The person's word comes first\").",
@@ -474,10 +493,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
+            "4bca2a7a1d04f10151a92121d418e4a1edf02a7287cf94d4fff7dd56e09e6016",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_with_one_repo(),
             old_asking_before_a_plan(),
             old_announcing_a_card(),
             old_one_task_for_all(),
