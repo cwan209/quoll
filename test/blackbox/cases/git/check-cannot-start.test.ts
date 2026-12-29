@@ -39,8 +39,10 @@ function open(w: World, gate: string): void {
   writeFileSync(join(gates, gate), '');
 }
 
+const aCard = (w: World) => until('a card', async () => (await openAsks(w)).length > 0, 30_000);
+
 async function oneCard(w: World, id: string): Promise<Ask> {
-  await until('a card', async () => (await openAsks(w)).length > 0, 30_000);
+  await aCard(w);
   await sleep(1000);
   const cards = await openAsks(w);
   expect(cards).toHaveLength(1);
@@ -72,6 +74,20 @@ describe.skipIf(!realDaemonAvailable())('a check that cannot start', { timeout: 
     await until('done', async () => (await node(w, id)).intent === 'done', 60_000);
     expect(await openAsks(w)).toEqual([]);
     expect((await checkInvariants(w)).violations).toEqual([]);
+  });
+
+  // Quoll looks every 3 s: what was away for less was never seen missing, and its card stayed (CI, 12/29).
+  test('repository away for a moment: it is checked again by itself too', async () => {
+    const w = await start();
+    const id = await committed(w);
+    renameSync(w.repo, `${w.repo}-moved`);
+    mkdirSync(w.repo);
+    open(w, id);
+    await aCard(w);
+    rmdirSync(w.repo);
+    renameSync(`${w.repo}-moved`, w.repo);
+    await until('done', async () => (await node(w, id)).intent === 'done', 30_000);
+    expect(await openAsks(w)).toEqual([]);
   });
 
   test('branch deleted: one card', async () => {
