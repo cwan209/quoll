@@ -1,10 +1,11 @@
 // `capi turn` (Luke 12/28): agents of parallel tasks waited for one set of Docker tests while the app
 // said "Working". The one that waits says for whom (protocol 1.98), until it has its turn.
 import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
+import { sleep } from '../m3/live-tree.ts';
 
 afterEach(closeAllWorlds);
 
@@ -48,6 +49,36 @@ describe.skipIf(!realDaemonAvailable())(
       // The tests run now, in the same command.
       writeFileSync(join(run.cwd, 'port-free'), '');
       await expect.poll(waits, { timeout: 35_000 }).toBeUndefined();
+    });
+
+    // Exploratory 217, 12/29: Quoll's own check ran into the tests of an agent whose turn it was, and
+    // good work went back to its worker.
+    test('a check that failed beside a test whose turn it was runs again after it', async () => {
+      const w = await world({
+        agents: { worker: 'commit-task', verifier: 'verify-pass' },
+        env: { CAPTAIN_AUTO_VERIFY: '1' },
+      });
+      // One container name for the whole machine.
+      const container = join(w.home, 'container');
+      const suite = `mkdir '${container}' && rmdir '${container}'`;
+      const config = { verify: { commands: [suite] } };
+      writeFileSync(join(w.home, 'config.json'), JSON.stringify(config));
+      const name = basename(w.repo).replace(/[^A-Za-z0-9\-_.]/gu, '-');
+      const go = join(w.home, 'go-end');
+      const others = `mkdir '${container}'; while [ ! -e '${go}' ]; do sleep 0.1; done; rmdir '${container}'`;
+      const other = w.capArgv(['turn', name, '--', 'sh', '-c', others]);
+      await expect.poll(() => existsSync(container), { timeout: 10_000 }).toBe(true);
+
+      const { task } = await w.capJson<{ task: Task }>`task new ${'First'} --acceptance ok`;
+      await w.capJson`run start ${task.id}`;
+      const now = async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task;
+      await expect.poll(async () => (await now()).intent, { timeout: 30_000 }).toBe('verify');
+      await sleep(4000);
+      writeFileSync(go, '');
+      expect((await other).code).toBe(0);
+      await expect.poll(async () => (await now()).intent, { timeout: 30_000 }).toBe('done');
+      const { items } = await w.capJson<{ items: { result: string }[] }>`verdict list ${task.id}`;
+      expect(items.map((v) => v.result)).not.toContain('fail');
     });
   },
 );
