@@ -15,7 +15,7 @@ use crate::ui::progress;
 use crate::ui::tone::Tone;
 use crate::views::sidebar::menu;
 use crate::views::status::Status;
-use crate::views::status_mark::{FADED, StatusMark, steps};
+use crate::views::status_mark::{FADED, StatusMark, around};
 use crate::views::task::menu::Item as Entry;
 use crate::views::tree::items::Item;
 use crate::{t, tf};
@@ -129,13 +129,10 @@ impl TreeView {
             .flex()
             .items_center()
             .justify_center();
-        let parts = steps(&self.data, &item.id);
-        // A full ring says no more than the tick, and an empty one no more than the dot.
-        let still = item.status.is_later() || item.status == Status::Cancelled;
-        let empty = still && parts.iter().all(|p| p.filled <= 0.);
-        if item.kids == 0 || item.status == Status::Done || empty {
+        let ring = (item.kids > 0).then(|| around(&self.data, &item.id, item.status));
+        let Some(parts) = ring.flatten() else {
             return slot.child(mark(17.)).into_any_element();
-        }
+        };
         let ring = progress::ring(
             SharedString::from(format!("tree-ring-{}", item.id)),
             parts,
