@@ -70,6 +70,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
     } else {
         t!("浅色", "light")
     };
+    let home = shelf.read(cx).home.clone();
     let problem = Problem {
         page: nav::navigator(cx).read(cx).current().kind(),
         at: facts::now(),
@@ -81,7 +82,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
             f32::from(size.width),
             f32::from(size.height),
             look
-        ),
+        ) + &facts::open_files(&home),
         ..Problem::default()
     };
     show(problem, picture, window, cx);

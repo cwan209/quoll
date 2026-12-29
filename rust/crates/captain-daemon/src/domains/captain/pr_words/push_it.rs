@@ -175,6 +175,23 @@ fn told(own: &str, what: &LazyLock<Option<Regex>>) -> bool {
     told
 }
 
+/// "Don't push", in so many words, and a stop that stands by itself: no matter for a model. "别忘了推" is
+/// an order.
+static FORBIDS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)(?:别|不要|不用|不许|不能|不准|勿|先不|不|暂停|取消|停止|撤回?|跳过)\s*(?:再|急着|自动|直接|给我|帮我)?\s*(?:把[^，,。；;！!？?\n]{0,12})?(?:推|push|[开提发建]\s*(?:个|一个)?\s*pr)|",
+        r"\b(?:don['’]?t|do not|not|never|no|stop|cancel|without|skip|undo|revert)\s+(?:\w+\s+)?(?:push|open)(?:ing)?\b",
+    ))
+});
+
+/// Whether `text` says outright not to push, or ends in a stop.
+#[must_use]
+pub fn forbids_push(text: &str) -> bool {
+    let own = plain(text);
+    let held = |s: &str| BUT.as_ref().is_none_or(|b| b.split(s).any(only_holds));
+    matches(&FORBIDS, &own) || sentences(&own).any(held)
+}
+
 /// Whether `text`, written after such words, takes them back.
 #[must_use]
 pub fn stops_push(text: &str) -> bool {
@@ -438,6 +455,38 @@ mod tests {
             "那就推吧",
         ] {
             assert!(says_push(yes), "{yes}");
+        }
+    }
+
+    #[test]
+    fn an_outright_no_is_no_matter_for_a_model() {
+        for no in [
+            "先别推",
+            "别把它推上去",
+            "不要推，等我",
+            "先不开 PR",
+            "don't push yet",
+            "please do not open a PR",
+            "never push that",
+            "取消推送",
+            "推吧，算了",
+            "push it. Actually wait",
+            "推吧。等等",
+            "不用给我提 PR",
+        ] {
+            assert!(forbids_push(no), "{no}");
+        }
+        for unsure in [
+            "推吧，出问题再说",
+            "push it and ping me when it's done",
+            "别忘了推",
+            "don't forget to push",
+            "送上 GitHub 吧",
+            "开个 PR 我来看",
+            "推吧，别合",
+            "push it if you are done",
+        ] {
+            assert!(!forbids_push(unsure), "{unsure}");
         }
     }
 }

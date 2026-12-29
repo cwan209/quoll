@@ -54,6 +54,8 @@ pub struct Count {
 #[derive(Debug, Default)]
 struct State {
     last: Option<Instant>,
+    /// The programs of the last count, for a card.
+    most: Option<String>,
     /// Counted while no file could be opened to keep it in.
     unsaved: Option<Count>,
 }
@@ -116,6 +118,17 @@ fn tally(all: &[Process], daemon: i32) -> Count {
     }
 }
 
+/// How many a card names.
+const NAMED: usize = 3;
+
+fn most(programs: &[Program]) -> Option<String> {
+    let named = programs.iter().take(NAMED).filter(|p| p.files > 0);
+    let named: Vec<String> = named
+        .map(|p| format!("{} {}", p.name.replace(char::is_control, " "), p.files))
+        .collect();
+    (!named.is_empty()).then(|| named.join(", "))
+}
+
 fn nearly_full((open, limit): (u64, u64)) -> bool {
     open.saturating_mul(100) >= limit.saturating_mul(NEARLY_FULL_PERCENT)
 }
@@ -156,9 +169,19 @@ impl Runtime {
                 most = ?count.programs.first(),
                 "counted the open files"
             );
-            own_lock::lock(&rt.files_held.0).unsaved = Some(count);
+            {
+                let mut held = own_lock::lock(&rt.files_held.0);
+                held.most = most(&count.programs);
+                held.unsaved = Some(count);
+            }
             rt.save_files();
         }));
+    }
+
+    /// The programs that held the most when it was counted last: `docker 9000, node 500`.
+    #[must_use]
+    pub fn most_files(&self) -> Option<String> {
+        own_lock::lock(&self.files_held.0).most.clone()
     }
 
     fn save_files(&self) {
@@ -221,6 +244,9 @@ mod tests {
         assert_eq!((c.processes, c.not_shown), (6, 1));
         let names: Vec<&str> = c.programs.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["docker", "node", "claude", "capi"]);
+        let on_card = most(&c.programs).unwrap();
+        assert_eq!(on_card, "docker 9000, node 500, claude 30");
+        assert_eq!(most(&[]), None);
         let node = &c.programs[1];
         assert_eq!(
             (node.files, node.processes, node.files_from_quoll),

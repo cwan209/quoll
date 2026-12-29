@@ -18,7 +18,7 @@ use captain_protocol::CaptainError;
 
 use super::ShipTrees;
 use super::locked_out::{LockedOut, NOTES};
-use super::no_room::{ROOM_NOTE, is_no_room};
+use super::no_room::{ROOM_NOTE, held, is_no_room};
 use super::sent_by_hand::is_card;
 use super::unfinished::BROKE_OFF;
 use crate::own_lock::{self, OwnGuard};
@@ -300,7 +300,8 @@ impl ShipTrees {
             if self.knows(task, &cards)? {
                 return Ok(());
             }
-            self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))
+            let most = held(why, self.rt.most_files());
+            self.ask(task, &format!("{why}\n{most}{KEEPS_TRYING}"))
         });
         self.waits.asking.store(false, Ordering::SeqCst);
         done

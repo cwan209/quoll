@@ -233,6 +233,12 @@ fn a_file_another_subtask_named_is_not_in_the_list(cx: &mut TestAppContext) {
 fn a_page_left_reads_nothing_until_it_is_back(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let app = open(cx, dir.path(), false);
+    // The sidebar reads on: it is on every page.
+    let calls = |cx: &mut TestAppContext| {
+        let mut calls = app.calls(cx);
+        calls.retain(|c| c.method != "task.allPrs");
+        calls
+    };
     let mut news = 0;
     let mut change = |cx: &mut TestAppContext| {
         news += 1;
@@ -241,7 +247,7 @@ fn a_page_left_reads_nothing_until_it_is_back(cx: &mut TestAppContext) {
         data.bumps.insert("task".into(), news);
         app.set_data(cx, data);
         support::wait(cx, 3000);
-        app.calls(cx).len()
+        calls(cx).len()
     };
     let there = change(cx);
     assert!(change(cx) > there);
@@ -251,6 +257,6 @@ fn a_page_left_reads_nothing_until_it_is_back(cx: &mut TestAppContext) {
     assert_eq!(change(cx), left);
     app.go(cx, Route::task("t_b"));
     support::wait(cx, 3000);
-    let back = app.calls(cx).split_off(left);
+    let back = calls(cx).split_off(left);
     assert!(back.iter().any(|c| c.method == "code.diff"));
 }

@@ -46,6 +46,7 @@ const LONG: &[&str] = &[
     "run.start",
     "source.poll",
     "source.pr",
+    "task.allPrs",
     "task.archive",
     "task.delete",
     "task.handOn",

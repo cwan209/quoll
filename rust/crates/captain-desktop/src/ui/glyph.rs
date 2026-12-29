@@ -59,6 +59,7 @@ glyphs! {
     Check = "check",
     OpenAll = "unfold-vertical",
     CloseAll = "fold-vertical",
+    PullRequest = "git-pull-request",
 }
 
 impl Glyph {

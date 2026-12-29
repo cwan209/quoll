@@ -52,17 +52,17 @@ const CLAUSE_ENDS: [char; 13] = [
 const SYSTEM: &str = "You check whether a person ordered a merge. You answer with JSON only.";
 /// On 419 made-up chats (12/27), 65 of them written after the prompt: haiku read 8 as an order that were
 /// none, this one 0, and it missed 3 that were. It takes the same 4 s and costs a cent.
-const MODEL: &str = "sonnet";
+pub(super) const MODEL: &str = "sonnet";
 /// Measure a change of it: `judge_eval.py` in the project's files, `merge-words/model`.
 const RULES: &str = include_str!("pr_second_look.md");
 
 /// One line of the chat, or a card with its answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Line {
+pub(super) struct Line {
     /// The message or the card; `None` where Quoll speaks.
-    source: Option<String>,
-    at: String,
-    text: String,
+    pub source: Option<String>,
+    pub at: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -120,7 +120,7 @@ fn name_of(url: &str) -> String {
 
 /// What the person and Quoll said, oldest first. The row of a click has only a piece of its question:
 /// the card is there instead.
-fn lines(items: &[CaptainMessage], cards: &[Ask]) -> Vec<Line> {
+pub(super) fn lines(items: &[CaptainMessage], cards: &[Ask]) -> Vec<Line> {
     let rows = told_rows(items, items.len()).into_iter();
     let rows = rows.filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     let mut all: Vec<Line> = rows

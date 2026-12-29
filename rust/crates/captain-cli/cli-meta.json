@@ -1,5 +1,5 @@
 {
-  "protocol": "1.105.0",
+  "protocol": "1.106.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -835,6 +835,13 @@
       "examples": [
         "capi task block t_1111 t_2222   # t_1111 blocks t_2222",
         "capi task block t_1111 t_2222 --until-merged   # t_2222 starts once the PR of t_1111 is merged"
+      ],
+      "hidden": false
+    },
+    "task.allPrs": {
+      "summary": "What `task prs` says, for every main task that is not archived and has a PR or a branch that did not become one.",
+      "examples": [
+        "capi task all-prs --json"
       ],
       "hidden": false
     },

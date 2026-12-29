@@ -9,6 +9,7 @@ use captain_desktop::store::model::{Ask, Data};
 use captain_desktop::views::sidebar::kept;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
+use serde_json::json;
 use support::{TestApp, node};
 
 /// Two finished tasks stand before the sample's own.
@@ -131,4 +132,47 @@ fn what_finished_while_the_app_was_closed_is_news(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("sidebar-done", cx));
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text, r#"{"open":false,"seen":["t_older"]}"#);
+}
+
+fn prs(app: &TestApp, cx: &mut TestAppContext, state: &'static str) {
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, _| {
+                Ok(match method {
+                    "task.allPrs" => json!({"trees": [{"rootId": "t_old", "failed": [], "items": [{
+                        "taskId": "t_old", "url": "https://github.com/o/r/pull/7",
+                        "key": "o/r#7", "title": "Flags", "doing": {"state": "none"},
+                        "status": {"state": state, "draft": false, "checks": "PENDING",
+                            "review": null, "mergeable": "MERGEABLE", "headSha": "a"},
+                    }]}]}),
+                    _ => json!({"items": []}),
+                })
+            });
+        });
+    });
+}
+
+/// Folded away, its open PR was gone from sight too.
+#[gpui_kit::test]
+fn a_finished_task_stays_above_until_its_pr_is_in(cx: &mut TestAppContext) {
+    let mut d = data();
+    let app = support::open(cx, d.clone());
+    prs(&app, cx, "OPEN");
+    d.bumps.insert("source".into(), 1);
+    support::wait(cx, 2100);
+    app.set_data(cx, d.clone());
+    assert_eq!(
+        rows(&app, cx),
+        ["task-t_old", "task-t_root", "sidebar-done"]
+    );
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("task-prs-t_old").label(), Some("#7 · CI 在跑"));
+        assert!(w.try_find("task-prs-t_root").is_none());
+    });
+    prs(&app, cx, "MERGED");
+    d.bumps.insert("source".into(), 2);
+    // Not at once: agents make news all the time.
+    app.set_data(cx, d);
+    support::wait(cx, 2100);
+    assert_eq!(rows(&app, cx), ["task-t_root", "sidebar-done"]);
 }

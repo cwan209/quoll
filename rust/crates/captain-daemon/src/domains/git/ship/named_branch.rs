@@ -10,6 +10,8 @@ use serde::Deserialize;
 use super::open_pr::{Opened, refuse};
 use super::{NewPr, ShipTrees};
 use crate::domains::captain::service::open_told::{Wanted, not_told_to_open};
+use crate::domains::captain::service::push_second_look::Going;
+use crate::domains::captain::service::push_told::UNCLEAR;
 use crate::domains::git::cmd::{GitOptions, git};
 
 #[derive(Debug, Deserialize)]
@@ -47,8 +49,21 @@ impl ShipTrees {
             current: &current,
             all: &all,
         };
-        let now = self.rt.clock.now_ms();
-        let no = (self.store).query(|c| not_told_to_open(c, wanted, &p.words, now))?;
+        let look = |read: Option<&str>| {
+            let now = self.rt.clock.now_ms();
+            (self.store).query(|c| not_told_to_open(c, wanted, &p.words, now, read))
+        };
+        let mut no = look(None)?;
+        if no == Some(UNCLEAR) {
+            let going = Going {
+                what: format!("open a draft PR from the branch {branch}, which is on GitHub"),
+                others: all.iter().filter(|b| *b != branch).cloned().collect(),
+            };
+            let read = self.push_read.order(&self.rt, &self.store, &going).await;
+            if let Some(quote) = read {
+                no = look(Some(&quote))?;
+            }
+        }
         if let Some(why) = no {
             return Err(
                 CaptainError::new(ErrorCode::Forbidden, format!("Not opened: {why}"))
