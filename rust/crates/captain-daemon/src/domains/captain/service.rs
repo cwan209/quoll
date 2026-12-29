@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+mod answer_first;
 mod answers;
 mod beside;
 mod changes;
@@ -155,6 +156,8 @@ struct State {
     mentions: Vec<String>,
     /// `(run, note)` from the reply style check, for the person's next message (`style_note`).
     style_note: Option<(String, String)>,
+    /// Since when news waits for an answer to the person (`answer_first`).
+    news_waits_since: Option<i64>,
 }
 
 enum Inbound {
@@ -260,6 +263,7 @@ impl Captain {
                 afresh: None,
                 mentions: Vec::new(),
                 style_note: None,
+                news_waits_since: None,
             }),
             serial: tokio::sync::Mutex::new(()),
             me: me.clone(),

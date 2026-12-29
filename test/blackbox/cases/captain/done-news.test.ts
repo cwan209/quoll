@@ -12,10 +12,15 @@ import { node, until } from '../m3/live-tree.ts';
 afterEach(closeAllWorlds);
 
 /** A task whose PR is open, in a repository with or without checks. */
-async function delivered(checks: boolean, checkoutBehind = false, ofAPlan = false) {
+async function delivered(
+  checks: boolean,
+  checkoutBehind = false,
+  ofAPlan = false,
+  captain = 'captain',
+) {
   const w = await world({
     github: { viewer: 'luke' },
-    agents: { captain: 'captain', worker: 'commit-task', verifier: 'verify-pass' },
+    agents: { captain, worker: 'commit-task', verifier: 'verify-pass' },
     env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
   });
   const gh = w.github;
@@ -81,6 +86,18 @@ describe.skipIf(!realDaemonAvailable())(
       await look('SUCCESS');
       await until('the news', async () => (await news()).length > 0);
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
+    });
+
+    // Real Claude, 12/29: the answer to "37 那个冲突你解决吧" waited 47 s for other news.
+    test('comes after the answer the person waits for', async () => {
+      const { w, look, news } = await delivered(true, false, false, 'captain-exec');
+      await w.capJson`captain send ${'RUN sleep 12'}`;
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      const all = (await w.capJson<{ items: CaptainMessage[] }>`captain history`).items;
+      const at = (body: string) => all.find((m) => m.body.includes(body))?.createdAt ?? '';
+      expect(at('ran it')).not.toBe('');
+      expect(at('ran it') < at('The checks of its PR passed')).toBe(true);
     });
 
     // Real Claude, 12/28: "one PR waits for you, its CI still runs", and 79 s later that it can go.

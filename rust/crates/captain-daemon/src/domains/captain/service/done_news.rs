@@ -329,6 +329,9 @@ impl Captain {
                     r = advanced.changed() => if r.is_err() { break },
                 }
                 let Some(me) = me.upgrade() else { break };
+                if me.news_waits() {
+                    continue;
+                }
                 me.say_done_news().await;
                 me.say_list_moved().await;
                 me.say_merge_now().await;
