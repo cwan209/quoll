@@ -232,7 +232,7 @@ impl Watchdog {
                         || rc.start_waits(Some(id))
                         || self.scheduler.waits_for_network(id)
                 },
-                checking: &|id| self.verify.is_checking(id),
+                checking: &|id| self.verify.is_checking(id) || self.verify.check_is_due(id),
                 background: &|id| rc.waits_in_background(id),
                 auto_verify: self.verify.auto(),
             };

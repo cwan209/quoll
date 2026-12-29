@@ -20,6 +20,7 @@ use captain_core::{RunRole, Task, TaskIntent};
 use captain_protocol::CaptainError;
 
 use super::ShipTrees;
+use super::no_room::is_no_room;
 use super::other_captain;
 use super::retry::RETRY;
 use super::unverified::MERGE;
@@ -145,7 +146,12 @@ impl ShipTrees {
                     }
                 }
                 Landing::Blocked(why) => {
-                    self.ask(task, &why)?;
+                    // Nothing is wrong with the checkout then: tried again by itself.
+                    if is_no_room(&why) {
+                        self.not_sent(task, &why)?;
+                    } else {
+                        self.ask(task, &why)?;
+                    }
                     return Ok(None);
                 }
             }

@@ -22,7 +22,7 @@ use super::watchdog::is_ours;
 use crate::domains::plans::nothing_planned;
 use crate::domains::policies::typed_input::TYPED_MARK;
 use crate::domains::runs::service::STOPPED_BY_PERSON;
-use crate::domains::runs::service::early_exit::never_worked;
+use crate::domains::runs::service::early_exit::{never_launched, never_worked};
 
 /// How `runs` marks a run that was queued when the daemon stopped (runs/service/recovery.rs).
 pub(super) const NEVER_STARTED: &str = "reconciler:never_started";
@@ -65,13 +65,6 @@ pub(in crate::domains) fn last_planner(c: &Core, task: &str) -> Result<Option<Ru
     last_run(c, task, |r| r.role == RunRole::Leader)
 }
 
-/// A try to go on that never got a process, as when the agent's program is not there. It is no one's
-/// stop, though its state is `killed`: the task stood still with nobody told (exploratory 12/25).
-/// The agent before it is still the last one.
-fn never_resumed(run: &Run) -> bool {
-    run.resumed_from.is_some() && run.last_signal.as_deref() == Some("spawn_failed")
-}
-
 fn last_run(c: &Core, task: &str, of: impl Fn(&Run) -> bool) -> Result<Option<Run>, CaptainError> {
     let runs = c
         .run_list(&RunListParams {
@@ -82,7 +75,7 @@ fn last_run(c: &Core, task: &str, of: impl Fn(&Run) -> bool) -> Result<Option<Ru
         .items;
     Ok(runs
         .into_iter()
-        .filter(|r| of(r) && r.trial_id.is_none() && !never_resumed(r))
+        .filter(|r| of(r) && r.trial_id.is_none() && !never_launched(r))
         .max_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id))))
 }
 
