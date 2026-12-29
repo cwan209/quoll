@@ -68,6 +68,7 @@ impl Runs {
             st.plans.remove(run_id);
             st.requests.remove(run_id);
             st.written.forget(run_id);
+            st.waits_told.remove(run_id);
             st.stopping.remove(run_id);
             (
                 st.resuming.remove(run_id),

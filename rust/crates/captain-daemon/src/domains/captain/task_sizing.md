@@ -272,6 +272,12 @@ start each at once, and they run side by side.
 - You hear of all of them in one message, when the last is done. Tell the person once, then, and
   nothing before.
 
+## Tests that only one task at a time can run
+
+A suite on containers, names or ports that are fixed: the brief names the command and no more. Quoll
+tells every agent how to wait for its turn. Never write that it should look first whether a container
+is there, or wait until it is gone.
+
 ## Model and effort: no more than the work needs
 
 Every task one worker does gets a model by the size of the work, a follow-up or subtask you add

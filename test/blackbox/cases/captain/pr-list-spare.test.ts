@@ -1,5 +1,6 @@
 // Real Claude, 12/28: 14 lists of PRs in 23 minutes, seven of them with nothing new to do.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CaptainMessage, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -69,6 +70,67 @@ describe.skipIf(!realDaemonAvailable())('lists nobody needs', { timeout: 120_000
     await merge(42);
     await new Promise((r) => setTimeout(r, 30_000));
     expect((await told()).map((m) => m.body)).toHaveLength(1);
+  });
+
+  // Real Claude, 12/29: "its checks still run, merge it then", and two minutes later that it can go.
+  test('a PR whose first check begins with the merge below it is listed once it has passed', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { captain: 'captain-exec', worker: 'commit-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    });
+    const git = (...args: string[]) => execFileSync('git', ['-C', w.repo, ...args]);
+    mkdirSync(join(w.repo, '.github/workflows'), { recursive: true });
+    writeFileSync(join(w.repo, '.github/workflows/ci.yml'), 'on: pull_request\n');
+    git('add', '.github');
+    git('-c', 'user.name=x', '-c', 'user.email=x@example.com', 'commit', '-qm', 'Add CI');
+    git('push', '-q', 'origin', 'HEAD:main');
+    await listens(w);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const heads = [];
+    for (const n of [1, 2]) {
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${`T${String(n)}`} --phase approved --brief hi --acceptance ok`;
+      await w.capJson`run start ${task.id}`;
+      const prs = async () =>
+        (await w.capJson<{ items: { ref: string }[] }>`artifact list --task-id ${task.id}`).items;
+      await expect
+        .poll(async () => (await prs()).some((a) => a.ref === url(n)), { timeout: 30_000 })
+        .toBe(true);
+      heads.push(branchOf(task));
+    }
+    const [one = '', two = ''] = heads;
+    const look = async (first: 'OPEN' | 'MERGED', second?: string) => {
+      const of = { repo: 'acme/app', mergeable: 'MERGEABLE' as const };
+      w.github?.set([
+        { ...of, number: 1, headRef: one, checks: 'SUCCESS', state: first },
+        { ...of, number: 2, headRef: two, ...(second === undefined ? {} : { checks: second }) },
+      ]);
+      await w.capJson`source poll gh-mine`;
+    };
+    await look('OPEN');
+    run(w, `capi captain say --pr-list '先合 ${url(1)}，再合 ${url(2)}'`);
+    await until(w, 'pr-list ');
+    const words = '合并 #1';
+    await w.capJson`captain send ${words}`;
+    await until(w, words);
+    run(w, `capi captain pr merge ${url(1)} --words '${words}'`);
+    await until(w, '已合并 [#1');
+    const told = async () =>
+      (await history(w))
+        .filter((m) => m.kind === 'user_text' && m.body.includes('since your list'))
+        .map((m) => m.body);
+    await look('MERGED');
+    // Longer than the news takes to come.
+    await new Promise((r) => setTimeout(r, 25_000));
+    expect(await told()).toEqual([]);
+    await look('MERGED', 'PENDING');
+    await new Promise((r) => setTimeout(r, 7000));
+    expect(await told()).toEqual([]);
+    await look('MERGED', 'SUCCESS');
+    await expect.poll(async () => (await told()).length, { timeout: 40_000 }).toBe(1);
+    expect((await told())[0]).toContain('The checks of acme/app#2 have passed');
   });
 
   test('a list begun before the person wrote is held back once', async () => {

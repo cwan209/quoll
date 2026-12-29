@@ -11,6 +11,7 @@ const DISK_WAS_FULL: &str = "The disk with Quoll's data ran full";
 const DISK_FAILED: &str = "The disk with Quoll's data failed for a moment";
 const ROOM: &str = " There is room again (";
 const LIMIT: &str = "The usage limit is reached";
+const SIGNED_OUT: &str = "Claude does not accept the sign-in or the account";
 const UNCHECKED: &str = "Claude Code refuses what agents want to run";
 const SAYS: &str = "\nThe agent says: ";
 
@@ -193,6 +194,17 @@ pub(super) fn machine(b: &str) -> Option<Said> {
             Next::GoOn,
         );
     }
+    if b.starts_with(SIGNED_OUT) {
+        let says = b.split_once(SAYS).map_or("", |(_, s)| s.trim());
+        return some(
+            t!("Claude 要重新登录", "Claude needs you to sign in"),
+            tf!(
+                "Claude 不接受现在的登录或账号，先不启动新的 agent。\n多半是登录过期了：在终端里运行 claude auth login，然后点「继续启动」，每个 agent 从停下的地方接着做。\n{says}",
+                "Claude does not accept the sign-in or the account, so no new agent starts.\nMost likely the sign-in expired: run claude auth login in a terminal, then click “Go on”: every agent goes on from where it stopped.\n{says}"
+            ),
+            Next::GoOn,
+        );
+    }
     if b.starts_with(UNCHECKED) {
         return some(
             t!("Claude 拒绝执行命令", "Claude refuses to run commands"),
@@ -260,6 +272,13 @@ mod tests {
             ),
             (
                 card(
+                    "Claude does not accept the sign-in or the account. Quoll starts no new agent. It tries again by itself, and once that works every agent goes on from where it stopped. Close this card to try right now.\nThe agent says: Please run /login · API Error: 401",
+                ),
+                "claude auth login",
+                Next::GoOn,
+            ),
+            (
+                card(
                     "Claude Code refuses what agents want to run: the safety check of its auto mode does not reach them, so agents cannot work.\nTo go on now: set \"agents\"",
                 ),
                 "acceptEdits",
@@ -298,6 +317,7 @@ mod tests {
             ),
             ("backup.rs", &[NO_BACKUP, NEWEST, FILE_GONE]),
             ("runs/service/limit.rs", &[LIMIT, "\\nThe agent says: "]),
+            ("runs/service/signed_out.rs", &[SIGNED_OUT]),
             ("runs/service/unchecked.rs", &[UNCHECKED]),
             ("../web/listen.rs", &[PORT_TAKEN.trim_end(), PORT_WHY]),
             ("tasks/orphans.rs", &[ORPHANS, NOT_DELETED, UNCOMMITTED]),

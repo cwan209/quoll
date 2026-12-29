@@ -17,6 +17,8 @@ pub mod notes;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod notify;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod on_screen;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod pages;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod palette;

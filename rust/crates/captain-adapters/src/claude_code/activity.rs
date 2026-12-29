@@ -9,10 +9,11 @@ use serde_json::Value;
 use crate::types::{RawSignal, ToolStep};
 
 /// A test runner run as a command, not named in an argument: at the start of a line or after a
-/// separator, behind variables, a time limit or a package runner if need be.
+/// separator, behind variables, a time limit, `capi turn` or a package runner if need be.
 static TESTS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?m)(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:(?:g?timeout(?:\s+-\S+)*\s+\S+|time|nice)\s+)?(?:\w+=\S*\s+)*",
+        r"(?:(?:\S*/)?(?:capi|quoll)[ \t]+turn[ \t]+\S+[ \t]+--[ \t]+)?",
         r"(?:(?:npx|bunx|(?:uv|poetry|pipenv|pdm|hatch|rye)\s+run|bundle\s+exec|(?:pnpm|yarn)(?:\s+exec|\s+dlx)?)\s+)?(?:\./|(?:\S*/)?bin/)?",
         r"(?:cargo\s+(?:\+\S+\s+)?(?:test|nextest)",
         r"|(?:npm|pnpm|yarn|bun)\s+(?:-\S+\s+)*(?:run\s+)?(?:test|t|e2e)(?::\S+)?",
@@ -98,6 +99,8 @@ mod tests {
     fn a_test_runner_is_told_from_a_command_that_only_names_one() {
         for command in [
             "cargo test -p core",
+            "capi turn shop -- make test",
+            "cd app && /opt/bin/capi turn shop -- npm test 2>&1 | tail",
             "cd app && RUST_LOG=debug timeout 300 cargo nextest run",
             "pnpm test",
             "npm run test:unit -- --watch=false",
