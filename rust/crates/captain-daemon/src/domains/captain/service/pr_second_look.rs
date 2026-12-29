@@ -23,8 +23,8 @@ use super::pr_solved::says_nothing;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, is_named, is_plain_hold, names, promises_to_solve, says_number,
-    says_to_solve, sets_a_wait, urls,
+    Action, holds_by_name, holds_only_others, is_named, is_plain_hold, names, promises_to_solve,
+    says_number, says_to_solve, sets_a_wait, urls,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -261,7 +261,9 @@ fn stands<'a>(
     let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
     let asked = asked.filter(|q| click || alone(q));
     let named = by_number.is_some() || names(&line.text, url, known) || asked.is_some();
-    let mine = |l: &&Line| l.source.is_some() && is_plain_hold(&l.text, url);
+    let mine = |l: &&Line| {
+        l.source.is_some() && is_plain_hold(&l.text, url) && !holds_only_others(&l.text, url, known)
+    };
     let since = chat[at..].iter().any(|l| mine(&l));
     // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，
     // Carla 还没看", "Carla 挑不出毛病，放它们过吧" (real Claude, 12/28).
