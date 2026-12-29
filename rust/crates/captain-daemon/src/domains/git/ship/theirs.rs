@@ -36,6 +36,11 @@ impl ShipTrees {
         repo: &Path,
         branch: &str,
     ) -> Result<bool, CaptainError> {
+        if let Some(now) = self.worktrees.dropped_on_origin(repo, branch).await {
+            let remote = self.worktrees.remote_name(repo).await;
+            self.ask(task, &rewritten(repo, &remote, branch, &now))?;
+            return Ok(false);
+        }
         let mut why = String::new();
         for _ in 0..TRIES {
             match self.push_branch(repo, branch).await {
