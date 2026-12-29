@@ -187,6 +187,16 @@ impl Chat {
             .map_or_else(new_turn_id, |t| t.id.clone())
     }
 
+    /// Whether the person waits for the end of what Captain does now, or for the turn after it.
+    #[must_use]
+    pub fn for_person(&self) -> bool {
+        let theirs = |t: &Turn| t.origin == Origin::User;
+        self.current
+            .as_ref()
+            .is_some_and(|c| theirs(c) || !c.beside.is_empty())
+            || self.pending.iter().any(theirs)
+    }
+
     /// Inputs written through the dock that Captain has not answered yet, oldest first.
     #[must_use]
     pub fn unanswered(&self) -> Vec<Pending> {
@@ -597,6 +607,21 @@ mod tests {
         assert_eq!(c.pending_turns(), 0);
         // A stream copy after Stop is not a new turn.
         assert!(c.on_event(&text("hello")).is_empty());
+    }
+
+    #[test]
+    fn the_person_waits_from_their_message_to_its_answer() {
+        let mut c = Chat::default();
+        assert!(!c.for_person());
+        let (_, news, _) = c.input(Origin::Agent, "done", None);
+        c.on_event(&input(&news, false));
+        assert!(!c.for_person());
+        let (_, asked, _) = c.input(Origin::User, "what now?", None);
+        assert!(c.for_person());
+        c.on_event(&input(&asked, true));
+        assert!(c.for_person(), "one answer for both");
+        c.on_event(&ended(Some("this")));
+        assert!(!c.for_person());
     }
 
     #[test]
