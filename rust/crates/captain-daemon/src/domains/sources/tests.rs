@@ -450,6 +450,11 @@ async fn an_ended_pr_keeps_its_last_state_only_when_it_is_a_tasks() {
     }
     let own = h.ok("source.pr", json!({"pr": "acme/app#12"})).await;
     assert_eq!(own["status"]["state"], "MERGED");
+    let open = h.store.query(super::pr_checks::all_open).unwrap();
+    assert!(
+        open.is_empty(),
+        "\"12 先别合\" is not of a merged one: {open:?}"
+    );
     let other = h.ok("source.pr", json!({"pr": "acme/app#13"})).await;
     assert_eq!(other["found"], false);
     assert_eq!(h.events("source.observed").len(), 2);

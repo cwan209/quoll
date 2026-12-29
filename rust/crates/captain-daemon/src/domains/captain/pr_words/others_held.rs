@@ -53,6 +53,34 @@ static STAYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
+/// "42 先别合，其余的我晚上看": the rest waits too. It let what was to be merged once green go (exploratory TQ171,
+/// 12/30).
+static REST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let some = r"(?:的|[一两三四五六七八九几\d]+\s*个)";
+    regex(&format!(
+        concat!(
+            r"(?i)(?:(?:剩下?|剩余|余下|其余)(?:那?{some})?|(?:其[他它]|另外|别){some}|另一个|其[他它]\s*(?:prs?|都))(?:都|全|那?些|prs?|\s)*",
+            r"(?:$|[我等先再明后今晚下周星回过改想不别放留搁待慢缓])|",
+            r"\b(?:rest|others?)\b.*\b(?:waits?|holds?|later|tonight|tomorrow|until|not|too|myself)\b|",
+            r"\b(?:wait|hold|leave|keep|nor)\b.*\b(?:rest|others?)\b",
+        ),
+        some = some
+    ))
+});
+static REST_GOES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)看过了|没意见|没问题|可以|照旧|照常|不用|不必|不变|不管|不受?影响|放心|检查|测试|绿|过了?就|no need|n['’]t (?:need|have)|\bok\b|行(?:了|$)",
+    )
+});
+static REST_LATER: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)明|后天|晚|下[午个]|周|星期|回头|过|改天|再|等|不|别|没|着"));
+
+fn rest_waits(clause: &str) -> bool {
+    matches(&REST, clause)
+        && !matches(&REST_GOES, clause)
+        && (!matches(&GOES, clause) || matches(&REST_LATER, clause))
+}
+
 /// What the person typed in `text`, without the clauses that hold up only PRs of `known` other than the one at
 /// `url`. All of it when any other clause may put this one beside them.
 #[must_use]
@@ -96,11 +124,16 @@ pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String
         let stays = matches(&STAYS, &p);
         named && stays || matches(&ALIKE, &p) && (stays || !matches(&GOES, &p))
     });
-    if beside || !held.contains(&true) {
+    if !held.contains(&true) {
         return own;
     }
     let left = parts.iter().zip(&held).filter(|(_, h)| !**h);
-    left.map(|(p, _)| *p).collect()
+    let left: String = left.map(|(p, _)| *p).collect();
+    // The one at `url` is of the rest, unless it is named.
+    if !numbers(&own).iter().any(|n| n == ours) && left.split(ENDS).any(rest_waits) {
+        return format!("先别合。{left}");
+    }
+    if beside { own } else { left }
 }
 
 #[cfg(test)]
@@ -179,5 +212,51 @@ mod tests {
             "42 等 Rosa 看过再合，41 也是"
         );
         assert_eq!(left("42 等 41 合了再合"), "42 等 41 合了再合");
+    }
+
+    #[test]
+    fn the_rest_waits_too() {
+        for t in [
+            "42 先别合，剩下的等我",
+            "42 等我看过再合，剩下两个明天",
+            "42 先别合，其余的我晚上看",
+            "42 先别合，剩下的明天再合",
+            "42 先别合。其他的先放着",
+            "42 先别合，另外两个我再看看",
+            "don't merge 42, nor the others",
+            "don't merge 42, the rest can wait",
+            "42 先别合，剩下那个我想想",
+            "42 先别合，剩余的明天看",
+            "42 先别合，其他 PR 我周末看",
+            "42 先别合，剩下的周一说",
+            "42 先别合，另一个我还没看",
+            "don't merge 42, I'll look at the others tonight",
+        ] {
+            let l = left(t);
+            assert!(
+                is_plain_hold(&l, PR) && undoes_green(&l, PR, false),
+                "{t}: {l}"
+            );
+        }
+        for t in [
+            "42 先别合，剩下的合了吧",
+            "42 先别合，剩下的先合",
+            "42 先别合，别的都可以",
+            "42 先别合，剩下的我看过了，没问题",
+            "42 先别合，其他的不用等",
+            "42 先别合，其他页面我晚上看",
+            "42 先别合，另外我想改一下标题",
+            "42 先别合，41 合了吧，剩下的我晚上看",
+            "42 先别合，其他的照旧",
+            "don't merge 42, merge the rest",
+            "don't merge 42, no need to wait for the rest",
+            "42 先别合，剩下的过了就合",
+            "42 先别合，其余的等检查过了就合",
+            "42 先别合，其他两个不受影响",
+            "42 先别合，剩下的不用再问我",
+        ] {
+            let l = left(t);
+            assert!(!is_plain_hold(&l, PR), "{t}: {l}");
+        }
     }
 }
