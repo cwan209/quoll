@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use captain_core::domains::tasks::TaskTreeParams;
-use captain_core::{Core, Task};
+use captain_core::{Core, Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
@@ -58,9 +58,19 @@ pub(super) fn told_change(c: &Core, task: &Task) -> Result<String, CaptainError>
     })?;
     let said = |t: &Task| clip(format!("{}\n{}", t.title, t.brief).trim(), LONGEST);
     let mut out = said(task);
-    let parts = tree.nodes.iter().map(|n| &n.task);
-    for t in parts.filter(|t| t.id != task.id).take(PARTS) {
+    let all = tree.nodes.iter().map(|n| &n.task);
+    let parts: Vec<_> = all
+        .filter(|t| t.id != task.id && t.intent != TaskIntent::Cancelled)
+        .collect();
+    for t in parts.iter().take(PARTS) {
         let _ = write!(out, "\n\nA part of it: {}", said(t));
+    }
+    if parts.len() > PARTS {
+        let _ = write!(
+            out,
+            "\n\nIt has {} more parts, not shown here.",
+            parts.len() - PARTS
+        );
     }
     Ok(out)
 }
