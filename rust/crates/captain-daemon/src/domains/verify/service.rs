@@ -40,6 +40,7 @@ mod merged;
 mod not_checked;
 mod off_branch;
 pub(crate) mod one_unseen;
+mod only_answered;
 mod only_merged;
 mod own_server;
 mod panel;
@@ -412,6 +413,9 @@ impl Verify {
             self.lock().in_flight.remove(&task.id);
             self.saved.forget(&task.id);
             return Ok(VerifyOut::none());
+        }
+        if !asked && let Some(out) = self.only_answered(task, &place, since).await? {
+            return Ok(out);
         }
         let (own, repo) = match &place {
             TaskPlace::Git { repo, .. } => (

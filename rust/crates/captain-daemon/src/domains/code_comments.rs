@@ -111,12 +111,15 @@ pub fn message(task: &Task, said: &[(CommentThread, &str)], replies: bool) -> St
 
 /// What was said, for the task's record: its verifier checks these too.
 fn words(threads: &[CommentThread]) -> String {
-    let line = |t: &CommentThread| {
-        let at = t.code.as_ref().map(ToString::to_string).unwrap_or_default();
-        let body = t.comments.first().map_or("", |c| c.body.as_str());
-        format!("comment on {at}: {body}")
-    };
-    threads.iter().map(line).collect::<Vec<_>>().join("\n")
+    threads.iter().map(noted).collect::<Vec<_>>().join("\n")
+}
+
+/// The line of one thread in it.
+#[must_use]
+pub fn noted(t: &CommentThread) -> String {
+    let at = t.code.as_ref().map(ToString::to_string).unwrap_or_default();
+    let body = t.comments.first().map_or("", |c| c.body.as_str());
+    format!("comment on {at}: {body}")
 }
 
 impl CodeComments {
