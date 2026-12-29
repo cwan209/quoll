@@ -74,7 +74,7 @@ fn part_pr(c: &Core, event: &Value) -> Result<Option<FirstPr>, CaptainError> {
         "The person asked for a PR per part, so"
     };
     let text = format!(
-        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\n{why} add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). No other step.",
+        "\"{}\", one part of \"{}\", is done and checked, and its own PR is open: {url}\n{why} add it to your list of PRs now (`capi captain say --pr-list`): the link, what they can do with this part, and which PR to merge before it if its text names one (`capi source pr {url} --json`). Has it to wait for a PR that is still open, then send no list for it now: you hear when that one is merged. No other step.",
         task.title, top.title
     );
     Ok(Some(FirstPr {
