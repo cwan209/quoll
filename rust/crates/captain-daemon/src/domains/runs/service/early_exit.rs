@@ -45,7 +45,15 @@ const MAX_WORDS: usize = 300;
 /// Whether the run ended before it did anything.
 #[must_use]
 pub fn never_worked(run: &Run) -> bool {
-    run.last_signal.as_deref() == Some(ENDED_AT_START)
+    run.last_signal.as_deref() == Some(ENDED_AT_START) || never_launched(run)
+}
+
+/// Whether the run never got a process, as when the agent's program is not there or the computer has
+/// no open file left. It is no one's stop, though its state is `killed`: the task stood still with
+/// nobody told (exploratory 12/25 and 215, 12/29). The agent before it is still the last one.
+#[must_use]
+pub fn never_launched(run: &Run) -> bool {
+    run.last_signal.as_deref() == Some("spawn_failed")
 }
 
 fn is_ours(a: &Ask) -> bool {

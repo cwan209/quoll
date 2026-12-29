@@ -468,6 +468,8 @@ impl Leaders {
                 line: format!("Every subtask of {which} is done or cancelled. Quoll set it to verify and started its verifier against its acceptance; you will hear the result. If it fails, decide what to change."),
                 wakes: false,
             }),
+            // It is tried again by itself.
+            Err(_) if self.verify.as_ref().is_some_and(|v| v.check_is_due(&task.task.id)) => {}
             Err(err) => {
                 tracing::warn!(task = task.task.id, error = %err, "could not hand a finished tree to verification");
                 self.note(

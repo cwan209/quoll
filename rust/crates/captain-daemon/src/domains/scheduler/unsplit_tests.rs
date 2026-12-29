@@ -101,6 +101,31 @@ async fn an_approved_plan_without_subtasks_ends_its_leader_and_starts_one_worker
     assert_eq!(starts(&h).len(), 1);
 }
 
+/// The computer had no open file left for its settings (exploratory 215, 12/29).
+#[tokio::test]
+async fn a_worker_that_never_got_a_process_did_not_take_its_task() {
+    let h = Harness::new(true).await;
+    let task = new_task(&h, json!({"title": "Typo", "phase": "draft"})).await;
+    approve(&h, &task).await;
+    let s = scheduler(&h);
+    let killed = |signal: &str| {
+        let run = h.store.query(Core::runs_active).unwrap()[0].run.id.clone();
+        let p = json!({"id": run, "to": "killed", "confidence": "certain", "signal": signal});
+        let p: captain_core::domains::runs::TransitionParams = serde_json::from_value(p).unwrap();
+        h.store
+            .command_as("system", |c, ctx| c.run_transition(ctx, &p))
+            .unwrap();
+    };
+    s.pass().await;
+    assert_eq!(starts(&h).len(), 1);
+    killed("spawn_failed");
+    s.pass().await;
+    assert_eq!(starts(&h).len(), 2, "nobody stopped it");
+    killed("user:stop");
+    s.pass().await;
+    assert_eq!(starts(&h).len(), 2);
+}
+
 #[tokio::test]
 async fn a_leader_still_in_its_turn_ends_it_first() {
     let h = Harness::new(true).await;

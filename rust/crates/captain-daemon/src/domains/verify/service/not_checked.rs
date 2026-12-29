@@ -58,7 +58,12 @@ impl Verify {
 
     /// Files the card, unless the task is being checked after all or no longer needs it. False
     /// when it could not be filed.
-    pub(super) fn not_checked(&self, task_id: &str, failed: Failed, err: &CaptainError) -> bool {
+    pub(super) fn not_checked(
+        self: &Arc<Self>,
+        task_id: &str,
+        failed: Failed,
+        err: &CaptainError,
+    ) -> bool {
         self.file_not_checked(task_id, failed, err)
             .inspect_err(|e| {
                 tracing::error!(task = task_id, error = %e, "could not tell that a check failed");
@@ -67,7 +72,7 @@ impl Verify {
     }
 
     fn file_not_checked(
-        &self,
+        self: &Arc<Self>,
         task_id: &str,
         failed: Failed,
         err: &CaptainError,
@@ -85,6 +90,9 @@ impl Verify {
             || !matches!(task.intent, TaskIntent::Verify | TaskIntent::Todo)
             || self.is_checking(&task.id)
         {
+            return Ok(());
+        }
+        if self.waits_for_room(&task, err) {
             return Ok(());
         }
         let what = match failed {
