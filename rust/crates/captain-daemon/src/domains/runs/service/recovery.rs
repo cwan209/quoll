@@ -199,7 +199,7 @@ impl Runs {
             let background = self.had_background_work(&run.id) || killed_children.contains(&run.id);
             let lossless = self.was_idle(&run.id, was) && !background;
             // Told to go on now, it would only run into the usage limit again.
-            let limited = self.is_limited();
+            let limited = self.is_limited_as(&run.adapter);
             // The card a worker's stop left says it waits, also one from before that was kept.
             let on_card = task.as_ref().is_some_and(|t| {
                 stuck
@@ -278,7 +278,7 @@ impl Runs {
                 Ok(next) => {
                     report.resumed.push(next.id.clone());
                     if limited {
-                        self.limit_resumed(&run.id, &next.id, idle);
+                        self.limit_resumed(&run, &next.id, idle);
                     }
                     if run.role == RunRole::Leader {
                         self.reroute_leader(&run.id, &next.id);
@@ -653,8 +653,8 @@ impl Runs {
             self.forget_left(left);
             report
         };
-        if limited {
-            self.wait_for_limit();
+        for program in limited {
+            self.wait_for_limit(&program);
         }
         let out = serde_json::json!({
             "spooledSignals": replayed,

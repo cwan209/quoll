@@ -214,15 +214,16 @@ fn failed(said: &str) -> AgentEvent {
         "error sending request",
         "dial tcp",
     ]);
-    let kind = if has(&["Error 401", "Error 403", "API key", "sign in"]) {
+    // After agy's own nine tries.
+    let kind = if has(&["Error 429", "RESOURCE_EXHAUSTED"]) {
+        ErrorKind::RateLimit
+    } else if has(&["Error 401", "Error 403", "API key", "sign in"]) {
         ErrorKind::Auth
     } else if has(&["Error 404"]) && has(&["models/"]) {
         ErrorKind::Model
     } else if busy {
         ErrorKind::Api
     } else {
-        // Also a used-up limit, after agy's own nine tries: a rate limit would hold back every
-        // agent, Claude's too.
         ErrorKind::Other
     };
     AgentEvent::Error {

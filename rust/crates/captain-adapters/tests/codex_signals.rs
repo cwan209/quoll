@@ -82,9 +82,10 @@ fn a_turn_fails_with_its_last_try() {
 
 #[test]
 fn an_error_that_no_try_mends_fails_the_turn_at_once() {
-    // Not a rate limit: that one stops Claude's agents too.
     let limit = "You’ve hit your usage limit. Try again at 8:19 AM.";
-    assert_eq!(failed(1, limit), Some((ErrorKind::Other, false)));
+    assert_eq!(failed(1, limit), Some((ErrorKind::RateLimit, false)));
+    let credit = "Quota exceeded. Check your plan and billing details.";
+    assert_eq!(failed(1, credit), Some((ErrorKind::Auth, false)));
     let gone = "Your access token could not be refreshed. Please sign in again.";
     assert_eq!(failed(1, gone), Some((ErrorKind::Auth, false)));
     let model = "The 'gpt-9' model is not supported when using Codex with a ChatGPT account.";

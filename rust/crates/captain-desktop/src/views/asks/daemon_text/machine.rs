@@ -12,6 +12,9 @@ const DISK_FAILED: &str = "The disk with Quoll's data failed for a moment";
 const ROOM: &str = " There is room again (";
 const LIMIT: &str = "The usage limit is reached";
 const SIGNED_OUT: &str = "Claude does not accept the sign-in or the account";
+/// The same two about another program, after its name.
+const USED_UP: &str = " has used up its limit";
+const REFUSED: &str = " does not accept the sign-in or the account";
 const UNCHECKED: &str = "Claude Code refuses what agents want to run";
 const SAYS: &str = "\nThe agent says: ";
 
@@ -30,6 +33,33 @@ const PORT_WHY: &str = "). Until it can";
 const ORPHANS: &str = "Quoll found files no task or run accounts for";
 const NOT_DELETED: &str = "Nothing was deleted. ";
 const UNCOMMITTED: &str = " (uncommitted files: ";
+
+/// Another program than Claude that is at its limit or signed out.
+fn other_program(b: &str) -> Option<Said> {
+    let (name, command) = [("Codex", "codex login"), ("Gemini", "agy")]
+        .into_iter()
+        .find(|(name, _)| b.starts_with(name))?;
+    let rest = b.strip_prefix(name)?;
+    let says = b.split_once(SAYS).map_or("", |(_, s)| s.trim());
+    if rest.starts_with(USED_UP) {
+        return some(
+            t!("用量到上限了", "Usage limit reached"),
+            tf!(
+                "{name} 的用量到上限了，用它的 agent 都在等。Quoll 会自己再试，恢复后每个从停下的地方接着做。\n点「继续启动」现在就试一次。\n{says}",
+                "{name} has used up its limit, and its agents wait. Quoll tries again by itself, and then each goes on from where it stopped.\nClick “Go on” to try right now.\n{says}"
+            ),
+            Next::GoOn,
+        );
+    }
+    rest.starts_with(REFUSED).then(|| Said {
+        label: t!("要重新登录", "Sign in again"),
+        text: tf!(
+            "{name} 不接受现在的登录或账号，用它的 agent 都在等。\n多半是登录过期了：在终端里运行 {command}，登录以后点「继续启动」，每个从停下的地方接着做。\n{says}",
+            "{name} does not accept the sign-in or the account, and its agents wait.\nMost likely the sign-in expired: run {command} in a terminal and sign in, then click “Go on”: each goes on from where it stopped.\n{says}"
+        ),
+        next: Next::GoOn,
+    })
+}
 
 fn orphans(rest: &str) -> Option<Said> {
     let (n, rest) = rest.strip_prefix(" (")?.split_once("):\n")?;
@@ -205,6 +235,9 @@ pub(super) fn machine(b: &str) -> Option<Said> {
             Next::GoOn,
         );
     }
+    if let Some(said) = other_program(b) {
+        return Some(said);
+    }
     if b.starts_with(UNCHECKED) {
         return some(
             t!("Claude 拒绝执行命令", "Claude refuses to run commands"),
@@ -279,6 +312,20 @@ mod tests {
             ),
             (
                 card(
+                    "Codex has used up its limit. Quoll tries again by itself, and once that works every Codex agent goes on from where it stopped. Close this card to try right now.\nThe agent says: Codex: You've hit your usage limit. Try again at 6:09 AM.",
+                ),
+                "6:09 AM",
+                Next::GoOn,
+            ),
+            (
+                card(
+                    "Gemini does not accept the sign-in or the account. Quoll tries again by itself, and once that works every Gemini agent goes on from where it stopped. Close this card to try right now.\nThe agent says: Gemini: Error 401",
+                ),
+                "agy",
+                Next::GoOn,
+            ),
+            (
+                card(
                     "Claude Code refuses what agents want to run: the safety check of its auto mode does not reach them, so agents cannot work.\nTo go on now: set \"agents\"",
                 ),
                 "acceptEdits",
@@ -316,8 +363,11 @@ mod tests {
                 &[DISK_LOW, FREE, UNTIL, DISK_WAS_FULL, DISK_FAILED, ROOM],
             ),
             ("backup.rs", &[NO_BACKUP, NEWEST, FILE_GONE]),
-            ("runs/service/limit.rs", &[LIMIT, "\\nThe agent says: "]),
-            ("runs/service/signed_out.rs", &[SIGNED_OUT]),
+            (
+                "runs/service/limit.rs",
+                &[LIMIT, USED_UP, "\\nThe agent says: "],
+            ),
+            ("runs/service/signed_out.rs", &[SIGNED_OUT, REFUSED]),
             ("runs/service/unchecked.rs", &[UNCHECKED]),
             ("../web/listen.rs", &[PORT_TAKEN.trim_end(), PORT_WHY]),
             ("tasks/orphans.rs", &[ORPHANS, NOT_DELETED, UNCOMMITTED]),

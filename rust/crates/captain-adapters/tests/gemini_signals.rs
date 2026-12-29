@@ -191,9 +191,8 @@ fn a_turn_that_failed_says_why() {
     assert_eq!(gone, (ErrorKind::Model, false));
     let key = of("400, Message: API key not valid. Please pass a valid API key.");
     assert_eq!(key, (ErrorKind::Auth, false));
-    // Not a rate limit: that one stops Claude's agents too.
     let limit = of("429, Message: quota, Status: RESOURCE_EXHAUSTED, Details: []");
-    assert_eq!(limit, (ErrorKind::Other, false));
+    assert_eq!(limit, (ErrorKind::RateLimit, false));
 }
 
 #[test]

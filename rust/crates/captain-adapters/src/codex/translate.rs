@@ -193,12 +193,19 @@ fn gave_up(said: &str) -> AgentEvent {
     let busy = has(&BUSY);
     let kind = if busy {
         ErrorKind::Api
-    } else if has(&["status 401", "sign in again", "log in again"]) {
+    } else if has(&["usage limit"]) {
+        ErrorKind::RateLimit
+    // The second: a key whose account has no credit left.
+    } else if has(&[
+        "status 401",
+        "quota exceeded",
+        "sign in again",
+        "log in again",
+    ]) {
         ErrorKind::Auth
     } else if low.contains("model") && has(&["not supported", "does not exist", "not found"]) {
         ErrorKind::Model
     } else {
-        // Also a used-up limit: a rate limit would hold back every agent, Claude's too.
         ErrorKind::Other
     };
     AgentEvent::Error {

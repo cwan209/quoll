@@ -384,7 +384,7 @@ pub struct Runs {
     start_again: Mutex<StartAgain>,
     started_over: Mutex<started_over::StartedOver>,
     /// The same holds for this one.
-    limit: Mutex<limit::LimitState>,
+    limit: Mutex<limit::Limits>,
     outages: Mutex<outage::Outages>,
     /// Captain is told to go on in its own way.
     pub(super) captain: std::sync::OnceLock<Arc<dyn crate::run_control::CaptainInbox>>,
