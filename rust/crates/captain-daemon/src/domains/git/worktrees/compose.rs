@@ -35,7 +35,7 @@ impl Worktrees {
     /// What a task waits for before it runs what only one at a time can: one name for the whole
     /// repository. Left to choose, one of five agents took the container's name and the others the
     /// project's, and two suites ran into each other six times (real Claude, 12/29).
-    async fn turn_name(&self, path: &Path) -> String {
+    pub(crate) async fn turn_name(&self, path: &Path) -> String {
         let repo = self.repo_of_worktree(path).await.ok().flatten();
         let name = repo.as_deref().and_then(|r| Path::new(r).file_name());
         let name = name.map(|n| n.to_string_lossy().into_owned());

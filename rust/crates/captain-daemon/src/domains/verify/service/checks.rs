@@ -4,7 +4,7 @@
 //! that run is cleaned up.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,6 +17,7 @@ use super::super::in_flight::InFlightFile;
 use super::super::plain::plain;
 use super::super::shell::{CommandResult, Jail, OUTPUT_TAIL, heard_command};
 use super::Verify;
+use super::agents_turn::Turn;
 use super::own_server::stranger;
 use super::ports::port_taken;
 use crate::clock::Clock;
@@ -98,6 +99,7 @@ pub struct Checks {
     /// Those of the daemon before, until the first check of this one.
     earlier: tokio::sync::Mutex<HashMap<String, ProcRef>>,
     beside: Beside,
+    home: PathBuf,
 }
 
 impl Checks {
@@ -109,6 +111,7 @@ impl Checks {
             running,
             earlier,
             beside: Beside::default(),
+            home: home.to_owned(),
         }
     }
 
@@ -212,7 +215,13 @@ impl Live<'_> {
             let run = || self.run_one(n, cwd, timeout, jail, worktrees);
             // It may have passed on the other one's server.
             let ok = |r: &CommandResult| r.ok && !port_taken(&r.output);
-            let r = self.all.beside.or_alone(run, ok).await;
+            let turn = Turn::look(&self.all.home, &worktrees.turn_name(cwd).await);
+            let mut r = self.all.beside.or_alone(run, ok).await;
+            if !ok(&r)
+                && let Some(_turn) = turn.next(&r.command, cwd).await
+            {
+                r = self.all.beside.alone(run()).await;
+            }
             let ok = r.ok;
             results.push(r);
             if !ok {

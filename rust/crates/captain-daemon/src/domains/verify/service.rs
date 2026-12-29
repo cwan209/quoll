@@ -16,6 +16,7 @@ use captain_core::{AskKind, AskListParams, AskState, Task, Verdict, VerdictResul
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+mod agents_turn;
 pub mod answers;
 mod breaks;
 mod brief;
