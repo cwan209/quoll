@@ -178,7 +178,7 @@ pub fn merges_and_solves(words: &str) -> bool {
 pub fn promises_to_solve(question: &str) -> bool {
     static GOES_ON: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
-            r"(?i)(?:接着|继续)合|不(?:会|用|必)?再(?:来|另外|单独|额外|另)*(?:问|找)你|\b(?:without asking|(?:won['’]t|will not|not) ask you)\b",
+            r"(?i)(?:接着|继续)合|不(?:会|用|必)?再(?:来|另外|单独|额外|另)*(?:问|找你)|\b(?:without asking|(?:won['’]t|will not|not) ask you)\b",
         )
     });
     static ASKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -188,7 +188,7 @@ pub fn promises_to_solve(question: &str) -> bool {
     });
     static NO_ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         regex(
-            r"(?i)不(?:会|用|必)?再(?:来|另外|单独|额外|另)*(?:问|找)你|\b(?:without asking you|(?:won['’]t|will not|not) ask you)\b",
+            r"(?i)不(?:会|用|必)?再(?:来|另外|单独|额外|另)*(?:问你?|找你)|\b(?:without asking you|(?:won['’]t|will not|not) ask you)\b",
         )
     });
     // Quoll speaks of itself on a card: "如果有冲突，我先解决再合，不再问你" was not known, and neither
@@ -335,6 +335,9 @@ mod tests {
             "Merge #3 and #7? If there are conflicts, resolve them first, without asking you again."
         ));
         for q in [
+            // Its yes was asked for once more (real Claude, 12/29).
+            "合并珠子店的 #32 和 #53 吗？先指到 main 再合。如果有冲突，我先解决，不再另问。",
+            "合并 #53 吗？\n如果有冲突，我先解决再合，不再另问。",
             "合并 #2、#3 和 #4 吗？\n#4 在 #3 之后合。\n如果有冲突，我先解决再合，不再问你。",
             "合并 #3 吗？有冲突的话我会先解掉，接着合。",
             "把这三个 PR 合了吗？有冲突我先解掉，补齐后的那一份也是 tuple，不再另外问你。",
@@ -345,6 +348,7 @@ mod tests {
         }
         for q in [
             "合并 #3 吗？有冲突的话我先解决，解完再问你。",
+            "合并 #3 吗？有冲突的话我先解决，解完再问。",
             warned,
             "合并 #3 吗？",
             "合并 #3 吗？有冲突就先解决，解完再问你。",

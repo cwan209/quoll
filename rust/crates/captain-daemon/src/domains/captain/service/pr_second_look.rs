@@ -253,6 +253,27 @@ fn is_by_number(quote: &str, url: &str) -> Option<bool> {
     first.map(|n| n == this)
 }
 
+/// Whether `quote`, an order as the model read it, begins with the bare number of the PR at `url`: "32 发货的人说
+/// 可以了，合吧", "夜校的 77 我看过了，合". The model said to merge them, and a card asked all the same, three of three
+/// (real Claude, 12/29). Not "32 个测试都过了，合吧".
+fn is_led_by_number(quote: &str, url: &str) -> bool {
+    const COUNTED: [char; 22] = [
+        '个', '条', '次', '分', '点', '天', '人', '年', '月', '日', '秒', '小', '行', '处', '件',
+        '份', '%', '.', ':', '：', '/', '-',
+    ];
+    let quote = quote.trim_start();
+    let at = quote.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
+    let (before, rest) = quote.split_at(at);
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let (number, after) = rest.split_at(end);
+    let place = before.trim_end();
+    let of_place = place.is_empty() || place.ends_with('的') && place.chars().count() <= 8;
+    let counts = after.trim_start().starts_with(COUNTED);
+    of_place && !counts && url.rsplit('/').next() == Some(number)
+}
+
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
 /// Quoll opened the PR; another one they must have named, in these words or in the wait that they end:
 /// "#61 等 Ines 看过再合", "Ines 过了，送进去" (real Claude, 12/27). So must words from before `words`, those
@@ -280,7 +301,8 @@ fn stands<'a>(
     // and so may the word that lifts it (real Claude, 12/29).
     let bare_yes = lets_number_go(&line.text, url);
     let by_name = bare_yes || names(&line.text, url, known);
-    let named = by_number.is_some() || by_name || asked.is_some();
+    let led = is_led_by_number(&v.quote, url);
+    let named = by_number.is_some() || by_name || led || asked.is_some();
     let mine = |l: &&Line| {
         l.source.is_some()
             && is_plain_hold(&with_sharp(&l.text, known), url)
@@ -319,7 +341,7 @@ fn stands<'a>(
     let older = chat.iter().rposition(now).is_some_and(|n| at < n);
     let enough = in_wait
         || if older {
-            by_name || click && asked.is_some()
+            by_name || led || click && asked.is_some()
         } else {
             own || named
         };
