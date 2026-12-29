@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::super::rollup::Rollup;
 use super::super::rows::Row;
-use super::{Sidebar, TASKS, sized, text_scale};
+use super::{Sidebar, TASKS, prs, sized, text_scale};
 use crate::app::nav;
 use crate::app::palette::none_yet;
 use crate::app::routes::Route;
@@ -275,7 +275,8 @@ impl Sidebar {
             return SUBTASK + words.map_or(0., |_| UNDER);
         }
         let title = Self::title_lines(r, words.is_some(), width, window) * LINE;
-        MAIN_PAD + title + words.map_or(0., |_| UNDER) + MAIN_PAD
+        let prs = self.pr_line(d, r.node, r.depth).map_or(0., |_| prs::HIGH);
+        prs + MAIN_PAD + title + words.map_or(0., |_| UNDER) + MAIN_PAD
     }
 
     /// One or two.
@@ -386,7 +387,9 @@ impl Sidebar {
         };
         let word = word.filter(|_| under.is_none());
         let words = under.as_ref().map_or(0., |_| UNDER);
-        let title = row.place.height - words - 2. * MAIN_PAD;
+        let prs = self.pr_line(d, n, row.depth);
+        let below_words = prs.as_ref().map_or(0., |_| prs::HIGH);
+        let title = row.place.height - words - below_words - 2. * MAIN_PAD;
         let two = main && title > 1.5 * LINE;
         let pick = self.pick(&id, cx);
         let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
@@ -438,7 +441,8 @@ impl Sidebar {
                 nav::go(to, cx);
             }))
             .child(head)
-            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)));
+            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
+            .children(prs.map(|line| prs::draw(&id, line, MAIN_MARK + GAP, cx)));
         let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
         Some(
             div()

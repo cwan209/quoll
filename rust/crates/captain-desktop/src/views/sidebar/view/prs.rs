@@ -1,0 +1,112 @@
+//! The line under a main task that says how its PRs stand: reading them, and drawing it. What it
+//! says is [`super::super::prs`]'s.
+
+use std::time::Duration;
+
+use captain_client::CallOptions;
+use gpui_kit::component::h_flex;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, SharedString, Task, TestSupportExt as _, div};
+use serde_json::json;
+
+use super::super::prs::{Known, Line};
+use super::{Sidebar, sized};
+use crate::store::model::{Data, Node};
+use crate::ui::glyph::Glyph;
+use crate::ui::tone::Tone;
+
+/// How tall the line is, and its words.
+pub(super) const HIGH: f32 = 18.;
+const WORDS: f32 = 12.;
+/// Working agents make news many times a second, and nearly none of it is about a PR.
+const REST: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+pub(super) struct TaskPrs {
+    pub(super) known: Known,
+    /// The news they were last read at.
+    at: Option<u64>,
+    reading: Option<Task<()>>,
+}
+
+fn news(d: &Data) -> u64 {
+    // A new PR comes with a subscription; "task" is a note about one, or a subtask's title.
+    ["source", "subscription", "ask", "run", "task"]
+        .into_iter()
+        .map(|kind| d.news(kind))
+        .sum()
+}
+
+impl Sidebar {
+    /// Reads the PRs of all tasks again if something may have moved, once in a while at most.
+    pub(super) fn read_prs(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let now = news(store.data());
+        if self.prs.reading.is_some() || !store.data().connected || self.prs.at == Some(now) {
+            return;
+        }
+        self.prs.at = Some(now);
+        let got = store.call("task.allPrs", &json!({}), &CallOptions::default(), cx);
+        self.prs.reading = Some(cx.spawn(async move |this, cx| {
+            // What is up stays up when the daemon does not answer; an older one has no such call.
+            if let Ok(v) = got.await {
+                let _ = this.update(cx, |this, cx| {
+                    let known = Known::read(&v);
+                    if this.prs.known != known {
+                        this.prs.known = known;
+                        this.sort_done(cx);
+                        cx.notify();
+                    }
+                });
+            }
+            cx.background_executor().timer(REST).await;
+            let _ = this.update(cx, |this, cx| {
+                this.prs.reading = None;
+                this.read_prs(cx);
+            });
+        }));
+    }
+
+    /// None under a subtask, whose PRs are its main task's, and none under one that is over and
+    /// folded away at the bottom.
+    pub(super) fn pr_line(&self, d: &Data, n: &Node, depth: usize) -> Option<Line> {
+        (depth == 0 && !self.rows.done.ids.contains(&n.id))
+            .then(|| self.prs.known.line(d, &n.id))
+            .flatten()
+    }
+}
+
+pub(super) fn draw(id: &str, line: Line, left: f32, cx: &App) -> impl IntoElement + use<> {
+    let muted = Tone::Muted.hsla(cx);
+    let label = SharedString::from(line.text());
+    let (said, tone) = line.said;
+    h_flex()
+        .id(SharedString::from(format!("task-prs-{id}")))
+        .test_support()
+        .aria_label(label)
+        .h(sized(HIGH))
+        .pl(sized(left))
+        .text_size(sized(WORDS))
+        .line_height(sized(HIGH))
+        .text_color(muted)
+        .child(
+            Glyph::PullRequest
+                .icon()
+                .flex_none()
+                .size(sized(WORDS + 1.)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .ml(sized(5.))
+                .child(format!("{} ·", line.which)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .ml(sized(4.))
+                .truncate()
+                .text_color(tone.hsla(cx))
+                .child(said),
+        )
+}
