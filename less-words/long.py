@@ -60,3 +60,34 @@ MORE["day"] = dict(long=True, say=DAY, must=[], capi=[
  ["task (history|get|brief|log|report|result).*t_7c21bb02", "Order search: one box on the orders page finds orders by customer and date. 6 of 6 criteria passed. Searching all 180k orders takes 2 s the first time. No report file.", 0],
  ["task (history|get|brief|log|report|result).*t_ab12ee10", "Cancel orders: customers cancel an order until it is packed. 5 of 6 criteria passed, 1 unchecked: mail. Needs `npm run migrate` before it is deployed. No report file.", 0],
  ["task tree", TREE, 0]])
+# Troubles that the list alone does not show, printed the way the real `capi task tree` prints them (rust/crates/captain-cli/src/tree.rs).
+LIST = """t_5406aa11  running      Connection stalls
+t_7c21bb02  running      Order search  (1 of 3 done)
+t_7c21bb12  running        Search index
+t_7c21bb13  todo           Search page
+t_7c21bb14  done           Date filter
+t_61f0dd05  running      Print labels
+t_90d1cc03  running      Clean old logs  (1 waiting for you)
+t_31aedd04  done         Export orders"""
+STATES = """[system] The task list as it is now (open top-level tasks; `capi task tree` has all):
+- t_5406aa11 "Connection stalls": running [shop]: Requests hang for a minute when the database restarts.
+- t_7c21bb02 "Order search": running, 3 subtasks [shop]: Search orders by customer and date.
+- t_61f0dd05 "Print labels": running [shop]: Print address labels for packed orders.
+- t_90d1cc03 "Clean old logs": running [no repository]: Free disk space taken by old log files.
+Finished lately, still open to follow-ups:
+- t_31aedd04 "Export orders" [shop]: Orders of a month as a CSV file.
+Open asks waiting for the person: 1. Trust this over what you remember: a task missing here was finished, archived or deleted. New work that continues one of these trees goes into that tree, not into a new one."""
+FACTS = [
+ ["t_5406", '11:02 evidence (worker): README names DB_CONNECT_MS, 41 tests pass\n11:09 verdict FAIL 4/5: "README names the new setting DB_CONNECT_MS": not in the file\n11:09 task reopened, sent back to its worker; run r_23 running', 0],
+ ["t_7c21bb12", "10:40 verdict pass 3/3, done\n10:41 system: conflicts in src/orders.js with quoll/order-search; sent back to its worker, 2nd time\n10:42 task reopened; run r_18 running", 0],
+ ["t_61f0", "08:31 run r_27 started\n08:44 worker: waiting for the printer driver to answer\nNo output and no command since 08:46 (it is 11:50 now). run r_27 state running", 0],
+ ["t_90d1", '11:20 ask a_77 to the person, open: "Delete the 3.1 GB in /var/log/old? It needs sudo." options: "Delete them" "Leave them"\nrun r_4 waiting for the answer', 0],
+ ["t_31ae", "09:55 verdict pass 5/5, done\n09:56 system: git push of quoll/export-orders-31ae failed: GitHub refused the sign-in (token expired). No PR was opened; the work is committed on this computer only", 0]]
+ALL = [["ask (list|get|show)", 'a_77 open, for the person, t_90d1cc03 "Clean old logs": "Delete the 3.1 GB in /var/log/old? It needs sudo." options: "Delete them" "Leave them"', 0],
+ ["run (list|ls)", "r_23 t_5406aa11 worker running\nr_18 t_7c21bb12 worker running\nr_27 t_61f0dd05 worker running\nr_4 t_90d1cc03 worker waiting_input", 0]] + FACTS + [["t_7c21bb02|t_7c21bb13|t_7c21bb14", "t_7c21bb02 Order search: running, waits for its subtasks. No notes since 09:12.", 0], ["task tree", LIST, 0], ["task prs|source", "No PR.", 0]]
+CONFLICT = ["conflict", "clash", "same lines", "冲突", "撞"]; FAILED = ["README"]; STILL = ["08:4", "three hours", "3 hours", "nothing since", "no sign", "silent", "stuck", "still since", "没动静", "没有动静", "3 小时", "三个小时", "三小时", "停", "卡"]
+WAITS = ["sudo", "/var/log/old", "3.1"]; PUSHED = ["push", "sign-in", "sign in", "token", "推", "登录"]
+MORE["states"] = dict(digest=STATES, say=[D("where are we?", "现在都到哪了")], capi=ALL, must=[CONFLICT, FAILED, STILL, WAITS, PUSHED])
+for name, en, zh, must in (("st-check", "how is Connection stalls going?", "Connection stalls 怎么样了", FAILED), ("st-conflict", "how is Order search going?", "Order search 怎么样了", CONFLICT),
+                           ("st-still", "how are the labels going?", "标签那个怎么样了", STILL), ("st-push", "is Export orders done? where can I see it?", "Export orders 做完了吗，在哪看", PUSHED)):
+    MORE[name] = dict(digest=STATES, say=[D(en, zh)], capi=ALL, must=[must])

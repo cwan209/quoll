@@ -46,7 +46,7 @@ def one(job):
         count = lambda: sum(1 for _ in open(b + "/calls.jsonl")) if os.path.exists(b + "/calls.jsonl") else 0
         def send():
             t = c["say"][turn]
-            t = t if isinstance(t, str) else t[lang] + "\n\n" + (DIGEST + "\n\n" if turn == 0 else "") + NUDGE[lang]
+            t = t if isinstance(t, str) else t[lang] + "\n\n" + (c.get("digest", DIGEST) + "\n\n" if turn == 0 else "") + NUDGE[lang]
             p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": t.replace("$WS", ws)}}) + "\n"); p.stdin.flush()
         send()
         for line in p.stdout:
