@@ -7,7 +7,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
-import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import {
+  branchOf,
+  closeAllWorlds,
+  realDaemonAvailable,
+  shellQuoted,
+  world,
+  type World,
+} from '../../harness.ts';
 
 afterEach(closeAllWorlds);
 
@@ -242,7 +249,7 @@ describe.skipIf(!realDaemonAvailable())(
 
       // The person does what the card says: it closes by itself.
       execFileSync('git', ['stash', '-q'], { cwd: w.repo });
-      const merge = `git -C ${w.repo} merge --ff --no-edit ${branchOf(task)}`;
+      const merge = `git -C ${shellQuoted(w.repo)} merge --ff --no-edit ${branchOf(task)}`;
       expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items[0]?.body).toContain(
         merge,
       );
