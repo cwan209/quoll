@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use super::pr_refresh::{By, signed};
 use super::{NewPr, ShipTrees, is_offline};
-use crate::domains::captain::service::push_told::not_told_to_push;
+use crate::domains::captain::service::push_second_look::Going;
+use crate::domains::captain::service::push_told::{UNCLEAR, not_told_to_push};
 use crate::domains::git::land::has_no_origin;
 use crate::domains::git::worktrees::{OnBranch, Remote};
 use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
@@ -67,18 +68,13 @@ impl ShipTrees {
     /// change its task at all (`dispatch.rs`).
     pub async fn open_when_asked(&self, by: Role, p: &Params) -> Result<Opened, CaptainError> {
         let task = self.store.query(|c| c.task_get(&p.id))?.task.task;
-        if by == Role::Captain {
-            let (words, now) = (
-                p.words.as_deref().unwrap_or_default(),
-                self.rt.clock.now_ms(),
+        if by == Role::Captain
+            && let Some(why) = self.why_not_told(&task, p).await?
+        {
+            return Err(
+                CaptainError::new(ErrorCode::Forbidden, format!("Not pushed: {why}"))
+                    .with_hint(ask_first(&task)),
             );
-            let no = (self.store).query(|c| not_told_to_push(c, &task, words, now))?;
-            if let Some(why) = no {
-                return Err(
-                    CaptainError::new(ErrorCode::Forbidden, format!("Not pushed: {why}"))
-                        .with_hint(ask_first(&task)),
-                );
-            }
         }
         let worker = by == Role::Worker;
         if task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)? {
@@ -123,6 +119,35 @@ impl ShipTrees {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&task.id);
         out
+    }
+
+    /// Why the person's words do not send `task` out.
+    async fn why_not_told(
+        &self,
+        task: &Task,
+        p: &Params,
+    ) -> Result<Option<&'static str>, CaptainError> {
+        let words = p.words.as_deref().unwrap_or_default();
+        let look = |read: Option<&str>| {
+            let now = self.rt.clock.now_ms();
+            (self.store).query(|c| not_told_to_push(c, task, words, now, read))
+        };
+        let no = look(None)?;
+        if no != Some(UNCLEAR) {
+            return Ok(no);
+        }
+        let nodes = self.store.query(captain_core::Core::task_nodes)?;
+        let mut others: Vec<&Task> = (nodes.values().map(|n| &n.task))
+            .filter(|t| t.id != task.id && t.parent_id.is_none() && t.archived_at.is_none())
+            .collect();
+        others.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        let going = Going {
+            what: format!("push the task \"{}\" and open its draft PR", task.title),
+            others: others.into_iter().map(|t| t.title.clone()).collect(),
+        };
+        let read = self.push_read.order(&self.rt, &self.store, &going).await;
+        // Anew: they may have written meanwhile.
+        read.map_or(Ok(no), |quote| look(Some(&quote)))
     }
 
     /// A finished task's branch gets the work of its subtasks and what was committed beside it first, as

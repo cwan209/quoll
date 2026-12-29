@@ -23,6 +23,7 @@ use super::worktrees::{Locks, Remote, Worktrees};
 use crate::bus::Subscription;
 use crate::config::DaemonConfig;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
+use crate::domains::captain::service::push_second_look::PushRead;
 use crate::domains::heard::Heard;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::subscriptions::pr_links::record_pr;
@@ -124,6 +125,7 @@ pub struct ShipTrees {
     store: Arc<Store>,
     worktrees: Arc<Worktrees>,
     in_flight: Mutex<HashSet<String>>,
+    push_read: PushRead,
     wish_read: push_to_pr::WishRead,
     /// PRs that conflicted while their task was open (`outgrown.rs`).
     conflicts: InFlightFile<Observed>,
@@ -174,6 +176,7 @@ impl ShipTrees {
             store,
             worktrees,
             in_flight: Mutex::default(),
+            push_read: PushRead::default(),
             wish_read: push_to_pr::WishRead::default(),
             conflicts,
             rechecks,
