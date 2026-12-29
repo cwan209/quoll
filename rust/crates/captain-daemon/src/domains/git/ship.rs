@@ -36,6 +36,7 @@ use crate::runtime::Runtime;
 use crate::store::Store;
 use again::Past;
 use pr_refresh::{By, signed};
+pub(crate) use undelivered::Undelivered;
 use units::Base;
 pub(crate) use unverified::UNVERIFIED_MARK;
 
@@ -91,6 +92,7 @@ mod stack;
 mod submodules;
 mod theirs;
 mod unanswered;
+mod undelivered;
 mod unfinished;
 mod units;
 mod unverified;

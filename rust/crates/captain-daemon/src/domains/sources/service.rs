@@ -32,6 +32,7 @@ use super::{GhOutput, Polled};
 use crate::clock::ms_from_iso;
 use crate::domain::{BoxFuture, Call};
 use crate::domains::git::cmd::{GhOptions, run_gh};
+use crate::domains::git::ship::Undelivered;
 use crate::domains::subscriptions::answered::waiting_on;
 use crate::domains::subscriptions::pr_links::prs_in;
 use crate::runtime::Runtime;
@@ -94,6 +95,8 @@ pub struct Sources {
     poll_timeout: Duration,
     in_flight: Mutex<HashMap<String, PollFuture>>,
     pub reads: Reads,
+    /// Finished tasks that wait for a delivery, from the domain that delivers them.
+    pub(crate) undelivered: std::sync::OnceLock<Box<dyn Fn() -> Vec<Undelivered> + Send + Sync>>,
     writers: Writers,
 }
 
@@ -180,8 +183,13 @@ impl Sources {
             poll_timeout,
             in_flight: Mutex::new(HashMap::new()),
             reads: Reads::default(),
+            undelivered: std::sync::OnceLock::new(),
             writers: Writers::default(),
         })
+    }
+
+    pub(super) fn undelivered(&self) -> Vec<Undelivered> {
+        self.undelivered.get().map_or_else(Vec::new, |ask| ask())
     }
 
     #[must_use]

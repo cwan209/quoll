@@ -104,11 +104,11 @@ const KEEPS_TRYING: &str =
     "Quoll keeps trying by itself, and this card closes once the work is out.";
 
 /// The card says that the network was away, and nothing else is in the way.
-fn is_offline_card(ask: &Ask) -> bool {
+pub(super) fn is_offline_card(ask: &Ask) -> bool {
     gives_reason(ask, is_offline)
 }
 
-fn is_no_room_card(ask: &Ask) -> bool {
+pub(super) fn is_no_room_card(ask: &Ask) -> bool {
     gives_reason(ask, is_no_room)
 }
 
@@ -144,6 +144,8 @@ struct Wait {
     at: Option<Instant>,
     /// It waits for the person to sign in, not for the network.
     sign_in: bool,
+    /// Why the last try failed (`undelivered.rs`).
+    why: String,
 }
 
 /// Tasks whose delivery waits for the network. Only in memory: a new daemon tries at once, since
@@ -169,12 +171,25 @@ impl Waits {
 
     /// The person asked for this try, so they hear how it went.
     pub(super) fn begin_last(&self, task: &str) {
-        let last = Wait {
-            tries: PAUSES.len(),
-            at: None,
-            sign_in: self.is_for_sign_in(task),
-        };
-        self.lock().insert(task.to_owned(), last);
+        let mut all = self.lock();
+        let w = all.entry(task.to_owned()).or_default();
+        w.tries = PAUSES.len();
+        w.at = None;
+    }
+
+    /// The tasks that wait for the person, or for longer than is kept from them, and why.
+    pub(super) fn past_quiet(&self) -> Vec<(String, String)> {
+        let all = self.lock();
+        let told = all
+            .iter()
+            .filter(|(_, w)| w.sign_in || w.tries >= PAUSES.len());
+        told.map(|(id, w)| (id.clone(), w.why.clone())).collect()
+    }
+
+    fn failed(&self, task: &str, why: &str) {
+        if let Some(w) = self.lock().get_mut(task) {
+            why.clone_into(&mut w.why);
+        }
     }
 
     fn plan(&self, task: &str, now: Instant) -> Next {
@@ -261,7 +276,9 @@ impl ShipTrees {
             self.rt
                 .count_files("a finished task could not be delivered");
         }
-        match self.waits.plan(&task.id, Instant::now()) {
+        let next = self.waits.plan(&task.id, Instant::now());
+        self.waits.failed(&task.id, why);
+        match next {
             Next::Quiet(n) => {
                 tracing::info!(
                     task = task.id,
@@ -307,7 +324,7 @@ impl ShipTrees {
         done
     }
 
-    fn cards_where(&self, is: impl Fn(&Ask) -> bool) -> Result<Vec<Ask>, CaptainError> {
+    pub(super) fn cards_where(&self, is: impl Fn(&Ask) -> bool) -> Result<Vec<Ask>, CaptainError> {
         let mut asks = self.store.query(|c| c.ask_all(&AskListParams::default()))?;
         asks.retain(is);
         Ok(asks)
@@ -333,6 +350,7 @@ impl ShipTrees {
             (_, false) => GIT_BEHIND,
         };
         self.waits.plan_sign_in(&task.id, Instant::now() + pause);
+        self.waits.failed(&task.id, why);
         if first && !own {
             self.note(
                 &task.id,
@@ -345,8 +363,12 @@ impl ShipTrees {
         Ok(())
     }
 
-    /// Asks for the sign-in unless the person knows. Whether the open card is this task's.
-    fn sign_in_card(&self, task: &Task, why: &str, by: &LockedOut) -> Result<bool, CaptainError> {
+    /// The cards, open or not, that ask for what `task` waits for.
+    pub(super) fn sign_in_cards(
+        &self,
+        task: &Task,
+        by: &LockedOut,
+    ) -> Result<Vec<Ask>, CaptainError> {
         let repo =
             |task: &str| Ok::<_, CaptainError>(self.worktrees.record_of(task)?.map(|r| r.repo));
         let here = repo(&task.id)?;
@@ -362,6 +384,12 @@ impl ShipTrees {
             }
             cards = same;
         }
+        Ok(cards)
+    }
+
+    /// Asks for the sign-in unless the person knows. Whether the open card is this task's.
+    fn sign_in_card(&self, task: &Task, why: &str, by: &LockedOut) -> Result<bool, CaptainError> {
+        let cards = self.sign_in_cards(task, by)?;
         if !self.knows(task, &cards)? {
             self.ask(task, &format!("{why}\n{KEEPS_TRYING}"))?;
             return Ok(true);

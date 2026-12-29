@@ -94,7 +94,7 @@ pub(crate) fn failed(out: &Output) -> CaptainError {
 impl ShipTrees {
     /// The id of the task whose PR `url` is, in the tree of `id`: these take no other.
     fn holder(&self, id: &str, url: &str) -> Result<String, CaptainError> {
-        let prs = self.store.query(|c| task_prs(c, id, &|_| None))?;
+        let prs = self.store.query(|c| task_prs(c, id, &[], &|_| None))?;
         let pr = prs.items.into_iter().find(|p| p.url == url);
         pr.map(|p| p.task_id).ok_or_else(|| {
             CaptainError::new(
@@ -137,7 +137,7 @@ impl ShipTrees {
         else {
             return Ok(None);
         };
-        let prs = self.store.query(|c| task_prs(c, id, &|_| None))?;
+        let prs = self.store.query(|c| task_prs(c, id, &[], &|_| None))?;
         let open = |s: &PrStatus| s.state == "OPEN";
         let below = prs.items.into_iter().find(|p| {
             p.url != url

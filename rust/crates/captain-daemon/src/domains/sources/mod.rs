@@ -166,14 +166,17 @@ impl Domain for SourcesDomain {
         })?;
         let s = Arc::clone(&self.service);
         reg.sync("task.prs", move |p: IdParams, _: &Call| {
+            // Asked first: it reads the store itself.
+            let waits = s.undelivered();
             s.store()
-                .query(|c| task_prs::task_prs(c, &p.id, &|key| s.reads.why(key)))
+                .query(|c| task_prs::task_prs(c, &p.id, &waits, &|key| s.reads.why(key)))
         })?;
         let s = Arc::clone(&self.service);
         reg.sync("task.allPrs", move |_: Empty, _: &Call| {
+            let waits = s.undelivered();
             let trees = s
                 .store()
-                .query(|c| task_prs::all_prs(c, &|key| s.reads.why(key)))?;
+                .query(|c| task_prs::all_prs(c, &waits, &|key| s.reads.why(key)))?;
             Ok(serde_json::json!({ "trees": trees }))
         })?;
         let s = Arc::clone(&self.service);
@@ -253,11 +256,17 @@ impl WatchDomains {
             f
         });
         let links = Arc::new(PrLinks::new(Arc::clone(store), verify));
+        let sources = SourcesDomain::new(rt, store, gh);
+        let ship = Arc::clone(&tasks.ship);
+        let _ = sources
+            .service
+            .undelivered
+            .set(Box::new(move || ship.held_up()));
         Self {
             subscriptions: crate::domains::subscriptions::SubscriptionsDomain::new(
                 rt, service, links,
             ),
-            sources: SourcesDomain::new(rt, store, gh),
+            sources,
         }
     }
 
