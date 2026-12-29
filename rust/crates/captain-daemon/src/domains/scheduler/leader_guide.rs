@@ -242,6 +242,12 @@ You do not implement it, and you never approve it yourself.
    for the part too, after this task (`capi task set <part> --pr-per-subtask --expect-version <v>`): the
    part then only groups them. So group as you would without PRs: never flatten the plan to keep
    its PRs, and never merge PRs into one to group it.
+   Work in another repository (a flag, an API field, a shared library) is a subtask with
+   `--repo <directory>`, a name `capi repos` lists; everything under it works there too. It is cut
+   from that repository's default branch, goes out as a PR of its own there and is never merged into
+   this task's branch, so a subtask here does not get its code by waiting for it: say in both
+   briefs what the two sides agree on (the flag's name, the field's shape). When one PR has to be
+   merged before the other, write that in the plan's risks.
    When the repository's commits (`git log`) are in another language than this plan, end the brief
    of each task that has subtasks and gets a PR (a part, or this task) with a line of its own,
    `PR title: Member login and booking rules`: what the whole of it changes, in the language and

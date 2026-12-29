@@ -1,8 +1,8 @@
 // Luke 12/16: his workspace (~/repos) is a directory of repositories, not one. A top-level task
 // names its repository; its tree's worktrees and commits land there (§15.1).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { checkInvariants } from '../../invariants.ts';
@@ -106,6 +106,57 @@ describe.skipIf(!realDaemonAvailable())('workspace of repositories', { timeout: 
     await expect.poll(() => subjects('alpha'), { timeout: 30_000 }).toContain(`work on ${form.id}`);
     expect(subjects('alpha')).not.toContain(flag.id);
     expect(subjects('beta')).not.toContain(form.id);
+    const report = await checkInvariants(w);
+    expect(report.violations).toEqual([]);
+  });
+
+  // Luke 12/29: a flag in another repository, made as a task of its own while both were running.
+  test('a running task moved under one in another repository leaves both workers at it', async () => {
+    const ws = workspace();
+    const w = await world({
+      agents: { worker: 'gated-commit', verifier: 'verify-pass' },
+      env: {
+        CAPTAIN_WORKSPACE: ws,
+        CAPTAIN_SCHEDULER: '1',
+        CAPTAIN_AUTO_VERIFY: '1',
+        CAPTAIN_AUTO_PR: '1',
+      },
+    });
+    const start = async (title: string, repo: string) => {
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${title} --repo ${repo} --brief ${'b'} --acceptance ${'a'}`;
+      await w.capJson`run start ${task.id}`;
+      return task.id;
+    };
+    const [form, flag] = [await start('Form', 'alpha'), await start('Flag', 'beta')];
+    const get = async (id: string) => (await w.capJson<{ task: Task }>`task get ${id}`).task;
+    await w.capJson`task move ${flag} ${form} --expect-version ${(await get(flag)).version}`;
+    expect(await get(flag)).toMatchObject({ parentId: form, repo: 'beta' });
+
+    // The one above is through first, and waits for the other.
+    const gates = join(dirname(w.home), 'gates');
+    mkdirSync(gates, { recursive: true });
+    writeFileSync(join(gates, form), '');
+    const idle = async () =>
+      (await w.capJson<{ items: Run[] }>`run list --task-id ${form}`).items[0]?.state === 'idle';
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    expect((await get(form)).intent).not.toBe('done');
+    writeFileSync(join(gates, flag), '');
+    await expect.poll(async () => (await get(form)).intent, { timeout: 45_000 }).toBe('done');
+    expect((await get(flag)).intent).toBe('done');
+    const subjects = (repo: string) => git(join(ws, repo), 'log', '--format=%s', 'main');
+    await expect.poll(() => subjects('alpha'), { timeout: 20_000 }).toContain(`work on ${form}`);
+    await expect.poll(() => subjects('beta'), { timeout: 20_000 }).toContain(`work on ${flag}`);
+    expect(subjects('alpha')).not.toContain(flag);
+    // Nobody was stopped, and no leader came for one worker's task.
+    const { items } = await w.capJson<{ items: Run[] }>`run list`;
+    const roles = items.map((r) => `${r.role} ${r.lastSignal}`);
+    expect(
+      items.filter((r) => r.role === 'leader'),
+      roles.join(),
+    ).toEqual([]);
+    expect(items.filter((r) => r.role === 'worker')).toHaveLength(2);
     const report = await checkInvariants(w);
     expect(report.violations).toEqual([]);
   });

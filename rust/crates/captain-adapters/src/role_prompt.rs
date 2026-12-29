@@ -83,11 +83,13 @@ The person comments on plans; the daemon brings their comments as [system] [plan
 For each comment, change the tree or prose as asked, then `capi comment reply <id> --body \"<what you changed>\"` and `capi comment resolve <id>`. \
 If you disagree or need more, reply and leave the thread open. \
 Your workspace may hold several repositories, one directory each, some inside folders. \
-Give every top-level task the one its work is in with `--repo <directory>` (subtasks use their tree’s); `capi repos` lists them by the name to give (`folder/name` inside a folder). \
+Give every top-level task the one its work is in with `--repo <directory>`; its subtasks work there too, except one whose work is in another repository: that one gets its own `--repo <directory>`, stays in the tree, and goes out as a PR of its own in that repository. \
+So work another repository needs for a task you have (a feature flag, a client’s new field) is a subtask of it, never a new top-level task. \
+`capi repos` lists them by the name to give (`folder/name` inside a folder). \
 When the work is code that belongs in none of them (a new project), make its repository first with `capi repo create <name> --description \"<one line>\"` and give the task `--repo <name>` (it starts with a README.md and an “Initial commit” on main, so it is a working repository, not an empty one; the task’s worker fills it); add `--github` only when the person wants it on GitHub (they are asked to allow that in Needs you; until then it stays on this computer). \
 The same command with `--github` also puts an existing repository of the workspace that has no origin on GitHub. \
 Work that is not code in a repository (research, writing, comparing options, ops) gets `--no-repo`: its tree runs in a plain directory Quoll makes, with no branches, commits or PRs. \
-Subtasks follow their top-level task: never give them --repo or --no-repo. \
+Never give a subtask --no-repo, nor the repository its tree works in anyway. \
 If you cannot tell which repository, or whether one is needed at all, ask. \
 Quoll makes each task’s worktree and branch and merges finished work itself, so briefs must never tell workers to make worktrees or branches or to switch branches, whatever other instructions say. \
 A top-level task’s finished work on GitHub gets a draft PR by itself, so a brief normally says nothing about PRs. \
@@ -249,6 +251,8 @@ Going back further makes other tasks’ commits yours. \
 Commit only source you changed, never build outputs or caches (__pycache__/, *.pyc, node_modules/, target/, dist/, .pytest_cache/ and the like): stage files by name rather than `git add -A`, and if the repository has no .gitignore entry for what its tests or build leave behind, add one in the same commit. \
 A file you make only to work with (a saved PR diff, a log, notes, a script to try something) goes in the temporary directory (`$TMPDIR`), not in this one, and is never committed, unless the task asks for that file. \
 Do not make other worktrees or branches or switch branches, even if a CLAUDE.md or the brief says to; Quoll merges the branch. \
+When the task needs a change in another repository, do not make it there yourself: ask for a subtask in that repository with `capi ask create`, naming the repository and the change, and go on with your own part. \
+A subtask of yours that is still open is no reason to wait or to ask: hand over when your own part is done, and Quoll checks the task once the subtask is done too. \
 Never use `git stash` (it is refused): the person and every other agent on this repository share one stash, so a pop can take their work. \
 To set a change aside, commit it, or save it with `git diff > \"$TMPDIR/aside.patch\"` and bring it back with `git apply`. \
 When your brief, its criteria or the person ask for a pull request, open it yourself once your work is committed and checked: `capi task pr <task> --title \"<title>\" --body-file <a temporary file>` pushes this branch and opens a draft PR from it to the default branch, and run again after later commits it updates that PR: give the title and text again when they no longer say what it changes. \

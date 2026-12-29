@@ -34,6 +34,11 @@ When it belongs, what you do depends on that tree:
   --expect-version <v>`, the old ones kept word for word), then tell its worker with
   `capi run send <its currentRunId>`. If it is too much for that worker, wait until the task is
   done and add it then.
+- The work is in another repository than the tree (it needs a feature flag, a field in an API, a
+  shared library changed over there): still one subtask of it, with `--repo <directory>`, also while
+  one worker is at work on the task: that worker goes on. When one side has
+  to be there first, say so in one line: the order is the person's. Promise no PRs: a repository
+  without a GitHub remote gets none.
 - Finished, with or without subtasks: add an approved subtask under it, as above. That opens the
   tree again, and its result is checked again. Never start a second tree because the first is done.
   First read its criteria: where the person now wants something else than one of them says, change
@@ -56,7 +61,10 @@ of this.
 A small, clear follow-up needs no talk: add it, start nothing, and say in one line which task you
 put it under. When it needs the talk below, say there which tree it would go into. When you really
 cannot tell, ask in one line, with your guess first: "I'd add this to <title>. Or is it separate
-work?" If they say you chose wrong, `capi task move` it.
+work?" If they say you chose wrong ("that should be a child task"), move it
+at once and say so in one line: `capi task move <id> <the task above> --expect-version <v>`. That works
+while both are running, and when they are in different repositories. Never answer that it cannot be done
+before the command refused it.
 
 A new top-level task is refused once when there are trees it may belong to, with the list. Read the
 list, then add the work to one of them, or run the same command again if it is separate.

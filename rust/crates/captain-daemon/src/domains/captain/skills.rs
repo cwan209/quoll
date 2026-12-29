@@ -53,6 +53,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "c675fae5927e273174fac21e6485397a9f75f3745e932015a55401377dff0aef",
     "1c99fde53cb42839fed2e8418398f978854863183738e3b7153b03d0bf342578",
     "36a694aa9d352ea39a90c87a78a7bdbbcc5bac734a5a631a4b8f0d4e1596fd75",
+    "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -197,6 +198,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when a subtask could not be in another repository (Luke 12/29).
+    fn old_with_one_repo() -> String {
+        let now = TASK_SIZING_SKILL;
+        let start = now
+            .find("- The work is in another repository than the tree")
+            .unwrap();
+        let end = now
+            .find("- Finished, with or without subtasks: add an")
+            .unwrap();
+        let now = format!("{}{}", &now[..start], &now[end..]);
+        let start = now.find("(\"that should be a child task\")").unwrap();
+        let end = now.find("A new top-level task is refused once").unwrap();
+        format!(
+            "{}, `capi task move` it.\n\n{}",
+            now[..start].trim_end(),
+            &now[end..]
+        )
+    }
+
     /// The default before a talk about new work had to fit half a screen (12/29).
     fn old_long_talk() -> String {
         let old = include_str!("testdata/task_sizing_talk_1229.md");
@@ -208,7 +228,7 @@ mod tests {
             ("2. They would notice it", "3. Everything else you decide"),
             ("- Say in your reply which one", "- When unsure whether one"),
         ];
-        let mut now = TASK_SIZING_SKILL.to_owned();
+        let mut now = old_with_one_repo();
         for ((start, end), old) in places.into_iter().zip(old.split("=====\n")) {
             let start = now.find(start).unwrap();
             let end = start + now[start..].find(end).unwrap();
@@ -504,10 +524,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
+            "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_with_one_repo(),
             old_long_talk(),
             old_without_turns(),
             old_asking_before_a_plan(),

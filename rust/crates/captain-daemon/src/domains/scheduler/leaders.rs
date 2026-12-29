@@ -244,7 +244,8 @@ impl Leaders {
                 if !open.iter().any(|n| n.task.phase == TaskPhase::Approved) {
                     continue;
                 }
-                if self.blocked(root)? {
+                let own = kids.get(&root.task.id).map_or(&[][..], Vec::as_slice);
+                if self.led_by_its_worker(&root.task, own)? || self.blocked(root)? {
                     continue;
                 }
                 self.start(root, None, None).await;

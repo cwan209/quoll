@@ -6,14 +6,15 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use captain_core::{RunRecord, RunRole, RunState, TaskIntent, TaskNode};
+use captain_core::domains::tasks::in_another_repo;
+use captain_core::{RunRecord, RunRole, RunState, Task, TaskIntent, TaskNode};
 use captain_protocol::CaptainError;
 
 use crate::domains::git::worktrees::Worktrees;
 use crate::run_control::StopOptions;
 
 use super::handover_told::has_open_question;
-use super::leaders::alive;
+use super::leaders::{alive, finished};
 use super::{Leaders, Scheduler};
 
 /// Changed lines (added + removed, uncommitted and new files included) from which a worker's
@@ -21,7 +22,7 @@ use super::{Leaders, Scheduler};
 pub const KEEP_LINES: i64 = 20;
 
 /// (task, run) for each split task whose own worker is still on it: a live worker run, task not
-/// handed over yet, and children now.
+/// handed over yet, and children now. One in another repository takes none of its work away.
 pub(super) fn split_while_working(
     nodes: &HashMap<String, TaskNode>,
     active: &[RunRecord],
@@ -30,6 +31,7 @@ pub(super) fn split_while_working(
         nodes.values().any(|n| {
             n.task.parent_id.as_deref() == Some(id)
                 && n.task.archived_at.is_none()
+                && !in_another_repo(&n.task)
                 && !matches!(n.task.intent, TaskIntent::Done | TaskIntent::Cancelled)
         })
     };
@@ -110,6 +112,21 @@ impl Scheduler {
 }
 
 impl Leaders {
+    /// Whether one worker does `root` and all that is open under it is in other repositories: it
+    /// goes on by itself, and there is nothing for a leader to split or to merge.
+    pub(super) fn led_by_its_worker(
+        &self,
+        root: &Task,
+        kids: &[TaskNode],
+    ) -> Result<bool, CaptainError> {
+        let mut open = kids.iter().filter(|n| !finished(n.task.intent));
+        Ok(open.all(|n| in_another_repo(&n.task))
+            && self
+                .runs_of(&root.id)?
+                .iter()
+                .any(|r| r.role == RunRole::Worker && r.trial_id.is_none()))
+    }
+
     /// Whether a task whose subtasks are all finished is left to a worker of its own, which hands it
     /// over itself: one resolving a merge conflict (D14), or one kept here that is still at work.
     /// Not one that ended its turn while subtasks were open: its hand-over was held back or never
