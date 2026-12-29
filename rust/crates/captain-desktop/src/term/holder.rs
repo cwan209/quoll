@@ -22,6 +22,9 @@ const TRUST_FOR: Duration = Duration::from_secs(3);
 #[derive(Debug)]
 pub enum Cmd {
     Input(Vec<u8>),
+    /// A click or the wheel, which the daemon passes on without a take-over: scrolling back in a
+    /// worker's terminal held its messages for as long as the terminal had the keyboard (12/29).
+    Look(Vec<u8>),
     Release,
 }
 
@@ -87,6 +90,7 @@ fn run(opts: &ClientOptions, run_id: &str, conn: &TerminalConnection, rx: &Recei
                 }
                 conn.input(&bytes);
             }
+            Cmd::Look(bytes) => conn.input(&bytes),
             Cmd::Release => release(opts, &mut control, run_id, &mut hold),
         }
     }
