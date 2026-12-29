@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use captain_core::Task;
+use captain_core::domains::tasks::in_another_repo;
 use captain_protocol::{CaptainError, ErrorCode};
 use futures_util::StreamExt as _;
 
@@ -25,6 +26,18 @@ const GIT_CHECKS: usize = 8;
 pub const NO_DEFAULT: &str = "HEAD";
 
 impl Worktrees {
+    /// The task whose `repo` says where `task_id` works: itself or the nearest above it that is in
+    /// another repository than its tree, else the top-level task.
+    pub(super) fn repo_root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
+        let mut task = self.task(task_id)?;
+        while !in_another_repo(&task)
+            && let Some(parent) = task.parent_id.clone()
+        {
+            task = self.task(&parent)?;
+        }
+        Ok(task)
+    }
+
     /// Captain's home (`worktrees_dir` is always `<home>/worktrees`).
     fn captain_home(&self) -> &Path {
         self.d
