@@ -72,9 +72,9 @@ pub fn empty_text(d: &Data) -> String {
     if !d.connected {
         return t!(
             "没连上 Quoll 后台。它起来后这里会自动连上；一直连不上就在终端跑 \
-             `capi daemon status` 看看。",
+             `quoll daemon status` 看看。",
             "Not connected to the Quoll daemon. This connects by itself once it is \
-             up; if it never does, run `capi daemon status` in a terminal."
+             up; if it never does, run `quoll daemon status` in a terminal."
         )
         .to_owned();
     }

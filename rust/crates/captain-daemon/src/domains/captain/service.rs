@@ -29,6 +29,7 @@ mod inbox;
 mod last_question;
 mod launch;
 mod made;
+pub(in crate::domains) mod open_told;
 mod options;
 mod outage;
 mod part_pr;
