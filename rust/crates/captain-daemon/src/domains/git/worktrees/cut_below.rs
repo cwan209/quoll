@@ -2,6 +2,7 @@
 //! version that still had them. Compared with what landed only, they were its own work then: they
 //! stood in its PR and came to the default branch with it, unsaid (exploratory test, 12/29).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use captain_core::Task;
@@ -42,11 +43,9 @@ impl Worktrees {
         if self.raw(repo, &known).await.code != 0 {
             return Ok(None);
         }
-        // The lower task may have taken this one's work in: that is nobody's to drop.
-        let range = format!("{}..{tip}", rec.base_sha);
-        let own = ["rev-list", "--first-parent", "--reverse", &range];
-        let own = self.g(repo, &own).await?;
-        let own = own.lines().next();
+        let Some(own) = self.made_on(repo, &tip, &rec.base_sha).await else {
+            return Ok(None);
+        };
         let seen = ["log", "-g", "--date=unix", "--format=%H %gd", &there, "--"];
         let seen = self.raw(repo, &seen).await;
         let mut last: Option<&str> = None;
@@ -59,10 +58,7 @@ impl Worktrees {
             if at.is_some_and(|t| t <= merged)
                 && self.is_ancestor(repo, sha, &tip).await
                 && !self.is_ancestor(repo, sha, landed).await
-                && match own {
-                    Some(own) => !self.is_ancestor(repo, own, sha).await,
-                    None => true,
-                }
+                && !self.holds(repo, sha, &rec.base_sha, &own).await?
                 && self.is_ancestor(repo, last.unwrap_or(sha), sha).await
             {
                 last = Some(sha);
@@ -81,16 +77,53 @@ impl Worktrees {
             gone: gone.collect(),
         }))
     }
+
+    /// The commits made on `branch` itself. Not those it was moved forward to: an agent that takes the
+    /// other branch in before its first commit makes none. `None` when nothing says.
+    async fn made_on(&self, repo: &Path, branch: &str, start: &str) -> Option<HashSet<String>> {
+        let log = ["log", "-g", "--format=%H %gs", branch, "--"];
+        let log = self.raw(repo, &log).await;
+        let moved = |why: &str| {
+            ["branch: ", "reset: "].iter().any(|m| why.starts_with(m))
+                || why.ends_with("Fast-forward")
+        };
+        let made = log.stdout.lines().filter_map(|l| {
+            let (sha, why) = l.split_once(' ')?;
+            (!moved(why)).then(|| sha.to_owned())
+        });
+        // A branch that was made anew says nothing of its commits before that.
+        let (first, _) = log.stdout.lines().last()?.split_once(' ')?;
+        self.is_ancestor(repo, first, start)
+            .await
+            .then(|| made.collect())
+    }
+
+    /// Whether `sha` has any of `own`. The lower task may have taken this one's work in: that is
+    /// nobody's to drop.
+    async fn holds(
+        &self,
+        repo: &Path,
+        sha: &str,
+        start: &str,
+        own: &HashSet<String>,
+    ) -> Result<bool, CaptainError> {
+        let all = self
+            .g(repo, &["rev-list", &format!("{start}..{sha}")])
+            .await?;
+        Ok(all.lines().any(|c| own.contains(c)))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
+    use serde_json::json;
+
     use super::super::Restacked;
     use super::super::restack::tests::{Stack, stack};
     use super::Cut;
-    use crate::testkit::{commit_file, sh_git};
+    use crate::testkit::{commit_file, create, sh_git};
 
     /// The lower PR gets `extra.txt`, which the upper branch takes in.
     async fn with_extra() -> (Stack, String) {
@@ -160,6 +193,35 @@ mod tests {
         assert!(done.status().unwrap().success());
         sh_git(&s.hub, &["push", "-q", "-f", "origin", "main"]);
         assert_eq!(cut(&s, &branch, &landed).await, None);
+    }
+
+    /// Its agent took the other branch in before its first commit: git only moved the branch forward.
+    #[tokio::test]
+    async fn what_a_branch_was_moved_forward_to_is_not_its_own_work() {
+        let s = stack().await;
+        let low = s.worktrees.ensure(&s.lower.id).await.unwrap();
+        commit_file(Path::new(&low.path), "extra.txt", "x\n");
+        let branch = s.worktrees.branch_of(&s.lower.id);
+        sh_git(&s.repo, &["push", "-q", "origin", &branch]);
+        let t = create(s.worktrees.store(), json!({"title": "next"}));
+        let dir = s.worktrees.ensure(&t.id).await.unwrap();
+        let dir = Path::new(&dir.path);
+        sh_git(dir, &["merge", "-q", "--ff-only", &branch]);
+        commit_file(dir, "next.txt", "n\n");
+        let landed = sh_git(&s.repo, &["rev-parse", &format!("{branch}~1")]);
+        s.squash(None);
+        sh_git(&s.repo, &["fetch", "-q", "origin", "main"]);
+        let merge = (landed.as_str(), "refs/remotes/origin/main");
+        let got = s.worktrees.cut_below(&s.repo, &t, &branch, merge).await;
+        let extra = sh_git(&s.repo, &["rev-parse", &branch]);
+        assert_eq!(got.unwrap().unwrap().last, extra);
+        // Made anew, the branch does not say which commits are its own.
+        let own = s.worktrees.branch_of(&t.id);
+        let log = s.repo.join(".git/logs/refs/heads").join(&own);
+        let text = std::fs::read_to_string(&log).unwrap();
+        std::fs::write(&log, text.lines().last().unwrap().to_owned() + "\n").unwrap();
+        let got = s.worktrees.cut_below(&s.repo, &t, &branch, merge).await;
+        assert_eq!(got.unwrap(), None);
     }
 
     /// The upper one's finished work was gone once (LD93, `restack.rs`).
