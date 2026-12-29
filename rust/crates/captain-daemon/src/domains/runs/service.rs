@@ -71,6 +71,7 @@ mod signed_out;
 mod signing;
 mod start;
 mod start_again;
+mod start_dialog;
 mod started_over;
 mod surroundings;
 mod trust;
@@ -335,6 +336,8 @@ struct State {
     /// The connectors each run was started with, by run (`new_tools.rs`).
     tools: HashMap<String, Tools>,
     trust_retries: HashMap<String, Request>,
+    /// Agents that ask about their repository before they start, by run (`start_dialog.rs`).
+    at_question: HashMap<String, start_dialog::Question>,
     requests: HashMap<String, Request>,
     /// What went into Captain's session, and from whom (`written.rs`).
     written: written::Written,

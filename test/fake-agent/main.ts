@@ -676,6 +676,23 @@ class FakeAgent {
     }
   }
 
+  /**
+   * `start_question` in the script: what Claude asks about a repository's MCP servers
+   * before it starts. The answer is kept for all agents, here in $HOME; one that already asks
+   * does not look again (real Claude 2.1.358).
+   */
+  private async startQuestion(): Promise<void> {
+    const kept = join(process.env['HOME'] ?? '.', '.fake-agent-mcp-answer');
+    if (!this.script.start_question || existsSync(kept)) return;
+    this.out(
+      'New MCP server found in this project: db\n❯ 1. Use this MCP server\n' +
+        '  2. Continue without using this MCP server\nEnter to confirm · Esc to reject\n',
+    );
+    const answer = await this.rawInput();
+    this.log({ t: 'start_question', answer });
+    writeFileSync(kept, answer);
+  }
+
   // --- steps ---------------------------------------------------------------------------------
 
   async run(): Promise<void> {
@@ -694,6 +711,7 @@ class FakeAgent {
       if (!this.trusted(this.configAtStart)) await this.step({ trust_dialog: {} });
       await this.staleWrite(this.configAtStart);
     }
+    await this.startQuestion();
     // The prompt argument is the first turn, ahead of anything typed meanwhile.
     if (this.args.prompt !== null) {
       this.log({ t: 'input', text: this.args.prompt, via: 'prompt' });
