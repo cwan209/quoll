@@ -1,9 +1,12 @@
 # A turn that ends because the sign-in expired; it works once it is told to go on after the sign-in.
+# Claude reports both ways, by its hook and by its own status (2.1.358).
 - emit:
     hook: StopFailure
     payload:
       { error: authentication_failed, last_assistant_message: 'Please run /login · API Error: 401' }
+- print: "\e]7501;state=blocked:app=claude-code:kind=auth\a"
 - wait_input: { contains: 'sign-in', timeout: 120s }
+- print: "\e]7501;state=idle:app=claude-code\a"
 - sh: |
     J="node $FAKE_AGENT_DIR/jget.ts"
     TASK=$(capi whoami --json | $J data.taskId)

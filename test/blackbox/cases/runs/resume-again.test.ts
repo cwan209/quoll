@@ -59,10 +59,15 @@ async function live(w: World, task: Task): Promise<Run> {
   throw new Error(`no idle run: ${JSON.stringify(await runs(w))}`);
 }
 
-async function restarted(failures: number, pauseMs: string, more: Record<string, string> = {}) {
+async function restarted(
+  failures: number,
+  pauseMs: string,
+  more: Record<string, string> = {},
+  role: 'worker' | 'leader' = 'worker',
+) {
   const agent = flaky();
   const w = await world({
-    agents: { worker: 'answer' },
+    agents: { [role]: 'answer' },
     env: {
       CAPTAIN_TEST_FAKE_AGENT: agent.entry,
       CAPTAIN_TEST_RESUME_AGAIN_MS: pauseMs,
@@ -70,8 +75,10 @@ async function restarted(failures: number, pauseMs: string, more: Record<string,
       ...more,
     },
   });
-  const { task } = await w.capJson<{ task: Task }>`task new ${'Keep going'}`;
-  const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+  const { task } = await w.capJson<{
+    task: Task;
+  }>`task new ${'Keep going'} --phase ${role === 'leader' ? 'draft' : 'approved'}`;
+  const { run } = await w.capJson<{ run: Run }>`run start ${task.id} --role ${role}`;
   await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
   agent.fail(failures);
   await w.daemon.stop();
@@ -113,6 +120,21 @@ describe.skipIf(!realDaemonAvailable())(
         .at(-1);
       const path = /conversation is in (\S+\.jsonl)/.exec(brief ?? '')?.[1] ?? '';
       expect(readFileSync(path, 'utf8')).toContain(run.sessionRef);
+    });
+
+    // Exploratory test 12/29, real Claude: it got the task alone, and did not know that it leads.
+    test('it never opens, and it was a leader: the new session is told its job again', async () => {
+      const { w, task, run } = await restarted(100, '100', {}, 'leader');
+      const up = await live(w, task);
+      expect(up).toMatchObject({ role: 'leader' });
+      expect(up.sessionRef).not.toBe(run.sessionRef);
+      const briefs = w
+        .agentLog()
+        .filter((e) => e.t === 'input')
+        .map((e) => String(e['text']))
+        .filter((t) => t.includes('Keep going') && t.includes('## You plan this task first'));
+      expect(briefs).toHaveLength(2);
+      expect(briefs[1]).toContain('## You lead this task');
     });
 
     // Exploratory test 12/26: "a fresh start failed too: run … was stopped before it started".

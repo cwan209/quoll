@@ -35,6 +35,11 @@ glyphs! {
     /// Leaves the app: a pull request in the browser, a file in its own program.
     External = "external-link",
     Quote = "quote",
+    Library = "book-open",
+    Connectors = "plug",
+    /// The archive's page: past tasks. Not the box, which archives a task from its row right above.
+    Past = "folder-clock",
+    Settings = "settings",
     New = "square-pen",
     Code = "square-code",
     Tree = "list-tree",

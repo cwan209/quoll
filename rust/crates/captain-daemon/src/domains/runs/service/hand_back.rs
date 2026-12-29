@@ -179,7 +179,7 @@ impl Runs {
             q.map(|q| q.text.clone())
         };
         let Some(text) = first else { return };
-        let short: String = text.chars().take(200).collect();
+        let short = super::drafts::excerpt(&text);
         let body = format!(
             "{NOT_DELIVERED} yet (the agent's terminal has a question, a menu or unsent text open; the message goes by itself once that is closed): {short}"
         );

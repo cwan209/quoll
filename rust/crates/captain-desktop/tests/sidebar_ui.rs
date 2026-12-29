@@ -159,6 +159,41 @@ fn entries_go_to_their_pages(cx: &mut TestAppContext) {
     }
 }
 
+/// They are pictures: the name is for a screen reader and the tooltip.
+#[gpui_kit::test]
+fn the_pages_are_named_and_the_keyboard_opens_them(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    let pages = [
+        ("sidebar-library", "资料"),
+        ("sidebar-connectors", "连接器"),
+        ("sidebar-archive", "归档"),
+        ("sidebar-settings", "设置"),
+    ];
+    let places = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            pages.map(|(id, name)| {
+                assert_eq!(w.find(id).label(), Some(name));
+                w.find(id).bounds()
+            })
+        })
+    };
+    let before = places(cx);
+    app.window(cx, |w, cx| w.click("sidebar-connectors", cx));
+    cx.run_until_parked();
+    // Opening one moves none of them.
+    assert_eq!(places(cx), before);
+    app.go(cx, Route::Home);
+    app.window(cx, |w, cx| w.click("captain-input", cx));
+    let steps = (0..20).find(|_| {
+        app.window(cx, |w, cx| w.press("shift-tab", cx));
+        cx.run_until_parked();
+        app.window(cx, |w, _| w.find("sidebar-archive").focused() == Some(true))
+    });
+    assert!(steps.is_some());
+    app.window(cx, |w, cx| w.press("enter", cx));
+    assert_eq!(app.route(cx), Route::Archive);
+}
+
 #[gpui_kit::test]
 fn a_task_right_click_runs_the_shared_task_menu(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());

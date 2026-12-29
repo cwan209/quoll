@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use super::card::{ANSWER_IN_TERMINAL, Card, Kind, OUTSIDE_SANDBOX, STOPPED};
-use super::daemon_text::KEEPS_TRYING;
+use super::daemon_text::{KEEPS_TRYING, RULE};
 use crate::store::model::{Ask, Data};
 use crate::{t, tf};
 
@@ -72,7 +72,15 @@ pub fn shorten(
                 "登录后，Quoll 会自动交付所有做完的任务，这张卡片也会自己关掉。",
                 " Once you are signed in, Quoll delivers every finished task by itself, and this card closes."
             )
-        } else if has_any(&a.body.to_lowercase(), &GIT_SIGN_IN) {
+        } else if a.body.contains(RULE) {
+            t!(
+                "不点也行：Quoll 会自己再试，能推以后会交付所有做完的任务，这张卡片会自己关掉。",
+                " Or leave it: Quoll tries again by itself, delivers every finished task once it can, and this card closes."
+            )
+        } else if [&GIT_SIGN_IN[..], &NO_RIGHT]
+            .iter()
+            .any(|w| has_any(&a.body.to_lowercase(), w))
+        {
             t!(
                 "好了以后点「重试」，或者等几分钟，Quoll 会交付所有做完的任务，这张卡片会自己关掉。",
                 " Then click “Try again”, or wait some minutes: Quoll delivers every finished task, and this card closes."
@@ -288,11 +296,12 @@ pub fn in_terminal(body: &str) -> (Option<&str>, &str) {
 }
 
 /// How what git, ssh, gh and GitHub say begins, where the daemon quotes it.
-const QUOTED: [&str; 13] = [
+const QUOTED: [&str; 14] = [
     "git@",
     "Host key verification failed",
     "ERROR: ",
     "GraphQL: ",
+    "pull request create failed: ",
     "fatal: ",
     "error: ",
     "remote: ",
@@ -327,6 +336,12 @@ const NO_KEY: &str = "permission denied (publickey";
 const NO_NAME: &str = "could not read username for";
 const UNKNOWN_HOST: &str = "host key verification failed";
 const COMPANY: &str = "saml";
+const NO_RIGHT: [&str; 4] = [
+    "resource not accessible by ",
+    "does not have the correct permissions to execute",
+    "must be a collaborator",
+    ".git denied to ",
+];
 const GIT_SIGN_IN: [&str; 4] = [NO_KEY, NO_NAME, UNKNOWN_HOST, COMPANY];
 
 fn has_any(low: &str, all: &[&str]) -> bool {
@@ -361,6 +376,11 @@ fn plainly(words: &str) -> Option<&'static str> {
         Some(t!(
             "公司的单点登录（SAML SSO）没有授权这个登录或钥匙，在 GitHub 上重新授权",
             "your company's single sign-on (SAML SSO) has not authorized this sign-in or key; authorize it on GitHub again"
+        ))
+    } else if has(&NO_RIGHT) {
+        Some(t!(
+            "这个 GitHub 账号或令牌没有权限在这个仓库推代码、开 PR，要先给它权限",
+            "this GitHub account or token may not push or open PRs in this repository; it needs the right first"
         ))
     } else if has(&["(fetch first)", "(non-fast-forward)"]) {
         Some(t!(
@@ -615,6 +635,10 @@ mod tests {
             (
                 "fatal: git@github.com: Permission denied (publickey)",
                 "：远程不认你的 SSH 钥匙。电脑重启后常要重新加载，在终端里运行 ssh-add",
+            ),
+            (
+                "remote: Permission to acme/app.git denied to luke",
+                "：这个 GitHub 账号或令牌没有权限在这个仓库推代码、开 PR，要先给它权限",
             ),
             (
                 "GraphQL: Resource protected by organization SAML enforcement",

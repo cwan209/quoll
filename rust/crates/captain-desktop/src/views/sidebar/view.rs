@@ -22,7 +22,6 @@ use crate::app::nav::{self, Nav};
 use crate::app::routes::Route;
 use crate::store::Store;
 use crate::ui::glyph::Glyph;
-use crate::ui::language::english;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::lessons::waiting;
@@ -319,64 +318,57 @@ impl Sidebar {
             })
     }
 
-    /// The fixed pages under the task list, side by side; a second line only where they don't fit.
+    /// The fixed pages under the task list, as pictures side by side (Luke 12/29): four names were
+    /// as wide as the sidebar.
     fn pages(route: &Route, cx: &App) -> impl IntoElement {
-        let page = |id: &'static str, label: SharedString, chosen: bool, to: Route| {
-            h_flex()
-                .id(id)
-                .test_support()
-                .aria_label(label.clone())
-                .flex_grow(1.)
-                .flex_shrink_0()
-                .justify_center()
-                .h(sized(34.))
-                // The four English names stand in one row at the default width.
-                .px(sized(if english() { 1. } else { 2. }))
-                .rounded_md()
-                .text_size(sized(13.))
-                .cursor_pointer()
-                .hover(|s| s.bg(Tone::Selected.hsla(cx).opacity(0.5)))
-                .when(chosen, |r| r.bg(Tone::Selected.hsla(cx)))
-                // Not in English: the bold name was too wide for the row, so the buttons moved
-                // from under the pointer whenever a page opened.
-                .when(chosen && !english(), |r| {
-                    r.font_weight(FontWeight::SEMIBOLD)
-                })
-                .on_click(move |_, _, cx| nav::go(to.clone(), cx))
-                .child(label)
+        let page = |id: &'static str, glyph: Glyph, name: &'static str, count, on, to: Route| {
+            parts::page_icon(id, glyph, name, count, on, cx, move |_, _, cx| {
+                nav::go(to.clone(), cx);
+            })
+            .flex_1()
         };
-        let (library, shelf) = match waiting::count(cx) {
-            0 => (library::name().into(), Shelf::Knowledge),
-            // Straight to what waits.
-            n => (format!("{} {n}", library::name()).into(), Shelf::Lessons),
+        let waiting = waiting::count(cx);
+        // Straight to what waits.
+        let shelf = if waiting == 0 {
+            Shelf::Knowledge
+        } else {
+            Shelf::Lessons
         };
         h_flex()
             .flex_none()
-            .flex_wrap()
+            .gap_1()
             .border_t_1()
             .border_color(Tone::Border.hsla(cx))
             .pt_1()
             .child(page(
                 "sidebar-library",
-                library,
+                Glyph::Library,
+                library::name(),
+                waiting,
                 Shelf::of(route).is_some(),
                 shelf.route(),
             ))
             .child(page(
                 "sidebar-connectors",
-                t!("连接器", "Connectors").into(),
+                Glyph::Connectors,
+                t!("连接器", "Connectors"),
+                0,
                 *route == Route::Connectors,
                 Route::Connectors,
             ))
             .child(page(
                 "sidebar-archive",
-                t!("归档", "Archive").into(),
+                Glyph::Past,
+                t!("归档", "Archive"),
+                0,
                 *route == Route::Archive,
                 Route::Archive,
             ))
             .child(page(
                 "sidebar-settings",
-                t!("设置", "Settings").into(),
+                Glyph::Settings,
+                t!("设置", "Settings"),
+                0,
                 *route == Route::Settings,
                 Route::Settings,
             ))
