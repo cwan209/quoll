@@ -49,18 +49,18 @@ fn asked_after_checks(
     source: &str,
     url: &str,
 ) -> Option<String> {
-    let (question, words) = if let Some(card) = cards.iter().find(|a| a.id == source) {
-        (card.body.as_str(), card.answer.as_deref()?)
+    let (asked, words) = if let Some(card) = cards.iter().find(|a| a.id == source) {
+        (asks_about_checks(&card.body, url), card.answer.as_deref()?)
     } else {
         let at = items.iter().position(|m| m.id == source)?;
-        let before = items[..at].iter().rev();
-        let asked = before
-            .take_while(|m| !spoken(m, items))
-            .find(|m| is_read(m, items))?;
-        (asked.body.as_str(), items[at].body.as_str())
+        // All since they last wrote: asked with `capi captain say`, the turn ends with a text of its own
+        // below the question, and the merge did not wait (black-box suite, 12/29).
+        let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
+        let asked = before.any(|m| is_read(m, items) && asks_about_checks(&m.body, url));
+        (asked, items[at].body.as_str())
     };
     let at_once = AT_ONCE.as_ref().is_none_or(|re| re.is_match(words));
-    (!at_once && asks_about_checks(question, url)).then(|| words.to_owned())
+    (!at_once && asked).then(|| words.to_owned())
 }
 
 /// Whether they say themselves that the number was wrong.
@@ -253,6 +253,37 @@ mod tests {
         assert!(read("好，正在合并 #3。", "#7"));
         assert!(read("好，正在合并 #3。", "#7 也一样"));
         assert!(!read("#3 的标题改了。#7 的标题也要改吗？", "#7 也一样"));
+    }
+
+    #[test]
+    fn what_ends_the_turn_does_not_hide_the_question() {
+        let says = |id: &str, by: &str, kind: &str, body: &str| -> CaptainMessage {
+            serde_json::from_value(json!({
+                "id": id, "runId": "r_1", "turnId": "t_1", "origin": by, "kind": kind, "body": body,
+                "createdAt": "2026-12-26T01:00:00Z",
+            }))
+            .unwrap()
+        };
+        let waits = |between: CaptainMessage, yes: &str| {
+            let items = [
+                says("m_1", "user", "user_text", "#2 做完了吗"),
+                says(
+                    "m_2",
+                    "captain_say",
+                    "assistant_text",
+                    "做完了。#2 检查过了也合并吗？",
+                ),
+                between,
+                says("m_4", "user", "user_text", yes),
+            ];
+            asked_after_checks(&items, &[], "m_4", URL).is_some()
+        };
+        let ends = || says("m_3", "user", "assistant_text", "问过了，等你一句话。");
+        assert!(waits(ends(), "好，合吧"));
+        assert!(!waits(ends(), "现在就合吧"));
+        // They went on to something else.
+        let other = says("m_3", "user", "user_text", "首页的标题改一下");
+        assert!(!waits(other, "好，合吧"));
     }
 
     #[test]

@@ -291,6 +291,8 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     await seen('PENDING');
     await say(w, `${PR} 做完了吗`);
     await asCaptain(w, `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`);
+    // The turn goes on, and its own text stands below the question.
+    await asCaptain(w, `capi captain say '首页的草稿也好了。'`);
     await say(w, '好，合吧');
     const merge = () => order(w, `merge ${PR} --words '好，合吧'`);
     expect(await merge()).toContain('You get a message');
