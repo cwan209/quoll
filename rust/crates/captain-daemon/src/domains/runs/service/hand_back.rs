@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use captain_adapters::Origin;
-use captain_core::{Run, RunState, UpdateRunParams};
+use captain_core::{AgentStatus, Run, RunState, UpdateRunParams};
 
 use super::{NOT_DELIVERED, NeedsUser, Runs, lock};
 
@@ -38,8 +38,20 @@ enum Then {
     GiveBack,
 }
 
-fn then(untouched: Duration, quiet: Duration, state: RunState, shows: Shows) -> Then {
-    let resting = matches!(state, RunState::Idle | RunState::Stuck);
+/// Its turn is over. After an Esc no hook says so and the run stays `working`: then the agent's own
+/// word counts.
+fn rests(run: &Run) -> bool {
+    match run.state {
+        RunState::Idle | RunState::Stuck => true,
+        RunState::Working => matches!(
+            run.agent_status,
+            Some(AgentStatus::Idle | AgentStatus::Done | AgentStatus::Error)
+        ),
+        _ => false,
+    }
+}
+
+fn then(untouched: Duration, quiet: Duration, resting: bool, shows: Shows) -> Then {
     if untouched >= quiet * LONG
         || (resting && shows == Shows::Prompt && untouched >= quiet)
         || (resting && shows == Shows::Draft && untouched >= quiet * OPEN)
@@ -85,7 +97,7 @@ impl Runs {
             let untouched = self
                 .since_last_turn(&run)
                 .map_or(untouched, |t| t.min(untouched));
-            match then(untouched, quiet, run.state, self.shows(&run)) {
+            match then(untouched, quiet, rests(&run), self.shows(&run)) {
                 Then::Keep => {}
                 Then::Tell => self.tell_what_waits(&run),
                 Then::GiveBack => self.give_back(&run.id),
@@ -151,8 +163,7 @@ impl Runs {
     pub fn give_back_for_quoll(&self, run_id: &str) {
         let Ok(run) = self.get(run_id) else { return };
         let left = self.sup.untouched(&run.id).is_none_or(|t| t >= FOR_QUOLL);
-        if run.taken_over && run.state == RunState::Idle && left && self.shows(&run) != Shows::Other
-        {
+        if run.taken_over && rests(&run) && left && self.shows(&run) != Shows::Other {
             self.give_back(&run.id);
         }
     }
@@ -182,23 +193,22 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use RunState::{Idle, Working};
 
     #[test]
     fn it_goes_back_when_the_person_is_done_and_not_before() {
         let quiet = Duration::from_secs(60);
-        let at = |s, state, shows| then(Duration::from_secs(s), quiet, state, shows);
-        assert_eq!(at(59, Idle, Shows::Prompt), Then::Keep);
-        assert_eq!(at(60, Idle, Shows::Prompt), Then::GiveBack);
+        let at = |s, resting, shows| then(Duration::from_secs(s), quiet, resting, shows);
+        assert_eq!(at(59, true, Shows::Prompt), Then::Keep);
+        assert_eq!(at(60, true, Shows::Prompt), Then::GiveBack);
         // Half a sentence in the box, or a turn that goes on.
-        assert_eq!(at(299, Idle, Shows::Draft), Then::Keep);
-        assert_eq!(at(300, Idle, Shows::Draft), Then::GiveBack);
-        assert_eq!(at(1799, Working, Shows::Prompt), Then::Keep);
+        assert_eq!(at(299, true, Shows::Draft), Then::Keep);
+        assert_eq!(at(300, true, Shows::Draft), Then::GiveBack);
+        assert_eq!(at(1799, false, Shows::Prompt), Then::Keep);
         // A menu keeps it, but not in silence, and not for good.
-        assert_eq!(at(299, Idle, Shows::Other), Then::Keep);
-        assert_eq!(at(300, Idle, Shows::Other), Then::Tell);
-        for state in [Idle, Working, RunState::WaitingPermission] {
-            assert_eq!(at(1800, state, Shows::Other), Then::GiveBack);
+        assert_eq!(at(299, true, Shows::Other), Then::Keep);
+        assert_eq!(at(300, true, Shows::Other), Then::Tell);
+        for resting in [true, false] {
+            assert_eq!(at(1800, resting, Shows::Other), Then::GiveBack);
         }
     }
 }
