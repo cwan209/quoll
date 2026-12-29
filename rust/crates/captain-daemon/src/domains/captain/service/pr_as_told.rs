@@ -27,8 +27,9 @@ use crate::domains::text::clip;
 
 /// A change that is asked for today.
 const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
-/// More than this is no sentence that was put right, and theirs to look at.
-const MOST: usize = 6000;
+/// More than this is theirs to look at. A new column with its test had 6500: "#44 等新列加好" was never read
+/// again, and cost one more click (real Claude, 12/29).
+const MOST: usize = 12_000;
 
 /// GitHub names no more files than this in a comparison, and does not say that there are others.
 const LISTED: usize = 300;

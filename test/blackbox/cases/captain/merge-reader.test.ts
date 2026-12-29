@@ -116,10 +116,27 @@ test('words no pattern knows are read once, and merge what the person named', as
   reads({ 41: 'merge', 42: 'merge', 43: 'no' }, words);
   expect(await merge(w, 41, words)).toContain('已合并');
   expect(await merge(w, 42, words)).toContain('已合并');
-  expect(await merge(w, 43, words)).toContain('Not done');
   expect(questions()).toHaveLength(1);
+  // A "no" is looked at again when others are gone: it may have waited for them (real Claude, 12/29).
+  expect(await merge(w, 43, words)).toContain('Not done');
+  expect(await merge(w, 43, words)).toContain('Not done');
+  expect(questions()).toHaveLength(2);
   expect(questions()[0]).toContain('acme/app#43 Fonts (opened by mara)');
   expect(questions()[0]).toContain(`PERSON: ${words}`);
+});
+
+test('an order that waits for another PR goes once that one is merged', async () => {
+  const w = await start();
+  const words = '#42 前面的都合完了就把它也合了';
+  await say(w, words);
+  reads({ 41: 'no', 42: 'no', 43: 'no' }, words);
+  expect(await merge(w, 42, words)).toContain('Not done');
+  w.github?.set([
+    { repo: 'acme/app', number: 41, title: 'Spacing', state: 'MERGED' },
+    { repo: 'acme/app', number: 42, title: 'Colours' },
+  ]);
+  reads({ 42: 'merge' }, words);
+  expect(await merge(w, 42, words)).toContain('已合并');
 });
 
 test('what they write while the model reads counts too', async () => {

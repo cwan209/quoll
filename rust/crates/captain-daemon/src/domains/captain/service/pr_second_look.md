@@ -12,6 +12,7 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
   - it is a condition, a hope or plan ("I'd like to have it in by tonight"), or a rule to write down;
   - it is not clear that this PR is among those they mean.
 - A change they wanted in this PR before the merge has come when "# What changed" shows this PR with that change, just as they asked for it and nothing else: then what they told Quoll before counts again. "no" when it differs, when they did not say what it should become, or want to see it first.
+- An order that waits for other PRs ("once the ones before it are in") holds once a QUOLL line says that each of them was merged ("Merged #3", "已合并 #3") and none of them is under "# Open PRs" any more. While one is open: "no".
 - A question or a remark about another PR or another subject does not take an order back.
 - "All" and "the rest" mean the PRs Quoll opened. One of somebody else counts only when they name it, or their number counts it. After a wait for somebody, "all" in the message that ends it means the PRs of that wait.
 - In doubt "no": a wrong "no" costs one click, a wrong merge cannot be undone.

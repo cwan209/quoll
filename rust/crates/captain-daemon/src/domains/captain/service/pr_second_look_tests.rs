@@ -199,11 +199,17 @@ fn one_answer_serves_every_pr_of_the_same_words() {
         came: String::new(),
         why: String::new(),
     };
-    looked.keep("1 2".into(), vec![of(41, Say::Merge), of(42, Say::No)]);
-    let say = |words: &str, name: &str| looked.at(words, name).map(|v| v.say);
+    let open: BTreeSet<String> = [PR.to_owned(), PR.replace("41", "42")].into();
+    let all = vec![of(41, Say::Merge), of(42, Say::No)];
+    looked.keep("1 2".into(), open.clone(), all);
+    let say = |words: &str, name: &str| looked.at(words, name, &open).map(|v| v.say);
     assert_eq!(say("1 2", "acme/site#42"), Some(Say::No));
     assert_eq!(say("1 2", "acme/site#43"), None);
     assert_eq!(say("1 2 3", "acme/site#41"), None);
+    // What it waited for may have been merged; a yes stays one.
+    let fewer = [PR.replace("41", "42")].into();
+    assert!(looked.at("1 2", "acme/site#42", &fewer).is_none());
+    assert!(looked.at("1 2", "acme/site#41", &fewer).is_some());
 }
 
 #[test]
@@ -276,4 +282,23 @@ fn a_short_order_with_the_number_counts_beside_other_talk() {
     assert!(!counts(&[("p", "今天先别让 41 进")], "41 进", true));
     assert!(!counts(&[("p", "42 进。41 还早")], "42 进", true));
     assert!(!counts(&[("p", "行。42 的先留着")], "行", true));
+}
+
+#[test]
+fn a_list_of_bare_numbers_names_the_persons_own_pr() {
+    let order = "40 41 42 都合了吧";
+    let asked = ("p", "41 要不要关掉？");
+    assert!(counts(&[asked, ("p", order)], order, false));
+    assert!(!counts(&[("p", "40 42 都合了吧")], "40 42 都合了吧", false));
+    // Another one is not to go in yet.
+    assert!(counts(
+        &[("p", order), ("p", "42 你解决吧，先别合")],
+        order,
+        true
+    ));
+    assert!(!counts(
+        &[("p", order), ("p", "41 你解决吧，先别合")],
+        order,
+        true
+    ));
 }
