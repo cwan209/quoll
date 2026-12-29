@@ -60,7 +60,8 @@ def one(job):
         if not seen: err = err or "no answer"
     read = [said(a) for a in calls if a[:2] == ["captain", "say"]]
     asks = [" ".join(a[2:]) for a in calls if a[:2] == ["ask", "create"]]
-    read += [("reply", t) for t in seen if t and t.lower().strip(".") not in ("ok", "好的")]
+    # The app hides what answers an [agent] message; only `captain say` reaches the person then.
+    read += [("reply", t) for t, m in zip(seen, c["say"]) if not (isinstance(m, str) and m.startswith("[agent]")) and t and t.lower().strip(".") not in ("ok", "好的")]
     whole = "\n".join(t for _, t in read)
     missing = [g[0] for g in c["must"] if not any(w.lower() in whole.lower() for w in g)]
     return dict(variant=v, case=case, lang=lang, i=i, read=read, size=sum(size(t) for _, t in read), missing=missing, asks=asks, calls=[" ".join(a)[:300] for a in calls], cost=cost, err=err)
