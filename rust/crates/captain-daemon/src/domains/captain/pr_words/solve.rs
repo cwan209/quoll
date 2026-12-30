@@ -199,6 +199,9 @@ pub fn promises_to_solve(question: &str) -> bool {
             r"(?i)(冲突(?:的话)?[，, ]*)(?:由?我|quoll)(?:会|来|就)*|(\bconflicts?,? )(?:i|quoll)(?:['’]ll| will)? ",
         )
     });
+    let question = &question
+        .replace("冲突：", "冲突，")
+        .replace("冲突:", "冲突，");
     let mine = |r: &Regex| r.replace_all(question, "$1$2").into_owned();
     let question = &all(&BY_QUOLL).map_or_else(|| question.to_owned(), mine);
     let asks = all(&ASKS).is_none_or(|r| r.is_match(&without(&NO_ASKING, question)));
@@ -330,6 +333,10 @@ mod tests {
         // The two cards of the real run.
         let promised = "合并 #3、#12 和 #7 这三个 PR 吗？\n按这个顺序合。中途有冲突就先解掉，解完接着合，不再问你。你已经在聊天里说过要合，但合并命令认不出那句话指哪三个，所以要在这里点一次。";
         let warned = "合并 #8、#9 和 #11 这三个 PR 吗？\n#9 有冲突，先解完\n按这个顺序合。解冲突会加新的提交，那之后合并命令可能还要你为那个 PR 再点一次。";
+        // Real Claude, 12/30: a second card for #266 after the click on this one.
+        assert!(promises_to_solve(
+            "检查通过后，合并珠子店的 #265、#266 吗？\n\n#265、#266 和 #295 是 nilsholm 开的，有冲突：我先解决，推到它们的分支上，不再另问。夜校的 #298 和 #311 先不动。"
+        ));
         assert!(promises_to_solve(promised));
         assert!(promises_to_solve(
             "Merge #3 and #7? If there are conflicts, resolve them first, without asking you again."
