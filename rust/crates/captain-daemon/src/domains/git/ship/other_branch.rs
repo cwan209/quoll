@@ -195,7 +195,7 @@ impl ShipTrees {
         let task = self.store.query(|c| c.task_get(&task.id))?.task.task;
         if now.state == "OPEN"
             && !moved
-            && !is_over(&back.kind, &now, &back.from)
+            && !is_over(&back.kind, &now)
             && task.intent == TaskIntent::Done
         {
             self.card(

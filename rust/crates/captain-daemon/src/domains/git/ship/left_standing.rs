@@ -11,6 +11,7 @@ use captain_core::{Core, RunListParams, RunRole, Task};
 use captain_protocol::CaptainError;
 
 use super::outgrown::{BACK_NOTE, CONFLICTS, FROM, NEEDS_YOU, Trouble, looks_after};
+use super::unanswered::last_back;
 use super::{ShipTrees, is_offline};
 use crate::domains::git::send_back::logged;
 use crate::domains::sources::github_pr::{PrItem, diff};
@@ -62,9 +63,21 @@ fn in_trouble(c: &Core, source_id: &str) -> Result<Vec<Observed>, CaptainError> 
     Ok(out)
 }
 
+fn sha_of(o: &Observed) -> &str {
+    (o.change.data.get("sha").and_then(|s| s.as_str())).unwrap_or_default()
+}
+
+/// Whether CI failed again on the commit its agent left as it was. Nobody was asked while the checks
+/// ran again (`unanswered`), and a second failure is no news to a source.
+fn failed_again(log: &[String], trouble: Trouble, o: &Observed) -> bool {
+    trouble == Trouble::Ci
+        && last_back(log)
+            .is_some_and(|b| b.kind == trouble.word() && sha_of(o).starts_with(&b.from))
+}
+
 /// Whether an agent got this trouble at this commit already, or the person was asked about it.
 fn taken_up(log: &[String], trouble: Trouble, o: &Observed) -> bool {
-    let sha = (o.change.data.get("sha").and_then(|s| s.as_str())).unwrap_or_default();
+    let sha = sha_of(o);
     let cut = |n: usize| sha.get(..n).unwrap_or(sha);
     let mark = format!("note: {BACK_NOTE} {}:", trouble.word());
     let from = format!("{FROM}{}", cut(SHORT));
@@ -113,7 +126,8 @@ impl ShipTrees {
                 continue;
             }
             self.dealt(&key, true);
-            if taken_up(&logged(&self.store, &task.id)?, trouble, &o) {
+            let log = logged(&self.store, &task.id)?;
+            if taken_up(&log, trouble, &o) && !failed_again(&log, trouble, &o) {
                 continue;
             }
             tracing::info!(
@@ -205,7 +219,7 @@ mod tests {
         let conflict = o("pr.conflict", "PR a/b#1: conflicts with its base");
         let sent = |word: &str, from: &str| {
             vec![format!(
-                "note: {BACK_NOTE} {word}: x; sent back{FROM}{from}; its base"
+                "note: {BACK_NOTE} {word}: x; sent back to its agent{FROM}{from}; its base was at b"
             )]
         };
         let asked = |o: &Observed| {
@@ -224,6 +238,11 @@ mod tests {
             &ci
         ));
         assert!(taken_up(&asked(&ci), Trouble::Ci, &ci));
+        let mut back = sent("CI", "0123456789ab");
+        assert!(failed_again(&back, Trouble::Ci, &ci));
+        assert!(!failed_again(&back, Trouble::Conflict, &conflict));
+        back.extend(asked(&ci));
+        assert!(!failed_again(&back, Trouble::Ci, &ci), "the person has it");
         assert!(taken_up(&asked(&conflict), Trouble::Conflict, &conflict));
         assert!(!taken_up(&asked(&conflict), Trouble::Ci, &ci));
     }
