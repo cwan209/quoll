@@ -364,6 +364,32 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
   expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
 });
 
+// Real Claude, 12/30: six cards for three PRs, from the answer to Quoll's own question on.
+test('a yes to a question about several counts for each, and a hold of others leaves it', async () => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    w.github?.set([41, 42, 44, 45].map((number) => ({ ...yours(number), checks })));
+    await w.capJson`source poll gh-mine`;
+  };
+  const yours = (number: number) => ({ repo: 'acme/app', number, title: `Part ${String(number)}` });
+  await seen('PENDING');
+  await say(w, `${url(41)} ${url(42)} 合了吧`);
+  await say(w, '先别合');
+  const both = `[#41](${url(41)})、[#42](${url(42)})`;
+  const asks = `这两个还要照原来说的，通过后就合吗？`;
+  await run(w, `capi captain say '好，先不合。\n\n珠子店的 ${both} 也还没合，我一并停下。${asks}'`);
+  const words = '对，那两个照旧，过了就合';
+  await say(w, words);
+  reads({ 41: 'after_checks', 42: 'after_checks' }, words);
+  expect(await merge(w, 41, words)).toContain('once its checks have passed');
+  expect(await merge(w, 42, words)).toContain('once its checks have passed');
+  await say(w, '44 先别合，45 也是');
+  await seen('SUCCESS');
+  expect(await merge(w, 41, words)).toContain('已合并');
+  await say(w, '44 先别合，42 也是');
+  expect(await merge(w, 42, words)).toContain('Not done');
+});
+
 // Real Claude, 12/29: "嗯，112 也合" to such a question merged it 53 s before the checks were through.
 test('a yes to a question no pattern knows waits for the checks when the model says so', async () => {
   const w = await start();

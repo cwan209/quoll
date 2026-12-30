@@ -35,6 +35,14 @@ static HELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static ALIKE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)也|还有|一样|同[样理上]|\b(?:too|also|same|either|neither|likewise|and)\b")
 });
+/// The second half of it, and nothing else: "珠子店的 152 先别合，155 也是" undid a click on #201 of two minutes
+/// before, three cards (real Claude, 12/30).
+static SO_IS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)^(?:还有\s*)?(?:[^\s\d\p{P}它他她这那跟和与连]{1,8}的\s*)?(\d{1,7}(?:(?:\s*[、和跟与]\s*|\s+)\d{1,7})*)\s*",
+        r"(?:(?:也|都|一样|同样|同理)(?:是|一样|同样|同理|都|先|别|不要|不能|等等|放着|合并?|动)*|(?:is )?(?:too|as well|neither|either|the same))\s*(?:了|吧|啊|哦)?\.?$",
+    ))
+});
 /// "珠子店的 112 你有什么要我定的，先问我，别等": what follows is of #112. It kept Quoll from the solved conflict of
 /// #108 (real Claude, 12/29).
 static MAY_ASK: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -97,8 +105,8 @@ pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String
         let words = t.split(|c: char| !c.is_ascii_digit());
         words.filter(|n| !n.is_empty()).map(str::to_owned).collect()
     };
-    let of_others = |part: &str| {
-        let hit = all(&HELD).and_then(|r| r.captures(part));
+    let of_others = |part: &str, says: &LazyLock<Option<Regex>>| {
+        let hit = all(says).and_then(|r| r.captures(part));
         let listed = hit.and_then(|c| c.iter().skip(1).flatten().next().map(|m| m.as_str()));
         listed.is_some_and(|l| numbers(l).iter().all(|n| n != ours && is_open(n)))
     };
@@ -112,7 +120,7 @@ pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String
         let before = i.checked_sub(1).and_then(|b| parts.get(b));
         leads && before.is_some_and(|b| bare(b).ends_with(|c: char| c.is_ascii_digit()))
     };
-    let mut asks = false;
+    let (mut asks, mut before) = (false, false);
     let held: Vec<bool> = (parts.iter().enumerate())
         .map(|(i, p)| {
             let p = bare(p);
@@ -120,7 +128,9 @@ pub fn without_others(text: &str, url: &str, known: &BTreeSet<String>) -> String
             let of_it = !named.is_empty() && named.iter().all(|n| n != ours && is_open(n));
             let follows = asks && matches(&ASKS, &p);
             asks = follows || of_it && matches(&MAY_ASK, &p);
-            asks || of_others(&p) && !goes_on(i)
+            let as_before = before && of_others(&p, &SO_IS);
+            before = asks || (as_before || of_others(&p, &HELD)) && !goes_on(i);
+            before
         })
         .collect();
     let beside = parts.iter().zip(&held).filter(|(_, h)| !**h).any(|(p, _)| {
@@ -165,6 +175,10 @@ mod tests {
             "#41 合，42 先别合",
             "merge 41, don't merge 42 yet",
             "珠子店的 42 等我看过再合",
+            "珠子店的 42 先别合，43 也是",
+            "42 先别合，40 和 43 也一样",
+            "42 先别合，43 也先别合",
+            "don't merge 42 yet, 43 too",
             "42 等 Rosa 看过再合",
             "42 43 都先别合",
             "珠子店的 42 你有什么要我定的，先问我，别等。问完接着帮我数一下两个仓库的 src 里各有几个文件",
@@ -193,6 +207,9 @@ mod tests {
             "41、42 先别合",
             "42 先别合，41 也是",
             "42 先别合，41 一样",
+            "42 先别合，43 也是，41 也是",
+            "42 先别合，44 也是",
+            "42 先别合，43 也是，都别合",
             "42 先别合，41 也先等等",
             "42 先别合，另一个也别动",
             "41 先放着，42 先别合",
