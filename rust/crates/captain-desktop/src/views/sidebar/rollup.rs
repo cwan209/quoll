@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::store::model::{Data, Node, Run};
 use crate::ui::activity::Activity;
+use crate::ui::tone::Tone;
+use crate::views::standing::in_line;
 use crate::views::status::{Status, done_of, goes_on_below};
 
 /// The order in which a tie between agents is settled.
@@ -28,6 +30,8 @@ pub struct Rollup<'a> {
     begun: HashSet<&'a str>,
     /// How many agents of a task and of what is below it do what, in [`ORDER`].
     doing: HashMap<&'a str, [u32; ORDER.len()]>,
+    /// The first subtask below that is being worked on, and how many are.
+    at: HashMap<&'a str, (&'a Node, usize)>,
 }
 
 impl<'a> Rollup<'a> {
@@ -61,7 +65,22 @@ impl<'a> Rollup<'a> {
                 up = parents.get(id).copied();
             }
         }
+        for n in innermost(d, &parents) {
+            let mut up = parents.get(n.id.as_str()).copied();
+            while let Some(id) = up {
+                out.at.entry(id).or_insert((n, 0)).1 += 1;
+                up = parents.get(id).copied();
+            }
+        }
         out
+    }
+
+    /// The subtask of `n` that is being worked on, the first in the list's order when several are,
+    /// and how many others there are.
+    #[must_use]
+    pub fn at(&self, n: &Node) -> Option<(&'a Node, usize)> {
+        let (first, of) = self.at.get(n.id.as_str())?;
+        Some((first, of - 1))
     }
 
     /// `n`'s state as every place shows it that is about the whole task: its row, its card in the
@@ -123,6 +142,29 @@ pub fn awaits_word(d: &Data, n: &Node) -> bool {
         && done_of(d, n).is_some_and(|(done, of)| done == of)
 }
 
+/// The subtasks somebody is at, without those that have one below them, in the list's order.
+fn innermost<'a>(d: &'a Data, parents: &HashMap<&'a str, &'a str>) -> Vec<&'a Node> {
+    let runs = d.runs.values().filter(|r| r.ended_at.is_none());
+    let mut maybe: HashSet<&str> = runs.filter_map(|r| r.task_id.as_deref()).collect();
+    maybe.extend(d.between.iter().map(String::as_str));
+    maybe.extend(d.setting_up.keys().map(String::as_str));
+    maybe.extend(d.checking.keys().map(String::as_str));
+    let at_work = |n: &&Node| {
+        let status = Status::work(d, n);
+        maybe.contains(n.id.as_str())
+            && n.archived_at.is_none()
+            && status.tone() == Tone::Running
+            && in_line(d, n, status).is_none()
+    };
+    let mut found: Vec<&Node> = d.nodes.iter().filter(at_work).collect();
+    let mut above = HashSet::new();
+    for n in &found {
+        mark(parents, &n.id, &mut above);
+    }
+    found.retain(|n| !above.contains(n.id.as_str()));
+    found
+}
+
 /// What an agent does; None when it does not work or its tools do not say.
 fn activity(r: &Run) -> Option<Activity> {
     if r.ended_at.is_some() || !r.at_work() {
@@ -168,6 +210,45 @@ mod tests {
 
     fn state(d: &Data, id: &str) -> Option<Status> {
         d.node(id).map(|n| Rollup::new(d).status(d, n))
+    }
+
+    #[test]
+    fn a_main_task_names_the_innermost_subtask_that_is_worked_on() {
+        let mut d = Data {
+            nodes: vec![
+                node("t", None, "running"),
+                node("part", Some("t"), "running"),
+                node("a", Some("part"), "done"),
+                node("b", Some("part"), "running"),
+                node("c", Some("t"), "ready"),
+            ],
+            ..Data::default()
+        };
+        let run = |task: &str| Run {
+            id: format!("r_{task}"),
+            task_id: Some(task.into()),
+            role: "worker".into(),
+            state: "working".into(),
+            ..Run::default()
+        };
+        let at = |d: &Data| {
+            let below = Rollup::new(d);
+            let named = d.node("t").and_then(|n| below.at(n));
+            named.map(|(n, others)| (n.id.clone(), others))
+        };
+        assert_eq!(at(&d), None);
+        for id in ["t", "part", "b"] {
+            d.runs.insert(format!("r_{id}"), run(id));
+        }
+        assert_eq!(at(&d), Some(("b".into(), 0)));
+        // Another at the same time: the first in the list stays the one that is named.
+        d.nodes[4].display_state = "running".into();
+        d.runs.insert("r_c".into(), run("c"));
+        assert_eq!(at(&d), Some(("b".into(), 1)));
+        // Its last one is done and the part's own agent puts it together.
+        d.nodes[3].display_state = "done".into();
+        d.nodes[4].display_state = "done".into();
+        assert_eq!(at(&d), Some(("part".into(), 0)));
     }
 
     #[test]

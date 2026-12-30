@@ -29,8 +29,8 @@ use crate::ui::progress::Segment;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
-use crate::views::standing::{held_by, in_line, standing, tone, word};
-use crate::views::status::{Status, done_of};
+use crate::views::standing::{tone, word};
+use crate::views::status::Status;
 use crate::views::status_mark::{FADED, StatusMark, around};
 use crate::views::task::menu::Item;
 use crate::views::task::repo;
@@ -40,15 +40,15 @@ const TITLE: f32 = 14.;
 const META: f32 = 12.;
 const LINE: f32 = 22.;
 /// The line of words under a main task's title.
-const UNDER: f32 = 18.;
+pub(super) const UNDER: f32 = 18.;
 /// A state's word leaves a subtask's name at least this much, about five Chinese characters.
 const LEAST_TITLE: f32 = 72.;
 /// Left and right of a row, and between its parts.
 const SIDE: f32 = 10.;
-const GAP: f32 = 9.;
-const MARK: f32 = 14.;
+pub(super) const GAP: f32 = 9.;
+pub(super) const MARK: f32 = 14.;
 /// The box of a main task's mark, beside both its lines, and as wide the ring of its subtasks.
-const MAIN_MARK: f32 = 26.;
+pub(super) const MAIN_MARK: f32 = 26.;
 /// The marks in it, moving and still, and the same inside a ring.
 const MOVING: f32 = 22.;
 const STILL: f32 = 18.;
@@ -292,37 +292,6 @@ impl Sidebar {
         if title > room - 1. { 2. } else { 1. }
     }
 
-    /// The words under a main task's title; none under a finished one that has been seen. A subtask
-    /// has its word at the right, too narrow for the name of what it waits for.
-    fn under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
-        let words = self.kept_under(d, n, depth, below);
-        let place = self.places.get(&n.id);
-        // Two of the same name: only the repository tells which is which.
-        let words = match place.filter(|_| self.namesakes.contains(&n.id)) {
-            Some(place) => Some(words.map_or_else(|| place.clone(), |w| format!("{place} · {w}"))),
-            None => words,
-        }?;
-        // Only where a line stood already: one more would move every row below it.
-        Some(if d.is_archiving(&n.id) {
-            Status::Archiving.label().to_owned()
-        } else {
-            words
-        })
-    }
-
-    fn kept_under(&self, d: &Data, n: &Node, depth: usize, below: &Rollup) -> Option<String> {
-        if depth > 0 {
-            let status = below.kept(d, n);
-            let held = (status == Status::Blocked).then(|| held_by(d, n)).flatten();
-            return held.or_else(|| in_line(d, n, status));
-        }
-        if self.unseen.is_new(&n.id) {
-            return Some(t!("刚完成", "Just done").to_owned());
-        }
-        let status = below.kept(d, n);
-        standing(d, n, status, below.doing(n, status), done_of(d, n))
-    }
-
     /// What stands at the right end of a row: a subtask's state in a word, a main task's while it is
     /// archived, and under the pointer the cost.
     fn right(
@@ -382,6 +351,8 @@ impl Sidebar {
         let open_id = id.clone();
         let label = word(d, n, status);
         let under = self.under(d, n, row.depth, below);
+        let beneath = under.as_ref().map(|u| u.draw(&id, status, main, cx));
+        let under = under.map(|u| u.whole());
         let (word, cost) = self.right(n, row, under.is_some(), (status, label), width, window);
         // What a screen reader says is what stands there.
         let read = match &under {
@@ -447,7 +418,7 @@ impl Sidebar {
                 nav::go(to, cx);
             }))
             .child(head)
-            .children(under.map(|text| beneath(&id, text, status, main, cx).children(archive)))
+            .children(beneath.map(|b| b.children(archive)))
             .children(
                 prs.map(|line| Self::opens_prs(&id, prs::draw(&id, line, MAIN_MARK + GAP, cx), cx)),
             );
@@ -606,31 +577,13 @@ impl Sidebar {
     }
 }
 
-/// The line of words under a name.
-fn beneath(id: &str, text: String, status: Status, main: bool, cx: &App) -> gpui_kit::Div {
-    // 刚完成: the tick has the colour, the word stays quiet.
-    let tone = if status == Status::Done {
-        Tone::Muted
-    } else {
-        tone(status)
-    };
-    let words = small(format!("task-standing-{id}"), text.into(), tone, cx)
-        .flex_1()
-        .min_w_0()
-        .h(sized(UNDER))
-        .line_height(sized(UNDER))
-        .pl(sized(if main { MAIN_MARK } else { MARK } + GAP))
-        .truncate();
-    h_flex().w_full().h(sized(UNDER)).child(words)
-}
-
 /// What a row and its button share, so that the pointer on one shows the other.
 fn group(id: &str) -> SharedString {
     format!("row-{id}").into()
 }
 
 /// The small words of a row, which tests find by `id`.
-fn small(
+pub(super) fn small(
     id: String,
     text: SharedString,
     tone: Tone,
