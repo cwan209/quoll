@@ -9,6 +9,7 @@ use crate::runtime::Phase;
 use crate::supervisor::{self, DeliverResult, ExitInfo};
 
 use super::early_exit::ENDED_AT_START;
+use crate::domains::asks::is_job_for_quoll;
 
 /// How long a message queued during a start waits for Claude's input prompt to appear.
 const PROMPT_AFTER_START: std::time::Duration = std::time::Duration::from_secs(30);
@@ -34,7 +35,8 @@ impl Runs {
                 v.extend(c.ask_open_of_run(&id)?.into_iter().filter(|a| {
                     let unread = id == run_id && a.is_card(AskReason::NotDelivered, NOT_DELIVERED);
                     let waits = a.author == own && (in_eval || a.goes_on_with.is_none());
-                    a.kind == AskKind::Question && (unread || (waits && !replaced))
+                    a.kind == AskKind::Question
+                        && (unread || (waits && !replaced && !is_job_for_quoll(c, a)))
                 }));
             }
             Ok(v)

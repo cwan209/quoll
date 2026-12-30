@@ -9,6 +9,7 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+use crate::outside_writes::told_to_chat;
 use crate::types::{AgentRole, Confine, Place, ReplyLanguage};
 
 /// Without this Claude treats inbox messages as an untrusted peer's and refuses them; it also
@@ -568,7 +569,7 @@ fn free_chat(prompt: &str) -> String {
         .replace(CHAT_FINDS, FREE_FINDS)
         .replace(CHAT_READ_ONLY, FREE_EDITS)
         .replace(CHAT_BASH, &format!("{PERSONAL_ALONE} {FREE_BASH}"))
-        .replace(CHAT_RETRY, FREE_RETRY)
+        .replace(CHAT_RETRY, &format!("{FREE_RETRY} {}", told_to_chat()))
         .replace(CHAT_NO_NET, FREE_NET)
         .replace(CHAT_RUN_BLOCK, FREE_RUN_BLOCK)
 }

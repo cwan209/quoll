@@ -1,13 +1,27 @@
 //! Which agent a question may name. It reaches that agent as a message, so only the leaders who
 //! answer for its task qualify; any other question goes to the person, who always reads theirs.
 
-use captain_core::RunRole;
+use captain_core::{Ask, AskKind, Core, RunRole};
 use captain_protocol::{CaptainError, Role};
 
 use super::Asks;
 use crate::caller::Caller;
 
 const PERSON: &str = "user";
+
+/// A worker gave Quoll something to do that it cannot do itself, such as filing a ticket. That is still
+/// to be done when the worker ends: its task was finished 12 s later, and nobody ever heard of the
+/// request (real Claude, 12/30). What a leader asks is about the work, and goes with it.
+#[must_use]
+pub fn is_job_for_quoll(c: &Core, ask: &Ask) -> bool {
+    ask.kind == AskKind::Question
+        && ask.route_to == "captain"
+        && ask
+            .author
+            .strip_prefix("run:")
+            .and_then(|id| c.run_get(id).ok())
+            .is_some_and(|r| r.run.role == RunRole::Worker && r.run.trial_id.is_none())
+}
 
 impl Asks {
     /// `to` as asked when it can be delivered there, else the person.

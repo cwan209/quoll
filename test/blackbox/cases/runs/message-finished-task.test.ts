@@ -77,6 +77,22 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await checkInvariants(w)).violations).toEqual([]);
     });
 
+    // Real Claude 12/30: the worker asked Quoll to file a ticket, its task was finished 12 s later, and
+    // the request was closed without a word.
+    test('what its worker gave Quoll to do stays open', async () => {
+      const w = await world({
+        agents: { worker: 'asks-quoll-to-do', captain: 'captain-simple' },
+      });
+      await doneTask(w);
+      const open = await w.capJson<{ items: Ask[] }>`ask list --state open`;
+      expect(open.items.map((a) => [a.body, a.routeTo])).toEqual([['File the ticket', 'captain']]);
+      // Nobody had opened the chat: the request starts it.
+      const words = () => w.agentLog().filter((e) => e.t === 'input' || e.t === 'hook');
+      await until('Quoll to hear of it', () =>
+        Promise.resolve(words().some((e) => JSON.stringify(e).includes('Question a_'))),
+      );
+    });
+
     test('reopened first: the session works again, and nothing else starts beside it', async () => {
       const w = await world({ agents: { worker: 'writes-back' }, env: { CAPTAIN_SCHEDULER: '1' } });
       const { root, kids } = await approvedTree(w, ['a', 'b']);

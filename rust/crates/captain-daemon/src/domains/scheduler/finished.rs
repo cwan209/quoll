@@ -21,6 +21,7 @@ use serde_json::Value;
 
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Domain, Registry};
+use crate::domains::asks::is_job_for_quoll;
 use crate::events::Committed;
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -133,6 +134,13 @@ impl FinishedTasks {
                 // Asked beside the work: the answer can still change what was made (Luke's goal,
                 // 12/24: less switching back and forth).
                 .filter(|a| !(done && a.goes_on_with.is_some()))
+                .filter(|a| {
+                    !(done
+                        && self
+                            .store
+                            .query(|c| Ok(is_job_for_quoll(c, a)))
+                            .unwrap_or(false))
+                })
             {
                 let p = DismissParams {
                     id: ask.id.clone(),
