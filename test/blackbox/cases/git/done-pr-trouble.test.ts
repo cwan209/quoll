@@ -2,8 +2,8 @@
 // meanwhile was nobody's: the person got a card with no button. Its agent mends it, as while the
 // task was open; what git can merge needs no agent at all.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Ask, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakePr } from '../../../fake-gh/state.ts';
@@ -30,11 +30,11 @@ const told = (w: World) =>
     .map((e) => String(e['text']));
 
 /** A finished task with an open PR, and a hub clone to merge other work in. */
-async function delivered(worker = 'commit-more') {
+async function delivered(worker = 'commit-more', env: Record<string, string> = {}) {
   const w = await world({
     github: { viewer: 'luke' },
     agents: { worker, verifier: 'verify-pass' },
-    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1', ...env },
   });
   const gh = w.github;
   if (gh === null) throw new Error('no fake GitHub');
@@ -390,22 +390,67 @@ describe.skipIf(!realDaemonAvailable())(
       expect(more).toEqual([]);
     });
 
-    // Exploratory HS74 (12/23): the check ran again as the agent handed over, which counted as
-    // mended, and a failing re-run is no news: the PR stayed red without a word.
-    test('CI its agent only ran again, and that fails again, is told to the person', async () => {
-      const { w, task, branch, git, trouble } = await delivered('commit-once');
-      const asked = async () =>
-        (await openAsks(w)).filter((a) => a.body.includes('its agent changed nothing'));
+    // Exploratory HS74 (12/23): a failing re-run is no news, so a PR its agent only ran again stayed
+    // red without a word. While the checks run there is nothing to ask (Luke, 12/30).
+    test('checks its agent ran again are waited for; when they fail again it gets another try', async () => {
+      const { w, task, branch, git, trouble } = await delivered('commit-once', {
+        CAPTAIN_PR_LEFT_S: '1',
+      });
+      const tries = async () =>
+        (await notes(w, task.id)).filter((t) => t.includes('sent back to its agent')).length;
+      const done = async () =>
+        (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'done';
       git('fetch', '-q');
       const headSha = git('rev-parse', `origin/${branch}`);
       await trouble({ headSha, checks: 'FAILURE' });
       await trouble({ headSha, checks: 'PENDING' });
+      await until('the first try to end', async () => (await tries()) === 1 && (await done()));
+      await new Promise((r) => setTimeout(r, 4000));
+      expect(await openAsks(w)).toEqual([]);
+
+      await until('the second try', async () => {
+        await trouble({ headSha, checks: 'FAILURE' });
+        return (await tries()) === 2;
+      });
+      const asked = async () =>
+        (await openAsks(w)).filter((a) => a.body.includes('its agent changed nothing'));
       await until('the card', async () => (await asked()).length > 0);
+      await trouble({ headSha, checks: 'PENDING' });
       await trouble({ headSha, checks: 'FAILURE' });
-      expect(await asked()).toHaveLength(1);
-      expect((await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent).toBe('done');
+      expect(await openAsks(w)).toHaveLength(1);
+      expect(await done()).toBe(true);
       await trouble({ headSha, checks: 'SUCCESS' });
-      await until('the card to go', async () => (await asked()).length === 0);
+      await until('the card to go', async () => (await openAsks(w)).length === 0);
+    });
+
+    // Luke, 12/30: its leader wrote to it meanwhile, and the card came while other checks ran.
+    test('a message to the agent while it looks at failed CI brings no card either', async () => {
+      const { w, task, branch, git, trouble } = await delivered('commit-once-gated');
+      git('fetch', '-q');
+      const headSha = git('rev-parse', `origin/${branch}`);
+      await trouble({ headSha, checks: 'FAILURE' });
+      await until('the agent to be told', async () =>
+        Promise.resolve(told(w).some((t) => t.includes('its CI fails'))),
+      );
+      const { items } = await w.capJson<{
+        items: { id: string; role: string; taskId: string | null }[];
+      }>`run list --live`;
+      const run = items.find((r) => r.role === 'worker' && r.taskId === task.id);
+      await w.capJson`run send ${run?.id ?? ''} --text ${'Run only the failed job again'}`;
+      await trouble({ headSha, checks: 'PENDING' });
+      const gates = join(dirname(w.home), 'gates');
+      mkdirSync(gates, { recursive: true });
+      writeFileSync(join(gates, task.id), '');
+      await until(
+        'the task to be done again',
+        async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'done',
+      );
+      await new Promise((r) => setTimeout(r, 4000));
+      expect(told(w).some((t) => t.includes('Run only the failed job again'))).toBe(true);
+      expect(await openAsks(w)).toEqual([]);
+      await trouble({ headSha, checks: 'SUCCESS' });
+      expect(await openAsks(w)).toEqual([]);
+      expect((await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent).toBe('done');
     });
 
     // Real Claude 12/26: green for a minute already, and the card said that it failed.

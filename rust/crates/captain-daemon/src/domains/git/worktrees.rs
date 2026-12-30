@@ -659,7 +659,7 @@ pub(crate) use build_output::is_marked_cache;
 pub use squashed::Landed;
 mod state;
 mod still_ships;
-mod stray;
+pub mod stray;
 mod submodules;
 
 pub use artifacts::ARTIFACTS;

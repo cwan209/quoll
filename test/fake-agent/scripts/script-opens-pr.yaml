@@ -1,0 +1,31 @@
+# A worker that sends its commit to a branch named as the company wants it, while it stays on the
+# task's own, and opens the PR with a script: nothing in the command says `gh pr create`.
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases:
+              - contains: 'its CI fails'
+                steps:
+                  - stop: 'Looking.'
+              - contains: 'hand it over'
+                steps:
+                  - sh: |
+                      set -e
+                      J="node $FAKE_AGENT_DIR/jget.ts"
+                      TASK=$(capi whoami --json | $J data.taskId)
+                      VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+                      capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+                  - stop: 'Handed over.'
+            default:
+              - sh: |
+                  set -e
+                  echo ours > greeting.txt
+                  git add -A
+                  git -c user.name=fake -c user.email=fake@example.com commit -q -m "Say hello"
+                  git push -q origin HEAD:refs/heads/feature/greeting
+              - tool:
+                  name: Bash
+                  input: { command: 'make open-pr' }
+                  run: 'echo https://github.com/acme/app/pull/9'
+              - stop: 'Opened a PR.'

@@ -116,6 +116,27 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await openAsks(w)).toHaveLength(1);
     });
 
+    test('one that a script opened from its work goes back to it too', async () => {
+      const { w, task, run, poll } = await begun('script-opens-pr');
+      await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+      const tip = execFileSync('git', ['-C', w.remote, 'rev-parse', 'feature/greeting']);
+      const pr: FakePr = {
+        repo: 'acme/app',
+        number: 9,
+        headRef: 'feature/greeting',
+        headSha: tip.toString().trim(),
+      };
+      await poll(pr);
+      await w.capJson`run send ${run.id} --text ${'hand it over'}`;
+      await until('the task to be shipped', () => has(w, task.id, 'and nothing else'));
+      expect(await has(w, task.id, 'opened by its agent')).toBe(false);
+      await until('its agent to hear', async () => {
+        await poll({ ...pr, checks: 'FAILURE' });
+        return told(w, 'its CI fails') > 0;
+      });
+      expect(told(w, 'goes out from the branch feature/greeting')).toBe(1);
+    });
+
     test('news that came while the task was open is not lost once it is done', async () => {
       const { w, task, poll } = await begun('commit-more');
       await until('the PR', () => has(w, task.id, 'opened by Quoll, draft'));

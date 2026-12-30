@@ -11,24 +11,31 @@ use captain_protocol::{AskReason, CaptainError};
 use serde_json::Value;
 
 use super::ShipTrees;
+use super::again::Pr;
 use super::outgrown::{Case, NEEDS_YOU, Trouble};
 use super::unanswered::{Back, is_over};
+use crate::domains::git::worktrees::stray::made_on;
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::subscriptions::pr_links::{BY_ITS_AGENT, prs_in, task_of_branch};
 use crate::domains::subscriptions::service::Observed;
 
-/// Whether an agent of the task opened the PR `key` itself. The person's own PR, which a task's
-/// commits went to, is on record just the same, and is theirs.
-fn opened_it(c: &Core, task_id: &str, key: &str) -> Result<bool, CaptainError> {
+/// The note on a PR with the task's work and nothing else, whoever opened it.
+pub(super) const ALL_ITS_OWN: &str = "PR attached (it has this task's work and nothing else)";
+
+/// Whether the PR `key` on branch `head` is the task's: its agent was seen opening it, or made the
+/// task's commits on that branch, or nothing else is in it. An agent also opens one with a script of the
+/// company's or with `gh api`, which nobody recognised (Luke, 12/30). The person's own PR, which a
+/// task's commits went to, is on record just the same, and is theirs.
+fn made_it(c: &Core, task_id: &str, key: &str, head: Option<&str>) -> Result<bool, CaptainError> {
     let past = c.task_past(task_id)?;
-    Ok(past.iter().any(|i| {
-        i.kind == "task.logged"
-            && i.text.contains(BY_ITS_AGENT)
-            && prs_in(&i.text).iter().any(|(k, _)| k == key)
+    Ok(past.iter().filter(|i| i.kind == "task.logged").any(|i| {
+        let says = i.text.contains(BY_ITS_AGENT) || i.text.contains(ALL_ITS_OWN);
+        says && prs_in(&i.text).iter().any(|(k, _)| k == key)
+            || head.is_some_and(|h| made_on(&i.text, h))
     }))
 }
 
-/// The task that made the PR `key` on branch `head`: it is the task's branch, or its agent opened it.
+/// The task that made the PR `key` on branch `head`: it is the task's branch, or see [`made_it`].
 pub fn task_of_pr(c: &Core, key: &str, head: Option<&str>) -> Result<Option<String>, CaptainError> {
     if let Some(head) = head
         && let Some(id) = task_of_branch(c, head)?
@@ -40,7 +47,7 @@ pub fn task_of_pr(c: &Core, key: &str, head: Option<&str>) -> Result<Option<Stri
         ..ArtifactListParams::default()
     })?;
     for a in prs {
-        if prs_in(&a.ref_).iter().any(|(k, _)| k == key) && opened_it(c, &a.task_id, key)? {
+        if prs_in(&a.ref_).iter().any(|(k, _)| k == key) && made_it(c, &a.task_id, key, head)? {
             return Ok(Some(a.task_id));
         }
     }
@@ -69,6 +76,31 @@ pub(super) fn on_branch(remote: &str, branch: &str) -> (String, String) {
 }
 
 impl ShipTrees {
+    /// Whether the open PR `pr` of `branch`'s work has nothing else in it: it ends where the branch
+    /// does, and the task began at a commit that `base` has. One that began on the person's branch
+    /// has their commits too.
+    pub(super) async fn is_all_its_own(
+        &self,
+        task: &Task,
+        repo: &Path,
+        branch: &str,
+        pr: &Pr,
+    ) -> Result<bool, CaptainError> {
+        let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
+            return Ok(false);
+        };
+        if pr.state != "OPEN" {
+            return Ok(false);
+        }
+        let onto = self.worktrees.remote_ref(repo, &pr.base_ref_name).await;
+        let tip = format!("refs/heads/{branch}");
+        Ok(self
+            .worktrees
+            .is_ancestor(repo, &pr.head_ref_oid, &tip)
+            .await
+            && self.worktrees.is_ancestor(repo, &rec.base_sha, &onto).await)
+    }
+
     /// The branch `o`'s PR goes out from, when it is not the one of `task`.
     pub(super) fn other_branch<'a>(
         &self,
@@ -141,9 +173,12 @@ impl ShipTrees {
                 ..ArtifactListParams::default()
             })? {
                 for (key, url) in prs_in(&a.ref_) {
-                    let at_it = last_seen(c, &key)?
-                        .is_some_and(|s| s.head_ref != own && s.head_sha.starts_with(&back.from));
-                    if at_it && opened_it(c, &task.id, &key)? {
+                    let seen = last_seen(c, &key)?;
+                    let at_it =
+                        seen.filter(|s| s.head_ref != own && s.head_sha.starts_with(&back.from));
+                    if let Some(s) = at_it
+                        && made_it(c, &task.id, &key, Some(&s.head_ref))?
+                    {
                         return Ok(Some(url));
                     }
                 }
@@ -160,7 +195,7 @@ impl ShipTrees {
         let task = self.store.query(|c| c.task_get(&task.id))?.task.task;
         if now.state == "OPEN"
             && !moved
-            && !is_over(&back.kind, &now, &back.from)
+            && !is_over(&back.kind, &now)
             && task.intent == TaskIntent::Done
         {
             self.card(
@@ -171,5 +206,45 @@ impl ShipTrees {
             )?;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use captain_core::domains::tasks::LogParams;
+    use serde_json::json;
+
+    use super::super::landing::tests::Setup;
+    use super::*;
+    use crate::domains::subscriptions::pr_links::record_pr;
+    use crate::testkit::create;
+
+    #[test]
+    fn a_pr_on_the_branch_its_agent_worked_on_is_the_tasks() {
+        let st = Setup::new().st;
+        let t = create(&st, json!({"title": "Greeting"}));
+        record_pr(&st, &t.id, "https://github.com/a/b/pull/9");
+        let of = |key: &str, head: &str| st.query(|c| task_of_pr(c, key, Some(head))).unwrap();
+        let note = |text: &str| {
+            let p = LogParams {
+                id: t.id.clone(),
+                kind: "note".into(),
+                text: text.into(),
+            };
+            st.command_as("system", |c, ctx| c.task_log(ctx, &p))
+                .unwrap();
+        };
+        note(
+            "quoll/x gets no PR of its own: all of its work is in https://github.com/a/b/pull/9, which is open.",
+        );
+        assert_eq!(of("a/b#9", "feature/x"), None, "it can be the person's");
+        note(
+            "The commits were on branch feature/x, not on the task's branch. quoll/x was moved to them.",
+        );
+        assert_eq!(of("a/b#9", "feature/x"), Some(t.id.clone()));
+        assert_eq!(of("a/b#9", "feature"), None);
+        assert_eq!(of("a/b#8", "feature/x"), None);
+        note(&format!("{ALL_ITS_OWN}: https://github.com/a/b/pull/9"));
+        assert_eq!(of("a/b#9", "other"), Some(t.id.clone()));
     }
 }
