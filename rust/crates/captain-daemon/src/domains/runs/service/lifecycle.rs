@@ -9,7 +9,6 @@ use crate::runtime::Phase;
 use crate::supervisor::{self, DeliverResult, ExitInfo};
 
 use super::early_exit::ENDED_AT_START;
-use super::resume_again::After;
 
 /// How long a message queued during a start waits for Claude's input prompt to appear.
 const PROMPT_AFTER_START: std::time::Duration = std::time::Duration::from_secs(30);
@@ -106,6 +105,7 @@ impl Runs {
             self.dismiss(&a.id, "the run ended");
         }
         self.left_unanswered(run_id);
+        self.started_over_ended(run_id);
         // Still in Claude's own input queue when it ended, or never handed to it: the person's
         // words would be lost (#651). A run started in its place gets them.
         let mut waiting = self.take_unread(run_id);
@@ -122,7 +122,7 @@ impl Runs {
             self.hand_back(run_id, std::mem::take(&mut waiting));
         }
         // A leader started again keeps its asks: whoever starts it moves them to the new run.
-        if retry.is_none() && !matches!(after_resume, Some(After::Same(..))) {
+        if !replaced {
             self.reroute_from_leader(run_id);
         }
         // A long-lived headless run exits 1 after its stdin closes; that is a normal end.

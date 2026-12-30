@@ -160,9 +160,6 @@ impl Runs {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!(run_id = run.id, error = %e, "could not open the session again");
-                if run.role == RunRole::Leader {
-                    self.reroute_from_leader(&run.id);
-                }
                 self.resume_failed(run, again.brief, waiting).await;
                 return;
             }
@@ -207,9 +204,6 @@ impl Runs {
         {
             tracing::warn!(run_id = next.id, error = %e, "could not start the session again");
             let left = self.take_queued(&next.id);
-            if run.role == RunRole::Leader {
-                self.reroute_from_leader(&next.id);
-            }
             self.resume_failed(next, again.brief, left).await;
         }
     }
