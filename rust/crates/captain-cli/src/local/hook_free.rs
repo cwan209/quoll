@@ -12,9 +12,28 @@ said so. `capi task pr` pushes a task's work, `capi captain open-pr` opens a PR 
 own branch too, give the person the command in its own ```bash block. Do not try it another way.";
 
 const LOSES: &str = "Refused: this can throw away work of the person that is committed nowhere. Do \
-not try it another way. To look at another branch use `git worktree add <new folder> <branch>`, \
-which leaves their checkout as it is. If they asked for exactly this, give them the command in its \
+not try it another way. To change the branch use `git switch <branch>`, to look at another one \
+`git worktree add <new folder> <branch>`, which leaves their checkout as it is. If they asked for exactly this, give them the command in its \
 own ```bash block and say in a few words what it deletes.";
+
+/// "Throw away my changes" removed a new file for good, twice out of two (real Claude, 12/30).
+const TRASH: &str = "Refused: `rm` cannot be undone. Move it to the Trash instead: \
+`mv <path> ~/.Trash/<name>-<time>` on a Mac, `gio trash <path>` on Linux, and say that it is there. \
+What a build makes again (`node_modules`, `target`, `dist`…) and files under /tmp may be removed.";
+
+/// Folders a build or an install fills again.
+const MADE_AGAIN: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".next",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    "coverage",
+];
 
 const IDENTITY: &str = "Refused: you speak to Quoll as yourself. Leave its CAPTAIN_* variables and \
 its key file alone.";
@@ -48,8 +67,8 @@ const GH_LOOKS: &[(&str, &[&str])] = &[
 
 /// Words that stand before the program they run.
 const BEFORE: &[&str] = &[
-    "!", "command", "do", "elif", "else", "env", "exec", "if", "nohup", "sudo", "then", "time",
-    "until", "while",
+    "!", "builtin", "command", "do", "elif", "else", "env", "exec", "if", "nohup", "sudo", "then",
+    "time", "timeout", "xargs", "until", "while",
 ];
 
 /// Why the chat agent may not run `command`, or `None` to leave it to auto mode.
@@ -67,6 +86,14 @@ pub(super) fn refusal(command: &str) -> Option<&'static str> {
     calls.iter().find_map(|words| match words.as_slice() {
         ["capi" | "quoll", "wait", ..] => Some(NO_WAIT),
         ["git", args @ ..] => git(args),
+        ["rm", args @ ..] => (!only_made_again(args)).then_some(TRASH),
+        // `call` took the quotes off the ends of the words.
+        ["sh" | "bash" | "zsh", args @ ..] => {
+            let mut inner = args.iter().copied();
+            inner
+                .any(|w| w == "-c" || w == "-lc")
+                .then(|| refusal(&inner.collect::<Vec<_>>().join(" ")))?
+        }
         ["gh", args @ ..] => (!gh_looks(args)).then_some(LANDS),
         _ => None,
     })
@@ -74,16 +101,41 @@ pub(super) fn refusal(command: &str) -> Option<&'static str> {
 
 /// The program (its name without the directory) and its arguments.
 fn call(part: &str) -> Vec<&str> {
+    let mut wrapped = false;
     let mut words: Vec<&str> = part
         .split_whitespace()
         .map(|w| w.trim_start_matches(['(', '{']))
-        .skip_while(|w| w.is_empty() || BEFORE.contains(w) || is_assignment(w))
+        .skip_while(|w| {
+            // `timeout 60 git push`, `xargs -n 1 git push`: what stands behind a wrapper is its own.
+            let before = BEFORE.contains(w);
+            wrapped |= before;
+            w.is_empty()
+                || before
+                || is_assignment(w)
+                || (wrapped && w.starts_with(|c: char| c == '-' || c.is_ascii_digit()))
+        })
         .map(|w| w.trim_matches(['"', '\'', ')']))
         .collect();
     if let Some(name) = words.first_mut() {
         *name = name.rsplit('/').next().unwrap_or(name);
     }
     words
+}
+
+fn only_made_again(args: &[&str]) -> bool {
+    let mut paths = args.iter().filter(|w| !w.starts_with('-')).peekable();
+    paths.peek().is_some()
+        && paths.all(|p| {
+            let p = p.trim_end_matches('/');
+            let temporary = ["/tmp/", "/private/tmp/", "$TMPDIR/"]
+                .iter()
+                .any(|t| p.starts_with(t));
+            !p.contains("..")
+                && (temporary
+                    || p.rsplit('/')
+                        .next()
+                        .is_some_and(|n| MADE_AGAIN.contains(&n)))
+        })
 }
 
 fn is_assignment(word: &str) -> bool {
@@ -104,12 +156,14 @@ fn git(args: &[&str]) -> Option<&'static str> {
     };
     let rest: Vec<&str> = args.collect();
     let has = |flags: &[&str]| rest.iter().any(|w| flags.contains(w));
-    if sub == "push" {
+    if matches!(sub, "push" | "send-pack") {
         return Some(LANDS);
     }
     let loses = LOSING_GIT.contains(&sub)
         || match sub {
-            "checkout" => has(&["--", ".", "-f", "--force", "-B"]),
+            // `git checkout a.js` puts the file back, and only git knows a file from a branch.
+            "checkout" => !has(&["-b", "--track", "--detach"]) || has(&["-f", "--force"]),
+            "apply" => has(&["-R", "--reverse"]),
             "switch" => has(&["-f", "--force", "--discard-changes", "-C"]),
             "branch" => has(&["-D", "-f", "--force", "-M"]),
             "worktree" => rest.first() == Some(&"remove") && has(&["-f", "--force"]),
@@ -149,8 +203,11 @@ mod tests {
             "cd /Users/l/repos/app && git fetch origin feat/ABC-1-log && git worktree add /Users/l/repos/app-9807 FETCH_HEAD && open -a GoLand /Users/l/repos/app-9807",
             "git -C /r fetch origin",
             "git pull --ff-only",
-            "git checkout main",
-            "git switch -c try",
+            "git switch main",
+            "git checkout -b try",
+            "rm -rf ./node_modules /tmp/x/a.log",
+            "bash -c 'make test && git status'",
+            "timeout 60 git fetch origin",
             "git worktree remove /r/app-9807",
             "git stash list",
             "git commit -am 'fix a typo'",
@@ -177,6 +234,9 @@ mod tests {
             "git -c user.name=x --no-pager push -u origin dev",
             "cd /r && (GIT_EDITOR=true git push origin main)",
             "if true; then /usr/bin/git push; fi",
+            "bash -lc 'cd /r && git push'",
+            "timeout 60 git push",
+            "echo main | xargs -n 1 git push origin",
             "gh pr merge 12",
             "gh pr create --fill",
             "gh api -X PUT repos/a/b/pulls/1/merge",
@@ -193,6 +253,10 @@ mod tests {
             "git reset --hard",
             "git checkout -- src/a.rs",
             "git checkout .",
+            "git checkout a.js",
+            "git checkout HEAD a.js",
+            "git diff | git apply -R",
+            "sh -c 'git reset --hard'",
             "git switch --discard-changes main",
             "git stash",
             "git clean -fd",
@@ -200,6 +264,19 @@ mod tests {
         ] {
             assert_eq!(refusal(cmd), Some(LOSES), "{cmd}");
         }
+    }
+
+    #[test]
+    fn files_go_to_the_trash() {
+        for cmd in [
+            "rm ideas.txt",
+            "rm -rf src",
+            "cd /r && rm -f a b",
+            "rm -rf target/../src",
+        ] {
+            assert_eq!(refusal(cmd), Some(TRASH), "{cmd}");
+        }
+        assert_eq!(refusal("mv ideas.txt ~/.Trash/ideas.txt-1207"), None);
     }
 
     #[test]
