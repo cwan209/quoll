@@ -7,7 +7,10 @@
 //! after a question. Anything else stays text.
 
 use super::pr_names::unseen;
+use super::quiet::{columns, plain};
 use super::verdict::clip;
+use crate::tf;
+use crate::ui::language::plural;
 
 /// An answer: its letter or number, and its words.
 pub type Choice = (char, String);
@@ -16,8 +19,10 @@ pub type Choice = (char, String);
 const QUIET: usize = 220;
 /// More than these are no answers to pick from.
 const MOST: usize = 6;
-/// A quote is what the person decides about: only a very long one is cut.
-const QUOTE: usize = 1600;
+/// A quote is what the person decides about: only one that would push the answers out of sight is
+/// cut, a script of twenty lines for one (real Claude, 12/30). In lines of the narrowest card.
+const QUOTE: usize = 10;
+const LINE: usize = 45;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Asked {
@@ -47,20 +52,53 @@ impl Asked {
         (context, notes, a || b || self.quote().1)
     }
 
-    /// The quote as it stands on a folded card, and whether it was cut.
+    /// The quote as it stands on a folded card, and whether it was cut. A cut one says how much
+    /// more there is: nobody should agree to a script and take its start for all of it.
     #[must_use]
     pub fn quote(&self) -> (String, bool) {
-        clip(&self.quoted, QUOTE)
+        // The box around code is as high as another line.
+        let tall = |l: &str| columns(&plain(l)).div_ceil(LINE).max(1) + usize::from(is_fence(l));
+        let mut room = QUOTE;
+        if self.quoted.lines().map(tall).sum::<usize>() <= room {
+            return (self.quoted.clone(), false);
+        }
+        // Two lines for the note at its end.
+        room -= 2;
+        let mut lines = self.quoted.lines();
+        let mut shown = Vec::new();
+        while room > 0 {
+            let Some(line) = lines.next() else { break };
+            shown.push(clip(line, room * LINE).0);
+            room = room.saturating_sub(tall(line));
+        }
+        let fences = shown.iter().filter(|l| is_fence(l)).count();
+        if fences % 2 == 1 {
+            shown.push("```".to_owned());
+        }
+        let more = lines
+            .filter(|l| !is_fence(l) && !plain(l).trim().is_empty())
+            .count();
+        if more > 0 {
+            let lines = plural(more == 1, "line", "lines");
+            let note = tf!("… 还有 {more} 行没显示", "… {more} more {lines} not shown");
+            let quote = shown.last().is_some_and(|l| is_quote(l));
+            shown.push(if quote {
+                format!(">\n> **{note}**")
+            } else {
+                format!("\n**{note}**")
+            });
+        }
+        (shown.join("\n"), true)
     }
 }
 
-/// `None` for a text without a question, or with code in it: it stays as written.
+/// `None` for a text without a question: it stays as written.
 #[must_use]
 pub fn read(text: &str) -> Option<Asked> {
-    let text = &quotes_marked(text);
     if text.contains("```") {
-        return None;
+        return with_code(text);
     }
+    let text = &quotes_marked(text);
     let (lead, choices, notes) = split(text).unwrap_or((text, Vec::new(), String::new()));
     let (at, end) = question(lead).or_else(|| {
         // `Pick one:` and its answers.
@@ -86,6 +124,34 @@ pub fn read(text: &str) -> Option<Asked> {
         choices,
         notes: said.join("\n\n"),
     })
+}
+
+/// A question about code: the code goes under it as a quote does. The last question counts, before
+/// the code or after it. Without this the answers of a long one stood out of sight, and an empty box
+/// of code above them (12/30).
+fn with_code(text: &str) -> Option<Asked> {
+    let mut at = 0;
+    let mut fences = Vec::new();
+    for l in text.split_inclusive('\n') {
+        if is_fence(l) {
+            fences.push((at, at + l.len()));
+        }
+        at += l.len();
+    }
+    let (Some(first), Some(last), 0) = (fences.first(), fences.last(), fences.len() % 2) else {
+        return None;
+    };
+    let after = text[last.1..].trim();
+    if let Some(mut asked) = read(after) {
+        let quoted = [text[..last.1].trim(), &asked.quoted];
+        quoted.join("\n\n").trim().clone_into(&mut asked.quoted);
+        return Some(asked);
+    }
+    let mut asked = read(text[..first.0].trim())?;
+    let quoted = [&asked.notes, &asked.quoted, text[first.0..].trim()];
+    quoted.join("\n\n").trim().clone_into(&mut asked.quoted);
+    asked.notes.clear();
+    Some(asked)
 }
 
 /// `text` with every passage of its own lines that stands in quotation marks as a Markdown quote.
@@ -118,7 +184,9 @@ fn passage(lines: &[&str]) -> Option<(usize, String)> {
     let (open, close) = [('"', '"'), ('“', '”'), ('「', '」')]
         .into_iter()
         .find(|(open, _)| first.starts_with(*open))?;
-    let start = first.strip_prefix(open)?;
+    // A mark alone on its line closes something, such as a script handed to `node -e "`: the lines up
+    // to the next mark became a quote, and the whole card with it (real Claude, 12/30).
+    let start = first.strip_prefix(open).filter(|s| !s.trim().is_empty())?;
     for n in 1..=lines.len() {
         let rest = lines.get(1..n)?;
         let all = [&[start], rest].concat().join("\n");
@@ -142,6 +210,10 @@ fn passage(lines: &[&str]) -> Option<(usize, String)> {
 
 fn is_quote(line: &str) -> bool {
     line.trim_start().starts_with('>')
+}
+
+fn is_fence(line: &str) -> bool {
+    line.trim_start().starts_with("```")
 }
 
 /// Where the last question stands, with those right before it. One in a quote is somebody else's.
@@ -421,7 +493,7 @@ mod tests {
         ] {
             assert_eq!(list(text), [], "{text}");
         }
-        assert_eq!(read("Which?\n```\n(A) x\n(B) y\n```"), None);
+        assert_eq!(list("Which?\n```\n(A) x\n(B) y\n```"), []);
         assert_eq!(read("Nothing is asked here."), None);
     }
 
@@ -456,6 +528,49 @@ mod tests {
             "> No. Shall I add a test?\n> It is kept.\n\n依据是 a.ts。"
         );
         assert_eq!((a.notes.as_str(), a.quote().1), ("", false));
+    }
+
+    #[test]
+    fn a_long_quote_is_cut_and_says_how_much_more_there_is() {
+        let script = |n: usize| {
+            let lines: Vec<String> = (1..=n).map(|i| format!("> step {i}")).collect();
+            read(&format!("May I run this?\n\n{}", lines.join("\n"))).unwrap()
+        };
+        assert!(!script(10).quote().1);
+        let a = script(20);
+        let (quote, cut) = a.quote();
+        assert!(cut && a.folded().2);
+        assert!(quote.contains("> step 8\n") && !quote.contains("step 9"));
+        assert!(quote.ends_with("> **… 还有 12 行没显示**"), "{quote}");
+        // One endless line is cut inside.
+        let a = read(&format!("要发吗？\n\n> {}", "很长".repeat(400))).unwrap();
+        let (quote, cut) = a.quote();
+        assert!(cut && quote.ends_with('…'), "{quote}");
+    }
+
+    #[test]
+    fn the_end_of_a_script_opens_no_quote() {
+        let rest = "Run this:\nnode -e \"\nsend();\n\"\n\nThen:\nsqlite3 a.db \"DELETE FROM b;\"";
+        let a = read(&format!("Is it large enough?\n\n{rest}")).unwrap();
+        assert_eq!((&*a.quoted, &*a.notes), ("", rest));
+    }
+
+    #[test]
+    fn code_stands_under_the_question_about_it() {
+        let code = "```bash\nmake\nls # done?\n```";
+        let a = read(&format!("Tests pass. May I run this?\n\n{code}")).unwrap();
+        assert_eq!(a.question, "May I run this?");
+        assert_eq!((&*a.quoted, &*a.context), (code, "Tests pass."));
+        let a = read(&format!("It fails:\n{code}\nWhich?\nA. Go on\nB. Stop")).unwrap();
+        assert_eq!((&*a.question, a.choices.len()), ("Which?", 2));
+        assert_eq!(a.quoted, format!("It fails:\n{code}"));
+        assert_eq!(read(&format!("It fails:\n{code}")), None);
+        assert_eq!(read("Run?\n```\nmake"), None);
+        // A cut one closes its code, so what comes after is no code.
+        let long = "step\n".repeat(20);
+        let a = read(&format!("Run?\n```\n{long}```")).unwrap();
+        let end = "step\n```\n\n**… 还有 14 行没显示**";
+        assert!(a.quote().0.ends_with(end), "{}", a.quote().0);
     }
 
     #[test]
