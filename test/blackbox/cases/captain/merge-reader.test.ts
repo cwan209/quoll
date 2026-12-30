@@ -390,6 +390,43 @@ test('a yes to a question about several counts for each, and a hold of others le
   expect(await merge(w, 42, words)).toContain('Not done');
 });
 
+// Real Claude, 12/30: three PRs, each with a card for it, and Quoll had asked itself.
+test('an answer to a question put the other way round is an order as well', async () => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    w.github?.set(
+      [41, 42].map((number) => ({
+        repo: 'acme/app',
+        number,
+        title: `Part ${String(number)}`,
+        checks,
+      })),
+    );
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
+  await say(w, `${url(41)} ${url(42)} 合了吧`);
+  await say(w, '先别合');
+  const both = `[#41](${url(41)})、[#42](${url(42)})`;
+  await run(
+    w,
+    `capi captain say '好。\n\n珠子店的 ${both} 也先别合吗？你回我之前，这两个我也不动。'`,
+  );
+  const usual = '不用，那两个照旧，过了就合';
+  await say(w, usual);
+  reads({ 41: 'after_checks', 42: 'after_checks' }, usual);
+  expect(await merge(w, 41, usual)).toContain('once its checks have passed');
+
+  await seen('FAILURE');
+  const change = `要我这样改 ${both} 的说明，推到这两个 PR 上，通过后合并吗？`;
+  await run(w, `capi captain say '这两个还没合：检查没过，说明和测试写得不一样。\n\n${change}'`);
+  const words = '不用改，就这样合吧';
+  await say(w, words);
+  reads({ 41: 'merge', 42: 'merge' }, words);
+  expect(await merge(w, 41, words)).toContain('已合并');
+  expect(await merge(w, 42, words)).toContain('已合并');
+});
+
 // Real Claude, 12/29: "嗯，112 也合" to such a question merged it 53 s before the checks were through.
 test('a yes to a question no pattern knows waits for the checks when the model says so', async () => {
   const w = await start();

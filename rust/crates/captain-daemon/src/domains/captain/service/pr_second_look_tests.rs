@@ -105,6 +105,10 @@ fn a_yes_to_a_question_about_several_names_each() {
     assert!(counts(&rows, yes, false));
     let after = [&rows[..], &[("p", "先别合")]].concat();
     assert!(!counts(&after, yes, false));
+    let below = |q: &'static str| [&rows[..3], &[("q", q), ("p", yes)]].concat();
+    assert!(counts(&below("问过了，等你一句话。"), yes, false));
+    // The yes is to the newer question.
+    assert!(!counts(&below("#7、#8 也合吗？"), yes, false));
 }
 
 #[test]

@@ -31,6 +31,29 @@ static AGAIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?i)重跑|重新跑|再跑|[就后再]合|\b(?:re-?run(?:s|ning)?|once|after|when)\b").ok()
 });
 
+/// Leave the PR as it is. Not with a word of the checks: "不用改，过了就合" waits for them.
+static AS_IT_IS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^[^过绿]*(?:(?:不用|不必|不要|别|不)(?:再)?(?:改|修|动)|原样|\b(?:no changes?|don['’]?t change|as (?:it is|they are|is))\b)[^过绿]*$",
+    )
+    .ok()
+});
+
+/// Whether the message `source` says to leave the PR at `url` as it is, right after Quoll told that checks failed and
+/// proposed to change it: "要我这样改 #1、#2 的说明，通过后合并吗？", "不用改，就这样合吧" was refused three times (real Claude,
+/// 12/30). What waited in that question is the change they do not want.
+pub(super) fn wants_it_as_it_is(items: &[CaptainMessage], source: &str, url: &str) -> bool {
+    let Some(at) = items.iter().position(|m| m.id == source) else {
+        return false;
+    };
+    let has = |re: &LazyLock<Option<Regex>>, t: &str| re.as_ref().is_some_and(|re| re.is_match(t));
+    let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
+    has(&AS_IT_IS, &items[at].body)
+        && before.any(|m| {
+            is_read(m, items) && has(&RED, &m.body) && names(&m.body, url, &BTreeSet::new())
+        })
+}
+
 /// Whether `text`, a word of Quoll's, says that the checks of the PR at `url` failed.
 fn tells_it_failed(text: &str, url: &str) -> bool {
     let has = |re: &LazyLock<Option<Regex>>, l: &str| re.as_ref().is_some_and(|re| re.is_match(l));
@@ -143,6 +166,34 @@ mod tests {
     use super::*;
 
     const URL: &str = "https://github.com/acme/app/pull/7";
+
+    #[test]
+    fn a_change_they_do_not_want_holds_nothing_up() {
+        let says = |id: &str, kind: &str, body: &str| -> CaptainMessage {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "runId": "r_1", "turnId": id, "origin": "user", "kind": kind, "body": body,
+                "createdAt": "2026-12-26T01:00:00Z",
+            }))
+            .unwrap()
+        };
+        let as_is = |told: &str, words: &str| {
+            let items = [
+                says("m_1", "assistant_text", told),
+                says("m_2", "user_text", words),
+            ];
+            wants_it_as_it_is(&items, "m_2", URL)
+        };
+        let told =
+            "#6 已合并。还有两个没合：检查没过。\n\n要我这样改 #7、#8 的说明，通过后合并吗？";
+        for words in ["不用改，就这样合吧", "原样合", "merge them as they are"] {
+            assert!(as_is(told, words), "{words}");
+        }
+        for words in ["合吧", "不用改，过了就合", "改了再合"] {
+            assert!(!as_is(told, words), "{words}");
+        }
+        assert!(!as_is("要改短 #7 的说明吗？", "不用改，合吧"));
+        assert!(!as_is("#8 的检查没过，要改吗？", "不用改，合吧"));
+    }
 
     #[test]
     fn what_tells_them_that_it_failed() {
