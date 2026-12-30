@@ -103,6 +103,27 @@ fn until(app: &support::TestApp, cx: &mut TestAppContext, what: &str) {
     panic!("never said {what:?}, but {:?}", line(app, cx));
 }
 
+/// What stands in the box.
+fn boxed(app: &support::TestApp, cx: &mut TestAppContext) -> String {
+    app.window(cx, |w, _| {
+        let all = w.within("captain-input").elements();
+        let values = all.iter().filter_map(|e| e.value().map(ToOwned::to_owned));
+        values.collect()
+    })
+}
+
+/// Waits until the box says so.
+fn reads(app: &support::TestApp, cx: &mut TestAppContext, what: &str) {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if boxed(app, cx) == what {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the box never read {what:?}, but {:?}", boxed(app, cx));
+}
+
 fn sent(app: &support::TestApp, cx: &mut TestAppContext) -> Vec<SharedString> {
     app.window(cx, |w, cx| w.press("enter", cx));
     app.calls(cx)
@@ -200,4 +221,65 @@ fn the_model_is_downloaded_only_after_a_yes(cx: &mut TestAppContext) {
 fn a_build_that_cannot_hear_has_no_microphone(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());
     app.window(cx, |w, _| assert!(w.try_find("captain-mic").is_none()));
+}
+
+#[gpui_kit::test]
+fn the_words_appear_while_they_are_said_and_the_whole_replaces_them(cx: &mut TestAppContext) {
+    let dir = with_model();
+    let app = open(cx, dir.path(), "先别合并。");
+    app.window(cx, |w, cx| w.input("注意：", cx));
+    hold(&app, cx, Modifiers::alt());
+    support::wait(cx, 300);
+    reads(&app, cx, "注意：先别合并");
+    assert!(line(&app, cx).contains("正在听"));
+    hold(&app, cx, Modifiers::none());
+    reads(&app, cx, "注意：先别合并。");
+    // One step back, however many times the words changed.
+    let undo = if cfg!(target_os = "macos") {
+        "cmd-z"
+    } else {
+        "ctrl-z"
+    };
+    app.window(cx, |w, cx| w.press(undo, cx));
+    reads(&app, cx, "注意：");
+}
+
+#[gpui_kit::test]
+fn dropped_words_leave_the_box_as_it_was(cx: &mut TestAppContext) {
+    let dir = with_model();
+    let app = open(cx, dir.path(), "fix it");
+    app.window(cx, |w, cx| w.input("keep this", cx));
+    let all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    app.window(cx, |w, cx| w.press(all, cx));
+    app.window(cx, |w, cx| w.click("captain-mic", cx));
+    reads(&app, cx, "fix it");
+    app.window(cx, |w, cx| w.press("escape", cx));
+    reads(&app, cx, "keep this");
+}
+
+#[gpui_kit::test]
+fn enter_while_speaking_ends_it_and_sends_nothing(cx: &mut TestAppContext) {
+    let dir = with_model();
+    let app = open(cx, dir.path(), "先别合并。");
+    app.window(cx, |w, cx| w.click("captain-mic", cx));
+    reads(&app, cx, "先别合并");
+    assert!(sent(&app, cx).is_empty());
+    reads(&app, cx, "先别合并。");
+    until(&app, cx, "");
+    assert_eq!(sent(&app, cx), ["先别合并。"]);
+}
+
+#[gpui_kit::test]
+fn a_click_into_the_box_does_not_double_the_words(cx: &mut TestAppContext) {
+    let dir = with_model();
+    let app = open(cx, dir.path(), "先别合并。");
+    app.window(cx, |w, cx| w.click("captain-mic", cx));
+    reads(&app, cx, "先别合并");
+    app.window(cx, |w, cx| w.click("captain-input", cx));
+    app.window(cx, |w, cx| w.click("captain-mic", cx));
+    reads(&app, cx, "先别合并。");
 }

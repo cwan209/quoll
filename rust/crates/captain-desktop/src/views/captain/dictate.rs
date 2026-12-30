@@ -1,5 +1,5 @@
 //! Speaking instead of typing (Luke 12/30: "懒得打字"): hold ⌥ in the message box, or click the
-//! microphone, and what was said lands at the cursor. It is never sent by itself: the person reads
+//! microphone, and what is said appears at the cursor while it is said. It is never sent by itself: the person reads
 //! it and presses Enter. Everything is recognised on this machine (`captain-voice`).
 
 use std::path::{Path, PathBuf};
@@ -17,12 +17,14 @@ use gpui_kit::{
 };
 
 use self::getting::Got;
+use self::live::Shown;
 use super::picker::Picker;
 use crate::store::Store;
 use crate::{t, tf};
 
 mod getting;
 mod line;
+mod live;
 pub mod words;
 
 /// ⌥ is held this long before it means speaking: ⌥← and ⌥⌫ are pressed faster.
@@ -94,6 +96,10 @@ pub struct Dictation {
     ears: Option<Ears>,
     voice: Option<Voice>,
     step: Step,
+    /// The model is on its way into the memory: words come late.
+    preparing: bool,
+    /// The words of a running recording, in the box.
+    shown: Option<Shown>,
     /// Counts the times ⌥ went down: the wait of an earlier one is not for this one.
     holds: u64,
     /// How the last try went, and whether it failed.
@@ -114,8 +120,8 @@ impl Dictation {
         if ears.is_some() {
             let me = cx.weak_entity();
             // Before the box sees the key: a shortcut with ⌥ never arrives there as a key.
-            subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
-                let _ = me.update(cx, |this, cx| this.key(ev, cx));
+            subs.push(cx.intercept_keystrokes(move |ev, window, cx| {
+                let _ = me.update(cx, |this, cx| this.key(ev, window, cx));
             }));
             // Its drop waits until the model is out of the memory.
             subs.push(cx.on_app_quit(|this, _| {
@@ -139,6 +145,8 @@ impl Dictation {
             ears,
             voice: None,
             step: Step::Idle,
+            preparing: false,
+            shown: None,
             holds: 0,
             note: None,
             _subs: subs,
@@ -182,22 +190,29 @@ impl Dictation {
             }
             Step::Held if !alone => self.step = Step::Idle,
             Step::Hearing(By::Key, _) if !held.alt => self.let_go(By::Key, cx),
-            Step::Hearing(By::Key, _) if !alone => self.cancel(cx),
+            Step::Hearing(By::Key, _) if !alone => self.cancel(window, cx),
             _ => {}
         }
     }
 
-    /// Any key pressed: ⌥ was held for that one. While the button's recording runs, Esc drops it.
-    fn key(&mut self, ev: &KeystrokeEvent, cx: &mut Context<Self>) {
+    /// Any key pressed: ⌥ was held for that one. While the button's recording runs, Esc drops it and
+    /// Enter ends it.
+    fn key(&mut self, ev: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         // GPUI tells of ⌥ let go of alone as a key of that name; `modifiers` hears it too.
         if ev.keystroke.key == "alt" {
             return;
         }
         match self.step {
             Step::Held => self.step = Step::Idle,
-            Step::Hearing(By::Key, _) => self.cancel(cx),
+            Step::Hearing(By::Key, _) => self.cancel(window, cx),
             Step::Hearing(By::Button, _) if ev.keystroke.key == "escape" => {
-                self.cancel(cx);
+                self.cancel(window, cx);
+                cx.stop_propagation();
+            }
+            // What stands in the box is not all of it yet. macOS keeps Enter from the app as long as
+            // words are marked, this does where none are.
+            Step::Hearing(By::Button, _) | Step::Writing(_) if ev.keystroke.key == "enter" => {
+                self.let_go(By::Button, cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -275,10 +290,11 @@ impl Dictation {
         }
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(v) = &self.voice {
             v.cancel();
         }
+        self.take_back(window, cx);
         self.step = Step::Idle;
         cx.notify();
     }
@@ -295,7 +311,14 @@ impl Dictation {
                     self.let_go(by, cx);
                 }
             }
-            Said::Preparing | Said::Ready | Said::SoFar(_) => {}
+            Said::SoFar(text) => {
+                // One of a recording that was dropped comes before the next one listens.
+                if let Step::Hearing(by, true) = self.step {
+                    self.show(&text, by, window, cx);
+                }
+            }
+            Said::Preparing => self.preparing = true,
+            Said::Ready => self.preparing = false,
             Said::Text(text) => {
                 let by = match self.step {
                     Step::Writing(by) => by,
@@ -306,40 +329,11 @@ impl Dictation {
             }
             Said::Failed(why) => {
                 self.step = Step::Idle;
+                self.take_back(window, cx);
                 self.note = Some((failure(&why), true));
             }
         }
         cx.notify();
-    }
-
-    /// Puts the words at the cursor, in place of what is selected.
-    fn write(&mut self, text: &str, by: By, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() {
-            let none = t!("没听到说话", "Heard nothing");
-            self.note = Some((none.to_owned(), false));
-            return;
-        }
-        self.input.update(cx, |s, cx| {
-            let (value, at) = (s.value(), s.selected_range());
-            let before = value.get(..at.start).unwrap_or_default();
-            let after = value.get(at.end..).unwrap_or_default();
-            s.replace(words::between(before, text, after), window, cx);
-            if by == By::Button {
-                s.focus(window, cx);
-            }
-        });
-        let strange = words::strange_prs(text, &self.picker.read(cx).pr_numbers());
-        if !strange.is_empty() {
-            let numbers: Vec<String> = strange.iter().map(|n| format!("PR {n}")).collect();
-            self.note = Some((
-                tf!(
-                    "Quoll 不知道 {}，看看号码听对没有",
-                    "Quoll does not know {}: check the number",
-                    numbers.join(t!("、", ", "))
-                ),
-                true,
-            ));
-        }
     }
 
     /// The person said yes to the download.

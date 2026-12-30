@@ -24,8 +24,8 @@ impl Dictation {
         Some(
             parts::icon("captain-mic", Glyph::Mic, t!("说话", "Speak"), cx)
                 .tooltip(t!(
-                    "用说的：在输入框里按住 ⌥ 说，松开就写下来。也可以点一下开始，再点一下结束",
-                    "Speak instead: hold ⌥ in the box, let go to have it written. Or click to begin and click to end"
+                    "用说的：在输入框里按住 ⌥ 说，字会边说边出来。也可以点一下开始，再点一下结束",
+                    "Speak instead: hold ⌥ in the box, and the words appear as you say them. Or click to begin and click to end"
                 ))
                 .when(on, |b| {
                     let red = Tone::Failed.hsla(cx);
@@ -48,23 +48,31 @@ impl Dictation {
                 Some((text, if failed { Tone::Caution } else { Tone::Muted }))
             }
             Step::Hearing(_, false) => muted(t!("正在打开麦克风…", "Opening the microphone…")),
+            Step::Hearing(_, true) if self.preparing => Some((
+                t!(
+                    "● 正在听，尽管说。语音模型还在加载，字会晚一点出来",
+                    "● Listening, go ahead. The speech model is still loading, so the words come a little later"
+                )
+                .into(),
+                Tone::Failed,
+            )),
             Step::Hearing(By::Key, true) => Some((
                 t!(
-                    "● 正在听，松开 ⌥ 就写下来",
-                    "● Listening. Let go of ⌥ to have it written"
+                    "● 正在听，说完松开 ⌥",
+                    "● Listening. Let go of ⌥ when you are done"
                 )
                 .into(),
                 Tone::Failed,
             )),
             Step::Hearing(By::Button, true) => Some((
                 t!(
-                    "● 正在听，再点一下麦克风就写下来，Esc 不要了",
-                    "● Listening. Click the microphone to have it written, Esc to drop it"
+                    "● 正在听，说完按回车或再点一下麦克风，Esc 不要了",
+                    "● Listening. Press Enter or click the microphone when you are done, Esc to drop it"
                 )
                 .into(),
                 Tone::Failed,
             )),
-            Step::Writing(_) => muted(t!("正在写…", "Writing…")),
+            Step::Writing(_) => muted(t!("再整句听一遍…", "Listening to all of it once more…")),
             Step::Offer => {
                 let mb = self.ears.as_ref().map_or(0, |e| size(e.model));
                 Some((
