@@ -7,8 +7,10 @@
 //! next call is asked about: Claude says of a refused call only that it may be tried again.
 
 use std::collections::HashSet;
+use std::path::Path;
+use std::time::Duration;
 
-use captain_adapters::outside_writes::WriteStage;
+use captain_adapters::outside_writes::{HardRules, WriteStage};
 use captain_adapters::{AgentEvent, ApprovalDecision, Approvals, RawSignal};
 use captain_core::domains::asks::{DecideParams, Decision};
 use captain_core::{Run, RunRole};
@@ -16,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::params::SignalParams;
 use super::{Runs, lock};
+use crate::domains::proc::{self, Spec};
 
+const ANSWERS_IN: Duration = Duration::from_secs(15);
 const NOBODY: &str = "Not run: the person has not decided about this call. Do not try it another way; go on without it and say that it is open.";
 const WROTE_INSTEAD: &str = "Not run yet: the person wrote you a message instead of deciding on the card. Read it first. If they still want this, make the call again.";
 
@@ -27,6 +31,8 @@ pub(super) struct Known {
     refused: HashSet<String>,
     /// Calls with the person's yes, which the agent's own rules may ask about once more.
     agreed: HashSet<String>,
+    /// The person's settings have rules that no yes lifts: no card, and no second try.
+    held: bool,
 }
 
 impl Runs {
@@ -54,6 +60,9 @@ impl Runs {
             WriteStage::Refused => {
                 let mut st = lock(&self.st);
                 let known = st.outside.entry(run_id.to_owned()).or_default();
+                if known.held {
+                    return Some(None);
+                }
                 known.refused.insert(write.tool);
                 Some(adapter.outside_write_reply(write.stage, &yes))
             }
@@ -64,6 +73,11 @@ impl Runs {
             WriteStage::Wants => {
                 let was_refused = mine(&mut lock(&self.st), |k| &mut k.refused, &write.tool);
                 if !(was_refused || self.asks_each_time(&run)) || self.answers_in_terminal(&run) {
+                    return Some(None);
+                }
+                if self.has_hard_rules(&run, adapter.hard_rules()).await {
+                    let mut st = lock(&self.st);
+                    st.outside.entry(run_id.to_owned()).or_default().held = true;
                     return Some(None);
                 }
                 let decided = self.ask_about(run_id, p, gone).await;
@@ -81,6 +95,33 @@ impl Runs {
     /// that the person never asked for.
     fn asks_each_time(&self, run: &Run) -> bool {
         run.role != RunRole::Worker || self.is_follow_up(&run.id)
+    }
+
+    /// Not told apart from other refusals by the agent, so any such rule counts; and so does an
+    /// answer that does not come.
+    async fn has_hard_rules(&self, run: &Run, rules: Option<HardRules>) -> bool {
+        let Some(rules) = rules else { return false };
+        let path = self.opts.agent_paths.get(&run.adapter);
+        let ask = async |args: &[&str]| {
+            let spec = Spec {
+                program: path.map_or(rules.program, String::as_str),
+                args: args.iter().map(|a| (*a).to_owned()).collect(),
+                cwd: Some(Path::new(&run.cwd)),
+                env: self.opts.host_env.clone(),
+                timeout: ANSWERS_IN,
+                ..Spec::default()
+            };
+            proc::run(spec).await.stdout
+        };
+        let (now, built_in) = tokio::join!(ask(rules.now), ask(rules.built_in));
+        let held = (rules.added)(&now, &built_in);
+        if held {
+            tracing::info!(
+                run = run.id,
+                "no card: the person's settings have rules that no yes lifts"
+            );
+        }
+        held
     }
 
     async fn ask_about(

@@ -17,7 +17,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::outside_writes::{OutsideWrite, WriteStage};
+use crate::outside_writes::{HardRules, OutsideWrite, WriteStage};
 
 mod check_call;
 mod event;
@@ -594,6 +594,9 @@ pub trait Adapter: Send + Sync {
         _stage: WriteStage,
         _decision: &ApprovalDecision,
     ) -> Option<String> {
+        None
+    }
+    fn hard_rules(&self) -> Option<HardRules> {
         None
     }
     /// Whether `signal` asks to run only what belongs to the repository at

@@ -8,8 +8,27 @@ use captain_protocol::reads;
 use serde_json::{Value, json};
 
 use super::approval_reply;
-use crate::outside_writes::{OutsideWrite, WriteStage};
+use crate::outside_writes::{HardRules, OutsideWrite, WriteStage};
 use crate::types::ApprovalDecision;
+
+/// `autoMode.hard_deny`. What the hook hears of a refusal does not say which kind of rule it was.
+pub(super) const HARD_RULES: HardRules = HardRules {
+    program: "claude",
+    now: &["auto-mode", "config"],
+    built_in: &["auto-mode", "defaults"],
+    added: adds_hard_rules,
+};
+
+fn adds_hard_rules(now: &str, built_in: &str) -> bool {
+    let rules = |said: &str| {
+        let said: Value = serde_json::from_str(said).ok()?;
+        said.get("hard_deny")?.as_array().cloned()
+    };
+    match (rules(now), rules(built_in)) {
+        (Some(now), Some(built_in)) => now.iter().any(|r| !built_in.contains(r)),
+        _ => true,
+    }
+}
 
 pub(super) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
     let stage = match signal {
@@ -116,6 +135,16 @@ mod tests {
         assert_eq!(seen("PostToolUse", create), None);
         assert_eq!(seen("PreToolUse", "mcp__jira__getJiraIssue"), None);
         assert_eq!(seen("PreToolUse", "Bash"), None);
+    }
+
+    #[test]
+    fn rules_that_no_yes_lifts_are_told_from_claudes_own() {
+        let own = r#"{"hard_deny": ["Data Exfiltration"], "soft_deny": ["a"]}"#;
+        let soft = r#"{"hard_deny": ["Data Exfiltration"], "soft_deny": ["a", "Jira"]}"#;
+        let hard = r#"{"hard_deny": ["Data Exfiltration", "Jira"], "soft_deny": ["a"]}"#;
+        assert!(!adds_hard_rules(own, own) && !adds_hard_rules(soft, own));
+        assert!(adds_hard_rules(hard, own));
+        assert!(adds_hard_rules("", own) && adds_hard_rules("{}", own));
     }
 
     #[test]

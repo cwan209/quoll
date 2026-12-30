@@ -366,6 +366,10 @@ impl Adapter for ClaudeCode {
         Some(mcp_write::reply(stage, decision))
     }
 
+    fn hard_rules(&self) -> Option<crate::outside_writes::HardRules> {
+        Some(mcp_write::HARD_RULES)
+    }
+
     fn runs_own_code(
         &self,
         signal: &str,

@@ -21,3 +21,16 @@ pub struct OutsideWrite {
     /// The tool and exactly what it is given.
     pub call: String,
 }
+
+/// How to find out whether the person's settings have rules that no yes lifts. A card's yes runs the
+/// call past the agent's own check, those rules included, so with such rules there is no card.
+#[derive(Debug, Clone, Copy)]
+pub struct HardRules {
+    pub program: &'static str,
+    /// Prints the rules in force.
+    pub now: &'static [&'static str],
+    /// Prints those the agent comes with.
+    pub built_in: &'static [&'static str],
+    /// Whether there are rules in the first output that are not in the second. Unreadable: yes.
+    pub added: fn(&str, &str) -> bool,
+}
