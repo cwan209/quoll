@@ -2,6 +2,7 @@
 //! The data modules are platform-free; the GPUI views build where `app` does.
 
 pub mod detail;
+pub mod detail_words;
 pub mod editor;
 pub mod files;
 pub mod forms;

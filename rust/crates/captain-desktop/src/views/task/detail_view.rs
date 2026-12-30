@@ -9,6 +9,7 @@
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gpui_kit::base::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -18,6 +19,7 @@ use gpui_kit::{
 
 use super::detail::{Detail, Evidence, TaskRef, folded, from_last_round, is_long, line_chars};
 use super::detail_card::{pill, tiles};
+use super::detail_words::{Words, opening};
 use super::files_view::FilesPanel;
 use super::verdicts::{self, VerdictRow};
 use super::{requests, shipped};
@@ -64,6 +66,8 @@ pub struct DetailPanel {
     files: Option<Entity<FilesPanel>>,
     lessons: Entity<GivenPanel>,
     brief_open: bool,
+    /// The brief with its headings and drawings, where it has any.
+    words: Words,
     done_open: bool,
     /// Shown under the verdict line; `None` = folded.
     verdicts: Option<Verdicts>,
@@ -99,6 +103,7 @@ impl DetailPanel {
             detail: None,
             files: None,
             brief_open: false,
+            words: Words::default(),
             done_open: false,
             verdicts: None,
             read: FromHistory::default(),
@@ -175,6 +180,8 @@ impl DetailPanel {
         let refetch = same_task && (new_verdict || again) && self.verdicts.is_some();
         if self.detail != next {
             self.detail = next;
+            let brief = self.detail.as_ref().map(|d| d.brief.as_str());
+            self.words.set(brief, cx);
             cx.notify();
         }
         if refetch {
@@ -462,7 +469,10 @@ impl DetailPanel {
         .filter_map(|(i, (id, head, body, open))| {
             // Under the verdicts.
             let at = u64::MAX - 10 + order(i);
-            Self::section((self.chars, at), id, head, body, open, cx)
+            let laid = (id == "detail-brief")
+                .then(|| self.words.draw(cx))
+                .flatten();
+            Self::section((self.chars, at), id, (head, body), laid, open, cx)
         })
         .collect()
     }
@@ -471,8 +481,8 @@ impl DetailPanel {
     fn section(
         (chars, at): (usize, u64),
         id: &'static str,
-        head: &str,
-        body: &str,
+        (head, body): (&str, &str),
+        laid: Option<TextView>,
         open: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -480,6 +490,15 @@ impl DetailPanel {
             return None;
         }
         let long = is_long(body, FOLDED_LINES, chars);
+        let words = match laid {
+            Some(laid) if !long || open => laid.into_any_element(),
+            _ if !long || open => marks::selectable(at, "text", body, cx).into_any_element(),
+            laid => {
+                let body = laid.map_or_else(|| body.to_owned(), |_| opening(body));
+                let head = folded(&body, FOLDED_LINES, chars);
+                marks::selectable(at, "text", &head, cx).into_any_element()
+            }
+        };
         let text = div()
             .id(id)
             .test_support()
@@ -487,11 +506,7 @@ impl DetailPanel {
             .text_sm()
             .text_color(Tone::Text.hsla(cx))
             .whitespace_normal()
-            .child(if long && !open {
-                marks::selectable(at, "text", &folded(body, FOLDED_LINES, chars), cx)
-            } else {
-                marks::selectable(at, "text", body, cx)
-            });
+            .child(words);
         let toggle = long.then(|| {
             let label = if open {
                 t!("收起 ▴", "Show less ▴")
