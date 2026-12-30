@@ -39,7 +39,10 @@ pub fn in_words(asked: &str) -> String {
         return format!("> {card}");
     };
     let label = said.label;
-    let line = said.text.lines().next().unwrap_or_default();
+    // What happened, not the bold question over it: that one is answered.
+    let line = (said.text.lines())
+        .find(|l| !l.is_empty() && !l.starts_with("**"))
+        .unwrap_or_default();
     let title = NAMED
         .iter()
         .find(|start| captain_protocol::renamed(card).starts_with(**start))

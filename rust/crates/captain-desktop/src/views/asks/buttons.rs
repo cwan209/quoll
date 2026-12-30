@@ -248,6 +248,7 @@ pub(super) fn said_buttons(d: &Data, a: &Ask, said: &Said, node: Option<&Node>) 
             .chain([dismiss])
             .collect(),
         Next::OpenTask => open_buttons(a, open, copy, dismiss),
+        Next::Mend => mend_buttons(a),
     };
     add_tell_captain(&mut out, a, next);
     out
@@ -270,6 +271,25 @@ fn nudge_buttons(a: &Ask, dismiss: Button) -> Vec<Button> {
         ),
         dismiss,
     ]
+}
+
+/// In the daemon's order, which has the suggested one first. The last leaves the PR to the person,
+/// so nothing else has to close the card.
+fn mend_buttons(a: &Ask) -> Vec<Button> {
+    let label = |o: &str| match o {
+        daemon_text::RERUN => t!("再跑一次检查", "Run checks again"),
+        daemon_text::FIX => t!("让 agent 修", "Let the agent fix it"),
+        _ => t!("我自己来", "Leave it to me"),
+    };
+    let mut out: Vec<Button> = (a.options.iter())
+        .map(|o| answer_with(a, label(o), o))
+        .collect();
+    let tell = button(
+        t!("告诉 agent 怎么修…", "Tell the agent how…"),
+        Act::Text(TextKind::Answer),
+    );
+    out.insert(out.len().saturating_sub(1), tell);
+    out
 }
 
 fn in_order(

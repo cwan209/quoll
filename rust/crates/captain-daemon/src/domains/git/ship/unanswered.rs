@@ -11,7 +11,8 @@ use captain_core::Task;
 use captain_protocol::{AskReason, CaptainError};
 
 use super::ShipTrees;
-use super::outgrown::{AT_BASE, BACK_NOTE, FROM, NEEDS_YOU};
+use super::mend_card::options;
+use super::outgrown::{AT_BASE, BACK_NOTE, FROM, NEEDS_YOU, Trouble};
 use crate::domains::git::cmd::git_ok;
 use crate::domains::git::send_back::logged;
 use crate::domains::sources::pace::PrMoved;
@@ -20,7 +21,9 @@ use crate::domains::sources::pr_status::{PrStatus, pr_key_of};
 
 /// A card is read at a glance; the whole of it is in the task's report. One with 400 characters of
 /// an agent's notes was the longest text of a day (real Claude, 12/29).
-const SAID: usize = 140;
+/// Nor may it break off in the middle: its first sentence says why nothing was changed, and a card
+/// that ended in "context deadline …" explained nothing (Luke, 12/30).
+const SAID: usize = 300;
 /// Where the first sentence can end at a "." at the earliest.
 const SENTENCE: usize = 12;
 
@@ -64,6 +67,12 @@ pub(super) struct Back {
 }
 
 impl Back {
+    pub(super) fn options(&self) -> &'static [&'static str] {
+        let all = [Trouble::Ci, Trouble::Conflict, Trouble::Review];
+        let trouble = all.into_iter().find(|t| t.word() == self.kind);
+        options(trouble.unwrap_or(Trouble::Report), false)
+    }
+
     /// The card about it, after [`NEEDS_YOU`].
     pub(super) fn changed_nothing(&self, url: &str) -> String {
         let said = (self.said.as_ref()).map_or(String::new(), |s| format!(" It said: {s}"));
@@ -180,7 +189,7 @@ impl ShipTrees {
         self.card(
             task,
             &format!("{NEEDS_YOU}{}", back.changed_nothing(&pr.url)),
-            &[],
+            back.options(),
             AskReason::PrNeedsYou,
         )
     }
@@ -202,7 +211,7 @@ mod tests {
             in_short("1. The name is never empty. 2. Tests added."),
             "1. The name is never empty."
         );
-        assert_eq!(in_short(&"好".repeat(300)).chars().count(), SAID + 1);
+        assert_eq!(in_short(&"好".repeat(SAID + 1)).chars().count(), SAID + 1);
     }
 
     #[test]

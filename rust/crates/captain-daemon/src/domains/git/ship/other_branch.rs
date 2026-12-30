@@ -201,7 +201,7 @@ impl ShipTrees {
             self.card(
                 &task,
                 &format!("{NEEDS_YOU}{}", back.changed_nothing(&url)),
-                &[],
+                back.options(),
                 AskReason::PrNeedsYou,
             )?;
         }

@@ -55,6 +55,7 @@ mod left_open;
 mod left_standing;
 mod lfs;
 mod locked_out;
+pub mod mend_card;
 mod missed;
 mod moved_out;
 mod named_branch;
@@ -419,6 +420,10 @@ impl ShipTrees {
             for id in &again {
                 me.begun(id);
             }
+            for ask in me.pr_answers(&answers) {
+                let me = Arc::clone(&me);
+                tokio::spawn(async move { me.do_as_told(&ask).await });
+            }
             // A stopping daemon can't read the answers: the next one looks for them.
             if answers.is_empty() || !me.rt.shutdown.is_cancelled() {
                 me.heard.saved(seq);
@@ -508,6 +513,7 @@ impl Domain for ShipTrees {
             Ok(u) => {
                 pending.extend(u.done);
                 news.extend(u.news);
+                tokio::spawn(Arc::clone(&self).finish_pr_answers(u.pr_answers));
             }
             Err(e) => tracing::warn!(error = %e, "could not look for what nobody heard of"),
         }

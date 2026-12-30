@@ -454,7 +454,7 @@ fn leave(
         .into_any_element()
 }
 
-fn is_answer(b: &card::Button) -> bool {
+pub(super) fn is_answer(b: &card::Button) -> bool {
     matches!(&b.act, Act::Call(s) if s.call.method == "ask.answer")
 }
 

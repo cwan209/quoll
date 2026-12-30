@@ -16,6 +16,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use super::card::{self, Act, Button, Card, Kind, TextKind};
+use super::draw::is_answer;
 use super::held::{self, answers};
 use super::in_view::{FOLDS, InView};
 use super::keys::{self, Press};
@@ -283,7 +284,8 @@ impl Cards {
     /// task waiting for permission showed only Claude's own dialog, with no button of ours).
     pub fn section(this: &Entity<Self>, cx: &App) -> Option<AnyElement> {
         let me = this.read(cx);
-        let asks = |c: &Card| c.asked.is_some();
+        let offered = |c: &Card| c.buttons.iter().filter(|b| is_answer(b)).count();
+        let asks = |c: &Card| c.asked.is_some() || offered(c) > 2;
         let tall = !me.unfolded.is_empty() || me.cards(cx).iter().any(asks);
         me.shows(cx).then(|| {
             div()

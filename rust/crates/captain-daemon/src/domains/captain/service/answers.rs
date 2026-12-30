@@ -14,6 +14,7 @@ use serde_json::Value;
 use super::Captain;
 use crate::domains::asks::goes_on;
 use crate::domains::captain::chat::Pending;
+use crate::domains::git::ship::mend_card;
 use crate::events::Committed;
 use crate::run_control::short_id;
 
@@ -126,6 +127,7 @@ fn heard_by_nobody(ask: &Ask) -> bool {
         && ask.run_id.is_none()
         && !answer.is_empty()
         && !ask.options.iter().any(|o| o == answer)
+        && !mend_card::is_ours(ask)
 }
 
 /// An answer that changes work whose agent is gone. The chat agent puts it right (its role prompt
