@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use captain_client::CallOptions;
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::menu::calls::Call;
 use super::pr_track;
-use super::prs::{self, Act, Look, Pr, Prs, Row, Words};
+use super::prs::{self, Act, Look, Pr, Prs, Row, Shape, Words};
 use super::prs_again;
 use super::prs_buttons::Pressed;
 use super::prs_failed::Cards;
@@ -344,6 +344,9 @@ impl PrStrip {
                     .test_support()
                     .truncate()
                     .text_sm()
+                    .when(r.shape == Shape::Closed, |t| {
+                        t.text_color(Tone::Muted.hsla(cx))
+                    })
                     .child(r.name().to_owned()),
             )
             .child(
@@ -384,7 +387,7 @@ impl PrStrip {
         };
         let first = h_flex()
             .gap_2()
-            .child(StatusRing::new(id("mark"), mark(r)))
+            .child(drawn(id("mark"), r, cx))
             .child(known)
             .children(refresh)
             .children(self.press_buttons(n, r, cx))
@@ -407,6 +410,28 @@ impl PrStrip {
             .child(first)
             .children(note)
             .into_any_element()
+    }
+}
+
+/// A PR as GitHub draws it; a closed one steps back.
+pub fn picture(shape: Shape, tone: Tone, cx: &App) -> Icon {
+    let (glyph, seen) = match shape {
+        Shape::Draft => (Glyph::PullRequestDraft, 1.),
+        Shape::Open => (Glyph::PullRequest, 1.),
+        Shape::Merged => (Glyph::PullRequestMerged, 1.),
+        Shape::Closed => (Glyph::PullRequestClosed, 0.6),
+    };
+    let colour = tone.hsla(cx).opacity(seen);
+    glyph.icon().flex_none().text_color(colour)
+}
+
+/// While somebody is at it, or without a PR, the ring says more than the shape.
+fn drawn(id: SharedString, r: &Row, cx: &App) -> AnyElement {
+    if r.busy || !matches!(r.act, Act::Open(_)) {
+        StatusRing::new(id, mark(r)).into_any_element()
+    } else {
+        let picture = picture(r.shape, r.colour, cx);
+        picture.size_3p5().into_any_element()
     }
 }
 

@@ -60,6 +60,9 @@ glyphs! {
     OpenAll = "unfold-vertical",
     CloseAll = "fold-vertical",
     PullRequest = "git-pull-request",
+    PullRequestDraft = "git-pull-request-draft",
+    PullRequestClosed = "git-pull-request-closed",
+    PullRequestMerged = "git-merge",
 }
 
 impl Glyph {

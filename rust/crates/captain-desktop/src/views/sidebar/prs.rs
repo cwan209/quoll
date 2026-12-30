@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::store::model::Data;
 use crate::ui::tone::Tone;
 use crate::views::status::Delivery;
-use crate::views::task::prs::{self, Act, Look, Prs, Row, Words};
+use crate::views::task::prs::{self, Act, Look, Prs, Row, Shape, Words};
 use crate::{t, tf};
 
 /// An icon for each PR in the colour of where it stands, `5 PRs`, and in words only what is wrong:
@@ -18,7 +18,7 @@ use crate::{t, tf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     /// The most pressing first, [`MARKS`] at most.
-    pub marks: Vec<Tone>,
+    pub marks: Vec<(Shape, Tone)>,
     /// None for finished work that got no PR, which the words say.
     pub which: Option<Words>,
     pub said: Option<Words>,
@@ -92,7 +92,11 @@ impl Known {
 const URGENT: [Tone; 4] = [Tone::Failed, Tone::Waiting, Tone::Caution, Tone::Running];
 
 fn line(rows: &[Row]) -> Option<Line> {
-    let marks = rows.iter().take(MARKS).map(|r| r.colour).collect();
+    let marks = rows
+        .iter()
+        .take(MARKS)
+        .map(|r| (r.shape, r.colour))
+        .collect();
     let whole = |which: Option<&String>, words: &str| match which {
         Some(which) => format!("{which} · {words}"),
         None => words.to_owned(),
@@ -196,6 +200,7 @@ mod tests {
 
     #[test]
     fn a_colour_says_where_a_pr_stands_and_words_only_what_is_wrong() {
+        let marks = |line: &Line| line.marks.iter().map(|m| m.1).collect::<Vec<_>>();
         for (state, about, colour, words) in [
             ("OPEN", json!({"draft": true}), Tone::Muted, None),
             ("OPEN", json!({"checks": "PENDING"}), Tone::Success, None),
@@ -210,14 +215,14 @@ mod tests {
             ),
         ] {
             let line = drawn(&json!([pr(88, state, &about)])).unwrap();
-            assert_eq!(line.marks, [colour]);
+            assert_eq!(marks(&line), [colour]);
             assert_eq!(line.which, Some(("#88".into(), colour)));
             assert_eq!(line.said.as_ref().map(|s| s.0.as_str()), words);
         }
         let (open, merged) = (pr(1, "OPEN", &json!({})), pr(2, "MERGED", &json!({})));
         let failed = pr(3, "OPEN", &json!({"checks": "FAILURE"}));
         let line = drawn(&json!([open, merged])).unwrap();
-        assert_eq!(line.marks, [Tone::Success, Tone::Merged]);
+        assert_eq!(marks(&line), [Tone::Success, Tone::Merged]);
         assert_eq!(line.said, None);
         let line = drawn(&json!([open, merged, failed, merged, merged, merged])).unwrap();
         assert_eq!(line.marks.len(), MARKS);
@@ -233,6 +238,22 @@ mod tests {
         assert_eq!(ready.0, "#88 · 已批准");
         // Over: nothing here asks to be looked at.
         assert_eq!(one("MERGED", json!({})), ("#88 · 已合并".into(), None));
+    }
+
+    #[test]
+    fn every_state_of_a_pr_has_a_shape_of_its_own() {
+        let draft = json!({"draft": true});
+        for (state, about, shape) in [
+            ("OPEN", &draft, Shape::Draft),
+            ("OPEN", &json!({}), Shape::Open),
+            ("MERGED", &json!({}), Shape::Merged),
+            ("CLOSED", &json!({}), Shape::Closed),
+            // GitHub leaves the mark of a draft on one that was closed as such.
+            ("CLOSED", &draft, Shape::Closed),
+        ] {
+            let line = drawn(&json!([pr(88, state, about)])).unwrap();
+            assert_eq!(line.marks[0].0, shape, "{state}");
+        }
     }
 
     #[test]
