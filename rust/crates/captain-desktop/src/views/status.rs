@@ -32,6 +32,16 @@ pub enum Status {
     Archiving,
 }
 
+/// How far the PRs of a task are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// None is open.
+    Over,
+    Open,
+    /// An open one conflicts or fails its checks, and no agent is on it.
+    Stuck,
+}
+
 impl Status {
     /// The order is the TUI's `icon_of`: an open ask wins, then a plan option, then a live
     /// plan check or verifier, then an idle leaf, then the daemon's display state.

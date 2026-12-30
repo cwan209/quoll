@@ -3,7 +3,7 @@
 
 use gpui_kit::{App, ElementId, IntoElement, Pixels, RenderOnce, Window};
 
-use super::status::{Status, counting, done_of};
+use super::status::{Delivery, Status, counting, done_of};
 use crate::store::model::{Data, Node};
 use crate::ui::progress::Segment;
 use crate::ui::status_ring::{Ring, StatusRing};
@@ -22,14 +22,10 @@ impl StatusMark {
         Self(StatusRing::new(id, ring(status)))
     }
 
-    /// `not_in`: a finished task whose PR is still open does not look as if all was over.
+    /// A finished task whose PR is still open does not look as if all was over.
     #[must_use]
-    pub fn until_merged(id: impl Into<ElementId>, status: Status, not_in: bool) -> Self {
-        let ring = match ring(status) {
-            Ring::Done if not_in => Ring::DoneNotIn,
-            ring => ring,
-        };
-        Self(StatusRing::new(id, ring))
+    pub fn until_merged(id: impl Into<ElementId>, status: Status, prs: Delivery) -> Self {
+        Self(StatusRing::new(id, with_prs(status, prs)))
     }
 
     #[must_use]
@@ -41,6 +37,15 @@ impl StatusMark {
 impl RenderOnce for StatusMark {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.0
+    }
+}
+
+/// A tick beside "CI failed · no agent" read as if that was fine (Luke's photo, 12/30).
+fn with_prs(status: Status, prs: Delivery) -> Ring {
+    match (ring(status), prs) {
+        (Ring::Done, Delivery::Open) => Ring::DoneNotIn,
+        (Ring::Done, Delivery::Stuck) => Ring::DoneStuck,
+        (ring, _) => ring,
     }
 }
 
@@ -139,6 +144,17 @@ mod tests {
             Status::NeedsYou,
         ] {
             assert!(!s.is_later() && ring(s) != Ring::Later, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn only_finished_work_is_marked_by_its_prs() {
+        let of = |prs| with_prs(Status::Done, prs);
+        assert_eq!(of(Delivery::Over), Ring::Done);
+        assert_eq!(of(Delivery::Open), Ring::DoneNotIn);
+        assert_eq!(of(Delivery::Stuck), Ring::DoneStuck);
+        for s in [Status::Running, Status::NeedsYou, Status::Verifying] {
+            assert_eq!(with_prs(s, Delivery::Stuck), ring(s));
         }
     }
 

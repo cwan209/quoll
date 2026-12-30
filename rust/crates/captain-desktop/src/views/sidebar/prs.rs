@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::store::model::Data;
 use crate::ui::tone::Tone;
+use crate::views::status::Delivery;
 use crate::views::task::prs::{self, Act, Look, Prs, Row, Shape, Words};
 use crate::{t, tf};
 
@@ -70,10 +71,20 @@ impl Known {
         self.0.get(root).is_some_and(of)
     }
 
-    /// See [`Prs::not_in`].
+    /// For the mark of `root`: whether its PRs are in ([`Prs::not_in`]), and if not, whether one is
+    /// red, which it is only while no agent is on it.
     #[must_use]
-    pub fn not_in(&self, root: &str) -> bool {
-        self.0.get(root).is_some_and(Prs::not_in)
+    pub fn delivery(&self, root: &str) -> Delivery {
+        let Some(prs) = self.0.get(root).filter(|p| p.not_in()) else {
+            return Delivery::Over;
+        };
+        let rows = prs::rows(prs, root, &|_| None, &Look::default(), 0);
+        let stuck = |r: &Row| matches!(r.act, Act::Open(_)) && r.state.1 == Tone::Failed;
+        if rows.iter().any(|r| !r.ended() && stuck(r)) {
+            Delivery::Stuck
+        } else {
+            Delivery::Open
+        }
     }
 }
 
@@ -287,12 +298,40 @@ mod tests {
     }
 
     #[test]
+    fn a_pr_that_nobody_mends_is_no_finished_work() {
+        let of = |items: Value| {
+            Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": []}]}))
+                .delivery("t_1")
+        };
+        let fine = pr(1, "OPEN", &json!({}));
+        for (doing, red, mark) in [
+            ("nobody", json!({"checks": "FAILURE"}), Delivery::Stuck),
+            (
+                "nobody",
+                json!({"mergeable": "CONFLICTING"}),
+                Delivery::Stuck,
+            ),
+            ("told", json!({"checks": "FAILURE"}), Delivery::Open),
+            ("working", json!({"checks": "FAILURE"}), Delivery::Open),
+            ("nobody", json!({"checks": "PENDING"}), Delivery::Open),
+        ] {
+            let mut p = pr(2, "OPEN", &red);
+            p["doing"] = json!({"state": doing, "about": null});
+            assert_eq!(of(json!([fine, p])), mark, "{doing} {red}");
+        }
+        let mut closed = pr(3, "CLOSED", &json!({"checks": "FAILURE"}));
+        closed["doing"] = json!({"state": "none", "about": null});
+        assert_eq!(of(json!([closed, fine])), Delivery::Open);
+        assert_eq!(of(json!([closed])), Delivery::Over);
+    }
+
+    #[test]
     fn work_is_open_until_every_pr_is_known_to_be_over() {
         let known = |items: Value, failed: Value| {
             Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": failed}]}))
         };
         let open = |items: Value| known(items, json!([])).is_open("t_1");
-        let not_in = |items: Value| known(items, json!([])).not_in("t_1");
+        let not_in = |items: Value| known(items, json!([])).delivery("t_1") != Delivery::Over;
         let merged = pr(3, "MERGED", &json!({}));
         assert!(not_in(json!([merged, pr(1, "OPEN", &json!({}))])));
         assert!(!not_in(json!([merged, pr(1, "CLOSED", &json!({}))])));
