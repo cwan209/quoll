@@ -476,6 +476,23 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       expect(await merge()).toContain('已合并');
     });
 
+    // Real Claude, 12/30: sent a second before the question about another PR showed. Three PRs stayed open
+    // for 13 minutes, and nobody told Quoll that their checks had passed.
+    test('and words that may hold up another one are for Quoll to read', async () => {
+      const { w, seen } = await begin();
+      await say(w, '#41 绿了就合');
+      expect(await order(w, `merge ${PR} --words '#41 绿了就合'`)).toContain('You get a message');
+      const about = async () =>
+        (await rows(w)).filter((m) => m.body.includes('The checks of acme/app#41 have passed'));
+      await say(w, '改一下再合');
+      await seen('SUCCESS');
+      await until('the news', async () => (await about()).length === 1);
+      const [news] = await about();
+      expect(news?.body).toContain('#41 绿了就合');
+      expect(news?.body).toContain('改一下再合');
+      expect(news?.body).toContain('If it was another PR, their order holds');
+    });
+
     // Real Claude, 12/26: the correction held the wrong PR up, and a card asked for the right one.
     test('for the PR they name when the number was wrong', async () => {
       const { w, seen } = await begin();

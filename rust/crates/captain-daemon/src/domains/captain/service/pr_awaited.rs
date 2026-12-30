@@ -8,7 +8,7 @@ use captain_core::{CaptainMessage, CaptainMessageKind, Core, Origin};
 use captain_protocol::CaptainError;
 
 use super::pr::{DONE, row_of};
-use super::pr_green::Green;
+use super::pr_green::{Due, Green};
 use super::pr_list::{AT_HAND_MS, LOOK_BACK, PASSED, how, prs_named};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::awaits_checks;
@@ -44,6 +44,8 @@ pub(super) fn is_awaited(
 }
 
 const WAITS: &str = "and the person waits for that.";
+
+const DOUBT: &str = "Read in the chat what that was about. If it was another PR, their order holds: do what they asked for now, and tell them in one line. If it was this PR too, leave it as it is and write nothing.";
 
 fn passed(key: &str) -> String {
     format!("The checks of {key} have passed, {WAITS}")
@@ -97,10 +99,12 @@ pub(super) fn asked_for(
     c: &Core,
     key: &str,
     at: i64,
-    kept: Option<&str>,
+    kept: Option<&Due>,
 ) -> Result<Option<String>, CaptainError> {
-    let ordered =
-        |m: &CaptainMessage| kept.is_some_and(|id| m.id == id || m.body.starts_with(&row_of(id)));
+    let ordered = |m: &CaptainMessage| {
+        kept.is_some_and(|d| m.id == d.source || m.body.starts_with(&row_of(&d.source)))
+    };
+    let doubt = kept.and_then(|d| d.doubt.as_deref());
     let page = c.captain_history(&CaptainHistoryParams {
         limit: Some(LOOK_BACK),
         cursor: None,
@@ -147,9 +151,16 @@ pub(super) fn asked_for(
                 _ => return Ok(None),
             },
         };
+        let order = fence("the person", &m.body, 600);
+        let Some(doubt) = doubt.filter(|_| ordered(m)) else {
+            return Ok(Some(format!("{news} They wrote:\n{order}\n{then}")));
+        };
+        if news != self::passed(key) {
+            return Ok(None);
+        }
         return Ok(Some(format!(
-            "{news} They wrote:\n{}\n{then}",
-            fence("the person", &m.body, 600)
+            "{news} They wrote:\n{order}\nAnd since then:\n{}\n{DOUBT}",
+            fence("the person", doubt, 600)
         )));
     }
     Ok(None)
