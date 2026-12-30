@@ -116,6 +116,11 @@ impl Green {
         self.kept(url, now_ms).map(|k| k.source)
     }
 
+    /// Whether the order of `source` for the PR at `url` waits for the checks.
+    pub(super) fn waits(&self, url: &str, source: &str) -> bool {
+        (self.0.get(url)).is_some_and(|k| !k.at_once && k.source == source)
+    }
+
     /// The words of an order that only a conflict held up, or what it took to solve it.
     pub(super) fn held_up(&self, url: &str, now_ms: i64) -> Option<(Kept, String)> {
         let kept = self.kept(url, now_ms).filter(|k| k.at_once)?;

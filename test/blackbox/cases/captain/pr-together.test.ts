@@ -112,7 +112,7 @@ describe.skipIf(!realDaemonAvailable())(
       expect([updates(w), merges(w)]).toEqual([1, 0]);
 
       await show(together('PENDING'));
-      expect(await asQuoll(w, MERGE)).toContain('have not passed');
+      expect(await asQuoll(w, MERGE)).toContain('its checks have passed, and they have not yet');
       await show(together('SUCCESS'));
       const news = async () =>
         (await rows(w)).some((m) => m.body.includes('The checks of acme/app#1 have passed'));

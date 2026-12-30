@@ -280,6 +280,45 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(writes(w).map((a) => a.slice(0, 3))).toEqual([['pr', 'merge', PR]]);
   });
 
+  // Real Claude, 12/29: a plain order merged two PRs 32 and 15 s before their checks were through.
+  test('a plain order waits for checks that still run, unless it is to be done now', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const seen = async (checks: 'PENDING' | 'SUCCESS' | 'FAILURE') => {
+      w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks }]);
+      await w.capJson`source poll gh-mine`;
+    };
+    const merge = (words: string) => order(w, `merge ${PR} --words '${words}'`);
+    const told = async (what: string) =>
+      (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some(
+        (m) => m.origin !== 'user' && m.body.includes(what),
+      );
+    await seen('PENDING');
+    await say(w, `${PR} 这个`);
+    await say(w, '#41 合了吧');
+    const early = await merge('#41 合了吧');
+    expect(early).toContain('they have not yet');
+    expect(early).toContain('merged by itself once they have passed');
+    expect(early).not.toContain('ask create');
+    expect(writes(w)).toEqual([]);
+    await seen('FAILURE');
+    await until('the news that one failed', () => told('acme/app#41'));
+    expect(await merge('#41 合了吧')).toContain('one has failed');
+    await seen('SUCCESS');
+    await until('the news that they passed', () => told('and the person waits for that'));
+    expect(await merge('#41 合了吧')).toContain('已合并');
+  });
+
+  test.each(['#41 现在就合', '#41 马上合'])('does not wait: %s', async (words) => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks: 'PENDING' }]);
+    await w.capJson`source poll gh-mine`;
+    await say(w, `${PR} 这个`);
+    await say(w, words);
+    expect(await order(w, `merge ${PR} --words '${words}'`)).toContain('已合并');
+  });
+
   // Real Claude, 12/29: "嗯，55 也合" to this question merged it 11 s before the checks were through.
   test.each([
     `capi captain say '做完了。珠子店的 #41（间距）检查过了也合并吗？'`,
