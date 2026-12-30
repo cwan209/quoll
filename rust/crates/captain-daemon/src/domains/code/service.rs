@@ -627,5 +627,7 @@ impl Domain for Code {
 }
 
 #[cfg(test)]
+mod base_tests;
+#[cfg(test)]
 #[allow(clippy::many_single_char_names)]
 mod tests;

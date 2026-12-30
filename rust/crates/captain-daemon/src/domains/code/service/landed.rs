@@ -247,7 +247,14 @@ impl Code {
         tip: &str,
         whole: bool,
     ) -> Result<(String, Option<String>), CaptainError> {
-        let fork = self.fork_point(cwd, against, tip, &rec.base_sha).await;
+        // Its parent's branch may be older than the main it was cut from: from where the two part, all
+        // that was merged into main in between read as its work (Luke 12/30: 52 files for one document).
+        let own = self.worktrees.own_base(rec).await?;
+        let shared = self.fork_point(cwd, against, tip, &rec.base_sha).await;
+        let newer = own != shared
+            && self.contains(cwd, &shared, &own).await
+            && self.contains(cwd, &own, tip).await;
+        let fork = if newer { own } else { shared };
         let fork = self.past_taken_in(cwd, rec, &fork, tip).await?;
         let Some(merged) = rec.merged_sha.as_deref().filter(|_| whole) else {
             return Ok((fork, None));

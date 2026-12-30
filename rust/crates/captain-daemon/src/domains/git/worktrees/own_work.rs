@@ -80,6 +80,10 @@ impl Worktrees {
             && lands_alone(&self.task(&rec.task_id)?)
         {
             others.push(self.remote_ref(repo, name).await);
+        } else {
+            // A subtask's agent moved its branch to a main newer than the parent's branch.
+            let default = self.default_branch(repo).await;
+            others.push(self.remote_ref(repo, &default).await);
         }
         let tip = format!("refs/heads/{}", rec.branch);
         let mut base = rec.base_sha.clone();
