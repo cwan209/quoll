@@ -11,13 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use super::Captain;
 use super::pr::{Given, PrOrder, card_hint, row_of, spoken, squeezed};
+use super::pr_beside::{answers_about_others, holds_by_bare_number, holds_more_than_asked};
 use super::pr_list::LOOK_BACK;
-use super::pr_told::told_rows;
 use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_up, is_named, is_of_others, is_plain_hold, undoes_green, unlike_items, urls,
-    with_sharp, without_others,
+    Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
+    without_others,
 };
 use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
@@ -167,7 +167,13 @@ fn against(
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     for m in typed {
         let of_this = without_others(&m.body, url, &known);
+        if known.contains(url) && holds_by_bare_number(&m.body, url) {
+            return Some(m.body.clone());
+        }
         if answers_about_others(items, m, url) {
+            if holds_more_than_asked(&m.body) {
+                return Some(m.body.clone());
+            }
             next = false;
             continue;
         }
@@ -188,26 +194,6 @@ fn against(
         };
         undone.then(|| answer.to_owned())
     })
-}
-
-/// Whether `m` answers a question of Quoll's that asks about other PRs only, and says no plain "don't merge" nor
-/// anything of all. "#333 的检查没过，照样合并吗？", "改一下再合": it stopped #301 and #302 as well, which had
-/// passed (real Claude, 12/30).
-fn answers_about_others(items: &[CaptainMessage], m: &CaptainMessage, url: &str) -> bool {
-    let Some(at) = items.iter().position(|i| i.id == m.id) else {
-        return false;
-    };
-    let words = m.body.to_lowercase();
-    let of_all = [
-        "都", "全", "所有", "一起", "all", "every", "them", "nothing",
-    ];
-    if is_plain_hold(&m.body, url) || of_all.iter().any(|w| words.contains(w)) {
-        return false;
-    }
-    let told = told_rows(items, at).into_iter().rev();
-    let mut told = told.take_while(|t| !spoken(t, items));
-    let asked = told.find(|t| t.body.contains(['?', '？']));
-    asked.is_some_and(|q| is_of_others(&q.body, url))
 }
 
 /// What the person wrote after `kept`: their messages, and their answers to cards.
@@ -391,6 +377,27 @@ mod tests {
         assert!(undone(&format!("{} 照样合并吗？", link(2)), "改一下再合"));
         assert!(undone("要不要加目录？", "改一下再合"));
         assert!(undone(&told, "改一下再合"));
+        // It names this one too, or all but the one asked about.
+        for held in [
+            "合吧，#2 等我看过再合",
+            "3 合，2 等 Rosa 看过",
+            "yes, but #2 waits for Rosa",
+            "合吧，另外那个等我看过",
+            "yes, leave the other one open",
+            "就合这一个",
+            "先停一下",
+        ] {
+            assert!(undone(&asked, held), "{held}");
+        }
+        for not in [
+            "2 没问题，合",
+            "3 合吧，2 照旧",
+            "2 等检查过了就合",
+            "改一下，别的照旧",
+            "2 个测试没过，先修",
+        ] {
+            assert!(!undone(&asked, not), "{not}");
+        }
     }
 
     #[test]

@@ -5,11 +5,52 @@
 //! question names it. Then no PR gets in that they did not name themselves.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use super::pr_second_look::{CLAUSE_ENDS, Line, is_led_by_number};
 use crate::domains::captain::pr_words::{
-    holds_by_name, is_plain_hold, lets_number_go, names, speaks_of_merging,
+    holds_by_name, is_plain_hold, lets_number_go, names, speaks_of_merging, with_sharp,
+    without_others,
 };
+
+/// An answer that keeps them where they are, in other words than "don't merge".
+static KEEPS_BACK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)放[着下一]|别(?:$|[^的])|再说|明天|晚点|回头|搁|缓|等|[不别]动|留[着给]|关[掉闭了]|暂|停|\b(?:wait|leave|hold|keep|close|later|after|stop|once .+ (?:has|have))\b",
+    )
+    .ok()
+});
+/// Waiting for the checks alone, and "as before", keep nothing back.
+static AS_BEFORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)照旧|照常|\bas (?:before|planned)\b|(?:等|\b(?:after|once)\b)\s*(?:它们?|各自|都|the|their|its)*\s*的?\s*(?:检查|测试|ci|绿|checks?|tests?)")
+        .ok()
+});
+/// "Only #42, or these as well?", "都算在内".
+static AS_WELL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)也|算|在内|\b(?:also|too|as well|includ\w+|both|or)\b").ok());
+static EXCEPT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)除|\b(?:except|but|without)\b").ok());
+static ALL_OF_IT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^\W*(?:(?:嗯+|对的?|是的?|没错|好的?|yes|yeah|ok|right)\W*)*(?:还是|都|全部?|所有的?|不只\s*#?\d*|包括|[这那][些两三四几]个?|它们|也|一起|两个|三个)*(?:是|算|一样)?(?:在内|进去|上)?(?:的|吧)?\W*$|",
+        r"^\W*(?:可以|后者|后一[个种]|(?:yes\W+)?(?:both|everything|include (?:them|those|these)|all(?: of them)?|(?:these|those|them) (?:too|as well)|the (?:latter|second)))\W*$",
+    ))
+    .ok()
+});
+
+/// Whether `answer` to `question` leaves the PR at `url` held: "2. 先放着" and "都算在内" to "only #42, or these as
+/// well?" let their order go on, when the model said so (exploratory TQ178, 12/30).
+fn keeps_held(question: &str, answer: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    let has = |re: &LazyLock<Option<Regex>>, t: &str| re.as_ref().is_none_or(|re| re.is_match(t));
+    let of_it = without_others(&with_sharp(answer, known), url, known);
+    let number = url.rsplit('/').next();
+    let names_it = (answer.split(|c: char| !c.is_ascii_digit())).any(|n| Some(n) == number);
+    names_it && has(&EXCEPT, answer)
+        || has(&KEEPS_BACK, &of_it) && !has(&AS_BEFORE, answer)
+        || has(&AS_WELL, question) && has(&ALL_OF_IT, answer)
+}
 
 /// Whether `text` is about getting something in. Short of an order: the model reads what it is.
 fn tells_to_merge(text: &str) -> bool {
@@ -28,7 +69,8 @@ pub(super) fn is_of_an_old_order(
     let asked = told.find(|l| l.text.contains(['?', '？']));
     // One that names a PR itself says which it is of.
     let answer = &chat[at].text;
-    if !asked.is_some_and(|q| names(&q.text, url, known)) || names(answer, url, known) {
+    let held = |q: &Line| meant(chat, at).is_none_or(|t| keeps_held(&q.text, t, url, known));
+    if !asked.is_some_and(|q| names(&q.text, url, known) && !held(q)) || names(answer, url, known) {
         return false;
     }
     let of_it = |l: &&Line| {

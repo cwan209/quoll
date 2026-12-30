@@ -368,6 +368,27 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(writes(w)).toEqual([]);
   });
 
+  test('an answer about one PR may hold up another whose order waits', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const seen = async (second: 'PENDING' | 'SUCCESS') => {
+      w.github?.set([
+        { repo: 'acme/app', number: 41, title: 'Spacing', checks: 'FAILURE' },
+        { repo: 'acme/app', number: 42, title: 'Colours', checks: second },
+      ]);
+      await w.capJson`source poll gh-mine`;
+    };
+    await seen('PENDING');
+    await say(w, `${STACKED} 检查过了就合`);
+    const merge = () => order(w, `merge ${STACKED} --words '检查过了就合'`);
+    expect(await merge()).toContain('You get a message');
+    await asCaptain(w, `capi captain say '[#41](${PR}) 的检查没过：lint。照样合并吗？'`);
+    await say(w, '合吧，#42 等我看过再合');
+    await seen('SUCCESS');
+    expect(await merge()).toContain('Not done');
+    expect(writes(w)).toEqual([]);
+  });
+
   test.each(['#41 现在就合', '#41 马上合'])('does not wait: %s', async (words) => {
     const w = await start();
     await w.capJson`source add gh-mine --kind github-pr`;
