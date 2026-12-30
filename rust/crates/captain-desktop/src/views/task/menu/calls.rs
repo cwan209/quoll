@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Item, led, live_run, subtree, subtree_live_runs};
-use crate::store::model::{Data, Dep, Node, Run};
+use crate::store::model::{Data, Delivery, Dep, Node, Run};
 use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
 use crate::views::task::editor::What;
@@ -175,8 +175,8 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         }
         Item::Cancel => ask(
             tf!(
-                "取消{what}？{}{}{}{}",
-                "Cancel {what}? {}{}{}{}",
+                "取消{what}？{}{}{}{}{}",
+                "Cancel {what}? {}{}{}{}{}",
                 if lives > 0 {
                     let runs = plural(lives == 1, "run", "runs");
                     tf!(
@@ -187,6 +187,7 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
                     String::new()
                 },
                 merged(n),
+                left_open(d, n),
                 waiting(d, n),
                 put_away(n)
             )
@@ -198,8 +199,9 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         Item::Verify => early_check(d, n),
         Item::Archive => ask(
             tf!(
-                "归档{what}{stops}？以后能从归档页恢复，没提交的改动也会留着。{}{}",
-                "Archive {what}{stops}? You can restore it from the Archive page; uncommitted changes are kept too. {}{}",
+                "归档{what}{stops}？以后能从归档页恢复，没提交的改动也会留着。{}{}{}",
+                "Archive {what}{stops}? You can restore it from the Archive page; uncommitted changes are kept too. {}{}{}",
+                left_open(d, n),
                 waiting(d, n),
                 unanswered(d, n)
             )
@@ -209,9 +211,10 @@ pub fn confirm(d: &Data, n: &Node, item: Item) -> Option<Confirm> {
         ),
         Item::Delete => Some(Confirm {
             text: tf!(
-                "彻底删除{what}{stops}？{archived}删掉的任务和记录不能恢复。{}{}",
-                "Delete {what} for good{stops}? {archived}The task and its history can't be restored. {}{}",
+                "彻底删除{what}{stops}？{archived}删掉的任务和记录不能恢复。{}{}{}",
+                "Delete {what} for good{stops}? {archived}The task and its history can't be restored. {}{}{}",
                 merged(n),
+                left_open(d, n),
                 waiting(d, n)
             )
             .trim_end()
@@ -274,6 +277,23 @@ fn open_below(d: &Data, n: &Node) -> usize {
         .filter(|x| x.id != n.id && !matches!(x.intent.as_str(), "done" | "cancelled"))
         .filter(|x| x.phase != "draft" || live_run(d, x).is_some())
         .count()
+}
+
+/// Quoll looks after the PRs of tasks that are there. The button put one away in one click, and when
+/// its CI failed later no agent and no card said so (exploratory HS292, 12/30).
+fn left_open(d: &Data, n: &Node) -> &'static str {
+    if delivered(d, n) {
+        return "";
+    }
+    t!(
+        "它的 PR 还没合并，以后 CI 没过、有冲突都没人管了。",
+        "Its PR is not merged: nobody will look after failed checks or conflicts any more. "
+    )
+}
+
+fn delivered(d: &Data, n: &Node) -> bool {
+    let all = subtree(d, &n.id);
+    all.iter().all(|x| d.delivery(&x.id) == Delivery::Over)
 }
 
 /// Archiving closes the questions the person has not answered, and restoring does not bring them
@@ -550,13 +570,14 @@ pub fn ui_menu(d: &Data, n: &Node) -> UiMenu {
     m
 }
 
-/// Whether archiving `n` breaks nothing off: all of it is done or cancelled, no agent runs and no
-/// question waits.
+/// Whether archiving `n` breaks nothing off: all of it is done or cancelled, its PRs are in, no agent
+/// runs and no question waits.
 #[must_use]
 pub fn nothing_open(d: &Data, n: &Node) -> bool {
     subtree(d, &n.id)
         .iter()
         .all(|x| matches!(x.display_state.as_str(), "done" | "cancelled"))
+        && delivered(d, n)
         && subtree_live_runs(d, n).is_empty()
         && unanswered(d, n).is_empty()
 }

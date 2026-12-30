@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use super::calls::{Action, action};
 use super::*;
+use crate::store::model::Delivery;
 use crate::views::status::Status;
 use crate::views::task::editor::What;
 use crate::views::task::fixtures::{dep, get, node, tree, with_run};
@@ -356,4 +357,24 @@ fn an_eval_goes_on_through_a_pause_and_the_task_starts_nothing_beside_it() {
     // One that is done is only compared: it can be checked again meanwhile.
     d.nodes[3].intent = "done".into();
     assert_eq!(by_key(&d, get(&d, "t_3"), 'v'), Some(Item::Verify));
+}
+
+/// One click archived a task whose PR was open, and nobody looked after that PR (HS292).
+#[test]
+fn a_task_whose_pr_is_open_is_not_put_away_without_a_word() {
+    let mut d = tree();
+    d.nodes[3].display_state = "done".into();
+    d.nodes[3].intent = "done".into();
+    let asks = |d: &Data, item| calls::confirm(d, get(d, "t_3"), item).unwrap().text;
+    let all = [Item::Archive, Item::Delete, Item::Cancel];
+    assert!(calls::nothing_open(&d, get(&d, "t_3")));
+    assert!(all.iter().all(|i| !asks(&d, *i).contains("PR")));
+    for prs in [Delivery::Open, Delivery::Stuck] {
+        d.deliveries.insert("t_3".into(), prs);
+        assert!(!calls::nothing_open(&d, get(&d, "t_3")));
+        for item in all {
+            let text = asks(&d, item);
+            assert!(text.contains("它的 PR 还没合并"), "{text}");
+        }
+    }
 }
