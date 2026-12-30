@@ -33,6 +33,11 @@ pub use work::{KEEPS_TRYING, RETRY, command, deliver};
 use crate::store::model::Ask;
 use crate::views::problem;
 
+/// The answers on a card about a finished task's PR (`git/ship/pr_card.rs`).
+pub const RERUN: &str = "Run the checks again";
+pub const FIX: &str = "Let its agent fix it";
+pub const MINE: &str = "Leave it to me";
+
 /// What a button on such a card does, besides leaving it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Next {
@@ -50,6 +55,8 @@ pub enum Next {
     /// One of the answers the ask offers, or one typed.
     Choose,
     OpenTask,
+    /// The answers of [`FIX`] and its like, which the daemon acts on.
+    Mend,
     /// Tell the silent agent to look and go on.
     Nudge,
     /// Drafts are approved there, read first.
@@ -112,6 +119,10 @@ pub fn said(a: &Ask) -> Option<Said> {
         .or_else(|| runs::runs(b))
         .or_else(|| machine::machine(b))
         .or_else(|| access::yes_or_no(b))
+        .map(|s| match s.next {
+            Next::Mend if !a.options.iter().any(|o| o == FIX) => prs::without_answers(&s),
+            _ => s,
+        })
 }
 
 /// As Markdown draws it best: a command is code, and what follows a list stands apart from it.

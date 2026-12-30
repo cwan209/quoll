@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::landing::STOP_WAIT;
 use super::other_branch::{on_branch, task_of_news};
+use super::pr_card::{from_person, options};
 use super::recheck::UNCHECKED;
 use super::{ShipTrees, auto_pr, is_offline};
 use crate::config::DaemonConfig;
@@ -364,7 +365,8 @@ impl ShipTrees {
         let mark = format!("{BACK_NOTE} {}:", trouble.word());
         let onto = self.worktrees.fetch_branch(repo, base).await?;
         let (failed, all) = self.tries(task, repo, tip, &mark).await?;
-        if failed >= trouble.max() || all >= MAX_ROUNDS {
+        let told = from_person(o);
+        if told.is_none() && (failed >= trouble.max() || all >= MAX_ROUNDS) {
             let more = match trouble {
                 Trouble::Review => format!(" An agent already answered {all} reviews."),
                 _ => format!(" An agent already tried to fix it {all} times."),
@@ -379,15 +381,20 @@ impl ShipTrees {
         let opts = self.worktrees.git_options(repo);
         let at = Box::pin(git_ok(repo, &["rev-parse", "--short=12", &onto], &opts)).await?;
         let head = Box::pin(git_ok(repo, &["rev-parse", "--short=12", tip], &opts)).await?;
-        let log = format!(
-            "{mark} {what}; sent back to its agent ({} of {}){FROM}{head}{AT_BASE}{at}",
-            failed + 1,
-            trouble.max()
-        );
+        let nth = if told.is_some() {
+            "as the person said".to_owned()
+        } else {
+            format!("{} of {}", failed + 1, trouble.max())
+        };
+        let log = format!("{mark} {what}; sent back to its agent ({nth}){FROM}{head}{AT_BASE}{at}");
         let remote = self.worktrees.remote_name(repo).await;
         let at = (remote.as_str(), base.as_str());
         let there = self.other_branch(&now, o)?;
-        let note = agent_note(&now, back.role(&now)?, *trouble, (at, there), what, o);
+        let mut note = agent_note(&now, back.role(&now)?, *trouble, (at, there), what, o);
+        if let Some(said) = &told {
+            note.push_str("\n\n");
+            note.push_str(said);
+        }
         let run = back.send(&now, log, &note).await?;
         tracing::info!(
             task = task.id,
@@ -475,7 +482,7 @@ impl ShipTrees {
                 o.change.summary,
                 o.url()
             ),
-            &[],
+            Trouble::of(&o.change).map_or(&[][..], |t| options(t, !more.is_empty())),
             AskReason::PrNeedsYou,
         )
     }

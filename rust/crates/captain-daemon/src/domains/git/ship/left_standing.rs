@@ -11,7 +11,8 @@ use captain_core::{Core, RunListParams, RunRole, Task};
 use captain_protocol::CaptainError;
 
 use super::outgrown::{BACK_NOTE, CONFLICTS, FROM, NEEDS_YOU, Trouble, looks_after};
-use super::unanswered::last_back;
+use super::pr_card::ran_for_person;
+use super::unanswered::{Back, last_back};
 use super::{ShipTrees, is_offline};
 use crate::domains::git::send_back::logged;
 use crate::domains::sources::github_pr::{PrItem, diff};
@@ -32,6 +33,29 @@ pub(super) type Standing = HashMap<String, Option<i64>>;
 
 /// The conflicts and failed CI in the last poll of the source, as the news they once were.
 fn in_trouble(c: &Core, source_id: &str) -> Result<Vec<Observed>, CaptainError> {
+    let trouble = |kind: &str| matches!(kind, "pr.conflict" | "pr.ci_failed");
+    let mut all = all_of(c, source_id)?;
+    all.retain(|o| trouble(&o.change.kind));
+    Ok(all)
+}
+
+/// The newest trouble of this kind that the PR at `url` is in, as the sources last saw it.
+pub(super) fn standing(
+    c: &Core,
+    url: &str,
+    trouble: Trouble,
+) -> Result<Option<Observed>, CaptainError> {
+    let mut found = None;
+    for source in c.source_list()? {
+        let all = all_of(c, &source.id)?;
+        let is = |o: &Observed| o.url() == url && Trouble::of(&o.change) == Some(trouble);
+        found = all.into_iter().rfind(is).or(found);
+    }
+    Ok(found)
+}
+
+/// All that the open PRs of the source would be news of, if nothing had been said yet.
+fn all_of(c: &Core, source_id: &str) -> Result<Vec<Observed>, CaptainError> {
     let source = c.source_get(source_id)?;
     let mut out = Vec::new();
     for (key, it) in c.source_items(source_id)? {
@@ -45,8 +69,7 @@ fn in_trouble(c: &Core, source_id: &str) -> Result<Vec<Observed>, CaptainError> 
             seen: true,
             ..Before::default()
         };
-        let trouble = |kind: &str| matches!(kind, "pr.conflict" | "pr.ci_failed");
-        for change in diff(&seen, &pr).into_iter().filter(|c| trouble(&c.kind)) {
+        for change in diff(&seen, &pr) {
             out.push(Observed {
                 source_id: source_id.to_owned(),
                 source: source.name.clone(),
@@ -70,9 +93,8 @@ fn sha_of(o: &Observed) -> &str {
 /// Whether CI failed again on the commit its agent left as it was. Nobody was asked while the checks
 /// ran again (`unanswered`), and a second failure is no news to a source.
 fn failed_again(log: &[String], trouble: Trouble, o: &Observed) -> bool {
-    trouble == Trouble::Ci
-        && last_back(log)
-            .is_some_and(|b| b.kind == trouble.word() && sha_of(o).starts_with(&b.from))
+    let left = |b: Back| b.kind == trouble.word() && sha_of(o).starts_with(&b.from);
+    trouble == Trouble::Ci && (last_back(log).is_some_and(left) || ran_for_person(log, sha_of(o)))
 }
 
 /// Whether an agent got this trouble at this commit already, or the person was asked about it.

@@ -114,6 +114,19 @@ function main(): number {
     if (callsFile !== undefined) appendFileSync(callsFile, `${JSON.stringify(said)}\n`);
     return 0;
   }
+  const failedRuns = /^repos\/(.+)\/actions\/runs\?head_sha=(\w+)/.exec(args[1] ?? '');
+  if (args[0] === 'api' && failedRuns !== null) {
+    const red = state.prs.some(
+      (p) => p.repo === failedRuns[1] && p.headSha === failedRuns[2] && p.checks === 'FAILURE',
+    );
+    process.stdout.write(red && state.actions ? '4711\n' : '');
+    return 0;
+  }
+  if (args[0] === 'api' && args[3]?.endsWith('/actions/runs/4711/rerun-failed-jobs') === true) {
+    for (const p of state.prs) if (p.checks === 'FAILURE') p.checks = 'PENDING';
+    writeState(stateFile, state);
+    return 0;
+  }
   const listed = /^repos\/.+\/(?:issues|pulls)\/\d+\/comments(?=\?)/.exec(args[1] ?? '')?.[0];
   if (args[0] === 'api' && listed !== undefined) {
     const calls = callsFile === undefined ? [] : readFileSync(callsFile, 'utf8').trim().split('\n');

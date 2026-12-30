@@ -509,3 +509,35 @@ fn a_question_that_holds_nothing_up_says_so_and_what_is_done_meanwhile() {
         Call::new("ask.answer", json!({"id": "a_o", "text": "一个"}))
     );
 }
+
+/// "I don't know what it wants from me" (Luke, 12/30): the answers do the thing, in the daemon's
+/// order, and none only opens a page.
+#[test]
+fn a_card_about_a_finished_tasks_pr_has_answers_that_do_it() {
+    let mut a = ask(
+        "a_1",
+        Some("t_2"),
+        "event",
+        "Task t_2 \"x\" passed verification. Its PR needs you: its CI fails, and its agent changed nothing.\nReopen the task and say what to do, or answer on the PR yourself.\nhttps://github.com/a/b/pull/1",
+    );
+    a.run_id = None;
+    let old = card(&Data::default(), &a);
+    assert!(labels(&old).contains("告诉 Quoll…"), "{}", labels(&old));
+    a.options = [
+        "Run the checks again",
+        "Let its agent fix it",
+        "Leave it to me",
+    ]
+    .map(str::to_owned)
+    .into();
+    let c = card(&data(vec![]), &a);
+    assert_eq!(
+        labels(&c),
+        "再跑一次检查 · 让 agent 修 · 告诉 agent 怎么修… · 我自己来"
+    );
+    let Act::Call(again) = &c.buttons[0].act else {
+        panic!()
+    };
+    assert_eq!(again.call.method, "ask.answer");
+    assert_eq!(again.call.params["text"], json!("Run the checks again"));
+}

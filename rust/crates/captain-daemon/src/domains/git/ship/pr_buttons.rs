@@ -106,7 +106,7 @@ impl ShipTrees {
     }
 
     /// `gh` where the task's repository is, for the login that goes with it.
-    async fn gh_on(&self, task: &str, args: &[&str]) -> Result<Output, CaptainError> {
+    pub(super) async fn gh_on(&self, task: &str, args: &[&str]) -> Result<Output, CaptainError> {
         let rec = self.store.query(|c| c.worktree_for_task(task))?;
         let repo = rec.map(|r| r.repo).filter(|r| Path::new(r).is_dir());
         let gh = match &repo {

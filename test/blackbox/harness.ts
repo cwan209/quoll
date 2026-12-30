@@ -82,6 +82,7 @@ export interface FakeGitHub {
    * What GitHub shows from now on; the next poll sees it. `as`: another login ('' = logged out).
    * `gone`: repositories it no longer finds. `renamed`: what acme/app is called from now on.
    * `landed`: what came into main, oldest first.
+   * `actions`: whether the failed checks are GitHub Actions jobs, which can be run again.
    */
   set(
     prs: readonly FakePr[],
@@ -91,6 +92,7 @@ export interface FakeGitHub {
       renamed?: string;
       landed?: readonly Landed[];
       failingOnMain?: readonly string[];
+      actions?: boolean;
     },
   ): void;
   /** argv of every gh call so far. */
@@ -184,10 +186,10 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
     const callsFile = join(root, 'gh-calls.jsonl');
     let viewer = opts.github.viewer;
     github = {
-      set(prs, { as, gone = [], renamed, landed = [], failingOnMain = [] } = {}) {
+      set(prs, { as, gone = [], renamed, landed = [], failingOnMain = [], actions = true } = {}) {
         viewer = as ?? viewer;
         locked(stateFile, () => {
-          writeState(stateFile, { viewer, prs, gone, renamed, landed, failingOnMain });
+          writeState(stateFile, { viewer, prs, gone, renamed, landed, failingOnMain, actions });
         });
       },
       calls: () =>
