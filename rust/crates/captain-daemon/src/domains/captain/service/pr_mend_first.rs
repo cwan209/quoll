@@ -25,6 +25,10 @@ static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+/// They did it themselves: "改好了，合吧" let Quoll push into their PR (exploratory TQ179, 12/30).
+static DONE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"[改修弄][好过完掉]?了\s*(?:$|[，,。.！!])").ok());
+
 /// What the person wrote from such an answer on, given before `made`, when the question told that the checks of the
 /// PR at `url` had failed; and when that was. None when somebody else is to do it.
 pub(super) fn mend_first(
@@ -33,7 +37,8 @@ pub(super) fn mend_first(
     made: &str,
 ) -> Option<(i64, Vec<String>)> {
     let answers = |(at, m): (usize, &CaptainMessage)| {
-        let mends = MEND.as_ref().is_some_and(|re| re.is_match(&m.body));
+        let mends = MEND.as_ref().is_some_and(|re| re.is_match(&m.body))
+            && DONE.as_ref().is_some_and(|re| !re.is_match(&m.body));
         let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
         let asks = |m: &CaptainMessage| m.body.contains(['?', '？']) && is_read(m, items);
         // The newest question: an older one is not what they answer.
@@ -104,6 +109,8 @@ mod tests {
             "我改一下再合",
             "不用改，合吧",
             "改一下 #42 再合",
+            "改好了，合吧",
+            "检查修好了",
         ] {
             assert!(!of(no, "好", URL), "{no}");
         }

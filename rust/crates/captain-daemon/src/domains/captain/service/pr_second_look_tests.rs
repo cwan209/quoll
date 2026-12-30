@@ -433,6 +433,28 @@ fn an_answer_lets_the_order_go_on_whatever_the_model_quotes() {
     assert!(!goes_on(&choices, "2", order.1));
     assert!(!goes_on(&choices, "4", order.1));
     assert!(!goes_on(&which, "都先别合", order.1));
+    for held in ["先放着", "等你看过再合", "关掉它们", "leave them for now"] {
+        let choices = choices.replace("两个都先不合", held);
+        assert!(!goes_on(&choices, "2", order.1), "{held}");
+    }
+    for held in [
+        "都算在内",
+        "嗯，也算",
+        "后者",
+        "yes, these too",
+        "那三个也先不动",
+        "除了 41 都合",
+    ] {
+        assert!(!goes_on(&which, held, order.1), "{held}");
+    }
+    for on in [
+        "只有 42 先放着，别的照旧",
+        "不算",
+        "不用，等检查过了就合",
+        "only 42, merge the rest",
+    ] {
+        assert!(goes_on(&which, on, order.1), "{on}");
+    }
     // Not asked about #41, or they hold it again.
     assert!(!goes_on(
         &format!("{other} 也先不合吗？"),
