@@ -12,22 +12,25 @@ use serde::{Deserialize, Serialize};
 
 use super::git::Worktrees;
 use super::git::cmd::{GitOptions, git_ok};
+use super::verify::in_flight::InFlightFile;
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
 use crate::events::Committed;
-use crate::runtime::Runtime;
+use crate::runtime::{Phase, Runtime};
 use crate::store::Store;
 
+mod answers;
 pub mod remote;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
 pub struct NewRepos {
     rt: Arc<Runtime>,
     store: Arc<Store>,
     worktrees: Arc<Worktrees>,
     sub: Mutex<Option<Subscription>>,
+    /// The person's answers that were not acted on yet (`answers.rs`).
+    answers: InFlightFile<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,14 +97,22 @@ fn readme(name: &str, description: Option<&str>) -> String {
     }
 }
 
+impl std::fmt::Debug for NewRepos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewRepos").finish_non_exhaustive()
+    }
+}
+
 impl NewRepos {
     #[must_use]
     pub fn new(rt: Arc<Runtime>, store: Arc<Store>, worktrees: Arc<Worktrees>) -> Arc<Self> {
+        let answers = InFlightFile::named(&rt.config.home, "new-repo-answers.json");
         Arc::new(Self {
             rt,
             store,
             worktrees,
             sub: Mutex::new(None),
+            answers,
         })
     }
 
@@ -160,7 +171,9 @@ impl NewRepos {
             && git_ok(path, &["remote"], &self.worktrees.git_options(path))
                 .await
                 .is_ok_and(|out| out.lines().any(|l| l.trim() == "origin"));
-        if github && is_repo && !has_origin {
+        let begun =
+            github && has_origin && matches!(self.on_github(path, name).await, Some((_, false)));
+        if github && is_repo && !has_origin || begun {
             return Ok(());
         }
         let hint = match (is_repo, has_origin) {
@@ -235,14 +248,10 @@ impl NewRepos {
         if ids.is_empty() {
             return;
         }
-        let me = Arc::clone(self);
-        tokio::spawn(async move {
-            for id in ids {
-                if let Err(e) = me.on_answer(&id).await {
-                    tracing::warn!(ask = id, error = %e, "could not handle a GitHub repo ask");
-                }
-            }
-        });
+        for id in &ids {
+            self.answers.set(id, false);
+        }
+        self.act_on_answers(ids);
     }
 
     fn path_of(&self, name: &str) -> PathBuf {
@@ -257,9 +266,17 @@ impl Domain for NewRepos {
 
     /// The person's answer to a GitHub ask is applied however it was given (UI, TUI, CLI).
     fn start(self: Arc<Self>) -> BoxFuture<'static, Result<(), CaptainError>> {
+        let left = self.answers.load();
         let me = Arc::clone(&self);
         let sub = self.rt.bus.on(move |b: &Committed| me.on_committed(b));
         *self.sub.lock().unwrap_or_else(PoisonError::into_inner) = Some(sub);
+        let me = Arc::clone(&self);
+        tokio::spawn(async move {
+            // Agents can be told only then.
+            let mut phase = me.rt.watch_phase();
+            let _ = phase.wait_for(|p| *p != Phase::Starting).await;
+            me.act_on_answers(left.into_keys().collect());
+        });
         Box::pin(async { Ok(()) })
     }
 
