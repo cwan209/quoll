@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::several::{is_named, names_only_this_or_its};
 use super::{NOT, is_card_of, matches, own_lines, regex};
 
 /// Solved, and then pushed to the PR's branch, in one sentence. What is in between may not turn it round.
@@ -21,11 +22,17 @@ static TURNED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
-/// Whether the person clicked the one yes of the card `question`, which is about the PR at `url` alone and says that
-/// its conflict is solved and the solution goes to its branch.
+/// "如果有冲突，我先解决，推到它们各自的分支上，不再另问", on a card for three PRs: the pushes to two of them cost a card each
+/// (real Claude, 12/30).
+static OF_EACH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)各自|它们|每一?个|\b(?:their|each)\b"));
+
+/// Whether the person clicked the one yes of the card `question`, which is about the PR at `url`, alone or as one of
+/// several that it says it of, and says that its conflict is solved and the solution goes to its branch.
 #[must_use]
 pub fn is_the_yes_to_solve(question: &str, options: &[String], answer: &str, url: &str) -> bool {
-    if !is_card_of(question, url) {
+    let alone = is_card_of(question, url);
+    if !(alone || is_named(question, url) && names_only_this_or_its(question, answer, url)) {
         return false;
     }
     let own = own_lines(question);
@@ -33,7 +40,8 @@ pub fn is_the_yes_to_solve(question: &str, options: &[String], answer: &str, url
     let answer = answer.trim();
     let (no, yes): (Vec<&str>, Vec<&str>) =
         (options.iter().map(|o| o.trim())).partition(|o| matches(&NOT, o));
-    plan.is_some_and(|p| !matches(&TURNED, p.as_str())) && !no.is_empty() && yes == [answer]
+    let holds = |p: &str| !matches(&TURNED, p) && (alone || matches(&OF_EACH, p));
+    plan.is_some_and(|p| holds(p.as_str())) && !no.is_empty() && yes == [answer]
 }
 
 #[cfg(test)]
@@ -61,6 +69,32 @@ mod tests {
             let three = ["合并 #41", "只解决冲突", "先不动 #41"];
             assert!(!clicked(body, &three, three[0]), "{body}");
         }
+    }
+
+    #[test]
+    fn a_click_on_a_card_for_several_covers_each() {
+        let of = |n: &str| PR.replace("41", n);
+        let is = |body: &str, yes: &str, n: &str| {
+            let body = format!("{body} {} {} {}", of("40"), of("41"), of("42"));
+            is_the_yes_to_solve(&body, &[yes.to_owned(), "先不合".into()], yes, &of(n))
+        };
+        let ask = "检查通过后，合并珠子店的 #40、#41 和 #42 吗？";
+        let each = format!("{ask}如果有冲突，我先解决，推到它们各自的分支上，不再另问。");
+        for n in ["40", "41", "42"] {
+            assert!(is(&each, "检查通过后合并 #40、#41 和 #42", n), "{n}");
+            assert!(is(&each, "都合并", n), "{n}");
+        }
+        let long = format!(
+            "合并 #40、#41 和 #42 吗？ 写胶水要盖好盖子，冲突已解决，检查已通过，现在就能合。写垫子五月洗，冲突正在解决，检查通过后再合。写垫子只借给学校，等 #41 合并后解决冲突，检查通过后再合。{}",
+            "如果有冲突，我先解决，推到它们各自的分支上，不再另问。"
+        );
+        assert!(is(&long, "合并 #40、#41 和 #42", "42"));
+        assert!(!is(&each, "合并 #40 和 #42", "41"));
+        assert!(!is(&each, "都合并", "43"));
+        // Said of one of them, and of none.
+        let one = format!("{ask}#40 有冲突，我先解决，推到 #40 的分支上。");
+        assert!(!is(&one, "都合并", "41"));
+        assert!(!is(ask, "都合并", "41"));
     }
 
     #[test]
