@@ -231,7 +231,7 @@ impl Dictation {
             self.voice = Some(voice);
         }
         if let Some(v) = &self.voice {
-            v.start();
+            v.start(words::names(self.store.read(cx).data()));
         }
         cx.notify();
     }
@@ -266,9 +266,8 @@ impl Dictation {
             Step::Held => self.step = Step::Idle,
             Step::Hearing(by, _) if by == was => {
                 self.step = Step::Writing(by);
-                let names = words::names(self.store.read(cx).data());
                 if let Some(v) = &self.voice {
-                    v.stop(names);
+                    v.stop();
                 }
                 cx.notify();
             }
@@ -296,6 +295,7 @@ impl Dictation {
                     self.let_go(by, cx);
                 }
             }
+            Said::SoFar(_) => {}
             Said::Text(text) => {
                 let by = match self.step {
                     Step::Writing(by) => by,

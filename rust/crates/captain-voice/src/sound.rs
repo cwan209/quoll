@@ -60,6 +60,31 @@ pub fn at_model_rate(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// Where the sample `at` of [`RATE`] is in a recording at `rate`.
+#[must_use]
+pub fn at_rate(at: usize, rate: u32) -> usize {
+    at * rate as usize / RATE as usize
+}
+
+/// The middle of the quietest moment in the second half, but not in the last second: the word there
+/// may not be over. A recording is cut here with the least harm.
+#[must_use]
+pub fn quietest(samples: &[f32]) -> usize {
+    const MOMENT: usize = RATE as usize / 5;
+    let from = samples.len() / 2;
+    let upto = samples.len().saturating_sub(RATE as usize).max(from);
+    let within = samples.get(from..upto).unwrap_or_default();
+    let loud = |m: &[f32]| m.iter().map(|s| s * s).sum::<f32>();
+    let moments = within
+        .as_chunks::<MOMENT>()
+        .0
+        .iter()
+        .map(|m| loud(m))
+        .enumerate();
+    let quiet = moments.min_by(|a, b| a.1.total_cmp(&b.1));
+    from + quiet.map_or(0, |(nth, _)| nth * MOMENT + MOMENT / 2)
+}
+
 fn sinc(x: f64) -> f64 {
     if x.abs() < 1e-9 {
         return 1.;
@@ -127,6 +152,16 @@ mod tests {
     fn two_channels_become_their_mean() {
         assert_eq!(mono(&[1., 0., 0.5, 0.5], 2), [0.5, 0.5]);
         assert_eq!(mono(&[1., 0.], 1), [1., 0.]);
+    }
+
+    #[test]
+    fn a_cut_is_made_in_the_pause_and_not_in_the_last_word() {
+        let mut said = vec![0.1; 160_000];
+        said[100_000..108_000].fill(0.);
+        said[156_000..].fill(0.);
+        assert!((100_000..108_000).contains(&quietest(&said)));
+        assert_eq!(quietest(&[]), 0);
+        assert_eq!(at_rate(RATE as usize, 44_100), 44_100);
     }
 
     #[test]

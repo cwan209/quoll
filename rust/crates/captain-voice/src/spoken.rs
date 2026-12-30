@@ -152,6 +152,15 @@ fn spell_names(text: &str, names: &[String]) -> String {
     out
 }
 
+/// Two pieces of one speech. Chinese ones need nothing between them.
+#[must_use]
+pub fn join(before: &str, after: &str) -> String {
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let space = before.ends_with(|c: char| c.is_ascii() && !"([/".contains(c))
+        && after.starts_with(|c: char| c.is_ascii_alphanumeric());
+    format!("{before}{}{after}", if space { " " } else { "" })
+}
+
 fn spell(text: &str, name: &str, said: &str) -> String {
     // ASCII only, so the lower-case copy has the same places.
     let low = text.to_ascii_lowercase();
@@ -259,6 +268,14 @@ mod tests {
         check("Repo Watcher里面那个panel", "repo-watcher里面那个panel");
         check("MyRepo Watcher", "MyRepo Watcher");
         check("跑一遍 Blackbox test", "跑一遍 Blackbox test");
+    }
+
+    #[test]
+    fn pieces_are_joined_as_they_would_be_written() {
+        assert_eq!(join("Do this.", " Then that"), "Do this. Then that");
+        assert_eq!(join("先看这个。", "PR 12"), "先看这个。PR 12");
+        assert_eq!(join("", "Go"), "Go");
+        assert_eq!(join("改 daemon", "的 log"), "改 daemon的 log");
     }
 
     #[test]
