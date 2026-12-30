@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use captain_core::{Ask, CaptainMessage};
@@ -20,6 +20,7 @@ use super::pr_as_told::Change;
 use super::pr_changed::standing;
 use super::pr_goes_on::{in_an_answer, is_of_an_old_order, lets_go_on};
 use super::pr_green::since;
+use super::pr_looked::Answer;
 use super::pr_mended::wish;
 use super::pr_solved::says_nothing;
 use super::pr_stacked::merged_below;
@@ -71,23 +72,23 @@ pub(super) struct Line {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Say {
+pub(super) enum Say {
     Merge,
     AfterChecks,
     No,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct Verdict {
-    pr: String,
-    say: Say,
+pub(super) struct Verdict {
+    pub pr: String,
+    pub say: Say,
     #[serde(default)]
-    quote: String,
+    pub quote: String,
     /// What ends a wait.
     #[serde(default)]
-    came: String,
+    pub came: String,
     #[serde(default)]
-    why: String,
+    pub why: String,
 }
 
 #[derive(Deserialize)]
@@ -95,45 +96,13 @@ struct Read {
     prs: Vec<Verdict>,
 }
 
-/// The last answer, and the person's words it was for: five PRs of one sentence are one question, and
-/// asking again until the answer is yes gets nowhere. With what was open then: "49 前面的都合完了就把它也合了" was a
-/// "no" still, 8 s after the last of those was merged (real Claude, 12/29).
-#[derive(Debug, Default)]
-pub(super) struct Looked(Mutex<Option<Answer>>);
-
-#[derive(Debug)]
-struct Answer {
-    words: String,
-    open: BTreeSet<String>,
-    all: Vec<Verdict>,
-}
-
-impl Looked {
-    fn at(&self, words: &str, name: &str, open: &BTreeSet<String>) -> Option<Verdict> {
-        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let kept = kept.as_ref().filter(|a| a.words == words)?;
-        // It leaves out the PRs the person's words are not about: with 20 of them open, a line for each took
-        // it 11 to 19 s (real Claude, 12/30).
-        let left_out = || Verdict {
-            pr: name.to_owned(),
-            say: Say::No,
-            quote: String::new(),
-            came: String::new(),
-            why: "left out of the answer".to_owned(),
-        };
-        let found = kept.all.iter().find(|v| v.pr == name).cloned();
-        let found = found.unwrap_or_else(left_out);
-        (found.say != Say::No || kept.open == *open).then_some(found)
-    }
-
-    fn keep(&self, words: String, open: BTreeSet<String>, all: Vec<Verdict>) {
-        let answer = Answer { words, open, all };
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
-    }
-}
-
-fn bare(text: &str) -> String {
-    text.split_whitespace().collect()
+/// `text` as two copies of it are compared: a model writes "全都放行,撞上的…" where they typed "，" (12/30).
+pub(super) fn bare(text: &str) -> String {
+    const WIDE: [char; 6] = ['，', '。', '！', '？', '；', '：'];
+    let half = |c: char| WIDE.iter().position(|w| *w == c);
+    let plain = |c: char| half(c).and_then(|i| ",.!?;:".chars().nth(i)).unwrap_or(c);
+    let kept = text.chars().filter(|c| !c.is_whitespace());
+    kept.map(plain).collect()
 }
 
 fn number_of(url: &str) -> &str {
@@ -141,7 +110,7 @@ fn number_of(url: &str) -> &str {
 }
 
 /// `acme/site#41`.
-fn name_of(url: &str) -> String {
+pub(super) fn name_of(url: &str) -> String {
     format!("{}#{}", repo_of(url).unwrap_or_default(), number_of(url))
 }
 
@@ -225,7 +194,12 @@ impl Open {
     }
 }
 
-fn prompt(prs: &[Open], chat: &[Line], change: Option<(&str, &Change)>) -> String {
+fn prompt(
+    prs: &[Open],
+    chat: &[Line],
+    change: Option<(&str, &Change)>,
+    about: &BTreeSet<String>,
+) -> String {
     let mut out = format!("{RULES}\n# Open PRs\n");
     for p in prs {
         let _ = writeln!(out, "- {}", p.told());
@@ -245,6 +219,8 @@ fn prompt(prs: &[Open], chat: &[Line], change: Option<(&str, &Change)>) -> Strin
         let _ = writeln!(out, "\n# What changed in {} since", name_of(url));
         out.push_str(&change.text);
     }
+    let about: Vec<&str> = about.iter().map(String::as_str).collect();
+    let _ = writeln!(out, "\n# Asked about\n{}", about.join(", "));
     out
 }
 
@@ -493,14 +469,11 @@ impl Captain {
         let verdict = if let Some(v) = kept {
             v
         } else {
-            let all = self
-                .asked(prompt(
-                    &prs,
-                    &chat,
-                    change.as_ref().map(|c| (p.url.as_str(), c)),
-                ))
-                .await?;
-            self.looked.keep(key.clone(), known.clone(), all);
+            let about = self.looked.about(&p.url, &chat, &known);
+            let changed = change.as_ref().map(|c| (p.url.as_str(), c));
+            let all = self.asked(prompt(&prs, &chat, changed, &about)).await?;
+            let open = known.clone();
+            self.looked.keep(key.clone(), Answer { open, about, all });
             let Some(v) = self.looked.at(&key, &name, &known) else {
                 return Ok(None);
             };

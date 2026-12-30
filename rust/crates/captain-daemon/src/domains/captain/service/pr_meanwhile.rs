@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::Captain;
 use super::pr::{PrOrder, spoken};
 use super::pr_green::since;
+use crate::domains::captain::pr_words::Action;
 
 /// Said when something came into the PR after the words that `p` rests on.
 pub(super) const GREW: &str = "Not done: the PR has a commit from after the person's words.";
@@ -24,6 +25,8 @@ impl Captain {
         caller: Option<&str>,
         p: &PrOrder,
     ) -> Result<Value, CaptainError> {
+        // The model is asked about all that wait at once.
+        let _coming = (p.action == Action::Merge).then(|| self.looked.comes(&p.url));
         let mut last = Err(CaptainError::new(ErrorCode::Conflict, SPOKE));
         for _ in 0..LOOKS {
             last = self.look_and_do(caller, p, false).await;
