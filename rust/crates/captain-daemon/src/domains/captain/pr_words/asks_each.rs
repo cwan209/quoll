@@ -23,12 +23,19 @@ static SAYS_MERGE: LazyLock<Option<Regex>> =
 /// Of some of them, or it may be. A number is one too.
 static OF_SOME: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(?i)[0-9第前后最只仅除另的]|其[他余它]|别的|[这那一]个|\b(?:one|only|first|last|rest|others?|except|but)\b",
+        r"(?i)[0-9第前后最只仅除另的]|其[他余它]|别的|[这那一]个|一半|部分|一些|\b(?:one|only|first|last|rest|others?|except|but)\b",
     )
 });
 /// How many they speak of.
 static HOW_MANY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)([两俩二三四五六七八九2-9])\s*(?:个|篇|条|pr)|\b(both|two|three|four|five|six)\b")
+});
+/// Of some that it does not name: "三个里先合一个" and "对，不过最后那个别合" were a yes for each (exploratory TQ175,
+/// 12/30).
+static UNNAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)最[后前上下]|[前后头][一两几三面]|第[一二三四五]|[先只就里][^，。,.]{0,3}[一两几]个|只合|一半|部分|一些|\b(?:only|first|last|except|but|one of|some)\b",
+    )
 });
 
 fn how_many(text: &str) -> Option<usize> {
@@ -70,7 +77,8 @@ pub fn is_for_each_asked(
                 || matches(&SAYS_MERGE, answer) && !matches(&OF_SOME, &answer.replace("说的", ""))
         }
     };
-    asks && agrees && names(last, url, known)
+    let unnamed = matches(&UNNAMED, answer) && !answer.contains(|c: char| c.is_ascii_digit());
+    asks && agrees && !unnamed && names(last, url, known)
 }
 
 #[cfg(test)]
@@ -138,6 +146,18 @@ mod tests {
             "不用改",
         ] {
             assert!(!is(&change, some, 41), "{some}");
+        }
+        for some in [
+            "三个里先合一个",
+            "对，不过最后那个别合",
+            "好，合前两个",
+            "好，先合一个看看",
+            "yes, but only the first",
+        ] {
+            assert!(!is(&three, some, 41), "{some}");
+        }
+        for all in ["好，三个都合", "对，只要检查过了就合", "可以，除了 42"] {
+            assert!(is(&three, all, 41), "{all}");
         }
         let list = format!("还开着：\n- {}\n- {}", link(41), link(42));
         assert!(!is(&list, "好，合吧", 41));

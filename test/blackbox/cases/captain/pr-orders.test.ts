@@ -354,6 +354,20 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await merge(PR, '合吧')).toContain('已合并');
   });
 
+  // Exploratory TQ174: "不过" ("but") and a red button counted as word of a failed check.
+  test('they are asked too when Quoll said nothing of the checks', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks: 'FAILURE' }]);
+    await w.capJson`source poll gh-mine`;
+    await say(w, `${PR} 做完了吗`);
+    const asks = `[#41](${PR}) 做好了，不过按钮改成了红色。要合并吗？`;
+    await asCaptain(w, `capi captain say '${asks}'`);
+    await say(w, '合吧');
+    expect(await order(w, `merge ${PR} --words '合吧'`)).toContain('had failed before the order');
+    expect(writes(w)).toEqual([]);
+  });
+
   test.each(['#41 现在就合', '#41 马上合'])('does not wait: %s', async (words) => {
     const w = await start();
     await w.capJson`source add gh-mine --kind github-pr`;
