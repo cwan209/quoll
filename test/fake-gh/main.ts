@@ -148,6 +148,14 @@ function main(): number {
     process.stdout.write(`${[of?.at ?? '', ...parents].join(' ')}\n`);
     return of === undefined ? 1 : 0;
   }
+  const headOf = /^repos\/(.+)\/commits\/([^/]+)\/pulls$/.exec(args[1] ?? '');
+  if (args[0] === 'api' && headOf !== null) {
+    const merged = state.prs.filter(
+      (p) => p.repo === headOf[1] && p.headSha === headOf[2] && p.state === 'MERGED',
+    );
+    process.stdout.write(`${String(merged.filter((p) => p.baseRef === 'main').length)}\n`);
+    return 0;
+  }
   if (args[0] === 'api' && args[2] === 'PUT') return updateBranch(args, stateFile);
   const landed = /^repos\/.+\/compare\/(.+)\.\.\.main$/.exec(args[1] ?? '');
   if (args[0] === 'api' && landed !== null) {
