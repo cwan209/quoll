@@ -9,8 +9,13 @@ use crate::worker::{Failure, Recording};
 
 /// New sound worth another look: about two words.
 const NEW: usize = sound::RATE as usize / 2;
+/// The first look waits longer: out of three quarters of a second the model once made up the names it
+/// was given (Mac mini, 12/30).
+const FIRST: usize = sound::RATE as usize * 4 / 5;
 /// With more than this unsettled, a look takes longer than the words may lag behind.
 const LONG: usize = sound::RATE as usize * 12;
+/// A longer recording is not heard once more from its beginning: a minute took 4.4 s.
+const TOO_LONG: usize = sound::RATE as usize * 20;
 
 #[derive(Default)]
 pub struct Live {
@@ -34,7 +39,8 @@ impl Live {
             return None;
         }
         let mut sound = recording.since(self.from);
-        if sound.len() < self.seen + NEW || sound::worth(&sound) != sound::Worth::Speech {
+        let new = if self.told.is_empty() { FIRST } else { NEW };
+        if sound.len() < self.seen + new || sound::worth(&sound) != sound::Worth::Speech {
             return None;
         }
         let began = Instant::now();
@@ -49,7 +55,7 @@ impl Live {
         self.seen = sound.len();
         let tail = text(&sound).ok()?;
         // The model ends every piece as a sentence; this one goes on.
-        let tail = tail.trim_end_matches(['.', '。', ',', '，', '…']);
+        let tail = spoken::unfinished(tail.trim_end_matches(['.', '。', ',', '，', '…']));
         let all = spoken::join(&self.settled, tail);
         // As long as it worked: the end of the recording may come and must not wait behind this.
         self.rests = Some(Instant::now() + began.elapsed().min(Duration::from_secs(1)));
@@ -58,6 +64,24 @@ impl Live {
         }
         self.told.clone_from(&all);
         Some(all)
+    }
+
+    /// The final text of the whole recording.
+    pub fn end(
+        &self,
+        sound: &[f32],
+        mut text: impl FnMut(&[f32]) -> Result<String, Failure>,
+    ) -> Result<String, Failure> {
+        match sound.get(self.from..) {
+            Some(rest) if self.from > 0 && sound.len() > TOO_LONG => {
+                let rest = match sound::worth(rest) {
+                    sound::Worth::Speech => text(rest)?,
+                    _ => String::new(),
+                };
+                Ok(spoken::join(&self.settled, &rest))
+            }
+            _ => text(sound),
+        }
     }
 }
 
@@ -120,6 +144,25 @@ mod tests {
         tape.0.extend(vec![0.1; SECOND]);
         let next = look(&mut live, &tape, "Then that one.");
         assert_eq!(next.as_deref(), Some("Do this. Then that one"));
+    }
+
+    #[test]
+    fn only_a_long_recording_ends_with_what_was_settled() {
+        let live = Live {
+            settled: "One.".into(),
+            from: 8 * SECOND,
+            ..Live::default()
+        };
+        let end = |seconds: usize| {
+            let mut heard = 0;
+            let text = live.end(&vec![0.1; seconds * SECOND], |s| {
+                heard = s.len() / SECOND;
+                Ok("Two.".into())
+            });
+            (text.unwrap(), heard)
+        };
+        assert_eq!(end(15), ("Two.".into(), 15));
+        assert_eq!(end(30), ("One. Two.".into(), 22));
     }
 
     #[test]

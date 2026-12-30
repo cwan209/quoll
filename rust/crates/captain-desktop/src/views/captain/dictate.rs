@@ -96,6 +96,8 @@ pub struct Dictation {
     ears: Option<Ears>,
     voice: Option<Voice>,
     step: Step,
+    /// The model is on its way into the memory: words come late.
+    preparing: bool,
     /// The words of a running recording, in the box.
     shown: Option<Shown>,
     /// Counts the times ⌥ went down: the wait of an earlier one is not for this one.
@@ -143,6 +145,7 @@ impl Dictation {
             ears,
             voice: None,
             step: Step::Idle,
+            preparing: false,
             shown: None,
             holds: 0,
             note: None,
@@ -314,6 +317,8 @@ impl Dictation {
                     self.show(&text, by, window, cx);
                 }
             }
+            Said::Preparing => self.preparing = true,
+            Said::Ready => self.preparing = false,
             Said::Text(text) => {
                 let by = match self.step {
                     Step::Writing(by) => by,

@@ -67,7 +67,7 @@ mod tests {
             let let_go = std::time::Instant::now();
             let text = loop {
                 match said.recv_timeout(Duration::from_mins(2)).unwrap() {
-                    Said::SoFar(_) | Said::Listening => {}
+                    Said::SoFar(_) | Said::Listening | Said::Preparing | Said::Ready => {}
                     Said::Text(text) => break text,
                     other => panic!("{path}: {other:?}"),
                 }

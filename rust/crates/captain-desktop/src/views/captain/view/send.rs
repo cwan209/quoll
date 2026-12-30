@@ -113,6 +113,10 @@ impl CaptainPanel {
 
     /// The box's message, written down as it would be sent.
     pub(super) fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        // Half a spoken sentence would be there after a restart as if it were written.
+        if self.input.read(cx).is_composing() {
+            return;
+        }
         let text = self.input.read(cx).value();
         let with_images = self.tray.read(cx).message(&text);
         let whole = self.quote.read(cx).message(&with_images);

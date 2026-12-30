@@ -48,6 +48,14 @@ impl Dictation {
                 Some((text, if failed { Tone::Caution } else { Tone::Muted }))
             }
             Step::Hearing(_, false) => muted(t!("正在打开麦克风…", "Opening the microphone…")),
+            Step::Hearing(_, true) if self.preparing => Some((
+                t!(
+                    "● 正在听，尽管说。语音模型还在加载，字会晚一点出来",
+                    "● Listening, go ahead. The speech model is still loading, so the words come a little later"
+                )
+                .into(),
+                Tone::Failed,
+            )),
             Step::Hearing(By::Key, true) => Some((
                 t!(
                     "● 正在听，说完松开 ⌥",
