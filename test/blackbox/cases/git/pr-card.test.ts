@@ -1,6 +1,8 @@
 // Luke, 12/30, of the card that a finished task's PR fails its checks: "I don't know what it wants
 // from me". Its answers do the thing themselves.
 import { execFileSync } from 'node:child_process';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Ask, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakePr } from '../../../fake-gh/state.ts';
@@ -128,5 +130,44 @@ describe.skipIf(!realDaemonAvailable())("the card about a task's PR", { timeout:
     const [card] = await openAsks(w);
     expect(card?.options).toEqual([FIX, MINE]);
     expect(card?.body).toContain('None of the failed checks is a GitHub Actions job');
+  });
+
+  // Exploratory test, 12/30: the card was gone, nothing was done, and nobody was told.
+  const cutOff = (w: World, how: string) => {
+    const gh = join(w.env['PATH']?.split(':')[0] ?? '', 'gh');
+    renameSync(gh, `${gh}.real`);
+    writeFileSync(gh, `#!/bin/sh\n${how}\n`, { mode: 0o755 });
+    return () => {
+      rmSync(gh);
+      renameSync(`${gh}.real`, gh);
+    };
+  };
+
+  test('does it once the network is back', async () => {
+    const { w, gh, answer } = await asked();
+    const back = cutOff(w, "echo 'error connecting to api.github.com' >&2; exit 1");
+    await answer(RERUN);
+    await new Promise((r) => setTimeout(r, 3000));
+    expect(await openAsks(w)).toEqual([]);
+    back();
+    await until('the checks to run again', () =>
+      Promise.resolve(gh.calls().some((a) => a.join(' ').endsWith('/rerun-failed-jobs'))),
+    );
+  });
+
+  test.each(['stop', 'kill9'] as const)('does it after a %s in the middle of it', async (how) => {
+    const { w, answer } = await asked();
+    const about = () => told(w).filter((t) => t.includes('its CI fails'));
+    const before = about().length;
+    const back = cutOff(w, 'exec sleep 60');
+    await answer('Raise the start timeout to 60 s');
+    await new Promise((r) => setTimeout(r, 1000));
+    await w.daemon[how]();
+    back();
+    await w.daemon.start();
+    await until('the agent to be told', () => Promise.resolve(about().length > before));
+    expect(about().at(-1)).toContain('Raise the start timeout to 60 s');
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(about()).toHaveLength(before + 1);
   });
 });

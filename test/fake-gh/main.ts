@@ -116,10 +116,11 @@ function main(): number {
   }
   const failedRuns = /^repos\/(.+)\/actions\/runs\?head_sha=(\w+)/.exec(args[1] ?? '');
   if (args[0] === 'api' && failedRuns !== null) {
-    const red = state.prs.some(
-      (p) => p.repo === failedRuns[1] && p.headSha === failedRuns[2] && p.checks === 'FAILURE',
-    );
-    process.stdout.write(red && state.actions ? '4711\n' : '');
+    const pr = state.prs.find((p) => p.repo === failedRuns[1] && p.headSha === failedRuns[2]);
+    const calls = callsFile === undefined ? '' : readFileSync(callsFile, 'utf8');
+    const again = pr?.checks === 'PENDING' && calls.includes('/rerun-failed-jobs');
+    const said = pr?.checks === 'FAILURE' ? '4711\n' : again ? 'running\n' : '';
+    process.stdout.write(state.actions ? said : '');
     return 0;
   }
   if (args[0] === 'api' && args[3]?.endsWith('/actions/runs/4711/rerun-failed-jobs') === true) {

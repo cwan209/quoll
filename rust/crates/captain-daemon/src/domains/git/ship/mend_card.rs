@@ -2,23 +2,20 @@
 //! answer on the PR yourself" left the person to work out the next step ("I don't know what it wants
 //! from me", Luke, 12/30): each answer does the thing itself.
 
-use std::sync::Arc;
-
 use captain_core::{Ask, AskKind, Task, TaskIntent};
 use captain_protocol::{AskReason, CaptainError, ErrorCode};
 use serde_json::Value;
 
-use super::ShipTrees;
 use super::landing::STOP_WAIT;
 use super::left_standing::standing;
 use super::outgrown::{BACK_NOTE, FROM, NEEDS_YOU, Trouble};
 use super::pr_buttons::{failed, repo_of};
+use super::{ShipTrees, is_offline};
 use crate::domains::git::send_back::SendBack;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::sources::pr_status::pr_key_of;
 use crate::domains::subscriptions::service::Observed;
-use crate::runtime::Phase;
 
 /// The desktop card shows these in the person's language and sends these words.
 pub const RERUN: &str = "Run the checks again";
@@ -28,8 +25,10 @@ pub const MINE: &str = "Leave it to me";
 const RERUN_NOTE: &str = "The person had the failed checks of its PR run again";
 /// Where the person's words stand in the data of the news they are about.
 const FROM_PERSON: &str = "fromPerson";
-/// What failed checks end with, for GitHub's list of runs.
-const ENDED_RED: &str = r#".workflow_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "startup_failure") | .id"#;
+/// Stands in the answer of [`TO_RUN`] for a run that somebody started again and that has not ended.
+const RUNNING: &str = "running";
+/// The runs that ended with failed checks, from GitHub's list of runs.
+const TO_RUN: &str = r#".workflow_runs[] | if .status != "completed" and .run_attempt > 1 then "running" elif (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "startup_failure") then .id else empty end"#;
 
 /// The suggested one first. When agents tried and it still fails, once more is rarely the answer.
 pub(super) const fn options(trouble: Trouble, tried: bool) -> &'static [&'static str] {
@@ -86,32 +85,17 @@ pub(super) fn from_person(o: &Observed) -> Option<String> {
     })
 }
 
+/// `note` for the agent, with what the person said about `o`.
+pub(super) fn told(note: String, o: &Observed) -> String {
+    match from_person(o) {
+        Some(said) => format!("{note}\n\n{said}"),
+        None => note,
+    }
+}
+
 impl ShipTrees {
-    /// The answered ones among `asks` that are such cards.
-    pub(super) fn pr_answers(&self, asks: &[String]) -> Vec<Ask> {
-        asks.iter()
-            .filter_map(|id| self.store.query(|c| c.ask_get(id)).ok())
-            .map(|got| got.ask)
-            .filter(is_ours)
-            .collect()
-    }
-
-    /// Those that the last daemon did not get to.
-    pub(super) async fn finish_pr_answers(self: Arc<Self>, asks: Vec<Ask>) {
-        let mut phase = self.rt.watch_phase();
-        let _ = phase.wait_for(|p| *p != Phase::Starting).await;
-        for a in asks {
-            self.do_as_told(&a).await;
-        }
-    }
-
-    pub(super) async fn do_as_told(&self, ask: &Ask) {
-        if let Err(e) = Box::pin(self.act_on(ask)).await {
-            tracing::error!(ask = ask.id, error = %e, "an answer about a PR was not acted on");
-        }
-    }
-
-    async fn act_on(&self, ask: &Ask) -> Result<(), CaptainError> {
+    /// Does what the answer on `ask` says, or the rest of it when a stop of the daemon cut that off.
+    pub(super) async fn act_on(&self, ask: &Ask) -> Result<(), CaptainError> {
         let said = ask.answer.as_deref().map(str::trim).unwrap_or_default();
         let url = ask.body.lines().find(|l| l.starts_with("https://"));
         let (Some(id), Some(url), Some(trouble)) = (&ask.task_id, url, trouble_of(&ask.body))
@@ -122,9 +106,16 @@ impl ShipTrees {
         if said.is_empty() || said == MINE || task.archived_at.is_some() {
             return Ok(());
         }
+        let since = ask.answered_at.as_deref().unwrap_or(&ask.created_at);
+        let notes = self.notes_since(id, since)?;
         if said == RERUN {
+            if notes.iter().any(|(_, n)| n.starts_with(RERUN_NOTE)) {
+                return Ok(());
+            }
             return match self.run_again(&task, url).await {
                 Ok(()) => Ok(()),
+                // It is tried again (`pr_answers.rs`).
+                Err(e) if self.rt.shutdown.is_cancelled() || is_offline(&e.body.message) => Err(e),
                 Err(e) => self.card(
                     &task,
                     &format!(
@@ -137,9 +128,14 @@ impl ShipTrees {
             };
         }
         let now = self.store.query(|c| standing(c, url, trouble))?;
-        if let Some(mut o) = now.filter(|_| task.intent == TaskIntent::Done) {
+        let mark = format!("{BACK_NOTE} {}: ", trouble.word());
+        let sent = notes.iter().any(|(_, n)| n.starts_with(&mark));
+        if let Some(mut o) = now.filter(|_| sent || task.intent == TaskIntent::Done) {
             o.change.data.insert(FROM_PERSON.into(), Value::from(said));
-            return self.on_trouble(&o).await;
+            return self.go_on_mending(trouble, &o, since).await;
+        }
+        if sent {
+            return Ok(());
         }
         if said == FIX {
             return self.note(id, format!("Nothing is left to mend on its PR: {url}"));
@@ -154,7 +150,11 @@ impl ShipTrees {
             "[capi] The person was asked about the PR of task {id}, {url}, and says:\n{said}\n\nDo that, then hand the task over as before."
         );
         let log = format!("The person said what to do about its PR: {said}");
-        back.send(&task, log, &note).await.map(|_| ())
+        match notes.iter().find(|(_, n)| *n == log) {
+            Some((at, _)) if self.agent_since(&task, at)? => Ok(()),
+            Some(_) => back.again(&task, &note).await.map(|_| ()),
+            None => back.send(&task, log, &note).await.map(|_| ()),
+        }
     }
 
     /// Has GitHub run the failed jobs at the PR's commit again.
@@ -168,13 +168,18 @@ impl ShipTrees {
         let repo = repo_of(url).unwrap_or_default();
         let runs = format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100");
         let out = self
-            .gh_on(&task.id, &["api", &runs, "--jq", ENDED_RED])
+            .gh_on(&task.id, &["api", &runs, "--jq", TO_RUN])
             .await?;
         if out.code != 0 {
             return Err(failed(&out));
         }
         let mut any = false;
         for id in out.stdout.split_whitespace() {
+            // Somebody started it already, or Quoll did and was stopped before it could note that.
+            if id == RUNNING {
+                any = true;
+                continue;
+            }
             let path = format!("repos/{repo}/actions/runs/{id}/rerun-failed-jobs");
             let out = self
                 .gh_on(&task.id, &["api", "--method", "POST", &path])

@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 
-use captain_core::Ask;
 use captain_protocol::CaptainError;
 use serde_json::Value;
 
@@ -20,8 +19,6 @@ use crate::domains::heard::since;
 pub(super) struct Unheard {
     pub done: Vec<String>,
     pub news: HashMap<String, Value>,
-    /// Answered cards about PRs.
-    pub pr_answers: Vec<Ask>,
 }
 
 impl ShipTrees {
@@ -34,7 +31,7 @@ impl ShipTrees {
             let mut ids = finished(&since(&self.store, mark, "task")?);
             let answers = answered(&since(&self.store, mark, "ask")?);
             ids.extend(self.to_retry(&answers));
-            out.pr_answers = self.pr_answers(&answers);
+            self.kept_answers(&answers);
             for id in ids {
                 if !out.done.contains(&id) && self.has_to_go(&id) {
                     self.begun(&id);
