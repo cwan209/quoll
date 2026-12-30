@@ -182,3 +182,49 @@ fn a_client_lets_fields_through_that_a_newer_daemon_adds() {
         let _ = api.check_answer(name, &json!(null));
     }
 }
+
+/// By name, so that a new command has to be thought of: one that pushes had a dry run by its prefix alone, and
+/// pushed (real Claude, 12/30).
+#[test]
+fn only_these_commands_have_a_dry_run() {
+    let api = Api::get().unwrap();
+    let mut have: Vec<&str> = (api.methods())
+        .filter(|(name, m)| m.mutates && captain_protocol::api::has_dry_run(name))
+        .map(|(name, _)| name)
+        .collect();
+    have.sort_unstable();
+    let known = [
+        "ask.answer",
+        "ask.create",
+        "ask.decide",
+        "ask.dismiss",
+        "ask.route",
+        "plan.approve",
+        "plan.pick",
+        "source.add",
+        "source.poll",
+        "source.remove",
+        "source.set",
+        "task.addDep",
+        "task.archive",
+        "task.create",
+        "task.delete",
+        "task.log",
+        "task.merge",
+        "task.move",
+        "task.removeDep",
+        "task.split",
+        "task.unarchive",
+        "task.update",
+        "trial.start",
+        "watch.add",
+        "watch.remove",
+    ];
+    assert_eq!(have, known);
+    for name in ["task.pushToPr", "task.openPr"] {
+        assert!(
+            !captain_protocol::api::takes_idempotency_key(name),
+            "{name}"
+        );
+    }
+}
