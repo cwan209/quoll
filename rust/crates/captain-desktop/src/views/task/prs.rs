@@ -61,6 +61,16 @@ pub struct Prs {
     pub failed: Vec<Failed>,
 }
 
+impl Prs {
+    /// One is open on GitHub, as last read. One that was closed, or that nobody can read, does not
+    /// count: its task would never be over.
+    #[must_use]
+    pub fn not_in(&self) -> bool {
+        let open = |p: &Pr| p.status.as_ref().is_some_and(|s| s.state == "OPEN");
+        self.items.iter().any(open)
+    }
+}
+
 #[must_use]
 pub fn fetch(task: &str) -> Call {
     Call::new("task.prs", json!({"id": task}), "")

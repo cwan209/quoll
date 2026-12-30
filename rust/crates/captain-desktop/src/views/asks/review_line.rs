@@ -26,7 +26,10 @@ pub struct ReviewLine {
     /// A read is on its way. News that comes meanwhile waits for its end, so a busy hour costs one
     /// read at a time.
     reading: bool,
-    unfolded: bool,
+    /// As the person left it. Until then the names show when no card stands over them.
+    unfolded: Option<bool>,
+    /// No card stands over it.
+    pub alone: bool,
 }
 
 impl ReviewLine {
@@ -37,7 +40,8 @@ impl ReviewLine {
             prs: Vec::new(),
             at: None,
             reading: false,
-            unfolded: false,
+            unfolded: None,
+            alone: false,
         }
     }
 
@@ -102,16 +106,17 @@ impl Render for ReviewLine {
             .iter()
             .map(|p| (to_review::name(p), p.task_id.clone()))
             .collect();
+        let unfolded = self.unfolded.unwrap_or(self.alone);
         let line = match rows.as_slice() {
             [] => return div(),
             [(name, _)] => tf!("1 个 PR 等你看：{name}", "1 PR to review: {name}"),
             _ => {
-                let (n, sign) = (rows.len(), if self.unfolded { "▴" } else { "▾" });
+                let (n, sign) = (rows.len(), if unfolded { "▴" } else { "▾" });
                 tf!("{n} 个 PR 等你看 {sign}", "{n} PRs to review {sign}")
             }
         };
         let only = (rows.len() == 1).then(|| rows[0].1.clone());
-        let shown = if self.unfolded && only.is_none() {
+        let shown = if unfolded && only.is_none() {
             rows
         } else {
             Vec::new()
@@ -146,7 +151,7 @@ impl Render for ReviewLine {
                 if let Some(task) = &only {
                     nav::go(Route::task(task.clone()), cx);
                 } else {
-                    this.unfolded = !this.unfolded;
+                    this.unfolded = Some(!unfolded);
                     cx.notify();
                 }
             })))

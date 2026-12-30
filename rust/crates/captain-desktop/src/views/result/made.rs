@@ -133,6 +133,12 @@ impl Made {
         self.sites.is_empty() && self.files.read(cx).is_empty() && !self.prs.read(cx).has_rows(cx)
     }
 
+    /// A PR of the task is still open.
+    #[must_use]
+    pub fn not_in(&self, cx: &App) -> bool {
+        self.prs.read(cx).not_in()
+    }
+
     /// What to type to have the page there again.
     fn starts_with(&self, command: &str, cx: &App) -> AnyElement {
         let whole = sites::from_anywhere(command, self.files.read(cx).dir());

@@ -70,12 +70,10 @@ impl Known {
         self.0.get(root).is_some_and(of)
     }
 
-    /// A PR of it is open on GitHub, as last read. One that was closed, or that nobody can read,
-    /// does not count: its task would never be over.
+    /// See [`Prs::not_in`].
     #[must_use]
     pub fn not_in(&self, root: &str) -> bool {
-        let open = |p: &prs::Pr| p.status.as_ref().is_some_and(|s| s.state == "OPEN");
-        (self.0.get(root)).is_some_and(|p| p.items.iter().any(open))
+        self.0.get(root).is_some_and(Prs::not_in)
     }
 }
 
