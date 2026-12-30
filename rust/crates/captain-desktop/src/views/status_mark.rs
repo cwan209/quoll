@@ -3,8 +3,8 @@
 
 use gpui_kit::{App, ElementId, IntoElement, Pixels, RenderOnce, Window};
 
-use super::status::{Delivery, Status, counting, done_of};
-use crate::store::model::{Data, Node};
+use super::status::{Status, counting, done_of};
+use crate::store::model::{Data, Delivery, Node};
 use crate::ui::progress::Segment;
 use crate::ui::status_ring::{Ring, StatusRing};
 use crate::ui::tone::Tone;

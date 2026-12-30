@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::says::says;
-use crate::store::model::{Data, Node, usd};
+use crate::store::model::{Data, Delivery, Node, usd};
 use crate::views::sidebar::rollup::Rollup;
 use crate::views::status::Status;
 
@@ -16,6 +16,7 @@ pub struct Item {
     /// Index of the task it is a part of; parents come first. None only for the main task.
     pub parent: Option<usize>,
     pub status: Status,
+    pub delivery: Delivery,
     /// What goes on in it now or what it waits for, in one sentence; None once it is done.
     pub says: Option<String>,
     /// How many subtasks it can open to; 0 for a task without any.
@@ -54,6 +55,7 @@ pub fn items<S: std::hash::BuildHasher>(
             title: n.title.clone(),
             parent,
             status,
+            delivery: data.delivery(&n.id),
             says: says(data, n, status, under, &rollup),
             kids: u32::try_from(under.len()).unwrap_or(u32::MAX),
             open,

@@ -121,7 +121,8 @@ impl TreeView {
         let s = look.scale;
         let size = px(if look.low { 28. } else { 34. } * s);
         let id = SharedString::from(format!("tree-mark-{}", item.id));
-        let mark = |wide: f32| StatusMark::new(id, item.status).size(px(wide * s));
+        let mark =
+            |wide: f32| StatusMark::until_merged(id, item.status, item.delivery).size(px(wide * s));
         let slot = div()
             .relative()
             .flex_none()

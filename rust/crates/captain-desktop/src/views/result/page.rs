@@ -534,9 +534,10 @@ fn subtask(s: &Sub, cx: &App) -> AnyElement {
         nav::go(Route::Task { id, tab }, cx);
     })
     // The mark beside the title's line, not above it.
-    .child(div().pt(rems(0.25)).child(StatusMark::new(
+    .child(div().pt(rems(0.25)).child(StatusMark::until_merged(
         SharedString::from(format!("result-ring-{}", s.id)),
         s.status,
+        s.delivery,
     )))
     .child(
         v_flex()

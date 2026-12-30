@@ -2,14 +2,13 @@
 //! 12/29): how many there are and the one thing about them that matters most. The words for a
 //! single PR are the PR list's ([`crate::views::task::prs`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::store::model::Data;
+use crate::store::model::{Data, Delivery};
 use crate::ui::tone::Tone;
-use crate::views::status::Delivery;
 use crate::views::task::prs::{self, Act, Look, Prs, Row, Shape, Words};
 use crate::{t, tf};
 
@@ -22,8 +21,30 @@ pub struct Line {
     /// None for finished work that got no PR, which the words say.
     pub which: Option<Words>,
     pub said: Option<Words>,
+    /// How many of how many are neither merged nor closed.
+    open: (usize, usize),
     /// All of it in words, for the pointer and for screen readers.
     pub text: String,
+}
+
+impl Line {
+    /// The line of finished work: that it is not in yet is all that is left to say (Luke, 12/30:
+    /// a grey tick did not say it).
+    #[must_use]
+    pub fn of_finished(mut self) -> Self {
+        let words = match self.open {
+            (0, _) => return self,
+            (n, all) if n == all => not_merged().to_owned(),
+            (n, _) => tf!("{n} 个还没合并", "{n} not merged yet"),
+        };
+        self.said.get_or_insert((words, Tone::Muted));
+        self
+    }
+}
+
+#[must_use]
+pub fn not_merged() -> &'static str {
+    t!("还没合并", "not merged yet")
 }
 
 /// More icons than this would push the words out of a narrow sidebar.
@@ -71,20 +92,40 @@ impl Known {
         self.0.get(root).is_some_and(of)
     }
 
-    /// For the mark of `root`: whether its PRs are in ([`Prs::not_in`]), and if not, whether one is
-    /// red, which it is only while no agent is on it.
+    /// For the marks: every main task with a PR that is not in, its own or a subtask's, and every
+    /// subtask with one of its own.
     #[must_use]
-    pub fn delivery(&self, root: &str) -> Delivery {
-        let Some(prs) = self.0.get(root).filter(|p| p.not_in()) else {
-            return Delivery::Over;
-        };
-        let rows = prs::rows(prs, root, &|_| None, &Look::default(), 0);
-        let stuck = |r: &Row| matches!(r.act, Act::Open(_)) && r.state.1 == Tone::Failed;
-        if rows.iter().any(|r| !r.ended() && stuck(r)) {
-            Delivery::Stuck
-        } else {
-            Delivery::Open
+    pub fn deliveries(&self) -> HashMap<String, Delivery> {
+        let mut out = HashMap::new();
+        for (root, prs) in &self.0 {
+            let subs = prs.items.iter().map(|p| &p.task_id);
+            for task in subs.filter(|t| *t != root).collect::<HashSet<_>>() {
+                let own = prs.items.iter().filter(|p| p.task_id == *task);
+                let own = Prs {
+                    items: own.cloned().collect(),
+                    failed: Vec::new(),
+                };
+                out.insert(task.clone(), delivery(&own, task));
+            }
+            out.insert(root.clone(), delivery(prs, root));
         }
+        out.retain(|_, d| *d != Delivery::Over);
+        out
+    }
+}
+
+/// Whether the PRs of `task` are in ([`Prs::not_in`]), and if not, whether one is red, which it is
+/// only while no agent is on it.
+fn delivery(prs: &Prs, task: &str) -> Delivery {
+    if !prs.not_in() {
+        return Delivery::Over;
+    }
+    let rows = prs::rows(prs, task, &|_| None, &Look::default(), 0);
+    let stuck = |r: &Row| matches!(r.act, Act::Open(_)) && r.state.1 == Tone::Failed;
+    if rows.iter().any(|r| !r.ended() && stuck(r)) {
+        Delivery::Stuck
+    } else {
+        Delivery::Open
     }
 }
 
@@ -97,6 +138,8 @@ fn line(rows: &[Row]) -> Option<Line> {
         .take(MARKS)
         .map(|r| (r.shape, r.colour))
         .collect();
+    let not_in = rows.iter().filter(|r| !r.ended()).count();
+    let count = (not_in, rows.len());
     let whole = |which: Option<&String>, words: &str| match which {
         Some(which) => format!("{which} · {words}"),
         None => words.to_owned(),
@@ -109,6 +152,7 @@ fn line(rows: &[Row]) -> Option<Line> {
         let words = format!("{state}{}", on_it.unwrap_or_default());
         return Some(Line {
             marks,
+            open: count,
             text: whole(which.as_ref(), &words),
             which: which.map(|w| (w, one.colour)),
             said: (!one.plain).then_some((words, *tone)),
@@ -134,6 +178,7 @@ fn line(rows: &[Row]) -> Option<Line> {
     };
     Some(Line {
         marks,
+        open: count,
         text: whole(Some(&which), &words),
         which: Some((which, Tone::Muted)),
         said: told.then_some((words, tone)),
@@ -301,7 +346,9 @@ mod tests {
     fn a_pr_that_nobody_mends_is_no_finished_work() {
         let of = |items: Value| {
             Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": []}]}))
-                .delivery("t_1")
+                .deliveries()
+                .remove("t_1")
+                .unwrap_or_default()
         };
         let fine = pr(1, "OPEN", &json!({}));
         for (doing, red, mark) in [
@@ -326,12 +373,41 @@ mod tests {
     }
 
     #[test]
+    fn a_subtask_is_marked_by_its_own_prs_and_the_main_task_by_all() {
+        let mut of_sub = pr(2, "OPEN", &json!({"checks": "FAILURE"}));
+        of_sub["taskId"] = json!("t_2");
+        of_sub["doing"] = json!({"state": "nobody", "about": "ci"});
+        let mut merged = pr(3, "MERGED", &json!({}));
+        merged["taskId"] = json!("t_3");
+        let items = json!([pr(1, "OPEN", &json!({})), of_sub, merged]);
+        let known =
+            Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": []}]}));
+        let want = [("t_1", Delivery::Stuck), ("t_2", Delivery::Stuck)];
+        assert_eq!(
+            known.deliveries(),
+            want.into_iter().map(|(t, d)| (t.to_owned(), d)).collect()
+        );
+    }
+
+    #[test]
+    fn finished_work_says_that_it_is_not_merged() {
+        let (open, merged) = (pr(1, "OPEN", &json!({})), pr(2, "MERGED", &json!({})));
+        let of = |items: Value| drawn(&items).unwrap().of_finished().said.map(|s| s.0);
+        assert_eq!(of(json!([open])).as_deref(), Some("还没合并"));
+        assert_eq!(of(json!([open, merged])).as_deref(), Some("1 个还没合并"));
+        assert_eq!(of(json!([merged])), None);
+        let mut red = pr(3, "OPEN", &json!({"checks": "FAILURE"}));
+        red["doing"] = json!({"state": "nobody", "about": "ci"});
+        assert_eq!(of(json!([red])).as_deref(), Some("CI 没过 · 没人在处理"));
+    }
+
+    #[test]
     fn work_is_open_until_every_pr_is_known_to_be_over() {
         let known = |items: Value, failed: Value| {
             Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": failed}]}))
         };
         let open = |items: Value| known(items, json!([])).is_open("t_1");
-        let not_in = |items: Value| known(items, json!([])).delivery("t_1") != Delivery::Over;
+        let not_in = |items: Value| !known(items, json!([])).deliveries().is_empty();
         let merged = pr(3, "MERGED", &json!({}));
         assert!(not_in(json!([merged, pr(1, "OPEN", &json!({}))])));
         assert!(!not_in(json!([merged, pr(1, "CLOSED", &json!({}))])));

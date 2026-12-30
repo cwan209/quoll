@@ -120,7 +120,7 @@ impl TreeView {
             .child(Self::arrow(item, cx))
             .when(item.status != Status::Draft, |d| {
                 let id = SharedString::from(format!("tree-mark-{}", item.id));
-                d.child(StatusMark::new(id, item.status).size(px(14.)))
+                d.child(StatusMark::until_merged(id, item.status, item.delivery).size(px(14.)))
             })
             .children(note.filter(|n| !n.number.is_empty()).map(|n| {
                 div()

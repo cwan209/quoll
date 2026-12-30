@@ -252,7 +252,10 @@ impl TreeView {
                 .border_b_1()
                 .border_color(Tone::Border.hsla(cx))
                 .text_sm()
-                .child(StatusMark::new("tree-strip-mark", item.status).size(px(14.)))
+                .child(
+                    StatusMark::until_merged("tree-strip-mark", item.status, item.delivery)
+                        .size(px(14.)),
+                )
                 .child(div().flex_1().min_w_0().truncate().child(words))
                 .child(
                     parts::secondary("tree-details", details, cx)

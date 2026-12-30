@@ -7,7 +7,7 @@ use super::asks::{daemon_text, verdict};
 use super::sidebar::rollup::awaits_word;
 use super::status::{Status, goes_on_below, live, only_planned};
 use super::task::rows::still_waits;
-use crate::store::model::{CheckNow, Data, Dep, Node, Run};
+use crate::store::model::{CheckNow, Data, Delivery, Dep, Node, Run};
 use crate::ui::activity::Activity;
 use crate::ui::tone::Tone;
 use crate::{t, tf};
@@ -229,7 +229,17 @@ pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
     } else if status == Status::Idle && goes_on_below(d, n) {
         t!("等着开始", "About to start")
     } else {
-        status.label()
+        unmerged(d, n, status).unwrap_or_else(|| status.label())
+    }
+}
+
+/// What is left of finished work: its PR.
+#[must_use]
+pub fn unmerged(d: &Data, n: &Node, status: Status) -> Option<&'static str> {
+    match d.delivery(&n.id) {
+        Delivery::Open if status == Status::Done => Some(t!("PR 还没合并", "PR not merged yet")),
+        Delivery::Stuck if status == Status::Done => Some(t!("PR 没人修", "PR needs fixing")),
+        _ => None,
     }
 }
 

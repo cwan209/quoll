@@ -54,7 +54,9 @@ impl Sidebar {
                 let _ = this.update(cx, |this, cx| {
                     let known = Known::read(&v);
                     if this.prs.known != known {
+                        let marks = known.deliveries();
                         this.prs.known = known;
+                        this.store.update(cx, |s, cx| s.set_deliveries(marks, cx));
                         this.sort_done(cx);
                         cx.notify();
                     }
@@ -74,6 +76,13 @@ impl Sidebar {
         (depth == 0 && !self.rows.done.ids.contains(&n.id))
             .then(|| self.prs.known.line(d, &n.id))
             .flatten()
+            .map(|l| {
+                if n.display_state == "done" {
+                    l.of_finished()
+                } else {
+                    l
+                }
+            })
     }
 }
 

@@ -292,6 +292,8 @@ pub struct Data {
     pub checking: HashMap<String, CheckNow>,
     /// The tasks whose worktree is being set up, and the command under way: no agent is there yet.
     pub setting_up: HashMap<String, CheckNow>,
+    /// The tasks with a PR that is not merged yet (`views::sidebar::prs`).
+    pub deliveries: HashMap<String, Delivery>,
     /// How many workers may be busy at once; none when unknown or when nothing starts by itself.
     pub max_workers: Option<usize>,
     /// Those nobody has been at for only a moment (`views::between`).
@@ -303,6 +305,17 @@ pub struct Data {
     pub archiving: HashSet<String>,
     /// Those of them whose subtasks do not go with them.
     pub archiving_alone: HashSet<String>,
+}
+
+/// How far the PRs of a task are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Delivery {
+    /// None is open.
+    #[default]
+    Over,
+    Open,
+    /// An open one conflicts or fails its checks, and no agent is on it.
+    Stuck,
 }
 
 /// How far a check, or the setup of a worktree, is.
@@ -325,6 +338,11 @@ impl Data {
             "no event has the entity {kind}"
         );
         self.connects + self.bumps.get(kind).copied().unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn delivery(&self, task: &str) -> Delivery {
+        self.deliveries.get(task).copied().unwrap_or_default()
     }
 
     /// [`Self::news`] of what tasks made: pull requests, files, pages. They have no topic of their

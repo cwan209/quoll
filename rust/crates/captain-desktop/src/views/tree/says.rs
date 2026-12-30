@@ -4,11 +4,11 @@
 
 use crate::store::model::{Data, Node};
 use crate::views::sidebar::rollup::Rollup;
-use crate::views::standing::{queued, standing, word};
+use crate::views::standing::{queued, standing, unmerged, word};
 use crate::views::status::Status;
 use crate::{t, tf};
 
-/// None once it is done: the tick says that. `under` are its subtasks, `status` the one its mark
+/// None once it is done and merged: the tick says that. `under` are its subtasks, `status` the one its mark
 /// shows.
 #[must_use]
 pub fn says(
@@ -25,6 +25,7 @@ pub fn says(
         Status::Todo => queued(d, n).map(|_| word(d, n, status).to_owned()),
         _ => None,
     };
+    let inside = inside.or_else(|| unmerged(d, n, status).map(str::to_owned));
     inside.or_else(|| standing(d, n, status, rollup.doing(n, status), None))
 }
 

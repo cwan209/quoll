@@ -4,10 +4,10 @@
 use super::menu::is_live;
 use super::repo::Place;
 use super::rows::still_waits;
-use crate::store::model::{Ask, Data, Node, Reshaped, Run, usd};
+use crate::store::model::{Ask, Data, Delivery, Node, Reshaped, Run, usd};
 use crate::views::score;
 use crate::views::sidebar::rollup::Rollup;
-use crate::views::standing::standing;
+use crate::views::standing::{standing, unmerged};
 use crate::views::status::{Status, done_of};
 use crate::{t, tf};
 
@@ -62,6 +62,7 @@ pub struct Detail {
     pub id: String,
     pub title: String,
     pub status: Status,
+    pub delivery: Delivery,
     /// `等你处理 · 看计划`, the words under its title in the sidebar, less the count, which has a
     /// tile here; None when another line says it.
     pub standing: Option<String>,
@@ -338,7 +339,10 @@ pub fn detail(d: &Data, n: &Node) -> Detail {
         id: n.id.clone(),
         title: n.title.clone(),
         status,
-        standing: standing(d, n, status, below.doing(n, status), None).filter(|_| !said),
+        standing: standing(d, n, status, below.doing(n, status), None)
+            .or_else(|| unmerged(d, n, status).map(str::to_owned))
+            .filter(|_| !said),
+        delivery: d.delivery(&n.id),
         meta: meta(d, n),
         repo: repo_line(n),
         repo_changes: n.parent_id.is_none(),

@@ -7,6 +7,7 @@ fn item(id: &str, parent: Option<usize>) -> Item {
         title: id.into(),
         parent,
         status: Status::Todo,
+        delivery: crate::store::model::Delivery::Over,
         says: None,
         kids: 0,
         open: false,
