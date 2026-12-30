@@ -56,6 +56,26 @@ async fn it_goes_when_the_task_has_its_agent_again() {
     assert_eq!(after_a_poll(&h, "CONFLICTING", &head).await, 0);
 }
 
+/// The agent of a finished task goes back to a PR that was left red (`ship/left_standing.rs`).
+#[tokio::test(start_paused = true)]
+async fn the_one_about_failed_ci_goes_too_when_its_agent_is_back() {
+    let h = H::new().await;
+    let task = create(&h.store, json!({"title": "Waiting list"}));
+    let head = format!("captain/{}", task.id);
+    h.watch(json!({"source": "gh", "match": {"kind": {"eq": "pr.ci_failed"}}, "actions": [{"do": "ask_user"}]}));
+    let said = change(
+        "pr.ci_failed",
+        "ci_failed@abc",
+        "CI failed on abc",
+        json!({}),
+    );
+    h.observe(&[(KEY, snap("MERGEABLE", &head))], &[(KEY, said)]);
+    wait().await;
+    assert_eq!(after_a_poll(&h, "MERGEABLE", &head).await, 1);
+    live_run(&h.store, Some(&task.id), RunRole::Worker);
+    assert_eq!(after_a_poll(&h, "MERGEABLE", &head).await, 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_one_of_shipping_goes_when_the_pr_merges_again() {
     let h = H::new().await;

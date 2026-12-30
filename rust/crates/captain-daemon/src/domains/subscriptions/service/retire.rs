@@ -187,6 +187,12 @@ impl Subscriptions {
                 _ if item.as_ref().is_ok_and(|i| has_answer(&a, &i.snapshot)) => {
                     "has an answer to that comment".to_owned()
                 }
+                _ if trouble.is_some_and(ci_failed_line)
+                    && !(shipping || silent.is_some() || unheard.is_some())
+                    && self.has_agent(key, of("headRef"))? =>
+                {
+                    "is with its agent again".to_owned()
+                }
                 _ if !trouble.is_some_and(|l| l.ends_with(CONFLICTS)) => continue,
                 _ if of("mergeable") == Some("MERGEABLE") => "has no conflict any more".to_owned(),
                 // It was filed because its agent, which can still be there, did not help.
