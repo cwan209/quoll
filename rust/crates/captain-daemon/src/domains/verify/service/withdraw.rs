@@ -13,6 +13,7 @@ use captain_protocol::CaptainError;
 use super::not_checked::Failed;
 use super::reworded::reworded_since;
 use super::{Flight, Verify};
+use crate::domains::scheduler::worker_handover::close_cards;
 
 /// Whether `task_id`'s status was set to anything but verify after event `since`.
 fn moved_since(c: &Core, task_id: &str, since: i64) -> Result<bool, CaptainError> {
@@ -115,6 +116,9 @@ impl Verify {
         }
         if self.lock().in_flight.contains_key(&task) || self.withdrawn(&task, seq)? {
             return Ok(());
+        }
+        if let Err(err) = close_cards(&self.store, &task) {
+            tracing::warn!(task, error = %err, "could not close the card of a worker that stopped");
         }
         let me = Arc::clone(self);
         tokio::spawn(async move {
