@@ -214,11 +214,37 @@ impl Worktrees {
         tokio::task::spawn_blocking(look).await.unwrap_or(false)
     }
 
-    /// Commits the worktree's uncommitted files without touching its index, HEAD or files.
+    /// [`Self::snapshot`] for a branch that somebody goes on with: with what git would commit there,
+    /// a large file as its pointer. A filter that fails leaves the bytes as they are.
+    pub(super) async fn commit_all(
+        &self,
+        dir: &Path,
+        message: &str,
+    ) -> Result<Snapshot, CaptainError> {
+        match self.snapshot_as(dir, message, false).await {
+            Ok(done) => Ok(done),
+            Err(e) => {
+                tracing::warn!(dir = %dir.display(), error = %e, "committed past the filters");
+                self.snapshot(dir, message).await
+            }
+        }
+    }
+
+    /// Commits the worktree's uncommitted files without touching its index, HEAD or files. The bytes
+    /// are kept as they are: no filter driver runs, here or when the work comes back.
     pub(super) async fn snapshot(
         &self,
         dir: &Path,
         message: &str,
+    ) -> Result<Snapshot, CaptainError> {
+        self.snapshot_as(dir, message, true).await
+    }
+
+    async fn snapshot_as(
+        &self,
+        dir: &Path,
+        message: &str,
+        raw: bool,
     ) -> Result<Snapshot, CaptainError> {
         let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
         let index = self.g(dir, &args).await?;
@@ -232,12 +258,18 @@ impl Worktrees {
             timeout: Some(SNAPSHOT_TIMEOUT),
             ..self.git_options(dir)
         };
-        // No filter driver runs, here or when the work comes back: the bytes are kept as they are.
-        let filtered = self.no_filters(dir).await;
-        let mut raw_bytes = filtered.clone();
-        raw_bytes.extend(["-c", "core.autocrlf=false", "--literal-pathspecs"].map(str::to_owned));
+        let filtered = if raw {
+            self.no_filters(dir).await
+        } else {
+            Vec::new()
+        };
+        let mut with = filtered.clone();
+        if raw {
+            with.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
+        }
+        with.push("--literal-pathspecs".to_owned());
         let git = async |args: &[&str]| -> Result<String, CaptainError> {
-            let mut all = refs(&raw_bytes);
+            let mut all = refs(&with);
             all.extend(args);
             Ok(Box::pin(git_ok(dir, &all, &opts)).await?)
         };
@@ -250,6 +282,16 @@ impl Worktrees {
                 let mut args = vec!["update-index", "--assume-unchanged", "--"];
                 args.extend(chunk.iter().map(String::as_str));
                 git(&args).await?;
+            }
+            // Only what a commit holds comes back through the filter: a large file that was only
+            // staged came back as its pointer (exploratory test 12/30).
+            let staged = git(&["diff-index", "--cached", "--name-only", "-z", "HEAD"]).await?;
+            let on_disk = |f: &&str| dir.join(f).symlink_metadata().is_ok_and(|m| !m.is_dir());
+            let staged: Vec<&str> = names(&staged).filter(on_disk).collect();
+            for chunk in staged.chunks(200) {
+                // Out first: git does not read a file again that looks as it did.
+                git(&[&["update-index", "--force-remove", "--"], chunk].concat()).await?;
+                git(&[&["add", "--sparse", "-f", "--"], chunk].concat()).await?;
             }
         }
         // `--sparse`: in a checkout of part of a repository, git leaves out what the agent wrote
@@ -273,7 +315,15 @@ impl Worktrees {
         let tree = git(&["write-tree"]).await?;
         let changed = git(&["diff-tree", "-r", "--raw", "HEAD", &tree]).await?;
         // A submodule's commits and changes live in the worktree's own git directory.
-        let left = git(&["diff-files", "--name-only"]).await?;
+        let left = if raw {
+            git(&["diff-files"]).await?
+        } else {
+            // No filter runs for a mere look, so files can seem changed: only submodules count.
+            let mut look = self.as_bytes(dir).await;
+            look.push("diff-files".to_owned());
+            let left = Box::pin(git_ok(dir, &refs(&look), &opts)).await?;
+            left.lines().filter(|l| l.contains("160000")).collect()
+        };
         if changed.lines().any(|l| l.contains("160000")) || !left.is_empty() {
             return Ok(Snapshot::Unsaveable);
         }
@@ -357,19 +407,53 @@ impl Worktrees {
         if head != base {
             return Ok(false);
         }
-        let mut raw_bytes = self.no_filters(dir).await;
-        raw_bytes.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
-        for args in [
-            // Files outside the checked-out part come back too: git would skip them and say nothing.
-            &["read-tree", "--no-sparse-checkout", "-m", "-u", "HEAD", sha][..],
-            // Uncommitted again, not staged.
-            &["reset", "-q"],
-        ] {
-            let mut all = refs(&raw_bytes);
-            all.extend(args);
-            self.once_free(dir, &all).await?;
-        }
+        let raw_bytes = self.as_bytes(dir).await;
+        self.lay_over(dir, &raw_bytes, "HEAD", sha).await?;
+        // Uncommitted again, not staged.
+        let mut all = refs(&raw_bytes);
+        all.extend(["reset", "-q"]);
+        self.once_free(dir, &all).await?;
         Ok(true)
+    }
+
+    /// Writes the files of `to` over those of `from`, which `dir` has now, with the config `with`.
+    pub(super) async fn lay_over(
+        &self,
+        dir: &Path,
+        with: &[String],
+        from: &str,
+        to: &str,
+    ) -> Result<(), CaptainError> {
+        let mut args = refs(with);
+        // Files outside the checked-out part come too: git would skip them and say nothing.
+        args.extend(["read-tree", "--no-sparse-checkout", "-m", "-u", from, to]);
+        let done = self.once_free(dir, &args).await;
+        let old = |e: &CaptainError| e.body.message.contains("not uptodate");
+        if !done.as_ref().is_err_and(old) {
+            return done;
+        }
+        // Files written in the same second as the index: git reads those again, and without the
+        // filter that wrote them they look changed. An index written later settles it. Work kept
+        // from an archived task went to a branch over this (exploratory test 12/30).
+        tokio::time::sleep(Duration::from_millis(1_050)).await;
+        self.refresh(dir).await;
+        self.once_free(dir, &args).await
+    }
+
+    /// Makes the index of `dir` know its files as they are: those a filter wrote first, then those
+    /// whose bytes are in the index as they are on disk.
+    pub(super) async fn refresh(&self, dir: &Path) {
+        let now = ["update-index", "-q", "--refresh", "--force-write-index"];
+        self.raw(dir, &now).await;
+        let raw_bytes = self.as_bytes(dir).await;
+        self.raw(dir, &[&refs(&raw_bytes)[..], &now].concat()).await;
+    }
+
+    /// The config that leaves every file's bytes as they are.
+    pub(super) async fn as_bytes(&self, dir: &Path) -> Vec<String> {
+        let mut with = self.no_filters(dir).await;
+        with.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
+        with
     }
 
     /// The files are there at once, and an editor that sees them asks for their state: `git status`

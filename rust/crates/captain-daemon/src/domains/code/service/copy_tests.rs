@@ -164,3 +164,37 @@ async fn without_a_change_or_a_repository_the_tasks_folder_opens() {
         (&json!("worktree"), &json!(w.path))
     );
 }
+
+/// The filter turns what is on disk into something else, as git-lfs does with a large file.
+#[tokio::test]
+async fn a_large_file_is_itself_in_the_copy_not_its_pointer() {
+    let w = world().await;
+    sh_git(&w.own, &["config", "filter.up.clean", "tr a-z A-Z"]);
+    sh_git(&w.own, &["config", "filter.up.smudge", "tr A-Z a-z"]);
+    commit_file(&w.own, ".gitattributes", "*.up filter=up\n");
+    commit_file(&w.own, "done.up", "one\n");
+    fs::write(w.own.join("staged.up"), "two\n").unwrap();
+    sh_git(&w.own, &["add", "-A"]);
+    fs::write(w.own.join("new.up"), "three\n").unwrap();
+    let copy = w.path().await;
+    let read = |n: &str| fs::read_to_string(copy.join(n)).unwrap();
+    let all = ["done.up", "staged.up", "new.up"].map(read);
+    assert_eq!(all, ["one\n", "two\n", "three\n"]);
+    // Opened again: nothing in it counts as the person's.
+    fs::write(w.own.join("new.up"), "four\n").unwrap();
+    assert_eq!(w.path().await, copy);
+    assert_eq!(read("new.up") + &read("done.up"), "four\none\n");
+    // Changed and put back.
+    fs::write(w.own.join("done.up"), "other\n").unwrap();
+    assert_eq!(w.path().await, copy);
+    assert_eq!(read("done.up"), "other\n");
+    sh_git(&w.own, &["checkout", "done.up"]);
+    assert_eq!(w.path().await, copy);
+    assert_eq!(read("done.up"), "one\n");
+    // Finished: from its branch, in the same copy.
+    commit_file(&w.own, "new.up", "five\n");
+    w.h.domains.worktrees.remove(&w.own, true).await.unwrap();
+    assert_eq!(w.path().await, copy);
+    assert_eq!(read("new.up") + &read("done.up"), "five\none\n");
+    assert_eq!(w.clear(8).await, 1);
+}

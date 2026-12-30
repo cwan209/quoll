@@ -127,7 +127,7 @@ impl Code {
             repo: dir.into(),
             base,
             tree,
-            raw: false,
+            from: None,
         };
         let copy = self.worktrees.review_copy(&change).await?;
         Ok(CopyOut {

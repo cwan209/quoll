@@ -32,8 +32,9 @@ pub struct Change {
     pub repo: PathBuf,
     pub base: String,
     pub tree: String,
-    /// `tree` holds the files' bytes as they were on disk, past no filter (LFS).
-    pub raw: bool,
+    /// The worktree `tree` was read from: it holds the bytes on disk, past no filter (LFS), of
+    /// what is not committed there.
+    pub from: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,28 +159,67 @@ impl Worktrees {
     /// Writes the change over the files of `from`, which the copy has now, and leaves it
     /// uncommitted: `-N` shows a new file as added, not as one git does not know.
     async fn write(&self, dir: &Path, from: &str, to: &Change) -> Result<String, CaptainError> {
-        let mut with = Vec::new();
-        if to.raw {
-            with = self.no_filters(dir).await;
-            with.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
-        }
+        let with = match to.from {
+            Some(_) => self.as_bytes(dir).await,
+            None => Vec::new(),
+        };
         let git = async |args: &[&str]| {
             let mut all = refs(&with);
             all.extend(args);
             self.once_free(dir, &all).await
         };
-        let merge = ["read-tree", "--no-sparse-checkout", "-m", "-u", from];
-        git(&[&merge[..], &[&to.tree]].concat()).await?;
+        self.lay_over(dir, &with, from, &to.tree).await?;
         git(&["reset", "--quiet", "-N", &to.base]).await?;
+        if let Some(own) = to.from.as_deref() {
+            self.as_on_disk(own, dir, [from, &to.base], &to.tree)
+                .await?;
+        }
         let now = self.files_now(dir).await;
         let now = now.ok_or_else(|| internal("it changes a submodule"))?;
         Ok(now.id)
     }
 
+    /// `tree` has what the task committed as git keeps it: a large file as its pointer. The files
+    /// themselves are in the worktree.
+    async fn as_on_disk(
+        &self,
+        own: &Path,
+        dir: &Path,
+        before: [&str; 2],
+        tree: &str,
+    ) -> Result<(), CaptainError> {
+        let mut changed = String::new();
+        for b in before {
+            let args = ["diff-tree", "-r", "-z", "--name-only", b, tree];
+            changed += &self.g(dir, &args).await?;
+            changed.push('\0');
+        }
+        let (own, dir) = (own.to_path_buf(), dir.to_path_buf());
+        let copy = move || {
+            let size = |p: &Path| {
+                let found = std::fs::symlink_metadata(p).ok()?;
+                found.is_file().then_some(found.len())
+            };
+            for name in changed.split('\0').filter(|p| !p.is_empty()) {
+                let (theirs, here) = (own.join(name), dir.join(name));
+                let (Some(a), Some(b)) = (size(&theirs), size(&here)) else {
+                    continue;
+                };
+                // One that is the same stays: an editor would read it again.
+                if a != b || std::fs::read(&theirs).ok() != std::fs::read(&here).ok() {
+                    std::fs::copy(&theirs, &here).map_err(|e| internal(format!("{name}: {e}")))?;
+                }
+            }
+            Ok(())
+        };
+        let copied = tokio::task::spawn_blocking(copy).await;
+        copied.map_err(|e| internal(e.to_string()))?
+    }
+
     async fn renew(&self, dir: &Path, seen: &str, to: &Change) -> Result<String, CaptainError> {
         // The index as the files are, so that git writes only those that differ now.
         self.once_free(dir, &["read-tree", seen]).await?;
-        self.raw(dir, &["update-index", "-q", "--refresh"]).await;
+        self.refresh(dir).await;
         let written = self.write(dir, seen, to).await;
         if written.is_err() {
             // Uncommitted again, as it was.

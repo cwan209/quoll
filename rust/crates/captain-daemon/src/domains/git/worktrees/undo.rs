@@ -65,7 +65,7 @@ impl Worktrees {
             None
         } else {
             let msg = "Changed while the task was being verified";
-            let Snapshot::Commit(sha) = self.snapshot(dir, msg).await? else {
+            let Snapshot::Commit(sha) = self.commit_all(dir, msg).await? else {
                 return Ok(Undo::default());
             };
             // Somebody is still writing there: the copy may miss what they wrote last.
