@@ -145,11 +145,25 @@ static OF_NUMBERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// held up each PR ordered before it (real Claude, 12/29).
 #[must_use]
 pub fn holds_only_others(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
+    let is_open = |n: &str| known.iter().any(|u| u.rsplit('/').next() == Some(n));
+    !speaks_of(text, url, known) && holds_only(text, url, &is_open)
+}
+
+/// Whether every hold in `text` is of a number that is not the one of the PR at `url`, open or not. "401 先别合" was
+/// no word about #400, whose failed checks nobody told then; it may be a slip of the pen, so it is in doubt
+/// (real Claude, 12/30).
+#[must_use]
+pub fn holds_another_number(text: &str, url: &str) -> bool {
+    let known = BTreeSet::from([url.to_owned()]);
+    !speaks_of(text, url, &known) && holds_only(text, url, &|_| true)
+}
+
+/// Whether each hold in `text` is of numbers without a `#` that `may_be` takes for a PR.
+fn holds_only(text: &str, url: &str, may_be: &dyn Fn(&str) -> bool) -> bool {
     let own = own_lines(text);
-    if speaks_of(text, url, known) || !prs_by_number(&own).is_empty() || !urls(&own).is_empty() {
+    if !prs_by_number(&own).is_empty() || !urls(&own).is_empty() {
         return false;
     }
-    let is_open = |n: &str| known.iter().any(|u| u.rsplit('/').next() == Some(n));
     let of_others = |part: &str| {
         let hit = OF_NUMBERS.as_ref().and_then(|r| r.captures(part.trim()));
         let listed = hit.and_then(|c| c.iter().skip(1).flatten().next().map(|m| m.as_str()));
@@ -157,7 +171,7 @@ pub fn holds_only_others(text: &str, url: &str, known: &BTreeSet<String>) -> boo
             let mut all = l
                 .split(|c: char| !c.is_ascii_digit())
                 .filter(|n| !n.is_empty());
-            all.all(is_open)
+            all.all(may_be)
         })
     };
     let mut holds = (own.split(ENDS))
@@ -369,6 +383,20 @@ mod tests {
             "29 可以",
         ] {
             assert!(!holds_only_others(t, PR, &known), "{t}");
+        }
+        // Not open, not known, and not this one.
+        for t in ["28 先别合", "那 401 先别合", "先别让 28 进，发货的人还没问"] {
+            assert!(holds_another_number(t, PR), "{t}");
+        }
+        for t in [
+            "先别合",
+            "41 先别合",
+            "41、401 先别合",
+            "401 先别合，别的也先别合",
+            "401 个先别合",
+            "401 可以",
+        ] {
+            assert!(!holds_another_number(t, PR), "{t}");
         }
     }
 
