@@ -238,14 +238,17 @@ fn a_parent_adds_up_every_descendant_and_spans_them() {
         TaskInput {
             task: task("t_root", None),
             depth: 0,
+            deleted_usd: 0.0,
         },
         TaskInput {
             task: task("t_a", Some("t_root")),
             depth: 1,
+            deleted_usd: 0.5,
         },
         TaskInput {
             task: task("t_b", Some("t_a")),
             depth: 2,
+            deleted_usd: 0.0,
         },
     ];
     let now = ms(&at(10_000));
@@ -271,8 +274,10 @@ fn a_parent_adds_up_every_descendant_and_spans_them() {
         .collect();
     let out = build_tasks(&tasks, &runs, now);
     assert!((out[0].own.cost_usd - 1.0).abs() < 1e-9);
-    assert!((out[0].subtree.cost_usd - 7.0).abs() < 1e-9);
-    assert!((out[1].subtree.cost_usd - 6.0).abs() < 1e-9);
+    // With what a deleted subtask of `t_a` had cost.
+    assert!((out[0].subtree.cost_usd - 7.5).abs() < 1e-9);
+    assert!((out[1].subtree.cost_usd - 6.5).abs() < 1e-9);
+    assert!((out[1].own.cost_usd - 2.0).abs() < 1e-9);
     assert_eq!(out[0].subtree.runs, 3);
     assert_eq!(out[0].subtree.wall_ms, 300_000);
     assert_eq!(out[0].end.as_deref(), Some(at(300).as_str()));

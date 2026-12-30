@@ -18,6 +18,8 @@ use crate::domains::git::worktrees::after_prefix;
 use crate::run_control::short_id;
 use crate::store::Store;
 
+mod below;
+
 /// Ends the first line of the card about a PR that was closed.
 const CLOSED: &str = " was closed without merging; the task is blocked.";
 
@@ -94,6 +96,10 @@ fn id_in_branch(head: &str) -> Option<&str> {
     let hex = id.strip_prefix("t_")?;
     (hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then_some(id)
 }
+
+/// Why a PR is a task's, in the note that says so: `ship/other_branch.rs` reads it.
+pub const BY_ITS_AGENT: &str = "PR attached (opened by its agent)";
+const ITS_AGENT: &str = "opened by its agent";
 
 /// What a task's agents hear about its PR (§14.4): they handle it, its leader is told.
 pub const WAKE_KINDS: [&str; 4] = [
@@ -175,7 +181,7 @@ impl PrLinks {
             return Ok(());
         };
         for (key, url) in prs_in(url) {
-            self.attach(&task_id, &key, &url, "opened by its agent")?;
+            self.attach(&task_id, &key, &url, ITS_AGENT)?;
         }
         Ok(())
     }
@@ -304,6 +310,10 @@ impl PrLinks {
             return Ok(());
         }
         let merged = kind == "pr.merged";
+        // The lower one of two is merged first, and the task's work is not in with it.
+        if merged && self.has_open_pr(&task.id)? {
+            return Ok(());
+        }
         let intent = if merged {
             TaskIntent::Verify
         } else {

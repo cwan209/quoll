@@ -439,7 +439,7 @@ async fn a_pr_closed_unmerged_blocks_its_task_and_asks() {
             summary: "Bash: gh pr create".into(),
             ok: Some(true),
             refs: None,
-            opened_pr: Some(URL.into()),
+            opened_prs: vec![URL.into()],
         },
     };
     h.rt.bus.emit(&msg);

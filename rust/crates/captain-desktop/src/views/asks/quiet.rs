@@ -77,7 +77,7 @@ pub fn shorten(
                 "不点也行：Quoll 会自己再试，能推以后会交付所有做完的任务，这张卡片会自己关掉。",
                 " Or leave it: Quoll tries again by itself, delivers every finished task once it can, and this card closes."
             )
-        } else if [&GIT_SIGN_IN[..], &NO_RIGHT]
+        } else if [&GIT_SIGN_IN[..], &NO_RIGHT, &NOT_SEEN]
             .iter()
             .any(|w| has_any(&a.body.to_lowercase(), w))
         {
@@ -296,7 +296,7 @@ pub fn in_terminal(body: &str) -> (Option<&str>, &str) {
 }
 
 /// How what git, ssh, gh and GitHub say begins, where the daemon quotes it.
-const QUOTED: [&str; 14] = [
+const QUOTED: [&str; 17] = [
     "git@",
     "Host key verification failed",
     "ERROR: ",
@@ -306,6 +306,9 @@ const QUOTED: [&str; 14] = [
     "error: ",
     "remote: ",
     "ssh: ",
+    "Connection closed by ",
+    "Connection reset by ",
+    "kex_exchange_identification: ",
     "To ",
     "HTTP ",
     "error connecting to ",
@@ -314,7 +317,7 @@ const QUOTED: [&str; 14] = [
 ];
 
 /// How they say that they did not get through, in lower case (`git/ship/offline.rs`).
-const OFFLINE: [&str; 11] = [
+const OFFLINE: [&str; 13] = [
     "could not resolve host",
     "failed to connect to",
     "couldn't connect to server",
@@ -326,6 +329,8 @@ const OFFLINE: [&str; 11] = [
     "network is unreachable",
     "network is down",
     "no route to host",
+    "ssl_error_syscall",
+    "connection closed by",
 ];
 
 /// gh names it in each of its refusals.
@@ -342,6 +347,9 @@ const NO_RIGHT: [&str; 4] = [
     "must be a collaborator",
     ".git denied to ",
 ];
+const GH_NOT_SEEN: &str = "could not resolve to a repository";
+const GIT_NOT_SEEN: &str = "repository not found";
+const NOT_SEEN: [&str; 2] = [GH_NOT_SEEN, GIT_NOT_SEEN];
 const GIT_SIGN_IN: [&str; 4] = [NO_KEY, NO_NAME, UNKNOWN_HOST, COMPANY];
 
 fn has_any(low: &str, all: &[&str]) -> bool {
@@ -381,6 +389,16 @@ fn plainly(words: &str) -> Option<&'static str> {
         Some(t!(
             "这个 GitHub 账号或令牌没有权限在这个仓库推代码、开 PR，要先给它权限",
             "this GitHub account or token may not push or open PRs in this repository; it needs the right first"
+        ))
+    } else if has(&[GH_NOT_SEEN]) {
+        Some(t!(
+            "gh 现在用的 GitHub 账号看不到这个仓库。有两个账号的话，在终端里运行 gh auth switch 换过去",
+            "the GitHub account gh uses now does not see this repository; with two accounts, run gh auth switch in a terminal"
+        ))
+    } else if has(&[GIT_NOT_SEEN]) {
+        Some(t!(
+            "git 现在用的账号或钥匙看不到这个仓库，也可能仓库已经删了",
+            "the account or key git uses now does not see this repository, or the repository is gone"
         ))
     } else if has(&["(fetch first)", "(non-fast-forward)"]) {
         Some(t!(
@@ -628,6 +646,11 @@ mod tests {
                 "error connecting to api.github.com; check your internet connection",
                 "：连不上网络",
             ),
+            ("Connection closed by 140.82.112.3 port 22", "：连不上网络"),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443",
+                "：连不上网络",
+            ),
             (
                 "To get started with GitHub CLI, please run:  gh auth login",
                 "：gh 没有登录 GitHub，在终端里运行 gh auth login",
@@ -639,6 +662,14 @@ mod tests {
             (
                 "remote: Permission to acme/app.git denied to luke",
                 "：这个 GitHub 账号或令牌没有权限在这个仓库推代码、开 PR，要先给它权限",
+            ),
+            (
+                "GraphQL: Could not resolve to a Repository with the name 'acme/app'",
+                "：gh 现在用的 GitHub 账号看不到这个仓库。有两个账号的话，在终端里运行 gh auth switch 换过去",
+            ),
+            (
+                "ERROR: Repository not found",
+                "：git 现在用的账号或钥匙看不到这个仓库，也可能仓库已经删了",
             ),
             (
                 "GraphQL: Resource protected by organization SAML enforcement",

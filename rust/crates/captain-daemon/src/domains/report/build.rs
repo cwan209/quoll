@@ -35,6 +35,8 @@ pub struct RunInput {
 pub struct TaskInput {
     pub task: Task,
     pub depth: u64,
+    /// What the subtasks deleted under it had cost: their runs are gone, the money stays spent.
+    pub deleted_usd: f64,
 }
 
 /// A segment before it is put on the wire, times in ms.
@@ -443,7 +445,10 @@ pub fn build_tasks(tasks: &[TaskInput], runs: &[ReportRun], now: i64) -> Vec<Rep
                 intent: t.task.intent,
                 start: a.map(iso_from_ms),
                 end: b.map(iso_from_ms),
-                subtree: totals.clone(),
+                subtree: Totals {
+                    cost_usd: totals.cost_usd + t.deleted_usd,
+                    ..totals.clone()
+                },
                 own: totals,
                 run_ids: ids,
             }

@@ -128,6 +128,9 @@ impl SubscriptionsDomain {
         match msg {
             Msg::Observed(seq, obs) => self.route(seq, &obs, &HashSet::new()),
             Msg::Polled => {
+                if let Err(err) = self.links.attach_below() {
+                    tracing::warn!(error = %err, "looking below the tasks' PRs failed");
+                }
                 if let Err(err) = self.service.retire_finished() {
                     tracing::warn!(error = %err, "retiring stale PR asks failed");
                 }
@@ -199,15 +202,13 @@ impl Domain for SubscriptionsDomain {
             let _ = t.send(Msg::Polled);
         });
         let on_opened = bus.on(move |m: &AgentEventMsg| {
-            if let AgentEvent::ToolCall {
-                opened_pr: Some(url),
-                ..
-            } = &m.event
-            {
-                let _ = tx.send(Msg::PrOpened {
-                    run_id: m.run_id.clone(),
-                    url: url.clone(),
-                });
+            if let AgentEvent::ToolCall { opened_prs, .. } = &m.event {
+                for url in opened_prs {
+                    let _ = tx.send(Msg::PrOpened {
+                        run_id: m.run_id.clone(),
+                        url: url.clone(),
+                    });
+                }
             }
         });
         let me = Arc::clone(&self);

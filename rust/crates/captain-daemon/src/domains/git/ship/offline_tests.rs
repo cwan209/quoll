@@ -31,6 +31,10 @@ fn only_a_network_that_is_away_is_waited_for() {
         "Post \"https://api.github.com/graphql\": dial tcp: lookup api.github.com: no such host",
         "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
         "GraphQL: API rate limit exceeded for user ID 1.",
+        "fatal: unable to access 'https://github.com/a/b.git/': LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443",
+        "error: RPC failed; curl 56 OpenSSL SSL_read: error:0A000126:SSL routines::unexpected eof while reading, errno 0",
+        "Connection closed by 140.82.112.3 port 22\nfatal: Could not read from remote repository.",
+        "Post \"https://api.github.com/graphql\": EOF",
     ] {
         assert!(is_offline(why), "{why}");
     }
@@ -41,6 +45,7 @@ fn only_a_network_that_is_away_is_waited_for() {
         "fatal: Authentication failed for 'https://github.com/a/b.git/'",
         "! [remote rejected] x -> x (connection refused by a hook)",
         "GraphQL: No commits between main and captain/t_1",
+        "error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413\nfatal: the remote end hung up unexpectedly",
         "",
     ] {
         assert!(!is_offline(why), "{why}");

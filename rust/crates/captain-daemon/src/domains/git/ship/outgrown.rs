@@ -12,6 +12,7 @@ use captain_protocol::{AskReason, CaptainError, ErrorCode};
 use serde_json::Value;
 
 use super::landing::STOP_WAIT;
+use super::other_branch::{on_branch, task_of_news};
 use super::recheck::UNCHECKED;
 use super::{ShipTrees, auto_pr, is_offline};
 use crate::config::DaemonConfig;
@@ -72,12 +73,36 @@ impl Trouble {
         }
     }
 
+    /// What is wrong with the PR, but for a conflict: that takes a look at the branches.
+    pub(super) fn said(self, o: &Observed) -> String {
+        match self {
+            Self::Conflict => "it conflicts".to_owned(),
+            Self::Ci => "its CI fails".to_owned(),
+            Self::Review => match o.change.data.get("author").and_then(Value::as_str) {
+                Some(who) => format!("@{who} asked for changes"),
+                None => "its reviewer asked for changes".to_owned(),
+            },
+        }
+    }
+
     const fn max(self) -> usize {
         match self {
             Self::Conflict | Self::Ci => MAX_FIXES,
             Self::Review => MAX_REVIEWS,
         }
     }
+}
+
+/// Trouble with a PR that only an agent can end.
+pub(super) struct Case<'a> {
+    pub trouble: Trouble,
+    /// "it conflicts with main in a.go"
+    pub what: String,
+    /// The ref of the PR's branch.
+    pub tip: String,
+    /// The branch it goes into.
+    pub base: String,
+    pub o: &'a Observed,
 }
 
 pub(super) fn is_trouble(kind: &str) -> bool {
@@ -95,8 +120,7 @@ pub fn looks_after(config: &DaemonConfig, store: &Store, o: &Observed) -> Option
     if trouble == Trouble::Review && o.change.data.get("trusted") != Some(&Value::Bool(true)) {
         return None;
     }
-    let head = o.change.data.get("headRef").and_then(Value::as_str)?;
-    let id = store.query(|c| task_of_branch(c, head)).ok()??;
+    let id = store.query(|c| task_of_news(c, o)).ok()??;
     if auto_pr(config) == PullRequestMode::Off {
         return None;
     }
@@ -173,9 +197,8 @@ impl ShipTrees {
     /// A conflict met while the task is open is its agent's to hear about, but one that has handed
     /// the task over hears nothing any more: looked at again when the task is done.
     fn keep_for_later(&self, o: &Observed) {
-        let head = o.change.data.get("headRef").and_then(Value::as_str);
         if Trouble::of(&o.change.kind) == Some(Trouble::Conflict)
-            && let Ok(Some(id)) = self.task_of(head)
+            && let Ok(Some(id)) = self.store.query(|c| task_of_news(c, o))
         {
             self.conflicts.set(&id, o.clone());
         }
@@ -243,6 +266,9 @@ impl ShipTrees {
             return self.ask_about(task, o, "");
         };
         let repo = Path::new(&rec.repo);
+        if let Some(other) = self.other_branch(task, o)? {
+            return self.mend_there(task, (repo, other), trouble, o).await;
+        }
         let branch = self.worktrees.branch_of(&task.id);
         // First what somebody pushed to the PR: an agent would look for the failure in older code,
         // and a merge made without it could not be pushed.
@@ -253,11 +279,7 @@ impl ShipTrees {
             return Ok(());
         };
         let what = match trouble {
-            Trouble::Ci => "its CI fails".to_owned(),
-            Trouble::Review => match o.change.data.get("author").and_then(Value::as_str) {
-                Some(who) => format!("@{who} asked for changes"),
-                None => "its reviewer asked for changes".to_owned(),
-            },
+            Trouble::Ci | Trouble::Review => trouble.said(o),
             Trouble::Conflict => {
                 let onto = self.worktrees.remote_ref(repo, &base).await;
                 let own = base == self.worktrees.default_branch(repo).await;
@@ -302,13 +324,37 @@ impl ShipTrees {
                 }
             }
         };
+        let case = Case {
+            trouble,
+            what,
+            tip: format!("refs/heads/{branch}"),
+            base,
+            o,
+        };
+        self.hand_back(task, repo, &case).await
+    }
+
+    /// Reopens `task` for its agent to end `case`, or asks the person when it could not.
+    pub(super) async fn hand_back(
+        &self,
+        task: &Task,
+        repo: &Path,
+        case: &Case<'_>,
+    ) -> Result<(), CaptainError> {
+        let Case {
+            trouble,
+            what,
+            tip,
+            base,
+            o,
+        } = case;
         let now = self.store.query(|c| c.task_get(&task.id))?.task.task;
         if now.intent != TaskIntent::Done || now.archived_at.is_some() {
             return Ok(());
         }
         let mark = format!("{BACK_NOTE} {}:", trouble.word());
-        let onto = self.worktrees.fetch_branch(repo, &base).await?;
-        let (failed, all) = self.tries(task, repo, &branch, &mark).await?;
+        let onto = self.worktrees.fetch_branch(repo, base).await?;
+        let (failed, all) = self.tries(task, repo, tip, &mark).await?;
         if failed >= trouble.max() || all >= MAX_ROUNDS {
             let more = match trouble {
                 Trouble::Review => format!(" An agent already answered {all} reviews."),
@@ -323,7 +369,7 @@ impl ShipTrees {
         };
         let opts = self.worktrees.git_options(repo);
         let at = Box::pin(git_ok(repo, &["rev-parse", "--short=12", &onto], &opts)).await?;
-        let head = Box::pin(git_ok(repo, &["rev-parse", "--short=12", &branch], &opts)).await?;
+        let head = Box::pin(git_ok(repo, &["rev-parse", "--short=12", tip], &opts)).await?;
         let log = format!(
             "{mark} {what}; sent back to its agent ({} of {}){FROM}{head}{AT_BASE}{at}",
             failed + 1,
@@ -331,7 +377,8 @@ impl ShipTrees {
         );
         let remote = self.worktrees.remote_name(repo).await;
         let at = (remote.as_str(), base.as_str());
-        let note = agent_note(&now, back.role(&now)?, trouble, at, &what, o);
+        let there = self.other_branch(&now, o)?;
+        let note = agent_note(&now, back.role(&now)?, *trouble, (at, there), what, o);
         let run = back.send(&now, log, &note).await?;
         tracing::info!(
             task = task.id,
@@ -385,17 +432,16 @@ impl ShipTrees {
     }
 
     /// How often an agent got this trouble for nothing, and how often in all. A conflict was solved
-    /// when the branch has the commit it conflicted with: what conflicts now came after that.
+    /// when the branch (`tip`, a ref) has the commit it conflicted with: what conflicts now came after.
     pub(super) async fn tries(
         &self,
         task: &Task,
         repo: &Path,
-        branch: &str,
+        tip: &str,
         mark: &str,
     ) -> Result<(usize, usize), CaptainError> {
         let mark = format!("note: {mark}");
         let conflict = mark.ends_with(&format!(" {}:", Trouble::Conflict.word()));
-        let branch = format!("refs/heads/{branch}");
         let (mut failed, mut all) = (0, 0);
         for note in logged(&self.store, &task.id)? {
             if !note.starts_with(&mark) {
@@ -403,9 +449,7 @@ impl ShipTrees {
             }
             all += 1;
             let solved = match note.rsplit_once(AT_BASE) {
-                Some((_, base)) if conflict => {
-                    self.worktrees.is_ancestor(repo, base, &branch).await
-                }
+                Some((_, base)) if conflict => self.worktrees.is_ancestor(repo, base, tip).await,
                 _ => false,
             };
             failed += usize::from(!solved);
@@ -432,7 +476,7 @@ pub(super) fn agent_note(
     task: &Task,
     role: RunRole,
     trouble: Trouble,
-    (remote, base): (&str, &str),
+    ((remote, base), there): ((&str, &str), Option<&str>),
     what: &str,
     o: &Observed,
 ) -> String {
@@ -455,6 +499,15 @@ pub(super) fn agent_note(
             )
         }
     };
+    let updates = if there.is_some() {
+        ""
+    } else {
+        " Quoll updates the PR when it is done."
+    };
+    let fix = there.map_or(fix.clone(), |branch| {
+        let (first, last) = on_branch(remote, branch);
+        format!("{first}{fix}{last}")
+    });
     let job = if role == RunRole::Leader {
         format!(
             "Add one subtask for it (`capi task new <title> --parent {id} --phase draft …`, then `capi plan approve` the new one: this task is approved already) with this brief: \"{fix}\""
@@ -472,7 +525,7 @@ pub(super) fn agent_note(
         )
     };
     format!(
-        "[capi] Task {} \"{}\" was done and verified, but its PR is not ready to merge: {what}. {} The task is open again; resolving this is your job. {job} Quoll updates the PR when it is done.\n\nAsk (`capi ask create`) only if you cannot tell what is right.",
+        "[capi] Task {} \"{}\" was done and verified, but its PR is not ready to merge: {what}. {} The task is open again; resolving this is your job. {job}{updates}\n\nAsk (`capi ask create`) only if you cannot tell what is right.",
         short_id(id),
         task.title,
         o.url()
@@ -493,7 +546,7 @@ mod tests {
     async fn a_conflict_its_agent_solved_is_no_failed_try() {
         let s = Setup::new();
         let t = s.work("a", "a.txt", "one\n").await;
-        let branch = s.wt.branch_of(&t.id);
+        let branch = format!("refs/heads/{}", s.wt.branch_of(&t.id));
         let rec = s.st.query(|c| c.worktree_for_task(&t.id)).unwrap();
         let mark = format!("{BACK_NOTE} conflict:");
         for n in 1..=3 {

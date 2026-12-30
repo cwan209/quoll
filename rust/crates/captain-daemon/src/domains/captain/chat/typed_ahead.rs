@@ -118,7 +118,7 @@ mod tests {
             summary: "ls".into(),
             ok: Some(true),
             refs: None,
-            opened_pr: None,
+            opened_prs: Vec::new(),
         }
     }
 

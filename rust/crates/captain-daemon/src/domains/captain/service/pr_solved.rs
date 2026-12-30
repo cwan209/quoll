@@ -13,7 +13,7 @@ use super::pr::{Given, PrOrder, Seen, conflict, gh, merge, row_of, spoken};
 use super::pr_green::{Green, Kept, said_after, since, unopposed};
 use super::pr_grew::grew;
 use crate::domains::captain::pr_words::{
-    Action, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
+    Action, is_the_yes_to_solve, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
@@ -211,12 +211,26 @@ pub(in crate::domains) fn is_to_be_solved(
     url: &str,
     now_ms: i64,
 ) -> Result<bool, CaptainError> {
-    match Green::new(home)
-        .kept(url, now_ms)
-        .filter(|k| k.solves || k.unsaid)
-    {
-        Some(kept) => Ok((kept.solves || !has_a_say(c, url)?) && still_ours(c, &kept, url)?),
-        None => says_to_solve_it(c, url, now_ms),
+    let kept = Green::new(home).kept(url, now_ms);
+    let by_words = match kept.filter(|k| k.solves || k.unsaid) {
+        Some(kept) => (kept.solves || !has_a_say(c, url)?) && still_ours(c, &kept, url)?,
+        None => says_to_solve_it(c, url, now_ms)?,
+    };
+    Ok(by_words || clicked_to_solve(c, url, now_ms)?)
+}
+
+/// Whether they clicked the yes of a card that told them so (`pr_words/to_solve.rs`), which may be newer than a hold.
+fn clicked_to_solve(c: &Core, url: &str, now_ms: i64) -> Result<bool, CaptainError> {
+    let (_, cards) = since(c)?;
+    let yes = |a: &&Ask| {
+        let answer = a.answer.as_deref().unwrap_or_default();
+        let theirs = a.author == "captain" && a.closed_by.as_deref() == Some("user");
+        theirs && is_the_yes_to_solve(&a.body, &a.options, answer, url)
+    };
+    let newest = (cards.iter().filter(yes)).max_by(|a, b| a.answered_at.cmp(&b.answered_at));
+    match newest.and_then(|a| Kept::of_card(a, now_ms)) {
+        Some(kept) => still_ours(c, &kept, url),
+        None => Ok(false),
     }
 }
 
