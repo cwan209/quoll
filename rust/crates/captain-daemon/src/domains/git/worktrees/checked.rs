@@ -176,7 +176,7 @@ impl Worktrees {
         // The default branch may be known only here, or only as fetched.
         let bases = [
             format!("refs/heads/{base}"),
-            format!("refs/remotes/origin/{base}"),
+            self.remote_ref(repo, base).await,
         ];
         for b in &bases {
             if self.there(repo, b).await {
@@ -185,5 +185,45 @@ impl Worktrees {
         }
         let out = self.g(repo, &log).await?;
         Ok(out.lines().map(ToOwned::to_owned).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::super::tests::fx;
+    use crate::testkit::{commit_file, create, sh_git};
+
+    /// The local default branch is behind, and the remote has another name than origin.
+    #[tokio::test]
+    async fn work_of_others_taken_in_from_a_remote_is_not_the_tasks() {
+        let f = fx();
+        let repo = f.tmp.path().join("ws");
+        let hub = f.tmp.path().join("hub.git");
+        let hub = hub.to_str().unwrap();
+        sh_git(&repo, &["init", "-q", "--bare", "-b", "main", hub]);
+        sh_git(&repo, &["remote", "add", "company", hub]);
+        sh_git(&repo, &["push", "-q", "company", "HEAD:main"]);
+        let task = create(&f.store, json!({"title": "t"}));
+        let w = f.wt.ensure(&task.id).await.unwrap();
+        let at = Path::new(&w.path);
+        commit_file(at, "own.txt", "own\n");
+        f.wt.pin_checked(&repo, &task.id).await.unwrap();
+
+        let other = f.tmp.path().join("other");
+        sh_git(&repo, &["clone", "-q", hub, other.to_str().unwrap()]);
+        commit_file(&other, "theirs.txt", "theirs\n");
+        sh_git(&other, &["push", "-q", "origin", "main"]);
+        sh_git(&repo, &["fetch", "-q", "company"]);
+        let merge = ["merge", "-q", "--no-edit", "refs/remotes/company/main"];
+        sh_git(at, &merge);
+
+        let came = || f.wt.came_after(&repo, &task.id, &w.branch, "main");
+        assert_eq!(came().await.unwrap(), Vec::<String>::new());
+        commit_file(at, "late.txt", "late\n");
+        assert_eq!(came().await.unwrap().len(), 1);
     }
 }

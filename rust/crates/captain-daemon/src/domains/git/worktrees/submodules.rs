@@ -64,6 +64,8 @@ pub struct UnpushedLink {
     pub sha: String,
     /// The checkout that has the commit, to push it from.
     pub from: PathBuf,
+    /// What the submodule calls the remote to push it to.
+    pub remote: String,
 }
 
 impl Worktrees {
@@ -99,13 +101,20 @@ impl Worktrees {
                 for (name, sub) in self.submodules_in(dir).await? {
                     match self.on_a_remote(&sub, &sha).await {
                         Some(true) => pushed = true,
-                        Some(false) if from.is_none() => from = Some(dir.join(name)),
+                        Some(false) if from.is_none() => {
+                            from = Some((dir.join(name), self.remote_of_submodule(&sub).await));
+                        }
                         _ => {}
                     }
                 }
             }
-            if let (Some(from), false) = (from, pushed) {
-                out.push(UnpushedLink { path, sha, from });
+            if let (Some((from, remote)), false) = (from, pushed) {
+                out.push(UnpushedLink {
+                    path,
+                    sha,
+                    from,
+                    remote,
+                });
             }
         }
         Ok(out)
@@ -133,7 +142,7 @@ impl Worktrees {
 
     /// Agents can write such a repository's config, and a missing object would make git run the
     /// transport it names: none runs.
-    fn submodule_options(&self, repo: &Path) -> GitOptions {
+    pub(super) fn submodule_options(&self, repo: &Path) -> GitOptions {
         GitOptions {
             pin: Some(GitPin::At {
                 git_dir: repo.to_path_buf(),

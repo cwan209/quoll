@@ -1,23 +1,25 @@
 //! What an agent changes in `.git/config` stays for the person and every later task. Two such
 //! changes nobody meant (exploratory test, 12/27): a test that runs `git config user.email
 //! test@example.com`, after which the person's own commits carry that name, and `git filter-repo`,
-//! which removes `origin`, so that finished work went into the local main without a PR.
+//! which removes `origin` (or whatever the remote is called), so that finished work went into the local main without a PR.
 //! So both are noted before an agent gets a worktree, and put back while there are worktrees.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::remote::remote_in;
 use super::{Worktrees, mkdir_private};
 
-const ORIGIN: &str = "remote.origin.";
-const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
+fn head_of(remote: &str) -> String {
+    format!("refs/remotes/{remote}/HEAD")
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Settings {
     /// All of `.git/config`, in its order.
     all: Vec<(String, String)>,
-    /// What `origin/HEAD` points at: the default branch is read from it.
+    /// What the remote's `HEAD` points at: the default branch is read from it.
     origin_head: String,
 }
 
@@ -27,24 +29,25 @@ impl Settings {
         last.map(|(_, v)| v.as_str())
     }
 
-    fn origin(&self) -> impl Iterator<Item = &(String, String)> {
-        self.all.iter().filter(|(k, _)| k.starts_with(ORIGIN))
+    fn about(&self, remote: &str) -> impl Iterator<Item = &(String, String)> {
+        let start = format!("remote.{remote}.");
+        self.all.iter().filter(move |(k, _)| k.starts_with(&start))
     }
 
-    /// The branches that pull from `origin`.
-    fn followers(&self) -> impl Iterator<Item = &str> {
-        let from = self.all.iter().filter(|(_, v)| v == "origin");
+    /// The branches that pull from `remote`.
+    fn followers(&self, remote: &str) -> impl Iterator<Item = &str> {
+        let from = self.all.iter().filter(move |(_, v)| v == remote);
         from.filter_map(|(k, _)| k.strip_suffix(".remote"))
             .filter(|k| k.starts_with("branch."))
     }
 
-    /// Renamed is not removed.
-    fn lost_origin(&self, before: &Self) -> bool {
-        let Some(url) = before.get("remote.origin.url") else {
-            return false;
-        };
-        self.origin().next().is_none()
-            && !(self.all.iter()).any(|(k, v)| k.starts_with("remote.") && v == url)
+    /// The remote that work went to and that is gone. Renamed is not removed.
+    fn lost_remote(&self, before: &Self) -> Option<String> {
+        let name = remote_in(&before.all)?;
+        let url = before.get(&format!("remote.{name}.url"))?;
+        let gone = self.about(&name).next().is_none()
+            && !(self.all.iter()).any(|(k, v)| k.starts_with("remote.") && v == url);
+        gone.then_some(name)
     }
 }
 
@@ -134,11 +137,15 @@ impl Worktrees {
             let (k, v) = e.split_once('\n').unwrap_or((e, "true"));
             (k.to_owned(), v.to_owned())
         };
-        let head = ["symbolic-ref", "--quiet", ORIGIN_HEAD];
-        Some(Settings {
-            all: entries.map(pair).collect(),
-            origin_head: self.raw(repo, &head).await.stdout.trim().to_owned(),
-        })
+        let all: Vec<_> = entries.map(pair).collect();
+        let origin_head = match remote_in(&all) {
+            Some(remote) => {
+                let head = ["symbolic-ref", "--quiet", &head_of(&remote)];
+                self.raw(repo, &head).await.stdout.trim().to_owned()
+            }
+            None => String::new(),
+        };
+        Some(Settings { all, origin_head })
     }
 
     /// Whether anything had to be.
@@ -166,29 +173,28 @@ impl Worktrees {
                 }
             }
         }
-        let lost = now.lost_origin(before);
-        if lost {
-            for (key, value) in before.origin() {
+        let lost = now.lost_remote(before);
+        if let Some(name) = &lost {
+            for (key, value) in before.about(name) {
                 self.correct(repo, &config, &["--add", key, value]).await;
             }
             // Git forgot that these pull from it. One that the person set anew is left alone.
-            for branch in before.followers() {
+            for branch in before.followers(name) {
                 let (remote, merge) = (format!("{branch}.remote"), format!("{branch}.merge"));
                 if let (None, Some(from)) = (now.get(&remote), before.get(&merge)) {
-                    self.correct(repo, &config, &[&remote, "origin"]).await;
+                    self.correct(repo, &config, &[&remote, name]).await;
                     self.correct(repo, &config, &[&merge, from]).await;
                 }
             }
-            let got = self
-                .fetch(repo, "+refs/heads/*:refs/remotes/origin/*", None)
-                .await;
+            let all = format!("+refs/heads/*:refs/remotes/{name}/*");
+            let got = self.fetch(repo, &all, None).await;
             if !before.origin_head.is_empty() {
-                let head = ["symbolic-ref", ORIGIN_HEAD, &before.origin_head];
+                let head = ["symbolic-ref", &head_of(name), &before.origin_head];
                 self.raw(repo, &head).await;
             }
-            tracing::warn!(repo = %repo.display(), fetched = got.code == 0, "origin was removed: put back");
+            tracing::warn!(repo = %repo.display(), fetched = got.code == 0, remote = name, "a remote was removed: put back");
         }
-        named || lost
+        named || lost.is_some()
     }
 }
 

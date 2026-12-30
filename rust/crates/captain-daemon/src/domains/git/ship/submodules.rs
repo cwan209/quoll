@@ -2,6 +2,7 @@
 //! broken for every other clone, and for this one once the task is archived (exploratory G4,
 //! 12/22). The person gets a card saying what to push, and the work goes out once it is pushed.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use captain_core::{Ask, AskKind, Task, TaskIntent};
@@ -9,7 +10,7 @@ use captain_protocol::{AskReason, CaptainError};
 
 use super::ShipTrees;
 use super::retry::RETRY;
-use crate::domains::git::land::git_in;
+use crate::domains::git::land::{git_in, quoted};
 use crate::domains::git::worktrees::UnpushedLink;
 
 /// Marks the card for the desktop app; also one from before cards had a reason.
@@ -20,7 +21,11 @@ fn card(branch: &str, links: &[UnpushedLink]) -> String {
         .iter()
         .map(|l| {
             let sha = l.sha.get(..12).unwrap_or(&l.sha);
-            format!("{} push origin {sha}:refs/heads/{branch}", git_in(&l.from))
+            format!(
+                "{} push {} {sha}:refs/heads/{branch}",
+                git_in(&l.from),
+                quoted(Path::new(&l.remote))
+            )
         })
         .collect();
     let paths: Vec<&str> = links.iter().map(|l| l.path.as_str()).collect();
