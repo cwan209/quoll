@@ -74,7 +74,7 @@ fn the_daemon_still_writes_every_marker() {
         ),
         ("browser/host_ask.rs", &[BROWSER, BROWSER_END]),
         (
-            "trials/start.rs",
+            "trials/over_budget.rs",
             &[TRIAL, TRIAL_END, " (verifier ", ") and a budget of "],
         ),
         ("captain/service/trust_ask.rs", &[TRUST, TRUST_END]),

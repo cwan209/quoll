@@ -96,7 +96,43 @@ describe.skipIf(!realDaemonAvailable())(
           .agentLog()
           .some((e) => e.t === 'input' && String(e['text']).includes('The person approved your')),
       );
+      // It goes on by asking again, as its script says: that is the same question.
+      const { items } = await w.capJson<{ items: Ask[] }>`ask list`;
+      expect(items.filter((a) => a.body.includes('wants to run a trial'))).toHaveLength(1);
     });
+
+    test.each(['stopped', 'killed'])(
+      '%s right after the yes: the trial starts, and nobody is asked again',
+      async (how) => {
+        const w = await world({
+          agents: { leader: 'leader-wants-trial', worker: 'trial-work', verifier: 'verify-pass' },
+        });
+        verifyWith(w, 'test -f work.txt');
+        const { task: root } = await w.capJson<{ task: Task }>`task new ${'Greetings'}`;
+        const { task } = await w.capJson<{
+          task: Task;
+        }>`task new ${'Add a greeting'} --parent ${root.id} --brief ${'write work.txt'} --acceptance ${'work.txt exists'}`;
+        await w.capJson`run start ${root.id} --role leader`;
+        const cards = async () =>
+          (await w.capJson<{ items: Ask[] }>`ask list`).items.filter((a) =>
+            a.body.includes('wants to run a trial'),
+          );
+        await until('the card', async () => (await cards()).length > 0);
+        const [ask] = await cards();
+        await w.capJson`ask answer ${ask?.id ?? ''} --text ${'yes'}`;
+        await restart(w, how);
+        const trials = async () =>
+          (await w.capJson<{ items: unknown[] }>`trial list --task-id ${task.id}`).items.length;
+        await until('the trial', async () => (await trials()) > 0);
+        await until('its leader to hear', () =>
+          w
+            .agentLog()
+            .some((e) => e.t === 'input' && String(e['text']).includes('The person approved your')),
+        );
+        expect(await trials()).toBe(1);
+        expect(await cards()).toHaveLength(1);
+      },
+    );
 
     test.each(['stopped', 'killed'])('%s: a worker at work goes on', async (how) => {
       const w = await world({ agents: { worker: 'trial-work-cut', verifier: 'verify-pass' } });
