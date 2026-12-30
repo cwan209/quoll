@@ -1,4 +1,4 @@
-//! Claude ended soon after a session was resumed. Only when it says that it has no such session is
+//! An agent ended soon after a session was resumed. Only when it says that it has no such session is
 //! the conversation gone; whatever else stopped it may be over a moment later. A fresh session at
 //! the first early end cost agents their conversation for a passing trouble (12/23), so the same
 //! session is opened again first, a few times.
@@ -18,8 +18,9 @@ const PAUSES: [Duration; 3] = [
     Duration::from_secs(60),
 ];
 
-/// What Claude says, before anything else, of a session it does not have.
-const NO_SESSION: &str = "No conversation found";
+/// What Claude and Codex say, before anything else, of a session they do not have. Antigravity
+/// begins a new one.
+const NO_SESSION: [&str; 2] = ["No conversation found", "No saved session found"];
 
 /// What a resumed run needs to be started once more, on its session or on a new one.
 #[derive(Debug, Clone)]
@@ -51,6 +52,44 @@ pub(super) enum After {
 }
 
 impl Runs {
+    /// What goes on when the earlier session that `req` opens is gone. A task whose PR met trouble
+    /// weeks later stopped at a card then: Claude deletes its conversations after 30 days, and the
+    /// person can delete Codex's (exploratory test, 12/30).
+    pub(super) fn should_it_not_open(&self, req: &StartRunRequest) -> Option<Again> {
+        let resume = req.resume.as_ref()?;
+        let note = resume.note.clone().unwrap_or_default();
+        // Its brief is for a new session already (`go_on_with`).
+        if req.words.is_some() {
+            return Some(Again::new(req.brief.clone(), note));
+        }
+        // A trial and the verify domain see to their own.
+        if req.trial.is_some() || !matches!(req.role, RunRole::Worker | RunRole::Leader) {
+            return None;
+        }
+        let prev = self.get(&resume.from).ok()?;
+        let id = req.task_id.as_deref()?;
+        let task = self.store.query(|c| c.task_get(id)).ok()?.task.task;
+        let brief = self.brief_again(&prev, Some(&task));
+        Some(Again::new(format!("{brief}\n\n{note}"), note))
+    }
+
+    /// `run` opens an earlier session. Known before its process is there: Codex ends within
+    /// milliseconds when it does not have it.
+    pub(super) fn goes_on_with(&self, run: &Run, again: Again) {
+        self.lead(run);
+        let deadline = self.rt.clock.now_ms() + self.opts.resume_grace_ms;
+        let mut st = lock(&self.st);
+        st.written_to.insert(run.id.clone());
+        st.resuming.insert(run.id.clone(), (deadline, again));
+    }
+
+    /// The process of `run` could not be started.
+    pub(super) fn does_not_go_on(&self, run_id: &str) {
+        let mut st = lock(&self.st);
+        st.written_to.remove(run_id);
+        st.resuming.remove(run_id);
+    }
+
     /// `None` for a run that was not resumed, that had held, or that ended as it should.
     pub(super) fn after_resume(
         &self,
@@ -68,7 +107,9 @@ impl Runs {
         }
         let log = run.map(|r| self.sup.run_dir(&r.id).join("output.log"));
         let said = log.as_deref().and_then(super::early_exit::end_of_log);
-        let gone = said.as_ref().is_some_and(|s| s.contains(NO_SESSION));
+        let gone = said
+            .as_ref()
+            .is_some_and(|s| NO_SESSION.iter().any(|no| s.contains(no)));
         let pause = PAUSES.get(again.tries).copied();
         tracing::warn!(
             run_id = run.map(|r| r.id.as_str()),
