@@ -39,6 +39,8 @@ pub(crate) mod goes_on;
 mod route;
 mod untold;
 
+pub use route::is_job_for_quoll;
+
 #[derive(Debug)]
 pub struct Asks {
     rt: Arc<Runtime>,

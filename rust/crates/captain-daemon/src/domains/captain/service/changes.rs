@@ -4,6 +4,7 @@ use captain_core::{Origin, RunPurpose, RunRole};
 use serde_json::Value;
 
 use super::Captain;
+use crate::domains::asks::is_job_for_quoll;
 use crate::domains::captain::news::{needs_no_answer, quiet_tree, routine_end, task_news};
 use crate::domains::runs::ended_for_restart;
 use crate::domains::scheduler::after_merge;
@@ -62,6 +63,9 @@ impl Captain {
             return;
         }
         if self.live().is_none() {
+            if kind == "ask.created" {
+                self.start_for(&e.entity_id);
+            }
             return;
         }
         let own = current.as_ref().map(|id| format!("run:{id}"));
@@ -116,6 +120,21 @@ impl Captain {
             } else {
                 self.notify(Origin::Agent, &t).await;
             }
+        }
+    }
+
+    /// Nobody opened the chat yet, and a worker gave Quoll something to do: it waited for good.
+    fn start_for(&self, ask_id: &str) {
+        let job = |c: &captain_core::Core| Ok(is_job_for_quoll(c, &c.ask_get(ask_id)?.ask));
+        if !self.store.query(job).unwrap_or(false) || self.lock().shutting_down {
+            return;
+        }
+        if let (Some(me), Some(text)) = (self.me.upgrade(), self.ask_news(ask_id)) {
+            tokio::spawn(async move {
+                if let Err(e) = me.relay(&text).await {
+                    tracing::warn!(error = %e, "Quoll could not start for a worker's request");
+                }
+            });
         }
     }
 

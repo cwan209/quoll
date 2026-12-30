@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::sandbox::personal_files;
 use super::settings::{McpHook, Writes, build_settings};
+use crate::outside_writes;
 use crate::role_prompt::{role_prompt, task_language, with_less_sandbox};
 use crate::types::{
     AgentRole, AutoApprove, Confine, LaunchKind, LaunchPlan, PermissionMode, PlanError,
@@ -172,6 +173,12 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
         let prompt = match p.confine {
             Some(c) => with_less_sandbox(&prompt, c),
             None => prompt,
+        };
+        // The chat agent's stands in its own instructions.
+        let prompt = if p.mcp_asks == Some(true) && spec.role != AgentRole::Captain {
+            format!("{prompt}\n\n{}", outside_writes::told(spec.role))
+        } else {
+            prompt
         };
         let full = match &p.append_prompt {
             Some(extra) => format!("{prompt}\n\n{extra}"),
