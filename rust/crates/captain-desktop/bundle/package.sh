@@ -61,6 +61,7 @@ if [ -n "$capi" ]; then
 fi
 sed -e "s/@VERSION@/$short/g" -e "s/@BUILD_HASH@/$hash/g" -e "s/@BUNDLE_ID@/$bundle_id/g" \
   -e "s/@NAME@/$name/g" "$here/Info.plist.in" >"$app/Contents/Info.plist"
+cp "$here/../../captain-voice/THIRD-PARTY-LICENSES.md" "$app/Contents/Resources/"
 printf 'APPL????' >"$app/Contents/PkgInfo"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
