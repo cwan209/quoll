@@ -110,6 +110,26 @@ describe.skipIf(!realDaemonAvailable())("the card about a task's PR", { timeout:
     await until('it to be done again', async () => (await intent()) === 'done');
   });
 
+  // The card was gone, and with GitHub out of reach at that moment its agent never heard.
+  test.each([
+    ['once the network is back', false],
+    ['by the next daemon', true],
+  ])('an answer given while the network is away counts %s', async (_, restarts) => {
+    const { w, answer } = await asked();
+    const nowhere = 'url.http://127.0.0.1:1/.insteadOf';
+    const config = (...args: string[]) => execFileSync('git', ['-C', w.repo, 'config', ...args]);
+    config(nowhere, w.remote);
+    await answer('Raise the start timeout to 60 s');
+    await new Promise((r) => setTimeout(r, 3000));
+    if (restarts) await w.daemon.stop();
+    config('--unset', nowhere);
+    if (restarts) await w.daemon.start();
+    await until('the agent to be told', () =>
+      Promise.resolve(told(w).some((t) => t.includes('Raise the start timeout to 60 s'))),
+    );
+    expect(await openAsks(w)).toEqual([]);
+  });
+
   test('leaves it to the person who says so', async () => {
     const { w, intent, answer } = await asked();
     const before = told(w).length;

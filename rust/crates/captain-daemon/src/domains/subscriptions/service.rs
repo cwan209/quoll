@@ -76,6 +76,19 @@ impl Observed {
         })
     }
 
+    /// What `of_event` reads.
+    #[must_use]
+    pub fn to_event(&self, ts: &str) -> Value {
+        let c = &self.change;
+        json!({
+            "type": "source.observed", "entityId": self.source_id, "ts": ts,
+            "payload": { "source": self.source, "itemKey": self.item_key, "change": {
+                "kind": c.kind, "observationKey": c.observation_key, "summary": c.summary,
+                "data": c.data,
+            }},
+        })
+    }
+
     #[must_use]
     pub fn url(&self) -> &str {
         self.change

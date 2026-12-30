@@ -390,11 +390,7 @@ impl ShipTrees {
         let remote = self.worktrees.remote_name(repo).await;
         let at = (remote.as_str(), base.as_str());
         let there = self.other_branch(&now, o)?;
-        let mut note = agent_note(&now, back.role(&now)?, *trouble, (at, there), what, o);
-        if let Some(said) = &told {
-            note.push_str("\n\n");
-            note.push_str(said);
-        }
+        let note = agent_note(&now, back.role(&now)?, *trouble, (at, there), what, o);
         let run = back.send(&now, log, &note).await?;
         tracing::info!(
             task = task.id,
@@ -545,8 +541,9 @@ pub(super) fn agent_note(
             }
         )
     };
+    let said = from_person(o).map_or(String::new(), |s| format!("\n\n{s}"));
     format!(
-        "[capi] Task {} \"{}\" was done and verified, but its PR is not ready to merge: {what}. {} The task is open again; resolving this is your job. {job}{updates}\n\nAsk (`capi ask create`) only if you cannot tell what is right.",
+        "[capi] Task {} \"{}\" was done and verified, but its PR is not ready to merge: {what}. {} The task is open again; resolving this is your job. {job}{updates}\n\nAsk (`capi ask create`) only if you cannot tell what is right.{said}",
         short_id(id),
         task.title,
         o.url()

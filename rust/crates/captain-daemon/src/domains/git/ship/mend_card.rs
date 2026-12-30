@@ -2,6 +2,7 @@
 //! answer on the PR yourself" left the person to work out the next step ("I don't know what it wants
 //! from me", Luke, 12/30): each answer does the thing itself.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use captain_core::{Ask, AskKind, Task, TaskIntent};
@@ -28,6 +29,8 @@ pub const MINE: &str = "Leave it to me";
 const RERUN_NOTE: &str = "The person had the failed checks of its PR run again";
 /// Where the person's words stand in the data of the news they are about.
 const FROM_PERSON: &str = "fromPerson";
+/// Starts the key of an answer among the news that is not dealt with yet.
+const ANSWER: &str = "answer ";
 /// What failed checks end with, for GitHub's list of runs.
 const ENDED_RED: &str = r#".workflow_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "startup_failure") | .id"#;
 
@@ -105,13 +108,13 @@ impl ShipTrees {
         }
     }
 
-    pub(super) async fn do_as_told(&self, ask: &Ask) {
+    pub(super) async fn do_as_told(self: &Arc<Self>, ask: &Ask) {
         if let Err(e) = Box::pin(self.act_on(ask)).await {
             tracing::error!(ask = ask.id, error = %e, "an answer about a PR was not acted on");
         }
     }
 
-    async fn act_on(&self, ask: &Ask) -> Result<(), CaptainError> {
+    async fn act_on(self: &Arc<Self>, ask: &Ask) -> Result<(), CaptainError> {
         let said = ask.answer.as_deref().map(str::trim).unwrap_or_default();
         let url = ask.body.lines().find(|l| l.starts_with("https://"));
         let (Some(id), Some(url), Some(trouble)) = (&ask.task_id, url, trouble_of(&ask.body))
@@ -139,7 +142,16 @@ impl ShipTrees {
         let now = self.store.query(|c| standing(c, url, trouble))?;
         if let Some(mut o) = now.filter(|_| task.intent == TaskIntent::Done) {
             o.change.data.insert(FROM_PERSON.into(), Value::from(said));
-            return self.on_trouble(&o).await;
+            // The card is gone: the answer is kept until it is dealt with, also where the network is
+            // away for now or this daemon stops.
+            let since = ask.answered_at.as_deref().unwrap_or_default();
+            let key = format!("{ANSWER}{}", ask.id);
+            if self.news.get(&key).is_none() {
+                let news = HashMap::from([(key, o.to_event(since))]);
+                self.keep_news(&news);
+                self.act_on_news(news);
+            }
+            return Ok(());
         }
         if said == FIX {
             return self.note(id, format!("Nothing is left to mend on its PR: {url}"));
