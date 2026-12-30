@@ -458,7 +458,9 @@ jobs:
     # Makes a red hourly run visible: the issue labelled ci-hourly names the tests that fail for the first
     # time and the PRs landed since the run before (scripts/red-main.ts). A green run closes it.
     needs: [changes, blackbox-rust, rust]
-    if: always() && github.event_name != 'pull_request' && github.workflow == 'CI' && needs.changes.outputs.heavy == 'true'
+    # Not `always()`: a run that somebody stopped says nothing about main, and an open issue keeps
+    # everybody from merging (12/30).
+    if: "!cancelled() && github.event_name != 'pull_request' && github.workflow == 'CI' && needs.changes.outputs.heavy == 'true'"
     runs-on: ubuntu-latest
     permissions:
       issues: write
