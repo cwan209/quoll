@@ -244,7 +244,6 @@ impl Session {
         });
         tokio::spawn(event_loop(Arc::downgrade(&me), cdp.subscribe()));
         let setup = async {
-            cdp.call("Browser.getVersion", json!({}), None).await?;
             cdp.call(
                 "Target.setDiscoverTargets",
                 json!({ "discover": true }),
@@ -264,15 +263,18 @@ impl Session {
             )
             .await
         };
-        if let Err(e) = tokio::time::timeout(Duration::from_secs(20), setup)
-            .await
-            .unwrap_or_else(|_| {
-                Err(err(
-                    ErrorCode::Internal,
-                    "the browser did not answer within 20 s",
-                ))
-            })
-        {
+        let ready = async {
+            cdp.comes_up().await?;
+            tokio::time::timeout(Duration::from_secs(20), setup)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(err(
+                        ErrorCode::Internal,
+                        "the browser did not answer within 20 s",
+                    ))
+                })
+        };
+        if let Err(e) = ready.await {
             me.stop().await;
             let log = std::fs::read_to_string(&spec.dirs.log).unwrap_or_default();
             let tail: String = log.lines().rev().take(5).collect::<Vec<_>>().join(" | ");

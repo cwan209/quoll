@@ -25,6 +25,10 @@ pub struct Limits {
     pub load: Duration,
     /// Chrome's own process: it answers at any load, or it is dead.
     pub pulse: Duration,
+    /// Its first answer comes once it is up, and on a loaded computer the profile and its processes
+    /// took longer than an ordinary answer may (black-box suite, 12/30). A Chrome that dies while it
+    /// starts closes the pipe, which ends the wait at once.
+    pub start: Duration,
 }
 
 impl Default for Limits {
@@ -34,6 +38,7 @@ impl Default for Limits {
             silent: Duration::from_secs(3),
             load: Duration::from_secs(45),
             pulse: Duration::from_secs(10),
+            start: Duration::from_secs(45),
         }
     }
 }
@@ -135,6 +140,34 @@ impl Cdp {
         params: Value,
         session: Option<&str>,
     ) -> Result<Value, CaptainError> {
+        let limit = match session {
+            _ if method == "Page.navigate" => self.limits.load,
+            Some(s) if self.is_silent(s) => self.limits.silent,
+            _ => self.limits.page,
+        };
+        self.call_within(limit, method, params, session).await
+    }
+
+    /// Waits until a Chrome that was just started is there.
+    pub async fn comes_up(&self) -> Result<(), CaptainError> {
+        let limit = self.limits.start;
+        let version = self.call_within(limit, "Browser.getVersion", json!({}), None);
+        match version.await {
+            Err(e) if unanswered(&e) => Err(cdp_error(format!(
+                "it was not up after {} s, as on a very busy computer: run the same command again",
+                limit.as_secs()
+            ))),
+            r => r.map(drop),
+        }
+    }
+
+    async fn call_within(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+    ) -> Result<Value, CaptainError> {
         if self.is_closed() {
             return Err(exited());
         }
@@ -153,11 +186,6 @@ impl Cdp {
             return Err(exited());
         }
         let loads = method == "Page.navigate";
-        let limit = match session {
-            _ if loads => self.limits.load,
-            Some(s) if self.is_silent(s) => self.limits.silent,
-            _ => self.limits.page,
-        };
         match tokio::time::timeout(limit, rx).await {
             Ok(Ok(Ok(v))) => Ok(v),
             // Its page or another agent closed the tab in the middle of this command.
@@ -362,6 +390,40 @@ async fn read_loop(me: std::sync::Weak<Cdp>, mut r: pipe::Receiver) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    /// Hourly run, 12/30: "Browser.getVersion: no answer from the page", and no page was open yet.
+    #[tokio::test]
+    async fn a_browser_may_take_longer_to_come_up_than_to_answer() {
+        let ms = Duration::from_millis;
+        let started = |comes_after: Duration, start: Duration| {
+            let (to_chrome, from_us) = pipe::pipe().unwrap();
+            let (mut to_us, from_chrome) = pipe::pipe().unwrap();
+            tokio::spawn(async move {
+                tokio::time::sleep(comes_after).await;
+                let (mut from_us, mut msg) = (BufReader::new(from_us), Vec::new());
+                while from_us.read_until(0, &mut msg).await.is_ok_and(|n| n > 0) {
+                    msg.pop();
+                    let m: Value = serde_json::from_slice(&msg).unwrap();
+                    let answer = json!({ "id": m["id"], "result": {} }).to_string() + "\0";
+                    to_us.write_all(answer.as_bytes()).await.unwrap();
+                    msg.clear();
+                }
+            });
+            let limits = Limits {
+                page: ms(50),
+                start,
+                ..Limits::default()
+            };
+            Cdp::start(to_chrome, from_chrome, limits)
+        };
+        let slow = started(ms(300), ms(20_000));
+        slow.comes_up().await.unwrap();
+        let never = started(ms(60_000), ms(100));
+        let e = never.comes_up().await.unwrap_err();
+        assert!(e.body.message.contains("not up after"), "{e:?}");
+        assert!(!e.body.message.contains("page"), "{e:?}");
+    }
 
     #[test]
     fn a_message_with_half_a_character_is_still_read() {

@@ -128,6 +128,7 @@ fn session() -> Arc<Session> {
         silent: ms(100),
         load: ms(3000),
         pulse: ms(1000),
+        start: ms(1000),
     };
     let cdp = Cdp::start(to_chrome, from_chrome, limits);
     let me = Arc::new(Session {
