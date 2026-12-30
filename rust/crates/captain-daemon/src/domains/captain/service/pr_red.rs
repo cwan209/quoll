@@ -146,10 +146,12 @@ pub(super) async fn ask_first(url: &str, seen: &Seen) -> CaptainError {
     let not_its_own = match (old.is_empty(), new.is_empty()) {
         (true, _) => String::new(),
         (false, true) => {
-            format!(". The same fails on {base} already, so this PR did not break it: say so")
+            format!(
+                ". The same fails on {base} already, so it may not be this PR's doing: say so (only the names of the checks were compared, so do not say that this PR breaks nothing)"
+            )
         }
         (false, false) => format!(
-            ". Of these {} fails on {base} already, which this PR did not break: say so",
+            ". Of these {} fails on {base} already, which may not be this PR's doing: say so",
             listed(&old)
         ),
     };

@@ -56,6 +56,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
     "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
     "70815cb78595dbaf817b22d4c06617644cb21ecc8ee14a8aa35866a2c8d3eb44",
+    "a70ba4699f9551dbcd29c29a1db79aeee32d624af5236669b4f8fa7438e53039",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -200,9 +201,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when Quoll read the logs of a red PR before it tried the merge (12/30).
+    fn old_reading_logs_first() -> String {
+        let now = TASK_SIZING_SKILL;
+        let start = now.find("Checks that have failed change nothing").unwrap();
+        let end = now.find("### A question about a PR").unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
     /// The default when every small thing was a task (Luke 12/29).
     fn old_task_for_everything() -> String {
-        let now = TASK_SIZING_SKILL.replace(
+        let now = old_reading_logs_first().replace(
             "outside a repository and is no small thing, the talk is one line: \"I'll make one task, <title>, done\nwhen <criteria>: run it now?\"",
             "outside a repository, the talk is one line: \"I'll make one task, <title>, done when <criteria>:\nrun it now?\"",
         );
@@ -561,10 +570,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "a70ba4699f9551dbcd29c29a1db79aeee32d624af5236669b4f8fa7438e53039",
+            "13f84b4d634663656ff81200d944d708deeae92aa7ec9769e6f1706f129a6bd1",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_reading_logs_first(),
             old_task_for_everything(),
             old_with_five_choices(),
             old_with_one_repo(),
