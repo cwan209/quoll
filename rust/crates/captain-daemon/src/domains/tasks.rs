@@ -24,6 +24,7 @@ use crate::domain::{BoxFuture, Call, Domain, Registry};
 use crate::domains::heard::Heard;
 use crate::domains::lessons::giving;
 use crate::domains::plans::mockup;
+use crate::domains::verify::service::taken;
 use crate::events::Committed;
 use crate::run_control::short_id;
 use crate::runtime::Runtime;
@@ -338,7 +339,15 @@ impl Tasks {
             fewer_checks::refuse(c, &call.caller, &p.id, p.patch.verify)?;
             decided::refuse_leaving_open(c, &call.caller, &p.id, p.patch.intent)?;
             too_early::refuse(c, &call.caller, &p.id, p.patch.intent)?;
-            c.task_update(ctx, &p)
+            let now_ms = self.rt.clock.now_ms();
+            let taken = taken::told_in_chat(c, &call.caller, &p.id, p.patch.intent, now_ms)?;
+            let mut out = c.task_update(ctx, &p)?;
+            if let Some(pass) = taken.filter(|_| !out.replayed) {
+                let mut ctx = ctx.clone();
+                ctx.idempotency_key = None;
+                out.events.extend(c.verdict_record(&ctx, &pass)?.events);
+            }
+            Ok(out)
         })?;
         // `changed` is core's own; the protocol result is the task alone (TS strips it).
         let mut reply = json!({ "task": out.task });

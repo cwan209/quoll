@@ -323,7 +323,7 @@ fn told(h: &Harness, needle: &str) -> bool {
 }
 
 /// A check of `id` ended with a partial verdict; its open ask.
-async fn partial(h: &Harness, id: &str, summary: &str) -> captain_core::Ask {
+pub(super) async fn partial(h: &Harness, id: &str, summary: &str) -> captain_core::Ask {
     let out = h.ok("task.verify", json!({"id": id})).await;
     let run = out["verifierRunId"].as_str().unwrap().to_owned();
     let v = json!({"result": "partial", "passed": 0, "total": 1, "summary": summary});

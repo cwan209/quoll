@@ -220,6 +220,12 @@ impl Asks {
                 "these words would stand on GitHub under the person's name: only they decide",
             ));
         }
+        // Read before it is recorded: the check acts on it at once.
+        let taken = call.caller.actor == "user"
+            && before.state == AskState::Open
+            && self
+                .store
+                .query(|c| super::verify::service::taken::told_the_worker(c, &before, &p.text))?;
         // Before it is recorded: once the task is done, Quoll hears it instead.
         let late = before.state == AskState::Open && self.too_late(&before, p)?;
         if late && call.caller.actor != "user" {
@@ -255,8 +261,9 @@ impl Asks {
         // is off (`captain/service/answers.rs`).
         // Accepting a failed check finishes the task (verify/service/answers.rs): its worker has
         // nothing left to do, and hearing the words would start it again.
-        let accepted =
-            call.caller.actor == "user" && super::verify::service::answers::accepts(&ask, &p.text);
+        let accepted = taken
+            || call.caller.actor == "user"
+                && super::verify::service::answers::accepts(&ask, &p.text);
         if !call.opts.dry_run
             && ask.kind != AskKind::PlanReview
             && ask.author != "captain"

@@ -5,7 +5,7 @@ use super::asks::verdict::check_line;
 use crate::{t, tf};
 
 /// What the daemon writes before the findings of a result the person took as it is
-/// (`verify/service/answers.rs`, keep the two in step).
+/// (`verify/service/taken.rs`, keep the two in step).
 const ACCEPTED: &str = "Accepted as is by the person. The check had found:";
 
 /// What the daemon writes before the tests that finished a subtask (`verify/service/by_tests.rs`).
@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn the_daemon_still_writes_the_line_we_read() {
-        let src = include_str!("../../../captain-daemon/src/domains/verify/service/answers.rs");
+        let src = include_str!("../../../captain-daemon/src/domains/verify/service/taken.rs");
         assert!(src.contains(ACCEPTED));
     }
 }

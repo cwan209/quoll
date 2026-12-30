@@ -1,13 +1,10 @@
 //! Verifying again after someone answers a failed check.
 
-use super::Verify;
+use super::{Verify, taken};
 use crate::run_control::short_id;
 use captain_adapters::Origin;
 use captain_core::domains::asks::AnswerParams;
-use captain_core::domains::verdicts::RecordVerdictParams;
-use captain_core::{
-    Ask, AskKind, AskState, Run, RunRole, RunState, TaskIntent, VerdictResult, VerdictStage,
-};
+use captain_core::{Ask, AskKind, AskState, Run, RunRole, RunState, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 use std::sync::Arc;
 
@@ -45,11 +42,16 @@ pub fn only_the_person_accepts(
         .task_id
         .as_deref()
         .map_or_else(|| "<task>".to_owned(), short_id);
-    Err(CaptainError::new(
+    let refused = CaptainError::new(
         ErrorCode::Forbidden,
         format!("only the person can accept the result of {id} as it is"),
-    )
-    .with_hint(format!(
+    );
+    if actor == "captain" {
+        return Err(refused.with_hint(format!(
+            "if they plainly said so in the chat since that card: `capi task set {task} --intent done --expect-version <version>`, which then counts as their yes; else leave the card to them"
+        )));
+    }
+    Err(refused.with_hint(format!(
         "a criterion that needs another task's work, which is not on this branch yet: leave {id} open until that task is done, then have the worker of {task} merge it in and hand over again (`capi run send`); what the check could not see: log it first (`capi task log {task} --kind evidence --text \"…\"`, with the path of a screenshot), then answer, which starts the next check; what is missing: add a subtask; to have it accepted: `capi ask route {id} --route-to user`"
     )))
 }
@@ -57,24 +59,15 @@ pub fn only_the_person_accepts(
 impl Verify {
     /// The person accepted a result that did not pass (#578): a check that keeps failing for a
     /// reason outside the task left no way to finish it but editing its criteria. Recorded as a
-    /// pass that says so and keeps the findings, since only a passed task ships.
+    /// pass ([`taken::pass`]).
     fn accepted(&self, task_id: &str) -> Result<(), CaptainError> {
         let last = self
             .store
             .query(|c| c.verdict_list(task_id))?
             .into_iter()
             .next();
-        let found = last.as_ref().map_or("", |v| v.summary.as_str());
-        self.record(&RecordVerdictParams {
-            run_id: self.worker_of(task_id)?.map(|w| w.id),
-            task_id: task_id.to_owned(),
-            verifier_run_id: None,
-            stage: VerdictStage::Verifier,
-            result: VerdictResult::Pass,
-            passed: last.as_ref().and_then(|v| v.passed),
-            total: last.as_ref().and_then(|v| v.total),
-            summary: format!("Accepted as is by the person. The check had found:\n{found}"),
-        })?;
+        let worker = self.worker_of(task_id)?.map(|w| w.id);
+        self.record(&taken::pass(task_id, worker, last.as_ref()))?;
         // Not past work added since the check: finishing now would land the tree without it.
         self.move_to(task_id, |c, task| {
             Ok(if c.open_work_under(&task.id)? {
@@ -110,10 +103,18 @@ impl Verify {
         ask_id: &str,
     ) -> Result<(), CaptainError> {
         let ask = self.store.query(|c| c.ask_get(ask_id))?.ask;
+        let answer = ask.answer.as_deref().unwrap_or_default();
+        if let Some(task_id) = &ask.task_id
+            && self
+                .store
+                .query(|c| taken::told_the_worker(c, &ask, answer))?
+        {
+            return self.accepted(task_id);
+        }
         let (AskKind::VerifyFail, Some(task_id)) = (ask.kind, &ask.task_id) else {
             return Ok(());
         };
-        if accepts(&ask, ask.answer.as_deref().unwrap_or_default()) {
+        if accepts(&ask, answer) {
             return self.accepted(task_id);
         }
         let task = self.store.query(|c| c.task_get(task_id))?.task.task;

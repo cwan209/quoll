@@ -80,6 +80,7 @@ mod structure;
 mod style_note;
 mod together;
 mod trust_ask;
+pub(in crate::domains) mod typed;
 mod unanswered;
 mod unrecorded;
 mod upkeep;
