@@ -66,7 +66,20 @@ pub enum Writes<'a> {
     },
 }
 
-impl Writes<'_> {
+impl<'a> Writes<'a> {
+    /// Quoll's chat agent without a sandbox may write everywhere but in Quoll's own folder, like a
+    /// worker.
+    fn freed(self, captain_home: &'a str) -> Self {
+        match self {
+            Writes::OnlyIn(own) => Writes::KeepOut {
+                captain_home,
+                own,
+                ask: &[],
+            },
+            other => other,
+        }
+    }
+
     /// The flags of the hook that decides, if any does.
     fn flags(self) -> Option<String> {
         match self {
@@ -118,6 +131,9 @@ pub fn build_settings(
     writes: Writes<'_>,
 ) -> Value {
     let cap = shell_quote(cap_path);
+    let chat = matches!(writes, Writes::OnlyIn(_));
+    let free = sandbox.filter(|s| s.confine == Some(Confine::Nothing));
+    let writes = free.map_or(writes, |s| writes.freed(&s.captain_home));
     let mut hooks = Map::new();
     for event in HOOK_EVENTS {
         let timeout = if event == "PermissionRequest" {
@@ -183,12 +199,17 @@ pub fn build_settings(
             }],
         }));
     }
-    if matches!(writes, Writes::OnlyIn(_)) {
+    if chat {
         // The same role's Bash runs `capi` with text in it: backticks and `$(` there are run by
         // the shell, whatever an allow rule approved (#752).
-        pre.push(before_bash(&cap, " --plain-bash", HOOK_TIMEOUT_S));
+        let args = if free.is_some() {
+            " --plain-bash --free"
+        } else {
+            " --plain-bash"
+        };
+        pre.push(before_bash(&cap, args, HOOK_TIMEOUT_S));
     }
-    if !watched && !matches!(writes, Writes::OnlyIn(_)) {
+    if !watched && !chat {
         // The hook above also says that a command starts. The daemon counts tests as run on some
         // files only when it saw them start (`verify/service/proven.rs`).
         // It also waits for the daemon's word on what an agent writes on GitHub.

@@ -6,13 +6,13 @@
 //! Its Bash runs `capi` and quick looks only. Under dontAsk Claude's own rules refused the rest;
 //! since every role runs in auto mode (12/21) the classifier approves any harmless command, and
 //! Captain measured a full disk itself, minutes long, instead of giving the work to a task
-//! (Luke 12/22).
+//! (Luke 12/22). With `--free` (12/29) it runs what the person asks for: see `hook_free`.
 
 use serde_json::{Value, json};
 
 /// `capi task set` has no file options, so single quotes come first (Mac mini 12/21: Captain tried
 /// `--acceptance-file` on a set and got "unknown option").
-const REFUSED: &str = "Refused: a backtick or $( outside single quotes makes the shell run what \
+pub(super) const REFUSED: &str = "Refused: a backtick or $( outside single quotes makes the shell run what \
 is inside it. Run it again with that text in single quotes ('…'; write ' inside as '\\''). \
 Long text can also go in a file in your drafts directory: `capi task new` takes --brief-file and \
 --acceptance-file, `capi plan prose` --prose-file.";
@@ -26,7 +26,7 @@ instead of --no-repo when it is about a repository), then `capi run start <id>`.
 deletes something the person has not agreed to, have the task only look and report. Then tell the \
 person in one short line.";
 
-const NO_WAIT: &str = "Refused: waiting inside your turn leaves the person looking at a silent \
+pub(super) const NO_WAIT: &str = "Refused: waiting inside your turn leaves the person looking at a silent \
 chat. End your turn; news of runs, tasks and answers reaches you as a message.";
 
 /// Quick looks, and filters for what they print.
@@ -38,12 +38,14 @@ const GIT_LOOKS: &[&str] = &["status", "log", "show", "diff", "rev-parse"];
 
 /// The decision for `payload`, or `None` to leave the call to Claude's own rules.
 #[must_use]
-pub fn output(payload: &Value) -> Option<String> {
+pub fn output(payload: &Value, free: bool) -> Option<String> {
     if payload.get("tool_name").and_then(Value::as_str) != Some("Bash") {
         return None;
     }
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
-    let reason = if substitutes(command) {
+    let reason = if free {
+        super::hook_free::refusal(command)?
+    } else if substitutes(command) {
         REFUSED
     } else {
         parts(command).iter().find_map(|p| refusal(p))?
@@ -60,7 +62,7 @@ pub fn output(payload: &Value) -> Option<String> {
 
 /// The shell would run part of `command` as a command of its own: a backtick, `$(`, `<(` or `>(`
 /// outside single quotes and not escaped with a backslash.
-fn substitutes(command: &str) -> bool {
+pub(super) fn substitutes(command: &str) -> bool {
     let mut single = false;
     let mut double = false;
     let mut chars = command.chars().peekable();
@@ -149,7 +151,7 @@ mod tests {
             "capi task new x --brief 'it' \"`id`\"",
         ] {
             assert!(
-                output(&bash(cmd)).is_some_and(|o| o.contains("deny")),
+                output(&bash(cmd), false).is_some_and(|o| o.contains("deny")),
                 "{cmd}"
             );
         }
@@ -170,7 +172,7 @@ mod tests {
             "for d in *; do ls $d; done",
         ] {
             assert!(
-                output(&bash(cmd)).is_some_and(|o| o.contains("capi task new")),
+                output(&bash(cmd), false).is_some_and(|o| o.contains("capi task new")),
                 "{cmd}"
             );
         }
@@ -178,10 +180,10 @@ mod tests {
 
     #[test]
     fn waiting_inside_a_turn_is_refused() {
-        let out = output(&bash("capi wait --any t_1:done --timeout 90s"));
+        let out = output(&bash("capi wait --any t_1:done --timeout 90s"), false);
         assert!(out.is_some_and(|o| o.contains("End your turn")));
-        assert!(output(&bash("quoll wait --any t_1:done")).is_some());
-        assert_eq!(output(&bash("capi task new 'wait for CI'")), None);
+        assert!(output(&bash("quoll wait --any t_1:done"), false).is_some());
+        assert_eq!(output(&bash("capi task new 'wait for CI'"), false), None);
     }
 
     #[test]
@@ -196,7 +198,7 @@ mod tests {
             "capi repos &> /dev/null",
             "quoll task list",
         ] {
-            assert_eq!(output(&bash(cmd)), None, "{cmd}");
+            assert_eq!(output(&bash(cmd), false), None, "{cmd}");
         }
     }
 
@@ -209,11 +211,17 @@ mod tests {
             "capi task list --json",
             "capi task new x --brief \"it's fine\"",
         ] {
-            assert_eq!(output(&bash(cmd)), None, "{cmd}");
+            assert_eq!(output(&bash(cmd), false), None, "{cmd}");
         }
         assert_eq!(
-            output(&json!({"tool_name": "Read", "tool_input": {}})),
+            output(&json!({"tool_name": "Read", "tool_input": {}}), false),
             None
         );
+    }
+
+    #[test]
+    fn free_it_runs_work_too() {
+        assert_eq!(output(&bash("open -a GoLand /r"), true), None);
+        assert!(output(&bash("git push"), true).is_some_and(|o| o.contains("deny")));
     }
 }

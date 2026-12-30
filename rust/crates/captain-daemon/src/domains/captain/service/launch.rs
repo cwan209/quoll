@@ -5,12 +5,15 @@ use captain_core::{Origin, Run, RunRole, RunState};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde_json::{Value, json};
 
-use super::{Captain, Mode, captain_policy, drafts_dir, drafts_pointer, with_drafts};
+use super::{
+    Captain, Mode, captain_policy, drafts_dir, drafts_pointer, with_drafts, with_free_bash,
+};
 use crate::domains::app_language::app_language;
 use crate::domains::captain::chat::{Pending, wire_text};
 use crate::domains::captain::skills::{ensure_task_sizing_skill, task_sizing_block};
 use crate::domains::policies::reply_style::Language;
 use crate::domains::policies::service::captain_reply_language;
+use crate::domains::runs::agent_setup::AgentConfig;
 use crate::run_control::{Resume, StartRunRequest, StopOptions, short_id};
 
 /// First message of a terminal session that took over an unfinished dock turn; empty for none.
@@ -45,11 +48,14 @@ impl Captain {
         let drafts = drafts_dir(&self.opts.home);
         let _ = tokio::fs::create_dir_all(&drafts).await;
         let mut p = with_drafts(captain_policy(), &drafts);
+        if AgentConfig::load(&self.opts.home).frees_checks() {
+            p = with_free_bash(p);
+        }
         p.reply_language = self.reply_language();
         p.append_prompt = Some(format!(
             "{}\n\n{}",
             task_sizing_block(&path, &self.rt.config.default_model).await,
-            drafts_pointer(&drafts)
+            drafts_pointer(&drafts, p.confine.is_some())
         ));
         p
     }

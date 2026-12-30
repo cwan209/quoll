@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use captain_adapters::{PermissionMode, RunPolicy};
+use captain_adapters::{Confine, PermissionMode, RunPolicy};
 
-use crate::domains::runs::policy::DANGEROUS_BASH;
+use crate::domains::runs::policy::{DANGEROUS_BASH, chat_denies};
 use crate::run_control::git_writes;
 
 /// "Coordinate, don't implement" as a guard against mistakes (§11): only read tools exist, and
@@ -42,6 +42,20 @@ pub fn captain_policy() -> RunPolicy {
     }
 }
 
+/// Without a sandbox, judged by auto mode like a worker (Luke 12/29: "放开captain的权限"), where the
+/// person's settings free the workers too. It does small things itself, so it gets the tools for
+/// them; `capi hook PreToolUse --plain-bash --free` still sends pushes and PRs through `capi`.
+pub(super) fn with_free_bash(mut p: RunPolicy) -> RunPolicy {
+    p.confine = Some(Confine::Nothing);
+    p.deny_rules = Some(chat_denies());
+    // As a rule it would also refuse a `mkdir` or a new worktree in the workspace.
+    p.read_only_cwd = None;
+    if let Some(tools) = p.allowed_tools.as_mut() {
+        tools.extend(owned(&["Edit", "WebFetch", "WebSearch"]));
+    }
+    p
+}
+
 fn owned(xs: &[&str]) -> Vec<String> {
     xs.iter().map(|s| (*s).to_owned()).collect()
 }
@@ -69,9 +83,14 @@ pub(super) fn with_drafts(mut p: RunPolicy, dir: &Path) -> RunPolicy {
     p
 }
 
-pub(super) fn drafts_pointer(dir: &Path) -> String {
+pub(super) fn drafts_pointer(dir: &Path, free: bool) -> String {
+    let (only, bash) = if free {
+        ("", "`capi`")
+    } else {
+        (" (the only place you may write)", "Bash")
+    };
     format!(
-        "For long text (plan prose, a long comment reply), write a file in {} with the Write tool (the only place you may write) and pass it with --prose-file / --body-file; never put code fences or $ in a Bash command line.",
+        "For long text (plan prose, a long comment reply), write a file in {} with the Write tool{only} and pass it with --prose-file / --body-file; never put code fences or $ in a {bash} command line.",
         dir.display()
     )
 }

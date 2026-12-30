@@ -86,6 +86,17 @@ const LANDING_BASH: &[&str] = &[
     "Bash(quoll upgrade*)",
 ];
 
+/// What the chat agent may not run even without a sandbox. Its hook (`hook_free.rs`) refuses more,
+/// and knows `git -C <dir> push` too; these hold where the hook does not run.
+#[must_use]
+pub fn chat_denies() -> Vec<String> {
+    let mut deny = owned(LANDING_BASH);
+    deny.extend(owned(BY_NAME));
+    deny.extend(owned(STOP_DOCKER));
+    deny.push("Bash(git push*)".to_owned());
+    deny
+}
+
 /// A task's work never goes straight to the repository's default branch, whatever it is called: the
 /// lists above can only name `main` and `master`.
 pub fn refuse_push_to(policy: &mut RunPolicy, default_branch: &str) {

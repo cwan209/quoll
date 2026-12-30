@@ -86,7 +86,7 @@ pub use pr::PrOrder;
 pub use pr_promised::MergeWhenDone;
 pub use pr_read::ReadPr;
 
-use policy::{drafts_pointer, with_drafts};
+use policy::{drafts_pointer, with_drafts, with_free_bash};
 
 use changes::{actor_label, creator_label};
 

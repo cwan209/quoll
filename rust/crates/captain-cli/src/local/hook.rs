@@ -230,7 +230,9 @@ fn pre_tool_use(args: &[String], payload: &Value, ctx: &mut Ctx<'_>) {
         return;
     }
     if args.get(1).is_some_and(|a| a == "--plain-bash") {
-        if let Some(out) = super::hook_bash::output(payload) {
+        if let Some(out) =
+            super::hook_bash::output(payload, args.get(2).is_some_and(|a| a == "--free"))
+        {
             let _ = ctx.out.write_all(out.as_bytes());
         }
         return;
