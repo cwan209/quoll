@@ -19,7 +19,7 @@ use crate::domains::captain::pr_words::{names, urls};
 static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^\W*(?:(?:不[\s，,。、！!]|先别合|先不合|别合|嗯|好|好的|那|都|就|先|你|请|帮我|帮忙|把)[\s，,。]*)*(?:它们?|检查|测试|这[两三四几]个)?\s*",
-        r"(?:改|修|弄)(?:一下|一改|一修|好|掉|对|过)*(?:它们?|检查|测试)?(?:了)?[\s，,]*",
+        r"(?:改|修|弄)(?:一?下|一改|一修|好|掉|对|过)*(?:它们?|检查|测试)?(?:了)?[\s，,]*",
         r"(?:(?:之?后|然后|等?(?:检查|测试)?(?:过了|绿了|通过了?)|再|就)[\s，,]*)*(?:合并?|进)?(?:吧|了|呗)?\W*$|",
         r"^\W*(?:(?:no|yes|ok|please|then|just)\W+)*(?:fix|repair|mend) (?:it|them|that|those|the (?:checks?|tests?))(?: first)?(?:,? (?:and |then )*merge(?: it| them)?)?\W*$",
     ))
@@ -33,7 +33,28 @@ fn says_to_mend(text: &str) -> bool {
     let (first, rest) = text
         .split_once(['。', '；', ';', '！', '\n'])
         .unwrap_or((text, ""));
-    is_mend(text) || is_mend(first) && !HELD.as_ref().is_none_or(|re| re.is_match(rest))
+    is_mend(text) || is_mend(first) && !may_hold(rest)
+}
+
+/// "387 合吧，425 改吧" to a question about both: whether a clause of `text` says so of the PR at `url` by its number.
+fn says_to_mend_it(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let plain = text.replace('#', "");
+    let of_it = |clause: &str| {
+        let what = clause.trim().strip_prefix(number)?;
+        let more = what.starts_with(|c: char| c.is_ascii_digit());
+        (!more && MEND.as_ref()?.is_match(what)).then_some(())
+    };
+    let mut clauses = plain.split(['，', ',', '。', '；', ';', '！', '\n']);
+    clauses.any(|c| of_it(c).is_some()) && !may_hold(&plain)
+}
+
+/// "别再问了" is about the asking, not about the push.
+fn may_hold(text: &str) -> bool {
+    static ASKING: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?:别|不要|不用)(?:再|老)?(?:来)?问").ok());
+    let text = (ASKING.as_ref()).map_or(text.into(), |re| re.replace_all(text, " "));
+    HELD.as_ref().is_none_or(|re| re.is_match(&text))
 }
 
 /// It may hold up the push, or say what else is to be mended and how.
@@ -50,7 +71,7 @@ static DONE: LazyLock<Option<Regex>> =
 static FAILED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)^\W*(?:(?:嗯|好|那|哦|啊|[^\s，,。#§不别]{1,6}的?)[\s，,]*)?§\s*的?\s*(?:检查|测试|ci)\s*(?:好像|是不是|又|都|还)?(?:(?:没有?|不)(?:通?过|绿)|挂|红|失败)了?[吧啊呢]?[\s，,。]+",
-        r"(?:你|请|就|那|先|帮我|把它)*(?:改|修|弄)(?:一下|一改|一修|好|掉)*(?:[\s，,]*(?:[改修弄]?好了?|然?后|完了?|再|先)*(?:给我看(?:看|一下|一眼)?|让我看(?:看|一下|一眼)?|告诉我|合并?))?[吧了]?\W*$|",
+        r"(?:你|请|就|那|先|帮我|把它)*(?:改|修|弄)(?:一?下|一改|一修|好|掉)*(?:[\s，,]*(?:[改修弄]?[好完]了?|然?后|再|先)*(?:给我看(?:看|一下|一眼)?|让我看(?:看|一下|一眼)?|告诉我|合并?))?[吧了]?\W*$|",
         r"^\W*(?:the )?§(?:['’]s)? (?:checks?|tests?|ci) (?:has |have |is |are )?(?:failed|failing|fails?|red)\W+(?:(?:please|then|just|and|so)\W+)*(?:fix|repair|mend) (?:it|them|that)(?:\W+(?:and |then )*(?:show me(?: first)?|merge(?: it)?))?\W*$",
     ))
     .ok()
@@ -78,7 +99,7 @@ pub(super) fn mend_first(
     made: &str,
 ) -> Option<(i64, Vec<String>)> {
     let answers = |(at, m): (usize, &CaptainMessage)| {
-        let mends = says_to_mend(&m.body);
+        let mends = says_to_mend(&m.body) || says_to_mend_it(&m.body, url);
         let done = DONE.as_ref().is_none_or(|re| re.is_match(&m.body));
         let before = || {
             (items[..at].iter().rev())
@@ -146,6 +167,10 @@ mod tests {
             "不，先改好",
             "fix them first, then merge",
             "改吧。邮件那个是我说的，不用看 iPhone，直接交去检查",
+            "改吧。按钮那个我说了直接收尾，别再问了",
+            "改下再合",
+            "42 合吧，41 改吧",
+            "#42 合吧，#41 修一下",
         ] {
             assert!(of(yes, "43 也合了吧", URL), "{yes}");
         }
@@ -161,6 +186,11 @@ mod tests {
             "改好了，合吧",
             "检查修好了",
             "改吧。先别推",
+            "改吧。别再问了，先别推",
+            "42 改吧，41 合吧",
+            "41 改吧，先别推",
+            "41 改一下首页",
+            "412 改吧",
             "改一下首页。检查也看看",
             "改吧。我来改 41",
         ] {
@@ -193,6 +223,7 @@ mod tests {
     fn checks_they_say_have_failed_are_mended_in_that_pr() {
         for yes in [
             "41 检查没过吧，改一下，改好先给我看",
+            "41 检查没过吧，改下，改完先给我看一眼",
             "珠子店 41 检查没过，修一下",
             "#41 的测试挂了，你修好再合",
             "PR 41 的 CI 红了，改一下，好了告诉我",
