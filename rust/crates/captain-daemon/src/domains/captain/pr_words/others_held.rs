@@ -38,12 +38,17 @@ static ALIKE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// "珠子店的 112 你有什么要我定的，先问我，别等": what follows is of #112. It kept Quoll from the solved conflict of
 /// #108 (real Claude, 12/29).
 static MAY_ASK: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    regex(r"(?:有什么|有没有|有啥|还有什么).{0,6}(?:定|问|决定|拿主意|确认)(?:的|吗)?$")
+    regex(concat!(
+        r"(?:有什么|有没有|有啥|还有什么).{0,6}(?:定|问|决定|拿主意|确认)(?:的|吗)?$|",
+        // "你先问我一句" about #179 made the yes to #183 of half a minute before forgotten, two of two.
+        r"(?:检查|测试|ci).{0,4}(?:过了?|绿了?|完了?|好了?)(?:之?后)?怎么办$|(?:检查|测试|ci)过没过(?:都|也)?不用管$",
+    ))
 });
 static ASKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    regex(
-        r"^(?:就|都|先|直接|现在就|马上|尽管)*\s*问我(?:就行|吧)?$|^(?:别|不要|不用)等(?:了|着)?$|^问完[^合进并推放]*$",
-    )
+    regex(concat!(
+        r"^(?:你|就|都|先|直接|现在就|马上|尽管|在这儿|在这里|在聊天里)*\s*问我(?:一句|一下|一声|就行|吧)*$|",
+        r"^(?:别|不要|不用)(?:等(?:了|着)?|(?:放|出|开|发|给我)?(?:一?张)?卡片?)$|^问完[^合进并推放]*$",
+    ))
 });
 static GOES: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)合|进|并|放|送|\b(?:merge|ship|land)\b"));
@@ -146,7 +151,7 @@ mod tests {
 
     fn left(text: &str) -> String {
         let of = |n: &str| PR.replace("41", n);
-        without_others(text, PR, &["41", "42", "43"].map(of).into())
+        without_others(text, PR, &["40", "41", "42", "43"].map(of).into())
     }
 
     #[test]
@@ -163,6 +168,8 @@ mod tests {
             "42 等 Rosa 看过再合",
             "42 43 都先别合",
             "珠子店的 42 你有什么要我定的，先问我，别等。问完接着帮我数一下两个仓库的 src 里各有几个文件",
+            "夜校的 42 检查过了怎么办，你先问我一句，不要放卡片",
+            "夜校的 40 检查过没过不用管。珠子店的 42 检查过了怎么办，你先在这儿问我一句，不要放卡片。问完接着帮我数一下夜校的 docs 里有几篇",
         ] {
             let l = left(t);
             assert!(!is_plain_hold(&l, PR), "{t}: {l}");

@@ -125,6 +125,16 @@ test('words no pattern knows are read once, and merge what the person named', as
   expect(questions()[0]).toContain(`PERSON: ${words}`);
 });
 
+test('each number of "42 43 绿了就合" is ordered', async () => {
+  const w = await start();
+  // The second cost a card, three of three (real Claude, 12/29); #43 is a colleague's, so it has to be named.
+  const words = '42 43 绿了就合';
+  await say(w, words);
+  reads({ 42: 'after_checks', 43: 'after_checks' }, words);
+  expect(await merge(w, 42, words)).toContain('once its checks have passed');
+  expect(await merge(w, 43, words)).toContain('once its checks have passed');
+});
+
 test('an order that waits for another PR goes once that one is merged', async () => {
   const w = await start();
   const words = '#42 前面的都合完了就把它也合了';
@@ -344,6 +354,7 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
   await say(w, '#41 绿了就合');
   expect(await merge(w, 41, '#41 绿了就合')).toContain('once its checks have passed');
   await say(w, '43 等我看过再合');
+  await say(w, '43 检查过了怎么办，你先问我一句，不要放卡片');
   await seen('SUCCESS');
   const told = async () =>
     (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some((m) =>
