@@ -74,6 +74,24 @@ pub(super) fn hook_env(env: &Env) -> HookEnv {
     }
 }
 
+/// `--refuse <rules> [--mcp-reads-only]`: Codex's hook, which can only refuse.
+fn codex_refuses(args: &[String], payload: &Value) -> Option<String> {
+    args.get(1).filter(|a| *a == "--refuse")?;
+    let reads_only = args.get(3).is_some_and(|a| a == "--mcp-reads-only");
+    let mcp = reads_only.then(|| super::hook_mcp::refused(payload));
+    let rules = args.get(2).map_or("", String::as_str);
+    mcp.flatten()
+        .or_else(|| super::hook_refuse::output(payload, rules))
+}
+
+/// `PermissionRequest --reads-free`, Codex's: its yes to what only reads.
+fn reads_free(args: &[String], payload: &Value) -> Option<String> {
+    let [event, flag, ..] = args else { return None };
+    (event == "PermissionRequest" && flag == "--reads-free")
+        .then(|| super::hook_mcp::needs_no_card(payload))
+        .flatten()
+}
+
 pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, CaptainError> {
     if args.first().is_some_and(|a| a == "--gemini") {
         super::hook_gemini::run(&args[1..], ctx);
@@ -147,13 +165,10 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
             let _ = ctx.out.write_all(reply.as_bytes());
             return Ok(0);
         }
-        if args.get(1).is_some_and(|a| a == "--refuse") {
-            let file = args.get(2).map_or("", String::as_str);
-            if let Some(no) = super::hook_refuse::output(&payload, file) {
-                // It never starts, so nothing would say that it is over.
-                let _ = ctx.out.write_all(no.as_bytes());
-                return Ok(0);
-            }
+        if let Some(no) = codex_refuses(args, &payload) {
+            // It never starts, so nothing would say that it is over.
+            let _ = ctx.out.write_all(no.as_bytes());
+            return Ok(0);
         }
         let claudes = args
             .get(1)
@@ -168,6 +183,10 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
         if !posts && sees_every_command(args) {
             deliver_signal(&env, run_id, token, &event, &payload, &at, NOTE_BUDGET);
         }
+        return Ok(0);
+    }
+    if let Some(yes) = reads_free(args, &payload) {
+        let _ = ctx.out.write_all(yes.as_bytes());
         return Ok(0);
     }
     // After a refusal the daemon may ask the person as well.

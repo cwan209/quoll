@@ -79,7 +79,9 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     }
     let p = &spec.policy;
     let deny: Vec<&String> = p.deny_rules.iter().flatten().collect();
-    let deny_file = (!deny.is_empty()).then(|| format!("{}/codex-deny.json", spec.run_dir));
+    let mcp_reads = p.gate_user_mcp == Some(true);
+    let deny_file =
+        (mcp_reads || !deny.is_empty()).then(|| format!("{}/codex-deny.json", spec.run_dir));
     let asks = p.sandbox_escape != Some(false)
         && !matches!(
             p.permission_mode,
@@ -114,7 +116,12 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     config.extend(approvals(p));
     config.extend(permissions::config(spec));
     config.extend(servers::config(spec));
-    config.extend(hooks::config(&spec.cap_path, asks, deny_file.as_deref()));
+    config.extend(hooks::config(
+        &spec.cap_path,
+        asks,
+        deny_file.as_deref(),
+        mcp_reads,
+    ));
 
     let mut args: Vec<String> = Vec::new();
     if spec.resume.is_some() {
