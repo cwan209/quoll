@@ -4,7 +4,8 @@
 //! pull request goes through `capi`, which checks the person's words, and what throws uncommitted
 //! work away is the person's own to run.
 
-use super::hook_bash::{NO_WAIT, REFUSED, parts, substitutes};
+use super::hook_bash::{NO_WAIT, REFUSED, substitutes};
+use super::hook_shell::{Call, calls, program};
 
 const LANDS: &str = "Refused: pushes and changes to a PR go through `capi`, which checks that the person \
 said so. `capi task pr` pushes a task's work, `capi captain open-pr` opens a PR from their branch, \
@@ -38,7 +39,7 @@ const MADE_AGAIN: &[&str] = &[
 const IDENTITY: &str = "Refused: you speak to Quoll as yourself. Leave its CAPTAIN_* variables and \
 its key file alone.";
 
-const LOSING_GIT: &[&str] = &["clean", "restore", "rm"];
+const LOSING_GIT: &[&str] = &["restore", "rm", "checkout-index", "read-tree", "update-ref"];
 /// Flags of git that take the next word.
 const GIT_TAKES_WORD: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
@@ -65,61 +66,52 @@ const GH_LOOKS: &[(&str, &[&str])] = &[
     ("auth", &["status"]),
 ];
 
-/// Words that stand before the program they run.
-const BEFORE: &[&str] = &[
-    "!", "builtin", "command", "do", "elif", "else", "env", "exec", "if", "nohup", "sudo", "then",
-    "time", "timeout", "xargs", "until", "while",
-];
-
 /// Why the chat agent may not run `command`, or `None` to leave it to auto mode.
 pub(super) fn refusal(command: &str) -> Option<&'static str> {
     if command.contains("CAPTAIN_") || command.contains("user.key") {
         return Some(IDENTITY);
     }
-    let parts = parts(command);
-    let calls: Vec<Vec<&str>> = parts.iter().map(|p| call(p)).collect();
-    let capi = |c: &Vec<&str>| c.first().is_some_and(|n| matches!(*n, "capi" | "quoll"));
+    let calls = calls(command);
+    let capi = |c: &Call| {
+        let first = c.words.first().map(String::as_str);
+        !c.inside && matches!(first, Some("capi" | "quoll"))
+    };
     // The text of a brief is where a stray backtick ran a command (#752).
     if calls.iter().any(capi) && substitutes(command) {
         return Some(REFUSED);
     }
-    calls.iter().find_map(|words| match words.as_slice() {
+    calls.iter().find_map(|c| judge(&c.words))
+}
+
+fn judge(words: &[String]) -> Option<&'static str> {
+    let plain: Vec<&str> = words.iter().map(String::as_str).collect();
+    match plain.as_slice() {
+        ["sudo", ..] => {
+            let behind = words.iter().skip(1).skip_while(|w| w.starts_with('-'));
+            judge(&program(&behind.cloned().collect::<Vec<_>>()))
+        }
         ["capi" | "quoll", "wait", ..] => Some(NO_WAIT),
         ["git", args @ ..] => git(args),
         ["rm", args @ ..] => (!only_made_again(args)).then_some(TRASH),
-        // `call` took the quotes off the ends of the words.
-        ["sh" | "bash" | "zsh", args @ ..] => {
-            let mut inner = args.iter().copied();
-            inner
-                .any(|w| w == "-c" || w == "-lc")
-                .then(|| refusal(&inner.collect::<Vec<_>>().join(" ")))?
-        }
+        ["patch", args @ ..] => (args.contains(&"--reverse")
+            || flags(args, "pdirBDzFVYg").contains('R'))
+        .then_some(LOSES),
         ["gh", args @ ..] => (!gh_looks(args)).then_some(LANDS),
         _ => None,
-    })
+    }
 }
 
-/// The program (its name without the directory) and its arguments.
-fn call(part: &str) -> Vec<&str> {
-    let mut wrapped = false;
-    let mut words: Vec<&str> = part
-        .split_whitespace()
-        .map(|w| w.trim_start_matches(['(', '{']))
-        .skip_while(|w| {
-            // `timeout 60 git push`, `xargs -n 1 git push`: what stands behind a wrapper is its own.
-            let before = BEFORE.contains(w);
-            wrapped |= before;
-            w.is_empty()
-                || before
-                || is_assignment(w)
-                || (wrapped && w.starts_with(|c: char| c == '-' || c.is_ascii_digit()))
+/// The one-letter flags in `args`, `-qf` as well as `-q -f`; the rest of a word behind one of
+/// `takes` is its value (`-bfix`).
+fn flags(args: &[&str], takes: &str) -> String {
+    args.iter()
+        .take_while(|w| **w != "--")
+        .filter_map(|w| w.strip_prefix('-').filter(|f| !f.starts_with('-')))
+        .flat_map(|f| {
+            let value = f.find(|c| takes.contains(c));
+            f.chars().take(value.map_or(usize::MAX, |at| at + 1))
         })
-        .map(|w| w.trim_matches(['"', '\'', ')']))
-        .collect();
-    if let Some(name) = words.first_mut() {
-        *name = name.rsplit('/').next().unwrap_or(name);
-    }
-    words
+        .collect()
 }
 
 fn only_made_again(args: &[&str]) -> bool {
@@ -138,12 +130,6 @@ fn only_made_again(args: &[&str]) -> bool {
         })
 }
 
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    })
-}
-
 fn git(args: &[&str]) -> Option<&'static str> {
     let mut args = args.iter().copied();
     let sub = loop {
@@ -155,21 +141,31 @@ fn git(args: &[&str]) -> Option<&'static str> {
         }
     };
     let rest: Vec<&str> = args.collect();
-    let has = |flags: &[&str]| rest.iter().any(|w| flags.contains(w));
-    if matches!(sub, "push" | "send-pack") {
+    let long = |names: &[&str]| rest.iter().any(|w| names.contains(w));
+    let short = |letters: &str, takes: &str| flags(&rest, takes).contains(|c| letters.contains(c));
+    let first = rest.first().copied();
+    if matches!(sub, "push" | "send-pack") || (sub == "subtree" && first == Some("push")) {
         return Some(LANDS);
     }
+    let force = long(&["--force"]);
     let loses = LOSING_GIT.contains(&sub)
         || match sub {
             // `git checkout a.js` puts the file back, and only git knows a file from a branch.
-            "checkout" => !has(&["-b", "--track", "--detach"]) || has(&["-f", "--force"]),
+            "checkout" => {
+                let to_branch = long(&["--track", "--detach"]) || short("btd", "bB");
+                !to_branch || force || short("f", "bB")
+            }
+            "clean" => !(long(&["--dry-run"]) || short("n", "e")),
             // The files and what is staged stay as they are.
-            "reset" => !has(&["--soft"]) || has(&["--hard", "--merge", "--keep"]),
-            "apply" => has(&["-R", "--reverse"]),
-            "switch" => has(&["-f", "--force", "--discard-changes", "-C"]),
-            "branch" => has(&["-D", "-f", "--force", "-M"]),
-            "worktree" => rest.first() == Some(&"remove") && has(&["-f", "--force"]),
-            "stash" => !matches!(rest.first(), Some(&("list" | "show"))),
+            "reset" => !long(&["--soft"]) || long(&["--hard", "--merge", "--keep"]),
+            "apply" => long(&["--reverse"]) || short("R", "pC"),
+            "switch" => {
+                force || long(&["--discard-changes", "--force-create"]) || short("fC", "cC")
+            }
+            "branch" => force || short("DfMC", "u"),
+            "worktree" => first == Some("remove") && (force || short("f", "")),
+            "stash" => !matches!(first, Some("list" | "show")),
+            "reflog" => matches!(first, Some("expire" | "delete")),
             _ => false,
         };
     loses.then_some(LOSES)
@@ -221,6 +217,15 @@ mod tests {
             "for d in *; do ls $d; done",
             "echo \"$(date)\"",
             "gh pr view 12 --json title",
+            "t=$(gh pr view 12 --json title) && echo \"$t\"",
+            "git commit -m 'before; git push'",
+            "cat > /tmp/notes.md <<'EOF'\ngit push\nrm a\nEOF",
+            "git checkout -t origin/dev",
+            "git checkout -bfix main",
+            "git switch -cfix",
+            "git branch -uorigin/fix",
+            "git clean -nd",
+            "id=$(capi task list --json | jq -r '.items[0].id')",
             "gh api repos/a/b/pulls/1",
             "lsof -i :3000 | head",
             "capi task list --json | jq '.items'",
@@ -240,6 +245,16 @@ mod tests {
             "bash -lc 'cd /r && git push'",
             "timeout 60 git push",
             "echo main | xargs -n 1 git push origin",
+            "out=$(git push origin HEAD 2>&1); echo \"$out\"",
+            "GIT_SSH_COMMAND=\"ssh -i ~/.ssh/k\" git push",
+            "git -C \"/Users/l/My Repos/app\" push",
+            "git \\\n  push origin main",
+            "git push>/dev/null",
+            "bash -ec 'git push'",
+            "bash <<EOF\ngit push\nEOF",
+            "git subtree push --prefix=x origin main",
+            "url=$(gh pr create --fill)",
+            "GH_TOKEN=\"$(gh auth token)\" gh pr merge 1",
             "gh pr merge 12",
             "gh pr create --fill",
             "gh api -X PUT repos/a/b/pulls/1/merge",
@@ -264,6 +279,20 @@ mod tests {
             "git stash",
             "git clean -fd",
             "git worktree remove --force /r/x",
+            "git worktree remove -ff /r/x",
+            "git -C '/Users/l/My Repos/app' reset --hard",
+            "git switch -qf main",
+            "git switch --force-create dev main",
+            "git checkout --track -qf origin/dev",
+            "git checkout -qb x -f",
+            "git branch -qD dev",
+            "git branch -C main dev",
+            "git diff | patch -p1 -R",
+            "git update-ref -d refs/stash",
+            "git reflog expire --expire=now --all",
+            "eval 'git reset --hard'",
+            "nice -n 5 git reset --hard",
+            "sudo git reset --hard",
         ] {
             assert_eq!(refusal(cmd), Some(LOSES), "{cmd}");
         }
@@ -276,6 +305,8 @@ mod tests {
             "rm -rf src",
             "cd /r && rm -f a b",
             "rm -rf target/../src",
+            "\\rm a",
+            "ls | xargs -I {} rm {}",
         ] {
             assert_eq!(refusal(cmd), Some(TRASH), "{cmd}");
         }
