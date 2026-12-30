@@ -17,11 +17,12 @@ use gpui_kit::{
 };
 use serde_json::json;
 
+use super::checked::{Checked, Said};
 use super::fmt::{dur, epoch_ms};
 use super::ledger::{Open, live};
 use super::list::{Item, List, Mode, View, build, legend};
 use super::list_view::{RowState, Slide, heading, row, total};
-use super::model::Report;
+use super::model::{Report, Run};
 use super::summary::{Go, hints};
 use super::tips::{how_to_read, tip};
 use crate::store::Store;
@@ -55,6 +56,8 @@ pub struct ReportTab {
     /// still reads.
     improve: Entity<Improve>,
     report: Option<Result<Shown, String>>,
+    /// What the checks in it said.
+    checked: Checked,
     last: Option<Instant>,
     /// A read is out, or one is waiting for [`EVERY`] to pass.
     busy: bool,
@@ -101,6 +104,7 @@ impl ReportTab {
             _watch: watch,
             task: None,
             report: None,
+            checked: Checked::default(),
             last: None,
             busy: false,
             stale: false,
@@ -272,12 +276,39 @@ impl ReportTab {
                     }),
                     Err(e) => Err(crate::views::problem::reason(&e)),
                 });
+                t.read_verdicts(cx);
                 // Its rows may be others now.
                 (t.hot, t.tip) = (None, None);
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Asks what the checks said that are over and not known yet.
+    fn read_verdicts(&mut self, cx: &mut Context<Self>) {
+        let Some(Ok((report, _))) = self.report.clone() else {
+            return;
+        };
+        for task in self.checked.missing(&report) {
+            let call = self.store.read(cx).call(
+                "verdict.list",
+                &json!({ "taskId": task }),
+                &CallOptions::default(),
+                cx,
+            );
+            let report = Rc::clone(&report);
+            cx.spawn(async move |this, cx| {
+                // Without an answer the next read of the report asks again.
+                if let Ok(v) = call.await {
+                    let _ = this.update(cx, |t, cx| {
+                        t.checked.take(&report, &task, &v);
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
     }
 }
 
@@ -321,7 +352,7 @@ fn idle_toggle(r: &Report, mode: Mode, tab: &Entity<ReportTab>) -> Option<AnyEle
 }
 
 impl ReportTab {
-    /// What a live run is doing; else the state of the row's task, and nothing for a run that is
+    /// What a live run is doing, or what a check that is over said; else the state of the row's task, and nothing for a run that is
     /// over while its task goes on.
     fn mark(&self, r: &Report, item: &Item, cx: &App) -> Option<StatusMark> {
         let run = r.runs.get(item.run?)?;
@@ -332,11 +363,25 @@ impl ReportTab {
             // The verifier never asks: its task's open card is another run's.
             let asked = task == Some(Status::NeedsYou) && run.role != "verifier";
             live_status(&run.state, asked)
+        } else if let Some(said) = self.said(run, cx) {
+            if said.pass? {
+                Status::Done
+            } else {
+                Status::Failed
+            }
         } else {
             task.filter(|s| !matches!(s, Status::Running | Status::Idle | Status::Verifying))?
         };
         let id = gpui_kit::SharedString::from(format!("report-mark-{}", run.run_id));
         Some(StatusMark::new(id, status))
+    }
+
+    /// What a check that is over said. One of an eval's versions is the eval's page's to tell: its
+    /// verdict is no verdict on the task.
+    fn said(&self, run: &Run, cx: &App) -> Option<&Said> {
+        let known = self.store.read(cx).data().runs.get(&run.run_id);
+        let eval = known.is_some_and(|x| x.variant.is_some());
+        self.checked.said(&run.run_id).filter(|_| !eval)
     }
 
     /// Which version of an eval a row's run is; the report itself does not say.
@@ -384,6 +429,10 @@ impl ReportTab {
                 dim: self.hot.is_some_and(|h| h != i),
                 mark: self.mark(r, item, cx),
                 variant: self.variant(r, item, cx),
+                said: item
+                    .run
+                    .and_then(|n| r.runs.get(n))
+                    .and_then(|x| self.said(x, cx)),
                 report: r,
                 list: l,
                 slide,
