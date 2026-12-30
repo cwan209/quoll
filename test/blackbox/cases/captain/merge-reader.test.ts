@@ -387,7 +387,7 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
 
 // Real Claude, 12/30: ordered, then "the rest tomorrow", then its checks failed. Nobody ever said so. Nor after
 // "401 先别合", a number that no PR has.
-test.each(['那行，其余的明天再说', '401 先别合'])(
+test.each(['那行，其余的明天再说', '夜校 401 先别合'])(
   'failed checks are told after "%s"',
   async (later) => {
     const w = await start();
@@ -421,6 +421,23 @@ test('an order for two places counts for both, and a place the model adds does n
   await say(w, '43 也合了');
   reads({ 43: 'merge' }, '珠子店 43 也合了');
   expect(await merge(w, 43, '43 也合了')).toContain('已合并');
+});
+
+// Real Claude, 12/30: four PRs of two shops cost a card each, though the model had read the slip as one.
+test('a hold of a number no PR has holds nothing up once the model has read it', async () => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks }]);
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
+  const words = '#41 合了吧';
+  await say(w, words);
+  expect(await merge(w, 41, words)).toContain('once its checks have passed');
+  await say(w, '夜校 499 先别合');
+  await seen('SUCCESS');
+  reads({ 41: 'merge' }, words);
+  expect(await merge(w, 41, words)).toContain('已合并');
 });
 
 // Real Claude, 12/30: six cards for three PRs, from the answer to Quoll's own question on.

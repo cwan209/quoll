@@ -1,7 +1,7 @@
 // "Do it once I have merged this" (real Claude, 12/24): Captain knew the PR, asked to be told of the
 // merge and made no task. Such a task waits for the merge, then starts by itself.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CaptainMessage, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -52,12 +52,14 @@ async function waiting() {
 }
 
 /** Two PRs, one on top of the other, and a task that waits for the merge of the upper one. */
-async function stacked() {
+async function stacked(gh = '') {
   const w = await world({
     github: { viewer: 'luke' },
     agents: { worker: 'commit-task', verifier: 'verify-pass' },
     env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1', CAPTAIN_SCHEDULER: '1' },
   });
+  const shim = join(w.home, '..', 'bin', 'gh');
+  writeFileSync(shim, readFileSync(shim, 'utf8').replace('\n', `\n${gh}\n`));
   const make = async (title: string, ...more: string[]) => {
     const args = ['task', 'new', title, '--phase', 'draft', '--brief', 'go'];
     const out = await w.capArgv([...args, '--acceptance', 'ok', '--yes', '--json', ...more]);
@@ -276,6 +278,18 @@ describe.skipIf(!realDaemonAvailable())('work after a merge', { timeout: 240_000
   });
 
   // GitHub says "merged", but the work is in the branch of a PR that is still open (random test, 12/24).
+  // The whole was done while the PRs of its subtasks still opened, and went out as one more PR.
+  test('a PR per subtask only, also when GitHub is slow', async () => {
+    const { w, up } = await stacked('sleep 1');
+    const root = up.parentId ?? '';
+    await until('the whole to say so', async () => {
+      const past = await w.capJson<{ items: { text: string }[] }>`task history ${root}`;
+      return past.items.some((i) => i.text.includes('PR'));
+    });
+    const creates = (w.github?.calls() ?? []).filter((a) => a[0] === 'pr' && a[1] === 'create');
+    expect(creates).toHaveLength(2);
+  });
+
   test('waits on when the PR was merged into the one below it, until that is merged too', async () => {
     const { w, low, up, then, git } = await stacked();
     const see = async (below: 'OPEN' | 'MERGED') => {
