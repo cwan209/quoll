@@ -152,14 +152,12 @@ impl Worktrees {
     }
 
     /// `gh`'s name of the repository (`GH_REPO`), where its own guess between several remotes could
-    /// be another one than Captain pushes to.
+    /// be another one than Captain pushes to: with a fork as `origin` it takes `upstream`, and looked
+    /// there for a branch that only the fork has (exploratory test, 12/29).
     pub async fn gh_repo(&self, repo: &Path) -> Option<String> {
         let Ok(Remote::Is { name, only: false }) = self.remote(repo).await else {
             return None;
         };
-        if name == ORIGIN {
-            return None;
-        }
         real_name(&self.url_of(repo, &name).await).await
     }
 
