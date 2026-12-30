@@ -426,6 +426,36 @@ test.each(['只有 44，那三个照旧，过了就合', '别的照旧，过了�
   },
 );
 
+// Real Claude, 12/30: seven cards for PRs whose order stood by the model's own word.
+test.each([
+  { says: '只有 44，别的照旧', quote: '41 42 43 都合了吧', words: '只有 44，别的照旧' },
+  { says: '1', quote: '41 42 43 都合了吧', words: '41 42 43 都合了吧' },
+  { says: '都合，44 也合', quote: '都合', words: '都合，44 也合' },
+])('an order goes on when the model quotes the order itself: $says', async (answer) => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    const pr = (number: number) => ({ repo: 'acme/app', number, title: `P${String(number)}` });
+    w.github?.set([41, 42, 43, 44].map((n) => ({ ...pr(n), checks })));
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
+  await say(w, '41 42 43 都合了吧');
+  await say(w, '44 也合');
+  await say(w, '先别合');
+  const link = (n: number) => `[#${String(n)}](${url(n)})`;
+  const rest = `${link(41)}、${link(42)}、${link(43)}`;
+  const choices = `1. 只有 ${link(44)} 不合；${rest} 检查通过就合\n2. 四个都先不合`;
+  await run(w, `capi captain say '你要哪一种？\n\n${choices}'`);
+  await say(w, answer.says);
+  reads({ 41: 'after_checks', 42: 'after_checks', 43: 'after_checks' }, answer.quote);
+  expect(await merge(w, 41, answer.words)).toContain('once its checks have passed');
+  expect(await merge(w, 42, answer.words)).toContain('once its checks have passed');
+  await seen('SUCCESS');
+  expect(await merge(w, 41, answer.words)).toContain('已合并');
+  await say(w, '先别合');
+  expect(await merge(w, 42, answer.words)).toContain('Not done');
+});
+
 // Real Claude, 12/30: three PRs, each with a card for it, and Quoll had asked itself.
 test('an answer to a question put the other way round is an order as well', async () => {
   const w = await start();

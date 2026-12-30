@@ -6,8 +6,10 @@
 
 use std::collections::BTreeSet;
 
-use super::pr_second_look::{Line, is_led_by_number};
-use crate::domains::captain::pr_words::{holds_by_name, lets_number_go, names, speaks_of_merging};
+use super::pr_second_look::{CLAUSE_ENDS, Line, is_led_by_number};
+use crate::domains::captain::pr_words::{
+    holds_by_name, is_plain_hold, lets_number_go, names, speaks_of_merging,
+};
 
 /// Whether `text` is about getting something in. Short of an order: the model reads what it is.
 fn tells_to_merge(text: &str) -> bool {
@@ -37,6 +39,50 @@ pub(super) fn is_of_an_old_order(
     };
     let last = chat[..at].iter().rev().find(of_it);
     last.is_some_and(|l| tells_to_merge(&l.text) && !holds_by_name(&l.text, url, known))
+}
+
+/// The newest line of the person's after `at` that lets their order for the PR at `url` go on, though they held
+/// something since. "只有 325，别的照旧", and "1" for the first of Quoll's own choices: the model said that the order
+/// stands and gave the words of the order itself, so each of seven PRs cost a click (real Claude, 12/30).
+pub(super) fn lets_go_on(
+    chat: &[Line],
+    at: usize,
+    url: &str,
+    known: &BTreeSet<String>,
+) -> Option<usize> {
+    (at + 1..chat.len()).rev().find(|i| {
+        chat[*i].source.is_some()
+            && is_of_an_old_order(chat, *i, url, known)
+            && meant(chat, *i).is_some_and(|t| !is_plain_hold(t, url))
+    })
+}
+
+/// What the answer `at` says: for a bare number, the choice of Quoll's with it. `None` when there is none.
+fn meant(chat: &[Line], at: usize) -> Option<&str> {
+    let answer = chat[at].text.trim();
+    let number = answer.trim_end_matches(['.', '。', ')', '）', '、']);
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return Some(answer);
+    }
+    let told = chat[..at].iter().rev().take_while(|l| l.source.is_none());
+    told.flat_map(|l| l.text.lines()).find_map(|l| {
+        let choice = l.trim_start().strip_prefix(number)?;
+        choice.strip_prefix(['.', '、', ')', '）', ':', '：'])
+    })
+}
+
+/// The line with `quote`, a whole clause of an answer to Quoll: "都合，333 也合". The model named only "都合" for
+/// three of seven PRs, too short to be looked for in every message (real Claude, 12/30).
+pub(super) fn in_an_answer<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
+    let quote = quote.trim();
+    if quote.chars().count() < 2 {
+        return None;
+    }
+    let (at, line) = (chat.iter().enumerate().rev()).find(|(_, l)| l.source.is_some())?;
+    let mut told = chat[..at].iter().rev().take_while(|l| l.source.is_none());
+    let asked = told.any(|l| l.text.contains(['?', '？']));
+    let has_it = line.text.split(CLAUSE_ENDS).any(|c| c.trim() == quote);
+    (asked && has_it).then_some((at, line))
 }
 
 #[cfg(test)]

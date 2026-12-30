@@ -18,7 +18,7 @@ use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
 use super::pr_as_told::Change;
 use super::pr_changed::standing;
-use super::pr_goes_on::is_of_an_old_order;
+use super::pr_goes_on::{in_an_answer, is_of_an_old_order, lets_go_on};
 use super::pr_green::since;
 use super::pr_mended::wish;
 use super::pr_solved::says_nothing;
@@ -49,7 +49,7 @@ const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
 /// Shorter words are a yes only as the whole message: "要" is in half of all sentences.
 const SHORT: usize = 4;
-const CLAUSE_ENDS: [char; 13] = [
+pub(super) const CLAUSE_ENDS: [char; 13] = [
     '。', '，', '、', '；', '！', '？', ',', '.', ';', '!', '?', ':', '\n',
 ];
 
@@ -323,7 +323,26 @@ fn stands<'a>(
     if v.say == Say::No || by_number == Some(false) {
         return None;
     }
-    let (at, line) = quoted(chat, &v.quote)?;
+    let (at, line) = quoted(chat, &v.quote).or_else(|| in_an_answer(chat, &v.quote))?;
+    let by_sharp = unlike_items(
+        known.iter().chain(seen).cloned(),
+        chat.iter().map(|l| l.text.as_str()),
+    );
+    let of_this = |l: &Line| without_others(&l.text, url, &by_sharp);
+    let mine = |l: &&Line| {
+        l.source.is_some()
+            && is_plain_hold(&with_sharp(&of_this(l), &by_sharp), url)
+            && !holds_only_others(&l.text, url, &by_sharp)
+    };
+    let held_since = |at: usize| chat[at..].iter().any(|l| mine(&l));
+    // The model may name the old order, and not the answer that lets it go on.
+    let goes_on = if held_since(at) {
+        lets_go_on(chat, at, url, known)
+    } else {
+        None
+    };
+    let (at, line) = goes_on.map_or((at, line), |i| (i, &chat[i]));
+    let since = held_since(at);
     let asked = at.checked_sub(1).and_then(|i| chat.get(i));
     let asked = asked.filter(|q| q.source.is_none());
     // Asked with `capi captain say`, the turn may end with a line of its own below the question.
@@ -346,17 +365,6 @@ fn stands<'a>(
         || led
         || asked.is_some()
         || is_of_an_old_order(chat, at, url, known);
-    let by_sharp = unlike_items(
-        known.iter().chain(seen).cloned(),
-        chat.iter().map(|l| l.text.as_str()),
-    );
-    let of_this = |l: &Line| without_others(&l.text, url, &by_sharp);
-    let mine = |l: &&Line| {
-        l.source.is_some()
-            && is_plain_hold(&with_sharp(&of_this(l), &by_sharp), url)
-            && !holds_only_others(&l.text, url, &by_sharp)
-    };
-    let since = chat[at..].iter().any(|l| mine(&l));
     // "#41 先别合" goes on until they name #41 again, or until the one it waits for has agreed: "#64 先别动，
     // Carla 还没看", "Carla 挑不出毛病，放它们过吧" (real Claude, 12/28).
     let ended = |i: usize| {
