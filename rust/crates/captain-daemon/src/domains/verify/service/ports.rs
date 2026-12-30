@@ -93,7 +93,12 @@ fn holder(output: &str, servers: &[Server], own: &Path) -> Option<String> {
         let mut words = output.split(|c: char| !c.is_ascii_digit());
         words.any(|w| w.parse() == Ok(port))
     };
-    let s = servers.iter().find(|s| numbers(s.port))?;
+    let there = || servers.iter().filter(|s| numbers(s.port));
+    // A program that starts another has a copy of itself for a moment, which holds the port too. It
+    // was gone when `lsof` was asked where it works, and named instead of the real one (12/30).
+    let s = there()
+        .find(|s| !s.dir.as_os_str().is_empty())
+        .or_else(|| there().next())?;
     let (port, program, pid, dir) = (s.port, &s.program, s.pid, s.dir.display());
     let held = format!("Port {port} is held by `{program}` (pid {pid}), started in {dir}.");
     Some(if works_in(s, own) {
@@ -131,6 +136,21 @@ pub(super) async fn port_holder(output: &str, own: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_that_is_gone_again_is_not_named() {
+        let on = |pid, dir: &str| Server {
+            pid,
+            program: "node".into(),
+            port: 4173,
+            dir: dir.into(),
+        };
+        let said = "EADDRINUSE: address already in use :::4173";
+        let who = |servers: &[Server]| holder(said, servers, Path::new("/w/t1")).unwrap();
+        let both = who(&[on(8, ""), on(7, "/w/t1")]);
+        assert!(both.contains("(pid 7)") && both.contains("own worktree"));
+        assert!(who(&[on(8, "")]).contains("(pid 8)"));
+    }
 
     #[tokio::test]
     async fn it_says_who_has_the_port() {
