@@ -63,6 +63,10 @@ impl ShipTrees {
                         "The agent rewrote commits of {branch} that were on origin already. Nothing was forced: the new version goes on top of the earlier one."
                     ),
                 )?,
+                Theirs::Rebased => self.note(
+                    &task.id,
+                    format!("Somebody rebased {branch} on origin. The task's new work went on top of that."),
+                )?,
                 Theirs::Conflicts(files) => {
                     self.conflicting(task, repo, (branch, branch), &files)
                         .await?;

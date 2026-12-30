@@ -180,13 +180,17 @@ impl Integration {
         let old = Box::pin(git_ok(repo, &["rev-parse", &full], &opts)).await?;
         let other = format!("refs/heads/{below}");
         let message = format!("Merge {below}");
-        let new = match self
+        let moved = match self
             .worktrees
             .merged_commit(repo, &old, &other, None, &message)
             .await?
         {
-            Ok(new) => new,
-            Err(conflicts) => {
+            Ok(new) => self.worktrees.advance(repo, mid, &full, &old, &new).await?,
+            Err(files) => Restacked::Conflicts(files),
+        };
+        match moved {
+            Restacked::Done => {}
+            Restacked::Conflicts(conflicts) => {
                 return Ok(Some(Above::Conflicts(MergeProblem {
                     task_id: mid.id.clone(),
                     branch,
@@ -195,15 +199,14 @@ impl Integration {
                     ..p.clone()
                 })));
             }
-        };
-        let moved = self.worktrees.advance(repo, mid, &full, &old, &new).await?;
-        if let Restacked::Busy(why) = moved {
-            tracing::warn!(
-                task = mid.id,
-                why,
-                "a change below does not go up the stack"
-            );
-            return Ok(None);
+            Restacked::Busy(why) => {
+                tracing::warn!(
+                    task = mid.id,
+                    why,
+                    "a change below does not go up the stack"
+                );
+                return Ok(None);
+            }
         }
         let pushed = self.worktrees.push(repo, &branch).await;
         let sent = if pushed.code == 0 {

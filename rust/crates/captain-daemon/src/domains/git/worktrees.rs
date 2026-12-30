@@ -570,6 +570,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 mod across_parts;
+mod advance;
 mod artifacts;
 mod as_it_was;
 mod aside;
@@ -627,6 +628,7 @@ pub use own_work::OwnWork;
 mod pin;
 mod pr_units;
 mod prepare;
+mod rebased_there;
 mod remote;
 mod renamed_default;
 mod repos;
