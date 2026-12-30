@@ -36,32 +36,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use crate::sound;
-    use crate::worker::{Recording, Said, Voice};
-
-    /// A file in place of the microphone.
-    struct File(Vec<f32>);
-
-    impl Recording for File {
-        fn started(&self) -> bool {
-            true
-        }
-        fn finish(self: Box<Self>) -> Vec<f32> {
-            self.0
-        }
-    }
-
-    /// 16 bit, one channel, 16 kHz, as `say --data-format=LEI16@16000` writes it.
-    fn wav(path: &str) -> Vec<f32> {
-        let bytes = std::fs::read(path).unwrap();
-        let at = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
-        bytes[at..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32_768.)
-            .collect()
-    }
+    use crate::worker::Said;
 
     /// `CAPTAIN_VOICE_MODEL=<gguf> CAPTAIN_VOICE_WAVS=<a.wav:b.wav> CAPTAIN_VOICE_NAMES=<a,b>
     /// cargo test --features engine -- --ignored --nocapture`: prints what the model hears.
@@ -76,13 +51,7 @@ mod tests {
             .map(Into::into)
             .collect();
         for path in std::env::var("CAPTAIN_VOICE_WAVS").unwrap().split(':') {
-            let sound = wav(path);
-            assert!(sound.len() > sound::RATE as usize / 2, "{path}");
-            let model = model.clone();
-            let mut voice = Voice::new(
-                Box::new(move || Ok(Box::new(File(sound.clone())))),
-                Box::new(move || super::load(&model)),
-            );
+            let mut voice = crate::hear_tapes(vec![path.into()], model.clone());
             let said = voice.said().unwrap();
             voice.start();
             voice.stop(names.clone());
