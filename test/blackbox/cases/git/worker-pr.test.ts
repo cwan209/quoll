@@ -123,6 +123,10 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
     const r = await w.cap`task pr ${task.id} --dry-run`;
     expect(r.code).not.toBe(0);
     expect(r.stderr + r.stdout).toContain('task.openPr has no dry run');
+    // Real Claude, 12/30: this one pushed, and said that nothing was changed.
+    const url = 'https://github.com/acme/app/pull/6';
+    const push = await w.cap`task push-to-pr ${task.id} ${url} --dry-run`;
+    expect(push.stderr + push.stdout).toContain('task.pushToPr has no dry run');
     const created = () => (w.github?.calls() ?? []).filter((a) => a[1] === 'create');
     expect(created()).toEqual([]);
     const heads = execFileSync('git', ['ls-remote', '--heads', w.remote], { encoding: 'utf8' });
