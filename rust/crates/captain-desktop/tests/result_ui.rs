@@ -514,7 +514,7 @@ fn a_task_whose_pr_is_open_does_not_read_as_over(cx: &mut TestAppContext) {
         app.go(cx, at("t_root"));
         cx.run_until_parked();
         app.window(cx, |w, _| {
-            assert_eq!(w.find("result-head").label(), Some(head))
+            assert_eq!(w.find("result-head").label(), Some(head));
         });
     }
 }
