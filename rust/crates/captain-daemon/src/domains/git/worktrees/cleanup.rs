@@ -400,7 +400,7 @@ impl Worktrees {
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let kept = "Uncommitted work in a worktree of no known task";
-        let Snapshot::Commit(sha) = self.snapshot(path, kept).await? else {
+        let Snapshot::Commit(sha) = self.commit_all(path, kept).await? else {
             tracing::warn!(path = %path.display(), "holds work no branch can keep: not removed");
             return Ok(false);
         };

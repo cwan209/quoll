@@ -179,13 +179,6 @@ impl Worktrees {
         Ok(now.id)
     }
 
-    /// The config that leaves every file's bytes as they are.
-    async fn as_bytes(&self, dir: &Path) -> Vec<String> {
-        let mut with = self.no_filters(dir).await;
-        with.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
-        with
-    }
-
     /// `tree` has what the task committed as git keeps it: a large file as its pointer. The files
     /// themselves are in the worktree.
     async fn as_on_disk(
@@ -226,7 +219,7 @@ impl Worktrees {
     async fn renew(&self, dir: &Path, seen: &str, to: &Change) -> Result<String, CaptainError> {
         // The index as the files are, so that git writes only those that differ now.
         self.once_free(dir, &["read-tree", seen]).await?;
-        self.refresh(dir, &self.as_bytes(dir).await).await;
+        self.refresh(dir).await;
         let written = self.write(dir, seen, to).await;
         if written.is_err() {
             // Uncommitted again, as it was.
