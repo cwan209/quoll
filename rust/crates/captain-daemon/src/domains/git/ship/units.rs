@@ -268,6 +268,11 @@ impl ShipTrees {
         if !split || self.worktrees.local_origin_dir(repo_p).await.is_none() {
             return Ok(split);
         }
+        // Their PRs may be opening right now: GitHub took a second, none was on record yet, and the
+        // whole went out as one more PR (exploratory, 12/30).
+        for n in tree.nodes.iter().filter(|n| n.task.id != root.id) {
+            self.settled(&n.task.id).await;
+        }
         Ok(!self.prs_under(&root.id)?.is_empty())
     }
 }
