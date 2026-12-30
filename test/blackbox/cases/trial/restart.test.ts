@@ -3,6 +3,7 @@
 // Rust only: the TS daemon is frozen.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
@@ -133,6 +134,33 @@ describe.skipIf(!realDaemonAvailable())(
         expect(await cards()).toHaveLength(1);
       },
     );
+
+    // Exploratory 272 (12/30): the variant's directory was there and the trial not yet recorded. No
+    // trial knew of it, and none of the task could start any more.
+    test('killed before the trial is on record: the next one starts', async () => {
+      const w = await world({ agents: { worker: 'trial-work', verifier: 'verify-pass' } });
+      verifyWith(w, 'test -f work.txt');
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${'Add a greeting'} --brief ${'write work.txt'} --acceptance ${'work.txt exists'}`;
+      const start = () =>
+        w.capJson<{
+          trial: { id: string } | null;
+        }>`trial start ${task.id} --variants ${'haiku'} --budget ${'2'} --verifier ${'opus'}`;
+      // As on a disk that is slow to write.
+      const db = new DatabaseSync(join(w.home, 'captain.db'));
+      db.exec('BEGIN IMMEDIATE');
+      const cut = start().catch(() => null);
+      await until('its directory', () => existsSync(join(w.home, 'worktrees', `${task.id}-try-1`)));
+      await new Promise((r) => setTimeout(r, 1000));
+      await w.daemon.kill9();
+      db.exec('ROLLBACK');
+      db.close();
+      expect(await cut).toBeNull();
+      await w.daemon.start();
+      const { trial } = await start();
+      await ended(w, task, trial?.id ?? '');
+    });
 
     test.each(['stopped', 'killed'])('%s: a worker at work goes on', async (how) => {
       const w = await world({ agents: { worker: 'trial-work-cut', verifier: 'verify-pass' } });

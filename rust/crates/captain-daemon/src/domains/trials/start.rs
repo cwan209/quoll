@@ -269,7 +269,7 @@ impl Trials {
                 worktree_path: path,
             });
         }
-        let snapshot = match self.still_wanted(task_id, was_cancelled, &made) {
+        let snapshot = match self.still_wanted(task_id, was_cancelled) {
             Ok(brief) => brief,
             Err(e) => {
                 self.undo_worktrees(&repo, &made).await;
@@ -296,6 +296,13 @@ impl Trials {
                 return Err(e);
             }
         };
+        // Only now: a daemon killed between the two left directories nobody knew of, and no later
+        // trial of the task could start (exploratory 272, 12/30).
+        for (path, _) in &made {
+            if let Err(e) = self.worktrees.made(std::path::Path::new(path)) {
+                tracing::warn!(path, error = %e, "a variant's worktree still counts as unfinished");
+            }
+        }
         let trial_id = full.trial.id.clone();
         let brief = variant_brief(&snapshot);
         for row in &full.variants {
@@ -421,12 +428,7 @@ impl Trials {
 
     /// Installing dependencies takes minutes, and the person goes on meanwhile: they may have
     /// started the task or cancelled it. Returns the brief as it reads now, so that an edit counts.
-    fn still_wanted(
-        &self,
-        task_id: &str,
-        was_cancelled: bool,
-        made: &[(String, String)],
-    ) -> Result<String, CaptainError> {
+    fn still_wanted(&self, task_id: &str, was_cancelled: bool) -> Result<String, CaptainError> {
         self.refuse_busy(task_id)?;
         if !was_cancelled && self.is_cancelled(task_id)? {
             return Err(conflict(format!(
@@ -434,11 +436,7 @@ impl Trials {
                 short_id(task_id)
             )));
         }
-        let brief = self.store.query(|c| c.task_brief(task_id))?.brief;
-        for (path, _) in made {
-            self.worktrees.made(std::path::Path::new(path))?;
-        }
-        Ok(brief)
+        Ok(self.store.query(|c| c.task_brief(task_id))?.brief)
     }
 
     fn is_cancelled(&self, task_id: &str) -> Result<bool, CaptainError> {
