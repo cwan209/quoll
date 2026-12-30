@@ -1,0 +1,6 @@
+# Through a connector of Quoll's own, whose settings do not approve the tool.
+- mcp_write:
+    tool: mcp__tickets__createIssue
+    input: { summary: Add retries }
+    auto_mode: allows
+- stop: 'Done with the ticket.'

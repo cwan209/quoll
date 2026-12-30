@@ -20,6 +20,9 @@ pub enum WriteStage {
 pub struct OutsideWrite {
     pub stage: WriteStage,
     pub tool: String,
+    pub server: String,
+    /// The tool's name at its server.
+    pub name: String,
     /// The tool and exactly what it is given.
     pub call: String,
 }

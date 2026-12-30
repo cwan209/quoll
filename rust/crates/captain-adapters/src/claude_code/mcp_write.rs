@@ -42,12 +42,15 @@ pub(super) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
     };
     let tool = payload.get("tool_name")?.as_str()?;
     let input = payload.get("tool_input");
-    if !tool.starts_with("mcp__") || reads::only_reads(tool, input) {
+    let (server, name) = tool.strip_prefix("mcp__")?.split_once("__")?;
+    if reads::only_reads(tool, input) {
         return None;
     }
     Some(OutsideWrite {
         stage,
         tool: tool.to_owned(),
+        server: server.to_owned(),
+        name: name.to_owned(),
         call: format!("{tool}\0{}", input.unwrap_or(&Value::Null)),
     })
 }

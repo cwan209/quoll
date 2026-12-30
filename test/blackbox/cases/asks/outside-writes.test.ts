@@ -29,8 +29,9 @@ async function theCard(w: World): Promise<Ask> {
   return open;
 }
 
-async function worker(script: string): Promise<{ w: World; run: Run }> {
+async function worker(script: string, connector = false): Promise<{ w: World; run: Run }> {
   const w = await world({ agents: { worker: script } });
+  if (connector) await w.capJson`connector add tickets https://mcp.example.com/mcp --roles worker`;
   const { task } = await w.capJson<{ task: Task }>`task new ${'File the ticket'}`;
   const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
   return { w, run };
@@ -57,6 +58,8 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
     const card = await theCard(w);
     await w.capJson`ask decide ${card.id} --decision deny --message ${'wrong project'}`;
     await heard(w, 'Their decision is no: wrong project');
+    // The fake agent logs the hook's answer first, and the call a moment later.
+    await until('the call', () => Promise.resolve(calls(w).length === 1), 30_000);
     expect(calls(w)).toMatchObject([{ ran: false, asked: null, retry: false }]);
   });
 
@@ -72,6 +75,13 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
     await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
     expect(calls(w)).toMatchObject([{ ran: true, asked: null }]);
     expect(await asks(w)).toEqual([]);
+  });
+
+  test('a connector asks for a tool its settings do not approve', async () => {
+    const { w, run } = await worker('creates-ticket-by-connector', true);
+    await w.capJson`ask decide ${(await theCard(w)).id} --decision allow`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    expect(calls(w)).toMatchObject([{ ran: true, asked: 'allow' }]);
   });
 
   test('the chat asks each time, and hears what the person writes meanwhile', async () => {

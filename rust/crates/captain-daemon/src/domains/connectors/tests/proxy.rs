@@ -298,3 +298,29 @@ async fn a_dropped_stream_costs_that_call_not_the_daemon() {
     assert_eq!(next.status(), 200);
     assert!(next.text().await.unwrap().contains("jsonrpc"));
 }
+
+#[tokio::test]
+async fn the_persons_yes_lets_exactly_one_call_through() {
+    let t = setup().await;
+    sign_in(&t).await;
+    let port = proxy_port(&t).await;
+    let args = json!({ "summary": "Add retries" });
+    let tool = "createJiraIssue";
+    assert!(t.svc.wants_yes(Role::Captain, "atl", tool, Some(&args)));
+    assert!(!t.svc.wants_yes(Role::Captain, "atl", "getJiraIssue", None));
+    assert!(!t.svc.wants_yes(Role::Worker, "atl", tool, Some(&args)));
+    let call = |args: &Value| {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": args } })
+        .to_string()
+    };
+    let sent = async |body: String| through(&t, port, &body).await.2;
+    assert_eq!(sent(call(&args)).await, 0, "nobody was asked");
+    t.svc.let_through("r_worker", "atl", tool, Some(&args));
+    assert_eq!(sent(call(&args)).await, 0, "another agent's yes");
+    t.svc.let_through("r_captain", "atl", tool, Some(&args));
+    let other = json!({ "summary": "Delete all" });
+    assert_eq!(sent(call(&other)).await, 0, "not what the person saw");
+    assert_eq!(sent(call(&args)).await, 1);
+    assert_eq!(sent(call(&args)).await, 0, "once");
+}

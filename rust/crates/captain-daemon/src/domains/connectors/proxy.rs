@@ -58,8 +58,11 @@ const PASS_NOTIFICATIONS: [&str; 5] = [
     "notifications/tasks/status",
 ];
 
+/// Whether a tool that changes something may run with these arguments.
+type Allowed<'a> = &'a dyn Fn(&str, Option<&Value>) -> bool;
+
 /// Why one JSON-RPC message may not reach the server, or `None` when it may.
-fn refusal(msg: &Value, approved: &[String]) -> Option<String> {
+fn refusal(msg: &Value, allowed: Allowed<'_>) -> Option<String> {
     let Some(obj) = msg.as_object() else {
         return Some("not a JSON-RPC message".into());
     };
@@ -82,9 +85,9 @@ fn refusal(msg: &Value, approved: &[String]) -> Option<String> {
         let args = params.and_then(|p| p.get("arguments"));
         // Byte-equal, as Claude's --allowedTools sees the name: no case folding or trimming.
         return match tool {
-            Some(t) if approved.iter().any(|a| a == t) || mcp_reads(t, args) => None,
+            Some(t) if mcp_reads(t, args) || allowed(t, args) => None,
             Some(t) => Some(format!(
-                "tool {t} is not approved for this connector; only lookups and its autoApprove tools run"
+                "tool {t} is not approved for this connector: besides lookups and its autoApprove tools, a call runs only with the person's yes to it"
             )),
             None => Some("tools/call without a tool name".into()),
         };
@@ -108,7 +111,7 @@ fn rpc_error(id: &Value, message: &str) -> Value {
 /// The body to send upstream, or the answer that refuses it. The parsed message is sent again
 /// as serialized here, not the agent's bytes, so the server cannot read anything (a duplicate
 /// key, say) other than what was checked.
-fn screen(body: &[u8], approved: &[String]) -> Result<Vec<u8>, Refused> {
+fn screen(body: &[u8], allowed: Allowed<'_>) -> Result<Vec<u8>, Refused> {
     let Ok(v) = serde_json::from_slice::<Value>(body) else {
         return Err(Refused::bad("not JSON"));
     };
@@ -117,7 +120,7 @@ fn screen(body: &[u8], approved: &[String]) -> Result<Vec<u8>, Refused> {
             return Err(Refused::bad("empty batch"));
         }
         Value::Array(batch) => {
-            let reasons: Vec<Option<String>> = batch.iter().map(|m| refusal(m, approved)).collect();
+            let reasons: Vec<Option<String>> = batch.iter().map(|m| refusal(m, allowed)).collect();
             let Some(first) = reasons.iter().flatten().next() else {
                 return serde_json::to_vec(&v).map_err(|_| Refused::bad("not JSON"));
             };
@@ -140,7 +143,7 @@ fn screen(body: &[u8], approved: &[String]) -> Result<Vec<u8>, Refused> {
             };
             (answer, first.clone())
         }
-        one => match refusal(one, approved) {
+        one => match refusal(one, allowed) {
             None => {
                 return serde_json::to_vec(&v).map_err(|_| Refused::bad("not JSON"));
             }
@@ -232,7 +235,7 @@ async fn proxy(
     if req.headers().contains_key(header::ORIGIN) {
         return text(StatusCode::FORBIDDEN, "forbidden");
     }
-    let Some(role) = bearer(req.headers()).and_then(|t| (c.run_role)(t)) else {
+    let Some((run_id, role)) = bearer(req.headers()).and_then(|t| (c.run_role)(t)) else {
         return text(StatusCode::UNAUTHORIZED, "unknown run");
     };
     let Some(stored) = c
@@ -248,12 +251,15 @@ async fn proxy(
         return text(StatusCode::PAYLOAD_TOO_LARGE, "request too large");
     };
     // The agent holds its run token and can reach this port without Claude in between, so
-    // Claude's --allowedTools is not the gate: unapproved tools are refused here (Luke 12/15:
-    // denied outright, never asked), unless the call only reads (Luke 12/22).
+    // Claude's --allowedTools is not the gate: unapproved tools are refused here (Luke 12/15),
+    // unless the call only reads (Luke 12/22) or the person allowed it (Luke 12/30).
+    let allowed = |tool: &str, args: Option<&Value>| {
+        stored.auto_approve.iter().any(|a| a == tool) || c.has_yes(&run_id, &name, tool, args)
+    };
     let body = if body.is_empty() {
         body
     } else {
-        match screen(&body, &stored.auto_approve) {
+        match screen(&body, &allowed) {
             Ok(b) => axum::body::Bytes::from(b),
             Err(refused) => {
                 tracing::warn!(

@@ -51,8 +51,8 @@ async fn setup() -> T {
         oauth::Remote::new(reqwest::Client::builder().no_proxy()).unwrap(),
         Box::new(move || *p2.lock().unwrap()),
         Box::new(|t| match t {
-            "tok-captain" => Some(Role::Captain),
-            "tok-worker" => Some(Role::Worker),
+            "tok-captain" => Some(("r_captain".into(), Role::Captain)),
+            "tok-worker" => Some(("r_worker".into(), Role::Worker)),
             _ => None,
         }),
     );
