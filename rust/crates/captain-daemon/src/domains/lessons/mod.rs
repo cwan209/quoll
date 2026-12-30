@@ -15,7 +15,7 @@ use crate::store::Store;
 pub(in crate::domains) mod asking;
 mod distil;
 pub mod giving;
-mod picking;
+pub mod picking;
 mod reading;
 mod scripts;
 mod tidy;

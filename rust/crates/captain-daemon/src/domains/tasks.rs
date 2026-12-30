@@ -281,6 +281,15 @@ impl Tasks {
             p.model = inherit::ordinary(call.caller.kind, &self.rt.config, found);
         }
         let out = self.store.command(call, |c, ctx| c.task_create(ctx, &p))?;
+        let task = &out.task;
+        // The start of its agent is the next thing Quoll does.
+        if call.caller.kind == Role::Captain
+            && !call.opts.dry_run
+            && task.parent_id.is_none()
+            && task.phase == TaskPhase::Approved
+        {
+            giving::look_ahead(&self.rt, &self.store, task.id.clone());
+        }
         to_json(&out)
     }
 

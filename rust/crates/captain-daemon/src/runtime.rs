@@ -17,6 +17,7 @@ use crate::clock::Clock;
 use crate::config::DaemonConfig;
 use crate::domains::absent::Apps;
 use crate::domains::disk::DiskState;
+use crate::domains::lessons::picking::Picks;
 use crate::domains::programs::Looks;
 use crate::events::{EventLog, MemoryEventLog};
 use crate::files_held::FilesHeld;
@@ -54,6 +55,7 @@ pub struct Runtime {
     pub started_at: String,
     pub disk: DiskState,
     pub files_held: FilesHeld,
+    pub picks: Picks,
     pub archiving: Archiving,
     /// Finished subtasks whose merge into their tree, or the card about it, is still under way.
     pub joining: Archiving,
@@ -139,6 +141,7 @@ impl Runtime {
             started_at,
             disk: DiskState::default(),
             files_held: FilesHeld::default(),
+            picks: Picks::default(),
             archiving: Archiving::default(),
             joining: Archiving::default(),
             setting_up: SettingUp::default(),

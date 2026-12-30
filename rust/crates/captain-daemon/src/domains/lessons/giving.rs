@@ -2,6 +2,7 @@
 //! it when its first agent started.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use captain_core::domains::lessons::{Lesson, LessonListParams};
 use captain_core::domains::tasks::BriefResult;
@@ -27,21 +28,45 @@ pub async fn prepare(
     id: &str,
     role: RunRole,
 ) -> Result<(), CaptainError> {
-    if role == RunRole::Verifier || !on(rt) || !given(rt, store, id)?.is_empty() {
+    if role == RunRole::Verifier {
         return Ok(());
     }
-    let Some(root) = store.query(|c| in_repo(c, id))? else {
+    let Some(ids) = picked_for(rt, store, id).await? else {
         return Ok(());
+    };
+    store
+        .command_as("system", |c, ctx| c.lesson_give(ctx, id, &ids))
+        .map(drop)
+}
+
+/// Has them picked for a task just made, without giving them: its agent then starts at once.
+pub fn look_ahead(rt: &Arc<Runtime>, store: &Arc<Store>, id: String) {
+    let (rt, store) = (Arc::clone(rt), Arc::clone(store));
+    tokio::spawn(async move {
+        if let Err(err) = picked_for(&rt, &store, &id).await {
+            tracing::warn!(task = id, %err, "no lessons were picked ahead");
+        }
+    });
+}
+
+/// `None` when it has some already, or lessons are off or not for it.
+async fn picked_for(
+    rt: &Runtime,
+    store: &Store,
+    id: &str,
+) -> Result<Option<Vec<String>>, CaptainError> {
+    if !on(rt) || !given(rt, store, id)?.is_empty() {
+        return Ok(None);
+    }
+    let Some(root) = store.query(|c| in_repo(c, id))? else {
+        return Ok(None);
     };
     let repo = repo_of(rt, &root).display().to_string();
     let (task, kept) = store.query(|c| {
         let task = c.task_get(id)?.task.task;
         Ok::<_, CaptainError>((task, c.lesson_kept(&repo)?))
     })?;
-    let ids = picking::pick(rt, &task, kept).await;
-    store
-        .command_as("system", |c, ctx| c.lesson_give(ctx, id, &ids))
-        .map(drop)
+    Ok(Some(picking::pick(rt, &task, kept).await))
 }
 
 /// What an agent about to start in `role` gets; the lessons in it are noted as given. A verifier
