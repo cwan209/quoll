@@ -469,15 +469,17 @@ impl Worktrees {
         let path_p = Path::new(&path);
         let branch = self.branch_for(task_id, repo_p).await?;
         moved::check(rec.as_ref(), path_p)?;
-        self.make_room(repo_p, path_p).await?;
-        let base_sha = if self.branch_exists(repo_p, &branch).await {
+        let stands = rec.is_none() && self.is_unrecorded(repo_p, path_p, &branch).await;
+        if !stands {
+            self.make_room(repo_p, path_p).await?;
+        }
+        let base_sha = if stands {
+            self.base_of_unrecorded(repo_p, &branch).await?
+        } else if self.branch_exists(repo_p, &branch).await {
             // Unarchived (or the row was lost): the branch holds the task's work.
             let sha = match &rec {
                 Some(r) => r.base_sha.clone(),
-                None => {
-                    self.g(repo_p, &["rev-parse", &format!("refs/heads/{branch}")])
-                        .await?
-                }
+                None => self.base_of_unrecorded(repo_p, &branch).await?,
             };
             self.add_worktree(repo_p, path_p, &[&path, &branch]).await?;
             sha
@@ -684,6 +686,7 @@ mod trials;
 mod types;
 mod unchanged;
 mod undo;
+mod unrecorded;
 mod usable;
 mod venv;
 mod waited_for;
