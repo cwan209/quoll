@@ -27,8 +27,10 @@ pub enum Item {
     Child,
     Eval,
     Browser,
-    /// The task's code in the person's editor or IDE (Luke 12/21).
+    /// The task's change in the person's editor or IDE (Luke 12/21, 12/30).
     Editor,
+    /// The folder the task works in, there: to edit its code by hand.
+    Folder,
     Edit,
     /// Where the tree works; Captain picked it (⌘N does not ask).
     Repo,
@@ -43,7 +45,7 @@ pub enum Item {
     Delete,
 }
 
-const ALL: [Item; 20] = [
+const ALL: [Item; 21] = [
     Item::Approve,
     Item::Start,
     Item::Stop,
@@ -53,6 +55,7 @@ const ALL: [Item; 20] = [
     Item::Eval,
     Item::Browser,
     Item::Editor,
+    Item::Folder,
     Item::Edit,
     Item::Repo,
     Item::Move,
@@ -78,7 +81,11 @@ impl Item {
             Self::Child => t!("加子任务…", "Add subtask…"),
             Self::Eval => t!("评测模型…", "Eval models…"),
             Self::Browser => t!("打开浏览器", "Open browser"),
-            Self::Editor => t!("在编辑器中打开代码", "Open code in editor"),
+            Self::Editor => t!("在编辑器里看改动", "Open changes in editor"),
+            Self::Folder => t!(
+                "在编辑器里打开任务的文件夹",
+                "Open the task's folder in editor"
+            ),
             Self::Edit => t!(
                 "编辑标题、说明、完成条件、模型…",
                 "Edit title, brief, acceptance, model…"
@@ -109,6 +116,7 @@ impl Item {
             Self::Eval => 'p',
             Self::Browser => 'w',
             Self::Editor => 'i',
+            Self::Folder => 'f',
             Self::Edit => 'e',
             // Only a top-level task has the one, only a subtask the other.
             Self::Approve | Self::Repo => 'g',
@@ -136,6 +144,7 @@ impl Item {
             Self::Eval => "eval",
             Self::Browser => "browser",
             Self::Editor => "editor",
+            Self::Folder => "folder",
             Self::Edit => "edit",
             Self::Repo => "repo",
             Self::Move => "move",
@@ -167,7 +176,8 @@ impl Item {
             | Self::Verify
             | Self::Eval
             | Self::Browser
-            | Self::Editor => 0,
+            | Self::Editor
+            | Self::Folder => 0,
             Self::Child | Self::Edit | Self::Repo | Self::Move | Self::Dep => 1,
             Self::Done | Self::Blocked | Self::Cancel | Self::Resume | Self::Reopen => 2,
             Self::Archive | Self::Delete => 3,
@@ -290,6 +300,7 @@ pub fn entries(d: &Data, n: &Node) -> Vec<Entry> {
         Item::Eval,
         Item::Browser,
         Item::Editor,
+        Item::Folder,
     ]);
     items.extend([Item::Child, Item::Edit]);
     // Subtasks work where their tree does.

@@ -121,8 +121,9 @@ pub fn pick(
                 Open::Headless(why) => say(why, false, cx),
             }
         }
-        Action::OpenEditor => {
-            let task = editor::open(store, id, None, None, cx);
+        Action::OpenEditor(what) => {
+            say(editor::opening().to_owned(), false, cx);
+            let task = editor::open(store, id, what, None, None, cx);
             let say = say.clone();
             cx.spawn(async move |cx| {
                 let (text, tone) = task.await;

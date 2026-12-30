@@ -1,6 +1,7 @@
-//! "在编辑器中打开代码" (Luke 12/21): a task's code in the person's editor or IDE. The daemon says
-//! where the code is (`code.dir`: the live worktree, a no-repo tree's folder, else the repository
-//! checkout); `captain_client::editor` picks the editor (`editor` in config.json, else the first
+//! "在编辑器中打开代码" (Luke 12/21): a task's code in the person's editor or IDE, as a copy in which
+//! the task's whole change is uncommitted (`code.copy`, Luke 12/30), so that the editor marks it; or
+//! the task's own folder (`code.dir`: the live worktree, a no-repo tree's folder, else the repository
+//! checkout). The daemon says where that is; `captain_client::editor` picks the editor (`editor` in config.json, else the first
 //! one found on this Mac, else `open`) and starts it, as `capi task open` does. The task menu, the
 //! task page's tab bar and the code tab's diff all come here.
 
@@ -8,15 +9,30 @@ use serde::Deserialize;
 
 use crate::{t, tf};
 
-/// `code.dir`'s answer.
+/// Which code to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    /// The change, in a copy. Finder marks nothing in one: without an editor it is [`What::Folder`].
+    Change,
+    /// Where the agent works: what the person edits there is the task's.
+    Folder,
+}
+
+/// `code.dir`'s and `code.copy`'s answer.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Dir {
     pub path: String,
-    /// `worktree`, `plain` or `repo`.
+    /// `copy`, `worktree`, `plain` or `repo`.
     pub kind: String,
     /// Set for `repo` with a task: why it is not the task's own worktree.
     pub note: Option<String>,
+    /// For a `copy`: the files changed in it.
+    pub files: usize,
+    /// Subtasks whose work is not in the copy yet.
+    pub pending: usize,
+    /// An older copy that stays, for the person edited it.
+    pub edited: Option<String>,
 }
 
 /// An editor's name for people. macOS `open` is no editor's name (Mac mini 12/21: "已在 open
@@ -43,6 +59,8 @@ pub fn opened(label: &str, detected: bool, dir: &Dir, line_lost: bool) -> String
             "Opened the repository folder in {label} ({})",
             why_repo(dir)
         )
+    } else if dir.kind == "copy" {
+        copied(label, dir)
     } else {
         tf!("已在 {label} 打开", "Opened in {label}")
     };
@@ -56,6 +74,35 @@ pub fn opened(label: &str, detected: bool, dir: &Dir, line_lost: bool) -> String
         ));
     }
     s
+}
+
+/// The copy is not where the task works: said each time, for an edit there would be lost on it.
+fn copied(label: &str, dir: &Dir) -> String {
+    let mut s = tf!(
+        "已在 {label} 打开副本，{} 个文件有改动；在里面改不影响任务",
+        "Opened a copy in {label}, {} files changed; edits there don't reach the task",
+        dir.files
+    );
+    if dir.pending > 0 {
+        s.push_str(&tf!(
+            "。还有 {} 个子任务的改动不在里面",
+            ". The work of {} subtasks is not in it yet",
+            dir.pending
+        ));
+    }
+    if let Some(old) = &dir.edited {
+        s.push_str(&tf!(
+            "。你改过的旧副本还在 {old}",
+            ". The older copy you edited is still in {old}"
+        ));
+    }
+    s
+}
+
+/// While the copy is made, which takes a while in a large repository.
+#[must_use]
+pub fn opening() -> &'static str {
+    t!("正在打开…", "Opening…")
 }
 
 /// Why the folder is the checkout, in the app's language: the daemon's note is English.
@@ -116,12 +163,12 @@ pub use gui::open;
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod gui {
-    use captain_client::editor::{self, Target};
+    use captain_client::editor::{self, Goto, Target};
     use captain_client::{CallOptions, Env};
     use gpui_kit::{App, Entity, Task};
     use serde_json::json;
 
-    use super::{Dir, no_editor, opened};
+    use super::{Dir, What, no_editor, opened};
     use crate::store::Store;
     use crate::tf;
     use crate::ui::launch::{Job, launcher};
@@ -131,26 +178,29 @@ mod gui {
     pub fn open(
         store: &Entity<Store>,
         task_id: &str,
+        what: What,
         file: Option<String>,
         line: Option<u32>,
         cx: &mut App,
     ) -> Task<(String, Tone)> {
+        let ed = editor::for_env(&Env::from_process());
+        let marks = ed.as_ref().is_some_and(|e| e.goto != Goto::Open);
+        let method = match what {
+            What::Change if marks => "code.copy",
+            _ => "code.dir",
+        };
+        let params = json!({"taskId": task_id});
         let call = store.update(cx, |s, cx| {
-            s.call(
-                "code.dir",
-                &json!({"taskId": task_id}),
-                &CallOptions::default(),
-                cx,
-            )
+            s.call(method, &params, &CallOptions::default(), cx)
         });
         let launcher = launcher(cx);
         cx.spawn(async move |_| {
             let dir: Dir = match call.await.map(serde_json::from_value) {
                 Ok(Ok(d)) => d,
-                Ok(Err(e)) => return (format!("code.dir: {e}"), Tone::Failed),
+                Ok(Err(e)) => return (format!("{method}: {e}"), Tone::Failed),
                 Err(e) => return (crate::views::failed(super::label(), &e), Tone::Failed),
             };
-            let Some(ed) = editor::for_env(&Env::from_process()) else {
+            let Some(ed) = ed else {
                 return (no_editor(&dir.path), Tone::Failed);
             };
             let target = Target {

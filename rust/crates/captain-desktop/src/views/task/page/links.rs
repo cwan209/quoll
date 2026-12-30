@@ -8,6 +8,7 @@ use crate::app::nav;
 use crate::app::routes::Route;
 use crate::ui::open_path;
 use crate::ui::tone::Tone;
+use crate::views::task::editor;
 use crate::views::task::links::{Artifact, WikiPage, fetches, groups, parse};
 use crate::views::task::links_view::{LinkEvent, LinksPanel};
 
@@ -84,7 +85,7 @@ impl TaskPage {
         }
     }
 
-    /// The task's code in the person's editor (`task::editor`), at the file the code tab shows:
+    /// The task's change in the person's editor (`task::editor`), at the file the code tab shows:
     /// the editor gets the folder too, so one button does both. The notice says which editor.
     pub(super) fn open_in_editor(&mut self, cx: &mut Context<Self>) {
         let shown = self
@@ -92,7 +93,10 @@ impl TaskPage {
             .then(|| self.tabs.code.as_ref()?.read(cx).editor_target(cx))
             .flatten();
         let (file, line) = shown.map_or((None, None), |(f, l)| (Some(f), l));
-        let task = super::super::editor::open(&self.store, &self.selected(cx), file, line, cx);
+        let id = self.selected(cx);
+        self.notice = Some((editor::opening().into(), Tone::Muted));
+        cx.notify();
+        let task = editor::open(&self.store, &id, editor::What::Change, file, line, cx);
         cx.spawn(async move |this, cx| {
             let (text, tone) = task.await;
             let _ = this.update(cx, |this, cx| {

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use super::calls::{Action, action};
 use super::*;
+use crate::views::task::editor::What;
 use crate::views::task::fixtures::{dep, get, node, tree, with_run};
 
 fn items(d: &Data, id: &str) -> Vec<Item> {
@@ -183,7 +184,10 @@ fn editor_entry_is_on_i_for_every_task_drafts_included() {
     assert!(items(&d, "t_3").contains(&Item::Editor));
     assert!(items(&d, "t_2").contains(&Item::Editor));
     assert_eq!(Item::from_id("editor"), Some(Item::Editor));
-    assert_eq!(action(&d, get(&d, "t_3"), Item::Editor), Action::OpenEditor);
+    let act = |item| action(&d, get(&d, "t_3"), item);
+    assert_eq!(act(Item::Editor), Action::OpenEditor(What::Change));
+    assert_eq!(by_key(&d, get(&d, "t_1"), 'f'), Some(Item::Folder));
+    assert_eq!(act(Item::Folder), Action::OpenEditor(What::Folder));
 }
 
 #[test]
