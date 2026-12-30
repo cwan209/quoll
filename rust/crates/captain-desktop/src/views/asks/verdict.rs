@@ -32,6 +32,9 @@ const LEAD: usize = 180;
 const CHECK: usize = 400;
 /// One that holds needs no more than its name; verifiers explain it at length all the same.
 const HOLDS: usize = 70;
+/// More that hold are one line with their number: eight criteria filled the window's height, and
+/// thirteen put the answers below it (a real task's criteria, 12/30).
+const HOLDING: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
@@ -134,8 +137,30 @@ pub fn read(body: &str) -> Report {
         let lead = format!("{}\n{line}", r.lead);
         lead.trim().clone_into(&mut r.lead);
     }
+    fold_holding(&mut r);
     add_stopped(&mut r, stopped);
     r
+}
+
+/// What holds as a number where there is much of it; its lines go before the evidence.
+fn fold_holding(r: &mut Report) {
+    let holding: Vec<&Check> = r.checks.iter().filter(|c| c.mark == Mark::Pass).collect();
+    let n = holding.len();
+    if n <= HOLDING || n == r.checks.len() {
+        return;
+    }
+    let lines: Vec<String> = holding
+        .iter()
+        .filter(|c| !r.details.contains(c.text.trim_end_matches('…')))
+        .map(|c| format!("- ✓ {}", c.text))
+        .collect();
+    let details = format!("{}\n\n{}", lines.join("\n"), r.details);
+    details.trim().clone_into(&mut r.details);
+    r.checks.retain(|c| c.mark != Mark::Pass);
+    r.checks.push(Check {
+        mark: Mark::Pass,
+        text: tf!("另外 {n} 条都过了", "The other {n} hold"),
+    });
 }
 
 /// How often the check failed, when the daemon stopped the worker for it (`verify/service/judge.rs`).
@@ -331,7 +356,7 @@ fn structured(text: &str) -> Option<Report> {
         checks,
         // Something is cut above: the whole text is behind the click.
         details: if cut {
-            text.to_owned()
+            signed(text)
         } else {
             details
                 .strip_prefix("Details:")
@@ -341,6 +366,17 @@ fn structured(text: &str) -> Option<Report> {
         },
         ..Report::default()
     })
+}
+
+/// `text` with the signs of the card instead of `[pass]` and `[fail]`.
+fn signed(text: &str) -> String {
+    let line = |l: &str| {
+        check_line(l).map_or_else(
+            || l.to_owned(),
+            |c| format!("- {} {}", c.mark.sign().0, c.text),
+        )
+    };
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn paragraph(text: &str) -> Report {

@@ -230,3 +230,21 @@ fn a_failed_command_says_what_it_printed_and_that_the_agent_stopped() {
         ("verify/shell.rs", &["(exit code {})"]),
     ]);
 }
+
+#[test]
+fn many_that_hold_are_one_line() {
+    let of = |passed: usize| {
+        let holds: Vec<String> = (0..passed).map(|n| format!("- [pass] holds {n}")).collect();
+        read(&format!(
+            "Verification of \"t\" partial ({passed}/{}):\n{}\n- [fail] opens: it does not\nDetails: seen",
+            passed + 1,
+            holds.join("\n")
+        ))
+    };
+    assert_eq!(of(2).checks.len(), 3);
+    let r = of(12);
+    let lines: Vec<&str> = r.checks.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(lines, ["opens: it does not", "另外 12 条都过了"]);
+    assert_eq!(r.lead, "13 条里有 1 条没过。");
+    assert!(r.details.starts_with("- ✓ holds 0\n") && r.details.ends_with("seen"));
+}

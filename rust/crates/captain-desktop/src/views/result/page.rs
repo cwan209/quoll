@@ -33,6 +33,7 @@ use crate::ui::diagram::with_diagrams;
 use crate::ui::parts;
 use crate::ui::scroll;
 use crate::ui::tone::Tone;
+use crate::views::asks::quiet::plain;
 use crate::views::asks::verdict::Mark;
 use crate::views::captain::bubbles::{now_secs, text_style};
 use crate::views::captain::links;
@@ -504,15 +505,17 @@ fn criterion(i: usize, c: &Criterion, cx: &App) -> AnyElement {
         "✗" => Tone::Caution,
         _ => Tone::Muted,
     };
+    // Its backticks stood in the line as they are (a real task's criteria, 12/30).
+    let text = plain(&c.text);
     h_flex()
         .id(SharedString::from(format!("result-check-{i}")))
         .test_support()
-        .aria_label(SharedString::from(format!("{word} {}", c.text)))
+        .aria_label(SharedString::from(format!("{word} {text}")))
         .items_start()
         .gap_2()
         .text_sm()
         .child(div().w_4().text_color(tone.hsla(cx)).child(sign))
-        .child(div().flex_1().min_w_0().child(c.text.clone()))
+        .child(div().flex_1().min_w_0().child(text))
         .into_any_element()
 }
 
