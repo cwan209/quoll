@@ -353,8 +353,20 @@ fn at_work_below(d: &Data, n: &Node) -> usize {
     subtree_live_runs(d, n).into_iter().filter(below).count()
 }
 
+/// A pause and a "done" stop no eval, which could not go on later: the notice said "its agents stop",
+/// and all versions worked on (exploratory HS286, 12/30).
+fn eval_goes_on(d: &Data, n: &Node) -> &'static str {
+    if !subtree(d, &n.id).iter().any(|x| d.evals.contains(&x.id)) {
+        return "";
+    }
+    t!(
+        "。评测不会停：要停就到「结果」页的「评测」",
+        ". Its eval goes on: stop it under Eval on the Result page"
+    )
+}
+
 fn paused(d: &Data, n: &Node) -> &'static str {
-    if subtree_live_runs(d, n).is_empty() {
+    if subtree_live_runs(d, n).iter().all(|r| r.variant.is_some()) {
         t!(
             "已暂停，不会自动开始。点「继续」接着做",
             "paused; it won't start by itself. Click Resume to go on"
@@ -388,9 +400,13 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         } else {
             ""
         };
+        let on = match to {
+            "done" | "blocked" => eval_goes_on(d, n),
+            _ => "",
+        };
         update(
             json!({"intent": to}),
-            tf!("「{t}」{ok}{stops}", "“{t}”: {ok}{stops}"),
+            tf!("「{t}」{ok}{stops}{on}", "“{t}”: {ok}{stops}{on}"),
         )
     };
     match item {

@@ -76,6 +76,10 @@ pub fn standing(
         // The person has it before them already: they wrote on it, or its check found something.
         Status::Planning if handed_in(d, n) => t!("正在改计划", "Changing the plan").to_owned(),
         Status::Planning => t!("正在写计划", "Writing the plan").to_owned(),
+        // A pause stops no eval.
+        Status::Paused if d.evals.contains(&n.id) => {
+            t!("已暂停 · 评测还在跑", "Paused · eval still running").to_owned()
+        }
         Status::Running | Status::Paused | Status::Failed => counted(),
         _ => label.to_owned(),
     })
