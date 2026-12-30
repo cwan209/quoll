@@ -264,11 +264,36 @@ fn is_by_number(quote: &str, url: &str) -> Option<bool> {
     first.map(|n| n == this)
 }
 
+/// What follows the number of things that are counted, and no PR.
+const COUNTED: &str = "个条次分点天人年月日秒小行处件份%.:：/-号家位张种轮遍步组套项段句章节层楼题类倍周期页版篇台名块元米";
+
+/// Whether `quote` begins with a list of places with their numbers, the PR at `url` among them: "珠子店 445 夜校
+/// 452 合了吧" named a colleague's #445 for nobody, as the next place stood between it and the order (real
+/// Claude, 12/30).
+fn is_listed_with_its_place(quote: &str, url: &str) -> bool {
+    static PLACES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let numbers = r"\d{1,7}(?:(?:\s*[、,，和跟与]\s*|\s+)\d{1,7})*";
+        let place = format!(
+            r"[\p{{Han}}&&[^别不未没先等合停勿除外共约到第过了好完改和跟与{}]]{{2,6}}的?\s*",
+            regex::escape(COUNTED)
+        );
+        let one = format!("{place}{numbers}");
+        Regex::new(&format!(r"^{one}(?:\s*[、,，和跟与]?\s*{one})+")).ok()
+    });
+    let quote = quote.trim_start();
+    let Some(list) = PLACES.as_ref().and_then(|r| r.find(quote)) else {
+        return false;
+    };
+    let after = quote[list.end()..].trim_start();
+    let mut numbers = list.as_str().split(|c: char| !c.is_ascii_digit());
+    !after.starts_with(|c| COUNTED.contains(c))
+        && numbers.any(|n| url.rsplit('/').next() == Some(n))
+}
+
 /// Whether `quote`, an order as the model read it, begins with the bare number of the PR at `url`: "32 发货的人说
 /// 可以了，合吧", "夜校的 77 我看过了，合". The model said to merge them, and a card asked all the same, three of three
 /// (real Claude, 12/29). Not "32 个测试都过了，合吧": a count taken for a PR lifts its hold, so in doubt it is a count.
 pub(super) fn is_led_by_number(quote: &str, url: &str) -> bool {
-    const COUNTED: &str = "个条次分点天人年月日秒小行处件份%.:：/-号家位张种轮遍步组套项段句章节层楼题类倍周期页版篇台名块元米";
     // "3 tests pass, merge" counts too. "3 Petra 看过了" does not.
     const SAID_OF_IT: [&str; 9] = [
         "is", "was", "looks", "can", "may", "has", "got", "ok", "please",
@@ -352,7 +377,7 @@ fn stands<'a>(
     // and so may the word that lifts it (real Claude, 12/29).
     let bare_yes = lets_number_go(&line.text, url);
     let by_name = bare_yes || names(&line.text, url, known);
-    let led = is_led_by_number(&v.quote, url);
+    let led = is_led_by_number(&v.quote, url) || is_listed_with_its_place(&v.quote, url);
     let named = by_number.is_some()
         || by_name
         || led

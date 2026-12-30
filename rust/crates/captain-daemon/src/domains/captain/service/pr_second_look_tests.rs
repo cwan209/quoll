@@ -520,3 +520,29 @@ fn one_order_for_two_repositories_counts_for_both() {
     let order = "珠子店 41 42 夜校 396 397 都合了吧";
     assert!(counts(&[("p", order)], order, false));
 }
+
+#[test]
+fn each_place_with_its_number_names_its_pr() {
+    // Real Claude, 12/30: the first of the two cost a card.
+    for order in [
+        "珠子店 41 夜校 52 合了吧",
+        "夜校 52 珠子店 41 合了吧",
+        "珠子店 41，夜校 52 合了吧",
+        "珠子店 40 41 和夜校 52 53 合了吧",
+        "珠子店的 41 夜校的 52 合了吧",
+    ] {
+        assert!(counts(&[("p", order)], order, false), "{order}");
+        let held = [("p", order), ("p", "41 先别合")];
+        assert!(!counts(&held, order, false), "{order}");
+    }
+    for no in [
+        "珠子店 40 夜校 52 合了吧",
+        "珠子店 141 夜校 52 合了吧",
+        "珠子店 41 个测试夜校 52 个都过了，合吧",
+        "测试跑了 41 夜校 52 合了吧",
+        "先别合 41 夜校 52 合了吧",
+        "珠子店 40 夜校 41 个都过了，合吧",
+    ] {
+        assert!(!counts(&[("p", no)], no, false), "{no}");
+    }
+}
