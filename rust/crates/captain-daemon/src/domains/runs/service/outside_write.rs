@@ -30,6 +30,7 @@ const ANSWERS_IN: Duration = Duration::from_secs(15);
 /// An agent that makes the call again by itself needs no message.
 const TRIES_AGAIN_IN: Duration = Duration::from_secs(15);
 const NOBODY: &str = "Not run: the person has not decided about this call. Do not try it another way; go on without it and say that it is open.";
+const STOPS: &str = "Not run: Quoll stopped before the person decided about this call. That is no refusal: make exactly the same call again when you go on.";
 const WROTE_INSTEAD: &str = "Not run yet: the person wrote you a message instead of deciding on the card. Read it first. If they still want this, make the call again.";
 
 /// What the daemon knows of one run's calls.
@@ -87,6 +88,11 @@ impl Runs {
                     return Some(None);
                 }
                 let decided = self.ask_about(run_id, p, gone).await;
+                // The agent goes on after the restart: told of a no that nobody said, it would
+                // leave the ticket.
+                if !decided.allow && self.rt.shutdown.is_cancelled() {
+                    return Some(None);
+                }
                 self.tell_after_refusal(run_id, &write, &decided);
                 Some(adapter.outside_write_reply(write.stage, &decided))
             }
@@ -243,9 +249,12 @@ impl Runs {
             }
             None => None,
         };
-        decided.unwrap_or_else(|| ApprovalDecision {
-            allow: false,
-            message: Some(NOBODY.to_owned()),
+        decided.unwrap_or_else(|| {
+            let stops = self.rt.shutdown.is_cancelled();
+            ApprovalDecision {
+                allow: false,
+                message: Some(if stops { STOPS } else { NOBODY }.to_owned()),
+            }
         })
     }
 

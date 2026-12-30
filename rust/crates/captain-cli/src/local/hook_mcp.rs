@@ -16,6 +16,9 @@ const REFUSED: &str = "Quoll: this role never asks the person, so it only runs t
 MCP tools that read. For a change (send, create, edit, delete…), start a worker task for it or ask \
 the person to do it.";
 
+const UNDECIDED: &str = "Not run: Quoll does not answer, so the person could not decide about this \
+call. That is no refusal: make exactly the same call again when you go on.";
+
 /// Who decides when a call does more than read.
 #[derive(Debug, Clone, Copy)]
 pub enum Rest<'a> {
@@ -41,14 +44,22 @@ pub fn output(payload: &Value, rest: Rest<'_>) -> Option<String> {
         }
         ("deny", REFUSED)
     };
-    Some(
-        json!({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": reason,
-        }})
-        .to_string(),
-    )
+    Some(says(decision, reason))
+}
+
+/// The answer for a call the daemon would ask about, when it is not there.
+#[must_use]
+pub fn undecided() -> String {
+    says("deny", UNDECIDED)
+}
+
+fn says(decision: &str, reason: &str) -> String {
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    }})
+    .to_string()
 }
 
 /// Whether the daemon has a say in `payload`: an MCP call that does more than read. For one through a
