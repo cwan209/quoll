@@ -33,8 +33,10 @@ pub const NOT_THEIRS: &str = "--no-write-fetch-head";
 /// `status.showUntrackedFiles = no` hides the build output to clear (exploratory tests, 12/26).
 /// `core.quotePath` turned `说明.md` into `"\350\257\264…"`: a token found in it was reported for
 /// another file, and a merge conflict in it named no file that exists (12/29). `grep.column` and
-/// `grep.lineNumber` put numbers before the text of each match (12/29).
-const SAFE: [&str; 36] = [
+/// `grep.lineNumber` put numbers before the text of each match (12/29). Without
+/// `core.logAllRefUpdates` git keeps no record of where a branch was, and commits that somebody took
+/// out of a PR were merged back in (12/30).
+const SAFE: [&str; 38] = [
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -71,6 +73,8 @@ const SAFE: [&str; 36] = [
     "grep.column=false",
     "-c",
     "grep.lineNumber=false",
+    "-c",
+    "core.logAllRefUpdates=true",
 ];
 /// Added unless the call talks to a remote with the person's own ssh and credential setup (a
 /// push): there they must stay, and the pin is what keeps them the person's.
@@ -491,6 +495,8 @@ mod tests {
                 "grep.column=false",
                 "-c",
                 "grep.lineNumber=false",
+                "-c",
+                "core.logAllRefUpdates=true",
                 "-c",
                 "core.sshCommand=ssh",
                 "-c",

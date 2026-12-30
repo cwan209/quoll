@@ -232,6 +232,21 @@ async fn a_commit_dropped_on_origin_does_not_come_back() {
     assert!(asks[0].contains("somebody rewrote that branch"), "{asks:?}");
 }
 
+/// Git keeps no record of where a branch was then, so nothing said that a commit was taken out.
+#[tokio::test]
+async fn a_dropped_commit_stays_out_where_git_is_told_to_keep_no_reflog() {
+    let r = reviewed().await;
+    sh_git(&r.s.ws, &["config", "core.logAllRefUpdates", "false"]);
+    let theirs = format!("refs/remotes/origin/{}", r.branch);
+    sh_git(&r.s.ws, &["update-ref", "-d", &theirs]);
+    assert!(r.push().await);
+    sh_git(&r.reviewer, &["push", "-q", "-f"]);
+    commit_file(&r.dir, "c.txt", "more\n");
+    assert!(!r.push().await);
+    let asks = r.s.asks();
+    assert!(asks[0].contains("somebody rewrote that branch"), "{asks:?}");
+}
+
 /// Black-box run, 12/23: called "somebody's commits", and merged back in.
 #[tokio::test]
 async fn what_the_agent_took_out_of_its_own_pushed_commit_stays_out() {
