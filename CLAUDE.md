@@ -52,6 +52,7 @@ CLI and TUI it replaced were deleted 12/23 (Luke). New work goes in the Cargo wo
 | `captain-client`   | protocol                                                                                                                        |
 | `captain-cli`      | client, protocol; links the daemon, never calls it from CLI code                                                                |
 | `captain-web`      | gpui-kit, Apple's WebKit (macOS only); the only place besides mux with `unsafe`; knows nothing about tasks                      |
+| `captain-voice`    | external crates only (speech to text on this machine); no `unsafe`, knows nothing about tasks                                   |
 | `captain-desktop`  | client, protocol, web, mux (`Screen` only), gpui-kit; GPUI code macOS-only (`--cfg captain_desktop_linux` to build it on Linux) |
 
 Rules that are checked (`pnpm verify:rust`, CI job `rust` on Linux, `mac-mini` on Luke's Mac):
