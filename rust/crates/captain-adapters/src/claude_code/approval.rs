@@ -221,6 +221,9 @@ fn body(tool: &str, input: Option<&Value>, summary: &str) -> String {
             format!("{first}\n\n{}", parts.join("\n"))
         };
     }
+    if let Some(title) = super::mcp_write::title(tool) {
+        return format!("{title}\n\n{}", super::mcp_write::content(tool, input));
+    }
     // A trailing newline would only show as an empty last line.
     let full = approval_content(tool, input);
     let full = full.trim_end_matches('\n');

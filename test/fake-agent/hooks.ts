@@ -34,6 +34,7 @@ const TOOL_EVENTS = new Set([
   'PostToolUse',
   'PostToolUseFailure',
   'PermissionRequest',
+  'PermissionDenied',
 ]);
 
 export function commandsFor(

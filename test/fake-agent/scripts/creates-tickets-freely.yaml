@@ -1,0 +1,6 @@
+# As creates-ticket, and auto mode has nothing against it.
+- mcp_write:
+    tool: mcp__claude_ai_Tickets__createIssue
+    input: { project: DEMO, summary: Add retries, description: "Why\nWhat" }
+    auto_mode: allows
+- stop: 'Done with the ticket.'

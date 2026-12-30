@@ -1726,7 +1726,7 @@
           "t": "needs_approval",
           "requestId": "r_0123456789abcdef0123456789abcdef:mcp__jira__create:4b49cf97",
           "tool": "mcp__jira__create",
-          "detail": "mcp__jira__create\n\n{\n  \"title\": \"中文\",\n  \"n\": 1.5,\n  \"nested\": {\n    \"b\": [\n      1,\n      2\n    ],\n    \"a\": null\n  }\n}"
+          "detail": "jira: create\n\ntitle: 中文\nn: 1.5\nnested: {\"b\":[1,2],\"a\":null}\n(mcp__jira__create)"
         }
       ]
     },

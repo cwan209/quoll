@@ -17,6 +17,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::outside_writes::{HardRules, OutsideWrite, WriteStage};
+
 mod check_call;
 mod event;
 mod posting;
@@ -150,6 +152,10 @@ pub struct RunPolicy {
     /// Web and MCP calls that only read run without asking, whatever the mode (`capi hook
     /// PreToolUse --mcp-reads`, or `--user-mcp` for a gated role).
     pub allow_reads: Option<bool>,
+    /// What an MCP tool of the person's changes may become a card (`outside_writes.rs`): for a
+    /// worker what auto mode refused, for a gated role every such call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_asks: Option<bool>,
     /// The only directory Write and Edit may change (`capi hook PreToolUse --writes-only`).
     pub writes_only_in: Option<String>,
     pub max_budget_usd: Option<f64>,
@@ -576,6 +582,21 @@ pub trait Adapter: Send + Sync {
     }
     /// The reply that keeps the call whose hook is waiting from running and says why.
     fn refusal_reply(&self, _why: &str) -> Option<String> {
+        None
+    }
+    /// The call of an MCP tool that changes something, and where it stands.
+    fn outside_write(&self, _signal: &str, _payload: &Value) -> Option<OutsideWrite> {
+        None
+    }
+    /// The hook's reply to a [`WriteStage`]; `None` leaves the call to the agent's own rules.
+    fn outside_write_reply(
+        &self,
+        _stage: WriteStage,
+        _decision: &ApprovalDecision,
+    ) -> Option<String> {
+        None
+    }
+    fn hard_rules(&self) -> Option<HardRules> {
         None
     }
     /// Whether `signal` asks to run only what belongs to the repository at

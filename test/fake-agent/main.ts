@@ -19,6 +19,7 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { type ClaudeArgs, parseClaudeArgs } from './claude-args.ts';
 import { commandsFor, loadSettings, runHook, type Settings } from './hooks.ts';
 import { durationMs, parseScript, type Script, type Step } from './script.ts';
@@ -42,6 +43,14 @@ interface Input {
   /** UserPromptSubmit already fired: typed mid-turn, it went into the queue (Claude 2.1.353). */
   submitted?: Promise<unknown>;
 }
+
+const HookReply = z.looseObject({
+  hookSpecificOutput: z.looseObject({
+    permissionDecision: z.string().optional(),
+    permissionDecisionReason: z.string().optional(),
+    retry: z.boolean().optional(),
+  }),
+});
 
 /** A headless interrupt (control_request) unwinds the current turn. */
 class TurnInterrupted extends Error {}
@@ -894,6 +903,33 @@ class FakeAgent {
     this.claudeLog({ type: 'queue-operation', operation: 'enqueue', content });
   }
 
+  /**
+   * A call of an MCP tool as Claude 2.1.358 makes it (12/30): a yes or no of the PreToolUse hook
+   * holds in auto mode too; else auto mode decides, and what it refuses fires PermissionDenied.
+   */
+  private async mcpWrite(call: {
+    tool: string;
+    input?: Record<string, unknown> | undefined;
+    auto_mode: 'allows' | 'refuses';
+  }): Promise<void> {
+    const payload = { tool_name: call.tool, tool_input: call.input ?? {}, permission_mode: 'auto' };
+    const before = replyOf(await this.hook('PreToolUse', payload));
+    let ran = before?.permissionDecision === 'allow';
+    let retry = false;
+    if (before?.permissionDecision === undefined) {
+      ran = call.auto_mode === 'allows';
+      if (!ran) retry = replyOf(await this.hook('PermissionDenied', payload))?.retry === true;
+    }
+    this.log({
+      t: 'mcp_write',
+      ran,
+      asked: before?.permissionDecision ?? null,
+      why: before?.permissionDecisionReason ?? null,
+      retry,
+    });
+    if (ran) await this.hook('PostToolUse', { ...payload, tool_response: {} });
+  }
+
   private async tool(
     name: string,
     input: Record<string, unknown>,
@@ -1095,6 +1131,8 @@ class FakeAgent {
       killHook.abort();
       this.out('Interrupted · What should Claude do instead?\n');
       throw new TurnInterrupted();
+    } else if ('mcp_write' in step) {
+      await this.mcpWrite(step.mcp_write);
     } else if ('trust_dialog' in step) {
       // Spike §8: the default choice is "No, exit". Only "2" (or arrow-down then Enter) trusts.
       this.out(
@@ -1234,6 +1272,19 @@ async function main(): Promise<void> {
 }
 
 await main();
+
+function replyOf(
+  outs: readonly string[],
+): z.infer<typeof HookReply>['hookSpecificOutput'] | undefined {
+  for (const out of outs) {
+    try {
+      return HookReply.parse(JSON.parse(out)).hookSpecificOutput;
+    } catch {
+      /* not a reply */
+    }
+  }
+  return undefined;
+}
 
 /** The first PermissionRequest decision among hook outputs, as Claude reads it. */
 function decisionOf(outs: readonly string[]): { allow: boolean; message?: string } | null {
