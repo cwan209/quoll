@@ -11,6 +11,19 @@ use captain_protocol::CaptainError;
 use super::made_here::Whose;
 use super::{HEADS, SubtreeWorktrees, Worktrees, internal, lock_for};
 
+const WERE_ON: &str = "The commits were on ";
+const NOT_ON: &str = ", not on the task's branch.";
+
+/// Whether a history entry says that the task's own commits were made on the branch `head`.
+#[must_use]
+pub fn made_on(entry: &str, head: &str) -> bool {
+    let rest = entry.split_once(WERE_ON).map(|(_, rest)| rest);
+    let from = rest
+        .and_then(|r| r.split_once(NOT_ON))
+        .map(|(from, _)| from);
+    from.and_then(|f| f.strip_prefix("branch ")) == Some(head)
+}
+
 /// Where a worktree's commits are, seen from the branch they belong on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OnBranch {
@@ -48,10 +61,7 @@ impl Worktrees {
         self.tie_to_base(rec).await?;
         let out = self.settle(dir, repo, &rec.branch, &rec.base_sha).await?;
         if let OnBranch::Moved(from) = &out {
-            let text = format!(
-                "The commits were on {from}, not on the task's branch. {} was moved to them.",
-                rec.branch
-            );
+            let text = format!("{WERE_ON}{from}{NOT_ON} {} was moved to them.", rec.branch);
             self.log_note(&rec.task_id, text)?;
         }
         Ok(out)

@@ -9,6 +9,7 @@ use captain_protocol::CaptainError;
 use regex::Regex;
 
 use super::again::Past;
+use super::other_branch::ALL_ITS_OWN;
 use super::pr_refresh::{By, signed};
 use super::units::Base;
 use super::{ShipTrees, elsewhere, gh_read};
@@ -119,8 +120,12 @@ impl ShipTrees {
             Past::Needs(None) => {}
         }
         if let Some(pr) = self.stands_in(repo_p, branch, &base.branch).await? {
+            let all_its_own = self.is_all_its_own(task, repo_p, branch, &pr).await?;
             let (url, state) = (pr.url, pr.state.to_lowercase());
             self.note(&task.id, elsewhere::none_of_its_own(branch, &url, &state))?;
+            if all_its_own {
+                self.note(&task.id, format!("{ALL_ITS_OWN}: {url}"))?;
+            }
             // What waits for its merge would else wait for a PR that never comes (round 152, 12/26).
             record_pr(&self.store, &task.id, &url);
             return Ok(None);
