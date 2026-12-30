@@ -390,6 +390,42 @@ test('a yes to a question about several counts for each, and a hold of others le
   expect(await merge(w, 42, words)).toContain('Not done');
 });
 
+// Real Claude, 12/30: one answer of five counted, the one with every number in it.
+test.each(['只有 44，那三个照旧，过了就合', '别的照旧，过了就合', '不用，那三个照旧，过了就合'])(
+  'an order goes on after a hold of another, however they say it: %s',
+  async (answer) => {
+    const w = await start();
+    const all = [39, 41, 42, 43, 44];
+    const seen = async (checks: string) => {
+      const pr = (number: number) => ({
+        repo: 'acme/app',
+        number,
+        title: `P${String(number)}`,
+        checks,
+      });
+      w.github?.set(all.map(pr));
+      await w.capJson`source poll gh-mine`;
+    };
+    await seen('PENDING');
+    await say(w, '41 42 43 都合了吧');
+    await say(w, '44 也合');
+    await say(w, '先别合');
+    const link = (n: number) => `[#${String(n)}](${url(n)})`;
+    // #39 is in the list, and they never said a word of it.
+    const list = `- ${link(41)}、${link(42)}、${link(43)}\n- ${link(39)}`;
+    const asks = `全部先不合。你说的是只有 ${link(44)}，还是下面这些也先别合？`;
+    await run(w, `capi captain say '${asks}\n${list}'`);
+    await say(w, answer);
+    reads({ 39: 'after_checks', 41: 'after_checks', 42: 'after_checks' }, answer);
+    expect(await merge(w, 41, answer)).toContain('once its checks have passed');
+    expect(await merge(w, 42, answer)).toContain('once its checks have passed');
+    expect(await merge(w, 39, answer)).toContain("the person's words");
+    expect(await merge(w, 44, answer)).toContain('Not done');
+    await seen('SUCCESS');
+    expect(await merge(w, 41, answer)).toContain('已合并');
+  },
+);
+
 // Real Claude, 12/30: three PRs, each with a card for it, and Quoll had asked itself.
 test('an answer to a question put the other way round is an order as well', async () => {
   const w = await start();
