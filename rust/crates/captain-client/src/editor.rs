@@ -10,6 +10,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// How long a `JetBrains` IDE that comes to the front gets to read its files again.
+const READS_AGAIN: Duration = Duration::from_secs(2);
 
 /// How an editor is told to jump to a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,35 +313,82 @@ impl Editor {
     ///
     /// # Errors
     /// The program could not be started.
-    pub fn launch(&self, t: &Target) -> std::io::Result<()> {
-        self.start(&self.args(t))
+    pub fn launch(&self, t: &Target) -> std::io::Result<Started> {
+        self.start(&self.args(t), t.line)
     }
 
     /// [`Editor::launch`] for one file without a project folder.
     ///
     /// # Errors
     /// The program could not be started.
-    pub fn launch_file(&self, file: &Path, line: Option<u32>) -> std::io::Result<()> {
-        self.start(&self.file_args(file, line))
+    pub fn launch_file(&self, file: &Path, line: Option<u32>) -> std::io::Result<Started> {
+        self.start(&self.file_args(file, line), line)
     }
 
-    fn start(&self, args: &[String]) -> std::io::Result<()> {
+    fn start(&self, args: &[String], line: Option<u32>) -> std::io::Result<Started> {
         if IN_A_TERMINAL.contains(&self.label.as_str()) {
             return Err(std::io::Error::other(
                 "it runs inside a terminal; choose an editor with its own window",
             ));
         }
-        let mut child = Command::new(&self.program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        std::thread::spawn(move || {
-            let _ = child.wait();
+        // Seen on a Mac 12/30: `GoLand` in the background jumps in the text it still has, then reads
+        // the file again, and stands on another line. The same command after that is right. One that
+        // is only starting reads the file fresh, and must not be started twice.
+        let twice = line.is_some() && self.goto == Goto::LineFlag && self.is_running();
+        run(&self.program, args)?;
+        let again = twice.then(|| {
+            let (program, args) = (self.program.clone(), args.to_vec());
+            std::thread::spawn(move || {
+                std::thread::sleep(READS_AGAIN);
+                let _ = run(&program, &args);
+            })
         });
-        Ok(())
+        Ok(Started(again))
     }
+
+    fn is_running(&self) -> bool {
+        if !cfg!(target_os = "macos") {
+            return false;
+        }
+        let ps = Command::new("/bin/ps").args(["-axo", "comm="]).output();
+        ps.is_ok_and(|o| runs_in(&String::from_utf8_lossy(&o.stdout), &self.program))
+    }
+}
+
+/// Whether `ps` lists the app whose command is `program`. By name inside an app bundle: the command
+/// on PATH may be a script that starts the app.
+fn runs_in(ps: &str, program: &Path) -> bool {
+    program.file_name().is_some_and(|name| {
+        ps.lines().map(|l| Path::new(l.trim())).any(|p| {
+            p.file_name() == Some(name) && p.to_string_lossy().contains(".app/Contents/MacOS/")
+        })
+    })
+}
+
+/// An editor that was started. It may be told its line a second time a moment later.
+#[derive(Debug)]
+pub struct Started(Option<JoinHandle<()>>);
+
+impl Started {
+    /// Waits for that, for a program that is about to end.
+    pub fn finish(self) {
+        if let Some(again) = self.0 {
+            let _ = again.join();
+        }
+    }
+}
+
+fn run(program: &Path, args: &[String]) -> std::io::Result<()> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 #[cfg(test)]

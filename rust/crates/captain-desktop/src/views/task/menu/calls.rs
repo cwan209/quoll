@@ -7,6 +7,7 @@ use super::{Item, led, live_run, subtree, subtree_live_runs};
 use crate::store::model::{Data, Dep, Node, Run};
 use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
+use crate::views::task::editor::What;
 use crate::views::task::rows::still_waits;
 use crate::{t, tf};
 
@@ -79,7 +80,7 @@ pub enum Action {
     /// The task tree's Chrome (`views::settings::browser::open`).
     OpenBrowser,
     /// The task's code in the editor (`views::task::editor::open`).
-    OpenEditor,
+    OpenEditor(What),
     Nothing,
 }
 
@@ -439,7 +440,8 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         Item::Repo => Action::Form(Form::Repo),
         Item::Eval => Action::OpenTrial,
         Item::Browser => Action::OpenBrowser,
-        Item::Editor => Action::OpenEditor,
+        Item::Editor => Action::OpenEditor(What::Change),
+        Item::Folder => Action::OpenEditor(What::Folder),
         Item::Move => Action::Pick(Pick::Move),
         Item::Dep => Action::Pick(Pick::Dep),
         Item::Done => intent("done", t!("标为完成", "marked done")),

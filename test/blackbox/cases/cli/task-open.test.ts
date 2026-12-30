@@ -1,6 +1,8 @@
-// `capi task open` (Luke 12/21): a task's code in the person's editor. The daemon says where the
-// code is (`code.dir`, 1.30.0); capi starts the editor. CAPTAIN_EDITOR stands in for the editor: a
+// `capi task open` (Luke 12/21): a task's code in the person's editor. The daemon makes a copy with
+// the task's change uncommitted (`code.copy`, 1.107.0) or, with --folder, says where the task works
+// (`code.dir`, 1.30.0); capi starts the editor. CAPTAIN_EDITOR stands in for the editor: a
 // script that writes its argv, so nothing real opens. Rust only (the TS daemon has no code.dir).
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -36,7 +38,7 @@ function fakeEditor(): { program: string; out: string } {
 }
 
 describe.skipIf(!realDaemonAvailable())('capi task open', { timeout: 120_000 }, () => {
-  test('opens the repository before a run, then the worktree at a file and line', async () => {
+  test('opens the repository before a run, then the worktree at a file and line, or a copy', async () => {
     const w = await world({ agents: { worker: 'code-wip' } });
     const ed = fakeEditor();
     const env = { CAPTAIN_EDITOR: ed.program };
@@ -55,7 +57,7 @@ describe.skipIf(!realDaemonAvailable())('capi task open', { timeout: 120_000 }, 
 
     // --print launches nothing and shows the command (the path has a space: quoted).
     const printed = await w.capArgv(
-      ['task', 'open', task.id, '--file', 'README.md', '--line', '2', '--print'],
+      ['task', 'open', task.id, '--folder', '--file', 'README.md', '--line', '2', '--print'],
       env,
     );
     expect(printed.stdout).toBe(
@@ -64,7 +66,7 @@ describe.skipIf(!realDaemonAvailable())('capi task open', { timeout: 120_000 }, 
 
     // --json: the same facts as one object, nothing launched with --print.
     const asJson = await w.capArgv(
-      ['task', 'open', task.id, '--file', 'README.md', '--print', '--json'],
+      ['task', 'open', task.id, '--folder', '--file', 'README.md', '--print', '--json'],
       env,
     );
     expect(asJson.code).toBe(0);
@@ -76,11 +78,30 @@ describe.skipIf(!realDaemonAvailable())('capi task open', { timeout: 120_000 }, 
       command: [ed.program, dir.path, `${dir.path}/README.md`],
     });
 
-    const opened = await w.capArgv(['task', 'open', task.id, '--file', 'README.md'], env);
+    const opened = await w.capArgv(
+      ['task', 'open', task.id, '--folder', '--file', 'README.md'],
+      env,
+    );
     expect(opened.code).toBe(0);
     expect(opened.stdout).toContain('opened in my editor');
     await until('the editor again', () => readFileSync(ed.out, 'utf8').includes('README.md'));
     expect(readFileSync(ed.out, 'utf8')).toBe(`${dir.path}\n${dir.path}/README.md\n`);
+
+    const git = (cwd: string, ...args: string[]) => {
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')),
+      );
+      return execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+    };
+    const own = git(dir.path, 'status', '--porcelain');
+    const copied = await w.capArgv(['task', 'open', task.id], env);
+    expect(copied.stdout).toContain("a copy with the task's change uncommitted");
+    const copy = copied.stdout.split('\n')[0] ?? '';
+    expect(copy).not.toBe(dir.path);
+    await until('the copy', () => readFileSync(ed.out, 'utf8') === `${copy}\n`);
+    expect(git(copy, 'status', '--porcelain')).not.toBe('');
+    expect(git(copy, 'log', '-1', '--format=%s')).toBe(git(w.repo, 'log', '-1', '--format=%s'));
+    expect(git(dir.path, 'status', '--porcelain')).toBe(own);
   });
 
   test('usage errors and an unknown task', async () => {

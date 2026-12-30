@@ -5,6 +5,7 @@ fn dir(kind: &str, note: Option<&str>) -> Dir {
         path: "/w/t_1".into(),
         kind: kind.into(),
         note: note.map(str::to_owned),
+        ..Dir::default()
     }
 }
 
@@ -36,6 +37,23 @@ fn opened_names_the_editor_and_why_it_is_the_checkout() {
         false,
     );
     assert!(gone.contains("改动在分支 captain/t_1"), "{gone}");
+}
+
+#[test]
+fn a_copy_says_that_edits_in_it_stay_there() {
+    let mut d = Dir {
+        files: 3,
+        ..dir("copy", None)
+    };
+    let s = opened("GoLand", false, &d, false);
+    assert_eq!(
+        s,
+        "已在 GoLand 打开副本，3 个文件有改动；在里面改不影响任务"
+    );
+    d.pending = 2;
+    d.edited = Some("/c/a".into());
+    let s = opened("GoLand", false, &d, false);
+    assert!(s.contains("2 个子任务") && s.ends_with("/c/a"), "{s}");
 }
 
 #[test]

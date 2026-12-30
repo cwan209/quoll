@@ -1,12 +1,13 @@
-//! `capi task open <task> [--file <path>] [--line <n>] [--print]`: a task's code in the person's
-//! editor or IDE (Luke 12/21). The daemon says where the code is (`code.dir`); the editor is chosen
+//! `capi task open <task> [--file <path>] [--line <n>] [--folder] [--print]`: a task's code in the
+//! person's editor or IDE (Luke 12/21): a copy with its whole change uncommitted (`code.copy`, Luke
+//! 12/30), or with `--folder` the folder it works in (`code.dir`). The editor is chosen
 //! here (`captain_client::editor`: `CAPTAIN_EDITOR`, config.json `editor`, auto-detect, `open`).
 //! `--print` only prints the directory and the command, e.g. for an agent or a script; `--json`
 //! says the same as one object.
 
 use std::fmt::Write as _;
 
-use captain_client::editor::{self, Editor, Target};
+use captain_client::editor::{self, Editor, Goto, Started, Target};
 use captain_client::{CallOptions, Env};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
@@ -15,13 +16,15 @@ use serde_json::json;
 use crate::app::{Ctx, connect};
 use crate::args::{GlobalOpts, usage};
 
-pub const USAGE: &str = "capi task open <task> [--file <path>] [--line <n>] [--print] [--json]";
+pub const USAGE: &str =
+    "capi task open <task> [--file <path>] [--line <n>] [--folder] [--print] [--json]";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Opts {
     task: String,
     file: Option<String>,
     line: Option<u32>,
+    folder: bool,
     print: bool,
 }
 
@@ -41,6 +44,7 @@ fn parse(args: &[String]) -> Result<Opts, CaptainError> {
         };
         match flag {
             "--print" => o.print = true,
+            "--folder" => o.folder = true,
             "--file" => o.file = Some(value("--file")?),
             "--line" => {
                 let v = value("--line")?;
@@ -104,16 +108,23 @@ struct Dir {
     #[serde(default)]
     task_id: Option<String>,
     note: Option<String>,
+    #[serde(default)]
+    files: usize,
 }
 
 pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, CaptainError> {
     let o = parse(args)?;
     let conn = connect(&ctx.env)?;
-    let got = conn.call(
-        "code.dir",
-        &json!({"taskId": o.task}),
-        &CallOptions::default(),
-    )?;
+    let ask = |method| conn.call(method, &json!({"taskId": o.task}), &CallOptions::default());
+    // Finder, or no editor at all, marks no change: the folder itself then.
+    let marks = editor::for_env(&ctx.env).is_some_and(|e| e.goto != Goto::Open);
+    let copy = (marks && !o.folder).then(|| ask("code.copy"));
+    let got = match copy {
+        // A task's own agent makes no copies; it asks where the code is.
+        Some(Err(e)) if e.code() != ErrorCode::Forbidden => return Err(e),
+        Some(Ok(copy)) => copy,
+        _ => ask("code.dir")?,
+    };
     let dir: Dir = serde_json::from_value(got)
         .map_err(|e| CaptainError::new(ErrorCode::Internal, format!("code.dir: {e}")))?;
     let target = Target {
@@ -135,6 +146,13 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, Ca
 /// Opens (unless `print`) and says what happened, one fact per line.
 fn report(env: &Env, dir: &Dir, t: &Target, print: bool) -> Result<String, CaptainError> {
     let mut out = format!("{}\n", dir.path);
+    if dir.kind == "copy" {
+        let _ = writeln!(
+            out,
+            "a copy with the task's change uncommitted ({} files); edits there don't reach the task (--folder opens its own folder)",
+            dir.files
+        );
+    }
     if let Some(note) = &dir.note {
         let _ = writeln!(out, "note: {note}");
     }
@@ -201,7 +219,7 @@ fn report_json(env: &Env, dir: &Dir, t: &Target, print: bool) -> Result<String, 
 }
 
 fn launch(ed: &Editor, t: &Target) -> Result<(), CaptainError> {
-    ed.launch(t).map_err(|e| {
+    ed.launch(t).map(Started::finish).map_err(|e| {
         CaptainError::new(
             ErrorCode::Internal,
             format!("could not start {}: {e}", ed.program.display()),
@@ -235,6 +253,7 @@ mod tests {
                 task: "t_1234".into(),
                 file: Some("src/a.rs".into()),
                 line: Some(12),
+                folder: false,
                 print: true,
             }
         );
@@ -271,6 +290,7 @@ mod tests {
             kind: "worktree".into(),
             task_id: Some("t_1".into()),
             note: Some("it has not run yet".into()),
+            files: 0,
         };
         let t = Target {
             dir: "/w/t_1".into(),
@@ -294,6 +314,7 @@ mod tests {
             kind: "repo".into(),
             task_id: None,
             note: None,
+            files: 0,
         };
         let t = Target {
             dir: "/w".into(),
@@ -321,6 +342,7 @@ mod tests {
             kind: "repo".into(),
             task_id: None,
             note: None,
+            files: 0,
         };
         let t = Target {
             dir: "/w".into(),
@@ -341,6 +363,7 @@ mod tests {
             kind: "worktree".into(),
             task_id: Some("t_1234".into()),
             note: None,
+            files: 0,
         };
         let t = Target {
             dir: "/w".into(),
