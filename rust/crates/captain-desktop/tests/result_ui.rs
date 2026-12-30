@@ -486,3 +486,35 @@ fn the_site_it_built_is_seen_before_anything_is_read(cx: &mut TestAppContext) {
         assert!(desktop.bottom() <= w.find("result-answer").bounds().top());
     });
 }
+
+/// Its tick in the list of tasks is grey until the PR is in (12/30); this page said a green "Done"
+/// over a PR with conflicts.
+#[gpui_kit::test]
+fn a_task_whose_pr_is_open_does_not_read_as_over(cx: &mut TestAppContext) {
+    for (state, head) in [("OPEN", "做完了，PR 还没合并"), ("MERGED", "做完了")] {
+        let app = open(cx, json!({"reply": null, "subtasks": []}));
+        cx.update(|cx| {
+            app.store.update(cx, |s, _| {
+                s.answer_with(move |method, _| {
+                    Ok(match method {
+                        "task.prs" => json!({"failed": [], "items": [{"taskId": "t_root",
+                            "taskTitle": "x", "url": "https://github.com/acme/app/pull/4",
+                            "title": "x", "key": "acme/app#4", "doing": {"state": "nobody"},
+                            "status": {"state": state, "mergeable": "CONFLICTING"}}]}),
+                        "task.result" => json!({"reply": null, "subtasks": []}),
+                        _ => json!({"items": []}),
+                    })
+                });
+            });
+        });
+        app.go(cx, Route::Home);
+        let mut d = app.store.read_with(cx, |s, _| s.data().clone());
+        d.bumps.insert("source.updated".into(), 7);
+        app.set_data(cx, d);
+        app.go(cx, at("t_root"));
+        cx.run_until_parked();
+        app.window(cx, |w, _| {
+            assert_eq!(w.find("result-head").label(), Some(head))
+        });
+    }
+}

@@ -580,7 +580,16 @@ impl Render for ResultTab {
         // Beside the criteria when they all hold, which is where the count is.
         let folded = head.tone == Tone::Success && !checks.is_empty();
         let judge = head.by.clone().filter(|_| !folded);
-        let title = SharedString::from(head.text.clone());
+        // As its tick in the list of tasks, which is grey until then.
+        let not_in = head.tone == Tone::Success
+            && n.display_state == "done"
+            && self.made.read(cx).not_in(cx);
+        let (title, tone) = if not_in {
+            let text = t!("做完了，PR 还没合并", "Done, its PR is not merged yet");
+            (SharedString::from(text), Tone::Text)
+        } else {
+            (SharedString::from(head.text.clone()), head.tone)
+        };
         let answer = self.answer(&n.display_state, cx);
         // What did not pass is what the person has to act on: it may not wait under a long answer.
         let wrong = checks
@@ -615,7 +624,7 @@ impl Render for ResultTab {
                     .aria_label(title.clone())
                     .text_xl()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(head.tone.hsla(cx))
+                    .text_color(tone.hsla(cx))
                     .child(title),
             )
             .children(judge.map(|by| muted("result-by", by, cx)))

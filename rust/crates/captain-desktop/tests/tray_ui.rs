@@ -467,8 +467,11 @@ fn finished_prs_are_a_quiet_line_under_the_cards(cx: &mut TestAppContext) {
     d.bumps.insert("artifact.added".into(), 1);
     app.set_data(cx, d);
     cx.run_until_parked();
-    assert_eq!(label(&app, cx, "prs-to-review"), "2 个 PR 等你看 ▾");
+    assert_eq!(label(&app, cx, "prs-to-review"), "2 个 PR 等你看 ▴");
     assert_eq!(label(&app, cx, "needs-you"), "2 个 PR 等你看");
+    // Nothing else is there, so their names show at once; the line still folds them.
+    app.window(cx, |w, cx| w.click("prs-to-review", cx));
+    assert!(!shows(&app, cx, "pr-to-review-1"));
     app.window(cx, |w, cx| w.click("prs-to-review", cx));
     app.window(cx, |w, cx| w.click("pr-to-review-1", cx));
     assert_eq!(app.route(cx), Route::task("t_b"));

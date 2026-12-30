@@ -154,6 +154,12 @@ impl PrStrip {
         self.here
     }
 
+    /// One is open on GitHub, as last read.
+    #[must_use]
+    pub fn not_in(&self) -> bool {
+        self.prs.not_in()
+    }
+
     #[must_use]
     pub fn has_rows(&self, cx: &App) -> bool {
         !self.rows(cx).is_empty()

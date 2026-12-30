@@ -138,6 +138,8 @@ impl Render for Tray {
         let cards = self.cards.read(cx);
         let all = cards.cards(cx);
         let keys = cards.live(&all, cards.open_at(&all), window, cx);
+        let alone = !cards.shows(cx);
+        self.review.update(cx, |r, _| r.alone = alone);
         let head = h_flex()
             .flex_none()
             .h(rems(52. / 16.))
