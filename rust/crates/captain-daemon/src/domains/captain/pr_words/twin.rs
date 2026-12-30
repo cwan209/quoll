@@ -32,6 +32,16 @@ static CALLED: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static PLACED: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(\p{Han}{2,8}?)(?:的|\s)*#?(\d{1,7})"));
 
+/// Words that stand before a number and name no repository. After "可以合并 …/api/pull/12", "合并 41 吧" was an order
+/// for the #41 of api, though Quoll had asked about the one of site (exploratory TQ172, 12/30).
+static NO_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?:合并?|并|合进|解决|处理|关[闭掉]?|推送?|提交|审|看|改|修复?|发|打?开|进|放|送|上|下|做|查|等|留|动|碰|重跑|重开|更新|检查|测试|通过|冲突|",
+        r"可以|能|要|想|还有|以及|包括|另外|其他|剩下|现在|已经|刚才?|今天|昨天|然后|所以|先|再|也|都|就|只|把|和|跟|与|或者?|是|有|在|到|给|对|比|叫|让|了|吧|吗|过|第|",
+        r"[这那哪一两几个]|草稿|任务|分支|请求|编号|改动|代码|问题|标题|链接|地址|仓库|项目|新的?|旧的?|你|我|他|它|们)$",
+    ))
+});
+
 /// The repository whose name in Chinese stands before the number of the PR at `url` in `text`, by what the texts
 /// `before` call it; None when they call two so, or none. The news of bead-shop's #90 quoted "夜校的 90 要等多久"
 /// (real Claude, 12/29).
@@ -40,6 +50,9 @@ fn placed_in<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -
     let hit = (all(&PLACED)?.captures_iter(text))
         .find(|c| c.get(2).is_some_and(|n| n.as_str() == number))?;
     let place = hit.get(1)?.as_str();
+    if super::matches(&NO_NAME, place) {
+        return None;
+    }
     let called = all(&CALLED)?;
     let mut repos: BTreeSet<&str> = BTreeSet::new();
     for text in before {
@@ -207,5 +220,27 @@ mod tests {
             API
         ));
         assert!(!merged("夜校的 #41 合了吧", &[&list, &news])[1]);
+    }
+
+    #[test]
+    fn a_verb_is_no_name_of_a_repository() {
+        let api = API.replace("41", "12");
+        let asks = format!("{SITE} 也合并吗？");
+        for (older, words) in [
+            (format!("可以合并 {api} 了"), "合并 41 吧"),
+            (format!("已经合并 [#12 数钱箱]({api})"), "合并 #41"),
+            (format!("我先合并 {api}"), "嗯，先合并 41"),
+        ] {
+            assert_eq!(merged(words, &[&older, &asks]), [true, false], "{words}");
+            let before = [&*asks, &*older].into_iter();
+            assert!(!is_of_a_twin(words, before, SITE), "{words}");
+        }
+        let called = format!("- 珠子店 {API}\n- 夜校 {SITE}");
+        for (words, url) in [("合并夜校的 41 吧", SITE), ("合并珠子店 41 吧", API)] {
+            assert!(
+                is_placed_here(words, [&*called].into_iter(), url),
+                "{words}"
+            );
+        }
     }
 }

@@ -291,3 +291,62 @@ async fn all_prs_has_every_main_task_with_one() {
     assert_eq!(trees[0]["items"], one["items"]);
     assert_eq!(trees[0]["failed"], one["failed"]);
 }
+
+/// An agent split its work into two PRs and only the upper one was known (Luke, 12/29).
+#[tokio::test(start_paused = true)]
+async fn the_pr_that_a_tasks_pr_stands_on_is_its_own_once_its_agent_named_it() {
+    for done in [true, false] {
+        let h = H::new().await;
+        let root = create(&h.store, json!({"title": "Search"}));
+        let task = create(&h.store, json!({"title": "Two PRs", "parentId": root.id}));
+        if done {
+            set_intent(&h.store, &task.id, captain_core::TaskIntent::Done);
+        }
+        let links = &h.watch.subscriptions.links;
+        assert!(links.attach(&task.id, KEY, URL, "its branch").unwrap());
+        let lower = "https://github.com/acme/app/pull/11";
+        let pr = |url: &str, head: &str, base: &str, author: &str| {
+            json!({"state": "OPEN", "url": url, "headRef": head, "baseRef": base,
+                "author": author, "viewer": "me", "comments": []})
+        };
+        let look = |author: &str| {
+            let (up, low) = (
+                pr(URL, "top", "low", "me"),
+                pr(lower, "low", "main", author),
+            );
+            h.observe(&[(KEY, up), ("acme/app#11", low)], &[]);
+            links.attach_below().unwrap();
+        };
+        let count = async || prs(&h, &root.id).await["items"].as_array().unwrap().len();
+        // The person's own PR, which the task was built on.
+        look("me");
+        assert_eq!(count().await, 1);
+        let log = captain_core::domains::tasks::LogParams {
+            id: task.id.clone(),
+            kind: "evidence".into(),
+            text: format!("Opened {lower} and {URL}"),
+        };
+        h.store
+            .command_as("system", |c, ctx| c.task_log(ctx, &log))
+            .unwrap();
+        look("someone");
+        assert_eq!(count().await, 1);
+        look("me");
+        look("me");
+        assert_eq!(count().await, 2);
+        if done {
+            continue;
+        }
+        // The lower one is merged first; the task's work is in with the upper one.
+        let merged = json!({"state": "MERGED"});
+        let upper = pr(URL, "top", "main", "me");
+        for (key, up, over) in [("acme/app#11", &upper, false), (KEY, &merged, true)] {
+            h.observe(
+                &[("acme/app#11", merged.clone()), (KEY, up.clone())],
+                &[(key, change("pr.merged", "merged", "merged", json!({})))],
+            );
+            wait().await;
+            assert_eq!(h.task(&task.id).intent.as_str() == "verify", over, "{key}");
+        }
+    }
+}

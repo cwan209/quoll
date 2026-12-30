@@ -258,6 +258,7 @@ function pr(
 ): number {
   const repo = REPO;
   const head = flag(args, '--head');
+  const base = flag(args, '--base');
   const url = (n: number) => `https://github.com/${repo}/pull/${n}`;
   if (args[1] === 'list') {
     const wanted = (flag(args, '--state') ?? 'open').toUpperCase();
@@ -265,6 +266,7 @@ function pr(
       (p) =>
         p.repo === repo &&
         (head === undefined || p.headRef === head) &&
+        (base === undefined || p.baseRef === base) &&
         (flag(args, '--author') !== '@me' || (p.author ?? state.viewer) === state.viewer) &&
         (wanted === 'ALL' || p.state === wanted),
     );

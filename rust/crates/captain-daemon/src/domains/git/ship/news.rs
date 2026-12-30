@@ -13,6 +13,7 @@ use captain_protocol::CaptainError;
 use serde_json::Value;
 
 use super::offline::{BEHIND_THE_CARD, PAUSES};
+use super::other_branch::task_of_news;
 use super::outgrown::{BACK_NOTE, MERGED_NOTE, NEEDS_YOU, Trouble, agent_note, is_trouble};
 use super::{ShipTrees, is_offline};
 use crate::domains::git::send_back::SendBack;
@@ -121,8 +122,7 @@ impl ShipTrees {
 
     /// That has a card of its own by then (`offline.rs`).
     fn push_waits(&self, o: &Observed) -> bool {
-        let head = o.change.data.get("headRef").and_then(Value::as_str);
-        let task = self.task_of(head).ok().flatten();
+        let task = self.store.query(|c| task_of_news(c, o)).ok().flatten();
         task.is_some_and(|id| self.waits.is_waiting(&id))
     }
 
@@ -154,8 +154,7 @@ impl ShipTrees {
         o: &Observed,
         since: &str,
     ) -> Result<(), CaptainError> {
-        let head = o.change.data.get("headRef").and_then(Value::as_str);
-        let Some(id) = self.task_of(head)? else {
+        let Some(id) = self.store.query(|c| task_of_news(c, o))? else {
             return Ok(());
         };
         let Ok(got) = self.store.query(|c| c.task_get(&id)) else {
@@ -187,7 +186,12 @@ impl ShipTrees {
         let Some(rec) = self.store.query(|c| c.worktree_for_task(&id))? else {
             return Ok(());
         };
-        let Some(base) = self.pr_base(&task, Path::new(&rec.repo)).await? else {
+        let (repo, there) = (Path::new(&rec.repo), self.other_branch(&task, o)?);
+        let base = match there {
+            Some(_) => self.base_there(repo, &o.item_key).await?,
+            None => self.pr_base(&task, repo).await?,
+        };
+        let Some(base) = base else {
             return Ok(());
         };
         let back = SendBack {
@@ -195,9 +199,9 @@ impl ShipTrees {
             store: &self.store,
             stop_wait: super::landing::STOP_WAIT,
         };
-        let remote = self.worktrees.remote_name(Path::new(&rec.repo)).await;
+        let remote = self.worktrees.remote_name(repo).await;
         let at = (remote.as_str(), base.as_str());
-        let note = agent_note(&task, back.role(&task)?, trouble, at, what, o);
+        let note = agent_note(&task, back.role(&task)?, trouble, (at, there), what, o);
         back.again(&task, &note).await.map(|_| ())
     }
 

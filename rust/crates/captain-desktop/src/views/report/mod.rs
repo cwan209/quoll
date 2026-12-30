@@ -2,6 +2,7 @@
 //! as one list with a row per run, seen as 时间线, 时长 or 花费 (Luke 12/22). Data and layout are
 //! platform-free; `page` and the `*_view` files are the GPUI side.
 
+pub mod checked;
 pub mod costs;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod costs_view;

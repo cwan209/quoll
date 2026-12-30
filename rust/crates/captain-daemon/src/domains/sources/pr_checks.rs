@@ -28,13 +28,13 @@ pub fn last_look(c: &Core, key: &str) -> Result<Option<(String, PrStatus)>, Capt
     Ok(newest)
 }
 
-/// The address of each PR that a source has.
-pub fn all_seen(c: &Core) -> Result<Vec<String>, CaptainError> {
+/// The address of each open PR that a source has. A number that only an ended one has is of something else in "5 先别合".
+pub fn all_open(c: &Core) -> Result<Vec<String>, CaptainError> {
     let mut all = Vec::new();
     for source in c.source_list()? {
         for (key, it) in c.source_items(&source.id)? {
             if let Some((repo, number)) = key.rsplit_once('#')
-                && pr_status_of(&it.snapshot).is_some()
+                && pr_status_of(&it.snapshot).is_some_and(|pr| pr.state == "OPEN")
             {
                 all.push(format!("https://github.com/{repo}/pull/{number}"));
             }

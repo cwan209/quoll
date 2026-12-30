@@ -13,6 +13,7 @@ use gpui_kit::{
     rems, size,
 };
 
+use super::checked::Said;
 use super::costs::Part;
 use super::fmt::{count, dur};
 use super::ledger::{Step, cost_cell, run_model, slowest, steps_caption};
@@ -66,6 +67,7 @@ pub fn tone(what: What) -> Tone {
             Part::Rewarm => Tone::Series(1),
             Part::PlanCheck => Tone::Series(2),
             Part::Reread => Tone::Series(3),
+            Part::Deleted => Tone::Muted,
             Part::Work => Tone::Series(4),
         },
     }
@@ -254,6 +256,8 @@ pub struct RowState<'a> {
     pub mark: Option<StatusMark>,
     /// Which version of an eval the run is.
     pub variant: Option<u32>,
+    /// What it said, a check that is over.
+    pub said: Option<&'a Said>,
     pub report: &'a Rc<Report>,
     pub list: &'a Rc<List>,
     pub slide: Slide,
@@ -294,6 +298,15 @@ fn name(
         .child(muted(role, cx).flex_none())
 }
 
+/// What the run did for the task and, of a check that did not pass, what it said.
+fn part(run: &Run, s: &RowState<'_>) -> String {
+    let part = part_of(run, s.variant);
+    match s.said.filter(|x| x.pass != Some(true)) {
+        Some(said) => format!("{part} · {}", said.words),
+        None => part,
+    }
+}
+
 pub fn row(
     i: usize,
     s: RowState<'_>,
@@ -311,7 +324,7 @@ pub fn row(
     } else {
         item.title.clone()
     };
-    let role = run.map_or_else(String::new, |x| part_of(x, s.variant));
+    let role = run.map_or_else(String::new, |x| part(x, &s));
     let val = value(item, run, s.report, s.slide.to);
     let area = Rc::new(Cell::new(Bounds::default()));
     let bars = strip(

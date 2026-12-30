@@ -64,6 +64,7 @@ mod no_room;
 mod offline;
 mod open_pr;
 mod opening;
+pub mod other_branch;
 mod other_captain;
 pub mod outgrown;
 #[cfg(test)]

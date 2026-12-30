@@ -57,6 +57,28 @@ describe.skipIf(!realDaemonAvailable())('task report', { timeout: 90_000 }, () =
     expect((await w.cap`task result ${kid.id}`).stdout.trim()).toBe('Built it.');
   });
 
+  test('what a deleted subtask had cost stays in the report, as on every other page', async () => {
+    const w = await world({ agents: { worker: 'spend' } });
+    const { task: root } = await w.capJson<{ task: Task }>`task new ${'Ship the build'}`;
+    const { task: kid } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Build it'} --parent ${root.id} --phase approved`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${kid.id}`;
+    const cost = async () => {
+      const r = await w.capJson<Report>`task report ${root.id}`;
+      return r.tasks[0]?.subtree.costUsd;
+    };
+    await until('the quarter', async () => (await cost()) === 0.25);
+    await w.capJson`run stop ${run.id} --yes`;
+    const ended = async () =>
+      (await w.capJson<{ run: Run }>`run get ${run.id}`).run.endedAt !== null;
+    await until('its end', ended);
+    await w.capJson`task delete ${kid.id} --force --yes`;
+    const r = await w.capJson<Report>`task report ${root.id}`;
+    expect(r.runs).toEqual([]);
+    expect(await cost()).toBe(0.25);
+  });
+
   test('the log of a run reads as what it ran, for how long and how that ended', async () => {
     const w = await world({ agents: { worker: 'report-work' } });
     const { task } = await w.capJson<{ task: Task }>`task new ${'Build it'}`;

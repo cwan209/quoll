@@ -18,7 +18,7 @@ use crate::domains::captain::pr_words::{
     Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
     without_others,
 };
-use crate::domains::sources::pr_checks::all_seen;
+use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
 
@@ -44,10 +44,20 @@ pub(super) struct Kept {
 impl Kept {
     /// What the person wrote in `m`, when it is no older than an order kept may be.
     pub(super) fn of(m: &CaptainMessage, now_ms: i64) -> Option<Self> {
-        let at_ms = ms_from_iso(&m.created_at).filter(|t| now_ms - t < HOLDS_MS)?;
+        Self::to_solve((&m.id, &m.body, &m.created_at), now_ms)
+    }
+
+    /// The same of their click on the card `a`.
+    pub(super) fn of_card(a: &Ask, now_ms: i64) -> Option<Self> {
+        let said = (&*a.id, a.answer.as_deref()?, a.answered_at.as_deref()?);
+        Self::to_solve(said, now_ms)
+    }
+
+    fn to_solve((source, words, at): (&str, &str, &str), now_ms: i64) -> Option<Self> {
+        let at_ms = ms_from_iso(at).filter(|t| now_ms - t < HOLDS_MS)?;
         Some(Self {
-            words: squeezed(&m.body),
-            source: m.id.clone(),
+            words: squeezed(words),
+            source: source.to_owned(),
             at_ms,
             solves: true,
             unsaid: false,
@@ -213,7 +223,7 @@ pub(super) fn since(c: &Core) -> Result<(Vec<CaptainMessage>, Vec<Ask>), Captain
 pub(super) fn unopposed(c: &Core, kept: &Kept, url: &str) -> Result<bool, CaptainError> {
     let (items, cards) = since(c)?;
     Ok(stands(kept, &items, &cards)
-        && against(kept, url, (&items, &cards), &all_seen(c)?).is_none())
+        && against(kept, url, (&items, &cards), &all_open(c)?).is_none())
 }
 
 impl Captain {
@@ -225,7 +235,7 @@ impl Captain {
         let Some(kept) = kept.filter(|k| p.action == Action::Merge && fits(k)) else {
             return Ok(None);
         };
-        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_seen(c)?)))?;
+        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_open(c)?)))?;
         if !stands(&kept, &items, &cards) {
             return Ok(None);
         }

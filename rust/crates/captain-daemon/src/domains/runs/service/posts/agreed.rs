@@ -11,6 +11,7 @@ use super::super::Runs;
 use super::{LOOK, read};
 use crate::clock::{iso_from_ms, ms_from_iso};
 use crate::domains::git::cmd::{GhOptions, run_gh};
+use crate::domains::git::ship::is_offline;
 use crate::domains::subscriptions::answered::close_answered;
 use crate::domains::subscriptions::own_words::remember;
 
@@ -18,6 +19,14 @@ use crate::domains::subscriptions::own_words::remember;
 const CLOCKS_MS: i64 = 5 * 60 * 1000;
 /// A `gh` that outlived a killed daemon is through by then.
 const SETTLED_MS: i64 = 10_000;
+/// Between two tries while GitHub does not answer. After the last one comes a card.
+const PAUSES: [Duration; 5] = [
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(2 * 60),
+    Duration::from_secs(5 * 60),
+];
 
 #[derive(Deserialize)]
 struct Comment {
@@ -65,23 +74,49 @@ impl Runs {
     /// `again`: the last daemon stopped while it did this.
     pub async fn post_agreed(&self, ask: &Ask, again: bool) {
         let Some((url, text)) = read(ask) else { return };
-        let Some((path, list)) = endpoints(&url) else {
+        if endpoints(&url).is_none() {
             return;
-        };
-        if again {
+        }
+        let mut look_first = again;
+        let mut pauses = PAUSES.iter();
+        loop {
+            let Err(why) = self.post_once(ask, &url, &text, look_first).await else {
+                return self.now_stands(&url);
+            };
+            if self.rt.shutdown.is_cancelled() {
+                return;
+            }
+            // They said yes once: that the network was away for a moment is no question for them.
+            let Some(pause) = pauses.next().filter(|_| is_offline(&why)) else {
+                return self.not_posted(ask, &url, &why);
+            };
+            tracing::info!(ask = ask.id, url, why, ?pause, "posting again later");
+            tokio::time::sleep(*pause).await;
+            // Only the answer may have been lost on the way.
+            look_first = true;
+        }
+    }
+
+    async fn post_once(
+        &self,
+        ask: &Ask,
+        url: &str,
+        text: &str,
+        look_first: bool,
+    ) -> Result<(), String> {
+        let (path, list) = endpoints(url).ok_or("no place on GitHub")?;
+        if look_first {
             // An answered card always has its time.
             let now = self.rt.clock.now_ms();
             let answered = ask.answered_at.as_deref().and_then(ms_from_iso);
             let answered = answered.unwrap_or(now);
             let left = (answered + SETTLED_MS - now).clamp(0, SETTLED_MS);
             tokio::time::sleep(Duration::from_millis(left.unsigned_abs())).await;
-            match stands_there(answered, &list, &text).await {
-                Ok(false) => {}
-                Ok(true) => return self.now_stands(&url),
-                Err(why) => return self.not_posted(ask, &url, &why),
+            if stands_there(answered, &list, text).await? {
+                return Ok(());
             }
         }
-        remember(&self.rt.config.home, &text, self.rt.clock.now_ms());
+        remember(&self.rt.config.home, text, self.rt.clock.now_ms());
         let input = serde_json::json!({ "body": text }).to_string();
         let args = ["api", "-X", "POST", &path, "--input", "-"];
         let opts = GhOptions {
@@ -89,12 +124,11 @@ impl Runs {
             ..GhOptions::default()
         };
         let out = run_gh(&args, &opts).await;
-        if out.code == 0 {
-            tracing::info!(ask = ask.id, url, "posted after the person's yes");
-            self.now_stands(&url);
-        } else if !self.rt.shutdown.is_cancelled() {
-            self.not_posted(ask, &url, &out.stderr);
+        if out.code != 0 {
+            return Err(out.stderr);
         }
+        tracing::info!(ask = ask.id, url, "posted after the person's yes");
+        Ok(())
     }
 
     fn now_stands(&self, url: &str) {

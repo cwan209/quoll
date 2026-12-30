@@ -390,3 +390,24 @@ fn a_hold_of_another_pr_beside_the_order_is_not_for_this_one() {
     let too = ("p", "42 先别合，41 也是");
     assert!(!counts(&[order, too], order.1, true));
 }
+
+#[test]
+fn every_number_of_a_list_is_named() {
+    // The second one cost a card, three of three (real Claude, 12/29).
+    for words in [
+        "珠子店的 40 41 绿了就合",
+        "珠子店的 41 40 绿了就合",
+        "40 和 41 检查过了就合",
+        "夜校的 40、41、43 过了就合",
+        "40 41 43 都合了吧",
+    ] {
+        assert!(counts(&[("p", words)], words, false), "{words}");
+    }
+    for words in [
+        "珠子店的 40 41 个订单都过了就合",
+        "珠子店的 40 43 绿了就合",
+        "40 改好了，41 分钟后合",
+    ] {
+        assert!(!counts(&[("p", words)], words, false), "{words}");
+    }
+}
