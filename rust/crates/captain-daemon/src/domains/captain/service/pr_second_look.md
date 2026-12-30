@@ -17,4 +17,4 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
 - "All" and "the rest" mean the PRs Quoll opened. One of somebody else counts only when they name it, or their number counts it. After a wait for somebody, "all" in the message that ends it means the PRs of that wait.
 - In doubt "no": a wrong "no" costs one click, a wrong merge cannot be undone.
 
-Answer: {"prs": [{"pr": "<owner/name>#<number>", "why": "<at most 15 words>", "say": "merge" | "after_checks" | "no", "quote": "<the PERSON's words that order it, copied exactly, or empty>", "came": "<the PERSON's words that end a wait, copied exactly, or empty>"}]} with every PR that any of the PERSON's words order, hold back or may be about, also by "all" or "the rest". Leave out the others: they count as "no".
+Answer: {"prs": [{"pr": "<owner/name>#<number>", "why": "<at most 15 words>", "say": "merge" | "after_checks" | "no", "quote": "<the PERSON's words that order it, copied exactly, or empty>", "came": "<the PERSON's words that end a wait, copied exactly, or empty>"}]} with every PR under "# Asked about", and no other.

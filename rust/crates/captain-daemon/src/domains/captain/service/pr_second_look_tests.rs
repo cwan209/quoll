@@ -43,6 +43,7 @@ fn only_the_persons_own_words_are_an_order() {
     let rows = [("q", "#41 好了，可以送走了"), ("p", "嗯，都送走吧")];
     assert!(counts(&rows, "都送走吧", true));
     assert!(counts(&rows, "嗯， 都送走吧", true));
+    assert!(counts(&rows, "嗯,都送走吧", true));
     // Quoll's, nobody's, none, and a piece too short to say which message it is from.
     for quote in ["可以送走了", "合并 #41", "", "送走"] {
         assert!(!counts(&rows, quote, true), "{quote}");
@@ -168,7 +169,7 @@ fn older_lines_that_name_an_open_pr_are_shown() {
         by: "rosa".into(),
         on: String::new(),
     };
-    let asked = prompt(&[open], &chat(&rows), None);
+    let asked = prompt(&[open], &chat(&rows), None, &BTreeSet::new());
     assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
     assert!(!asked.contains("#7") && !asked.contains("先放着"));
 }
@@ -226,35 +227,10 @@ fn a_click_stands_as_the_whole_question_with_its_answer() {
         by: "Quoll".into(),
         on: String::new(),
     };
-    let asked = prompt(&[open], &all, None);
+    let asked = prompt(&[open], &all, None, &BTreeSet::new());
     assert!(asked.contains("- acme/site#41 Opening hours (opened by Quoll)"));
     assert!(asked.contains("\nQUOLL: Rosa 同意后合并 #41 吗？\nPERSON: 同意后合并\n"));
-    assert!(asked.ends_with("PERSON: Rosa 说好\n  PERSON: 合并 #42\n"));
-}
-
-#[test]
-fn one_answer_serves_every_pr_of_the_same_words() {
-    let looked = Looked::default();
-    let of = |n: u8, say| Verdict {
-        pr: format!("acme/site#{n}"),
-        say,
-        quote: String::new(),
-        came: String::new(),
-        why: String::new(),
-    };
-    let open: BTreeSet<String> = [PR.to_owned(), PR.replace("41", "42")].into();
-    let all = vec![of(41, Say::Merge), of(42, Say::No)];
-    looked.keep("1 2".into(), open.clone(), all);
-    let say = |words: &str, name: &str| looked.at(words, name, &open).map(|v| v.say);
-    assert_eq!(say("1 2", "acme/site#42"), Some(Say::No));
-    // One it leaves out is not among those the words are about.
-    assert_eq!(say("1 2", "acme/site#43"), Some(Say::No));
-    assert_eq!(say("1 2 3", "acme/site#41"), None);
-    // What it waited for may have been merged; a yes stays one.
-    let fewer = [PR.replace("41", "42")].into();
-    assert!(looked.at("1 2", "acme/site#42", &fewer).is_none());
-    assert!(looked.at("1 2", "acme/site#41", &fewer).is_some());
-    assert!(looked.at("1 2", "acme/site#43", &fewer).is_none());
+    assert!(asked.contains("PERSON: Rosa 说好\n  PERSON: 合并 #42\n\n# Asked about\n"));
 }
 
 #[test]

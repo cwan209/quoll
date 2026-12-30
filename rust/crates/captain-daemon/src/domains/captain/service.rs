@@ -50,6 +50,7 @@ mod pr_green;
 mod pr_grew;
 pub(super) mod pr_list;
 mod pr_list_spare;
+mod pr_looked;
 mod pr_meanwhile;
 mod pr_mend_first;
 mod pr_mended;
@@ -188,7 +189,7 @@ pub struct Captain {
     merge_green: pr_green::Green,
     together: pr_together::Together,
     remarks_shown: pr_mended::Shown,
-    looked: pr_second_look::Looked,
+    looked: pr_looked::Looked,
     close_read: push_second_look::PushRead,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
@@ -282,7 +283,7 @@ impl Captain {
             merge_green,
             together,
             remarks_shown: pr_mended::Shown::default(),
-            looked: pr_second_look::Looked::default(),
+            looked: pr_looked::Looked::default(),
             close_read: push_second_look::PushRead::default(),
             untold,
             unrecorded,
