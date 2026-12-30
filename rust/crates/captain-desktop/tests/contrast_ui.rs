@@ -8,12 +8,13 @@ use captain_desktop::ui::tone::Tone;
 use gpui_kit::{Hsla, Rgba, TestAppContext};
 
 /// The tones words are written in.
-const WORDS: [Tone; 11] = [
+const WORDS: [Tone; 12] = [
     Tone::Text,
     Tone::Muted,
     Tone::Failed,
     Tone::Waiting,
     Tone::Success,
+    Tone::Merged,
     Tone::Running,
     Tone::Caution,
     Tone::Part(0),

@@ -12,8 +12,10 @@ pub enum Tone {
     /// Waits for an ordinary answer from the person: a plan to approve, a question, a permission.
     /// Amber.
     Waiting,
-    /// Done and verified. Green.
+    /// Done and verified, and a PR that is open with nothing wrong, as on GitHub. Green.
     Success,
+    /// A merged PR, in GitHub's purple. Only for PRs.
+    Merged,
     /// Being worked on right now: running, being checked, its plan being written. Light blue.
     /// Also marks a setting changed from its default.
     Running,
@@ -81,6 +83,8 @@ mod paint {
                 Self::Waiting => rgb(0x008f_5600).into(),
                 Self::Success if t.is_dark() => t.success,
                 Self::Success => rgb(0x0010_6e36).into(),
+                Self::Merged if t.is_dark() => rgb(0x00b7_8cff).into(),
+                Self::Merged => rgb(0x006f_42c1).into(),
                 Self::Running if t.is_dark() => rgb(0x007c_c7ee).into(),
                 Self::Running => rgb(0x000a_6a99).into(),
                 Self::Text => t.foreground,
