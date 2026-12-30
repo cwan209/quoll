@@ -11,6 +11,13 @@ const calls = (w: World) => w.agentLog().filter((e) => e.t === 'mcp_write');
 const asks = async (w: World) =>
   (await w.capJson<{ items: Ask[] }>`ask list`).items.filter((a) => a.kind === 'permission');
 
+const heard = (w: World, words: string) =>
+  until(
+    words,
+    () => Promise.resolve(w.agentLog().some((e) => JSON.stringify(e).includes(words))),
+    40_000,
+  );
+
 async function theCard(w: World): Promise<Ask> {
   let open: Ask | undefined;
   await until(
@@ -46,11 +53,18 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
   });
 
   test('the person says no', async () => {
-    const { w, run } = await worker('creates-ticket');
+    const { w } = await worker('creates-ticket-once');
     const card = await theCard(w);
     await w.capJson`ask decide ${card.id} --decision deny --message ${'wrong project'}`;
-    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
-    expect(calls(w)[1]).toMatchObject({ ran: false, asked: 'deny', why: 'wrong project' });
+    await heard(w, 'Their decision is no: wrong project');
+    expect(calls(w)).toMatchObject([{ ran: false, asked: null, retry: false }]);
+  });
+
+  test('an agent that gave up hears of the yes', async () => {
+    const { w } = await worker('creates-ticket-once');
+    await w.capJson`ask decide ${(await theCard(w)).id} --decision allow`;
+    await heard(w, 'Make exactly the same call again');
+    expect(await asks(w)).toHaveLength(1);
   });
 
   test('what auto mode allows needs no card', async () => {

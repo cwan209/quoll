@@ -169,7 +169,8 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
         }
         return Ok(0);
     }
-    let waits = event == "PermissionRequest";
+    // After a refusal the daemon may ask the person as well.
+    let waits = event == "PermissionRequest" || event == "PermissionDenied";
     let budget = if waits { APPROVAL_BUDGET } else { BUDGET };
     let delivery = deliver_signal(&env, run_id.clone(), token, &event, &payload, &at, budget);
     match delivery {

@@ -124,14 +124,14 @@ fn before_bash(cap: &str, args: &str, timeout: u64) -> Value {
     })
 }
 
-/// An MCP call that auto mode refused: the daemon asks the person at the next try.
+/// An MCP call that auto mode refused: the daemon asks the person.
 fn after_refusal(cap: &str) -> Value {
     json!([{
         "matcher": "^mcp__.*",
         "hooks": [{
             "type": "command",
             "command": format!("{cap} hook PermissionDenied"),
-            "timeout": HOOK_TIMEOUT_S,
+            "timeout": PERMISSION_HOOK_TIMEOUT_S,
         }],
     }])
 }

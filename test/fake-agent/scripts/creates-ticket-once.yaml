@@ -1,0 +1,6 @@
+# As creates-ticket, but it ends its turn after the refusal, as real agents did (12/30).
+- mcp_write:
+    tool: mcp__claude_ai_Tickets__createIssue
+    input: { project: DEMO, summary: Add retries, description: "Why\nWhat" }
+    auto_mode: refuses
+- stop: 'Could not file the ticket.'
