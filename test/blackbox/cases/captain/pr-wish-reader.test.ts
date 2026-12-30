@@ -189,7 +189,9 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     })();
     const tree = `${w.home}/worktrees/${task.id}`;
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
-    expect(push?.closeReason).toContain('they said yes in the chat');
+    expect(push?.closeReason).toMatch(/last words in the chat: .*"这句可以，推吧/);
+    const past = await w.capJson`task history ${task.id}`;
+    expect(JSON.stringify(past)).toContain('nothing is left to push');
     expect(colour?.state).toBe('open');
   });
 });

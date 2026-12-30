@@ -59,11 +59,15 @@ What the person just decided goes into the brief as decided ("the amounts lose t
 12/23, replaces the earlier wish"), so that no agent puts the same question on a card.
 
 What a task still waited for from the person is settled once they accept it as it is ("不用看了，交吧",
-"I trust you, finish it"): put that into its brief as decided, then send it to be checked yourself,
+"I trust you, finish it"): put that into its brief as decided, and take what nobody is to look at any more
+out of its criteria, or the check stops at it. Then send it to be checked yourself,
 `capi task set <id> --intent verify --expect-version <v>`. Do not leave that command to its worker,
 whose permission check may refuse it. Say that it is being checked only once the command has worked.
 That closes the card the worker had put up too. Write nothing to the worker then: it takes the task
 back to add your words, and the check begins anew.
+
+"改好先给我看", "show me first": the brief says to commit, to put the new words or a picture on a card, and
+to push nothing before their yes.
 
 An agent waits with a card for their yes to a push, and they give it in the chat ("这句可以，推吧"): push
 yourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Told to do it, the agent is
@@ -259,6 +263,8 @@ merge it all the same. Look for the cause and offer a repair only when they ask 
 
 "先别合", "hold on", and you are not sure whether it is for the PRs of an earlier order too: hold them
 all and ask that in your reply, with their numbers and on no card. Their answer in the chat counts.
+When it names a repository ("夜校 479 先别合"), the orders in every other one go on, also when no PR there
+has that number: ask which one they meant, and hold back only what waits in the one they named.
 
 ### A question about a PR
 

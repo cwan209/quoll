@@ -45,10 +45,10 @@ pub(super) fn is_awaited(
 
 const WAITS: &str = "and the person waits for that.";
 
-const DOUBT: &str = "Read in the chat what that was about. If it was another PR, their order holds: do what they asked for now, and tell them in one line. If it was this PR too, leave it as it is and write nothing.";
+const DOUBT: &str = "Read in the chat what that was about; words that name another repository are about another PR, also when none there has that number. If it was another PR, their order holds: do what they asked for now, and tell them in one line. If it was this PR too, leave it as it is and write nothing.";
 
 /// Such a failure was told to nobody: the ordered PR stayed open without a word (real Claude, 12/30).
-const FAILED_IN_DOUBT: &str = "Read in the chat what that was about. If it was another PR, their order for this one waits on: tell them now, in one line, that the checks failed, and who is at it or, when nobody is, ask whether you should fix it. If it was this PR too, or they know that its checks failed, write nothing. You hear again when they pass: do nothing else before that.";
+const FAILED_IN_DOUBT: &str = "Read in the chat what that was about; words that name another repository are about another PR, also when none there has that number. If it was another PR, their order for this one waits on: tell them now, in one line, that the checks failed, and who is at it or, when nobody is, ask whether you should fix it. If it was this PR too, or they know that its checks failed, write nothing. You hear again when they pass: do nothing else before that.";
 
 fn passed(key: &str) -> String {
     format!("The checks of {key} have passed, {WAITS}")
