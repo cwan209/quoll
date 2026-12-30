@@ -34,6 +34,7 @@ mod done;
 mod pr_list;
 mod prs;
 mod tasks;
+mod under;
 
 /// How long a menu pick's outcome stays under the tasks.
 const NOTICE_FOR: std::time::Duration = std::time::Duration::from_secs(6);
