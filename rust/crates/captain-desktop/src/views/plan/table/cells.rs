@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::super::breakdown::{can_break_down, is_asked};
 use super::super::edits::{Setting, set};
+use super::super::labels::Shown;
 use super::super::marked::{old_words, tag};
 use super::super::marks::Place;
 use super::head::chip;
@@ -576,7 +577,8 @@ impl TaskTable {
         let (this, picked) = (cx.entity().downgrade(), cx.entity().downgrade());
         let task = r.id.clone();
         (!brief.is_empty()).then(|| {
-            TextView::markdown(id("brief", &r.id), brief.to_owned())
+            let shown = Shown::line_by_line(brief);
+            TextView::markdown(id("brief", &r.id), shown.text.clone())
                 // Task text is plain words, not HTML: `<name>` must show as written.
                 .markdown_extensions(with_diagrams(MarkdownExtensions::default().raw_html(false)))
                 .selectable(true)
@@ -594,6 +596,7 @@ impl TaskTable {
                     else {
                         return;
                     };
+                    let words = shown.range_to_source(&words);
                     let words = words.start + left_out..words.end + left_out;
                     let words = TableEvent::Words(task.clone(), words, at);
                     let _ = picked.update(cx, |_, cx| cx.emit(words));

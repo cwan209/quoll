@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use crate::ui::nesting::Nesting;
+use crate::views::reader::text::kept_breaks;
 
 /// The heading over a task's acceptance criteria. The page calls them that in both languages (Luke
 /// 12/25).
@@ -66,6 +67,31 @@ impl Shown {
         });
         self.text.push_str("**");
     }
+
+    /// A `\` for what stands at `src`: before a line's end it is Markdown's hard break.
+    fn escape(&mut self, src: usize) {
+        self.swaps.push(Swap {
+            src,
+            src_len: 0,
+            shown: self.text.len(),
+            shown_len: 1,
+        });
+        self.text.push('\\');
+    }
+
+    /// `md` with each of its lines on its own: Markdown makes one of `make⏎make test`.
+    #[must_use]
+    pub fn line_by_line(md: &str) -> Self {
+        let mut out = Self::default();
+        let mut from = 0;
+        for at in kept_breaks(md, true) {
+            out.text.push_str(&md[from..at]);
+            out.escape(at);
+            from = at;
+        }
+        out.text.push_str(&md[from..]);
+        out
+    }
 }
 
 /// The page's text for `md`. Lines inside code fences stay as written.
@@ -82,6 +108,8 @@ pub fn shown(md: &str) -> Shown {
 pub fn shown_plain(md: &str, plain: &[Range<usize>]) -> Shown {
     let mut out = Shown::default();
     let blocks: Vec<Range<usize>> = plain.iter().flat_map(|r| blocks(md, r)).collect();
+    // The plan's own prose: lines written apart stay apart, a paragraph wrapped by hand is one.
+    let kept = kept_breaks(md, false);
     let mut fenced = false;
     let mut nesting = Nesting::default();
     let mut src = 0;
@@ -96,6 +124,8 @@ pub fn shown_plain(md: &str, plain: &[Range<usize>]) -> Shown {
         if line.trim_start().starts_with("```") && !plain.iter().any(|r| r.contains(&src)) {
             fenced = !fenced;
         }
+        let line_end = src + raw.len() - usize::from(raw.ends_with('\n'));
+        let keeps = !fenced && kept.binary_search(&line_end).is_ok();
         let deep = (!fenced).then(|| nesting.too_deep(line)).flatten();
         match (!fenced).then(|| swap(line)).flatten() {
             Some(to) => {
@@ -108,7 +138,7 @@ pub fn shown_plain(md: &str, plain: &[Range<usize>]) -> Shown {
                 out.text.push_str(&to);
                 out.text.push_str(&raw[line.len()..]);
             }
-            None if plain.is_empty() && deep.is_none() && !raw.contains("__") => {
+            None if plain.is_empty() && !keeps && deep.is_none() && !raw.contains("__") => {
                 out.text.push_str(raw);
             }
             None => {
@@ -148,14 +178,9 @@ pub fn shown_plain(md: &str, plain: &[Range<usize>]) -> Shown {
                         || names.contains(&i)
                         || deep == Some(i)
                         || hard_break
+                        || keeps && at == line_end && !inside
                     {
-                        out.swaps.push(Swap {
-                            src: at,
-                            src_len: 0,
-                            shown: out.text.len(),
-                            shown_len: 1,
-                        });
-                        out.text.push('\\');
+                        out.escape(at);
                     }
                     out.text.push(ch);
                 }
@@ -341,6 +366,22 @@ mod tests {
         let at = md.find("和").unwrap_or_default();
         assert_eq!(s.to_source(s.to_shown(at)), at);
         assert_eq!(&s.text[s.to_shown(at)..][..3], "和");
+    }
+
+    #[test]
+    fn lines_written_apart_stay_apart_and_keep_their_offsets() {
+        let md = "跑：\nmake\n> 一\n> 二\n\n- a\n- b\n\n```\nx\ny\n```\n\n要小心\n";
+        let s = shown(md);
+        let kept = "跑：\\\nmake\n> 一\\\n> 二\n\n- a\n- b\n\n```\nx\ny\n```\n\n要小心\n";
+        assert_eq!(s.text, kept);
+        assert_eq!(Shown::line_by_line(md), s);
+        for (at, ch) in md.char_indices() {
+            assert_eq!(s.text[s.to_shown(at)..].chars().next(), Some(ch), "at {at}");
+            assert_eq!(s.to_source(s.to_shown(at)), at);
+        }
+        let wrapped = "Many files in a repository are wrapped by hand at eighty columns or so,\nand their lines belong together.\n";
+        assert_eq!(shown(wrapped).text, wrapped);
+        assert!(Shown::line_by_line(wrapped).text.contains("so,\\\nand"));
     }
 
     #[test]

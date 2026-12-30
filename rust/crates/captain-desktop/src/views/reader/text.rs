@@ -106,8 +106,23 @@ pub fn said(source: &str) -> String {
     prepared(source, true).text
 }
 
-fn prepared(source: &str, every_break: bool) -> Prepared {
-    let source = &as_meant(source);
+/// Where in `source` a line ends that [`prepare`] ([`said`] with `every_break`) keeps apart from the
+/// next: for a page that maps offsets across what it puts in.
+#[must_use]
+pub fn kept_breaks(source: &str, every_break: bool) -> Vec<usize> {
+    let mut lines = source.lines().map(|l| !l.trim().is_empty());
+    let mut before = lines.next().unwrap_or_default();
+    let beside = lines.any(|now| std::mem::replace(&mut before, now) && now);
+    // Cheap for what has nothing to keep.
+    let tree = beside.then(|| parsed(source)).flatten();
+    tree.map_or_else(Vec::new, |tree| {
+        let mut found = Found::new(source, every_break);
+        found.walk(&tree, false);
+        found.breaks
+    })
+}
+
+fn parsed(source: &str) -> Option<Node> {
     let options = ParseOptions {
         constructs: Constructs {
             frontmatter: true,
@@ -117,19 +132,18 @@ fn prepared(source: &str, every_break: bool) -> Prepared {
     };
     // The parser panics on some lists (`1. ```⏎-`): such a file shows as the text view makes it.
     let parsed = std::panic::catch_unwind(AssertUnwindSafe(|| to_mdast(source, &options)));
-    let Ok(Ok(tree)) = parsed else {
+    parsed.ok()?.ok()
+}
+
+fn prepared(source: &str, every_break: bool) -> Prepared {
+    let source = &as_meant(source);
+    let Some(tree) = parsed(source) else {
         return Prepared {
             text: source.to_owned(),
             headings: HashMap::new(),
         };
     };
-    let mut found = Found {
-        source,
-        every_break,
-        edits: Vec::new(),
-        headings: Vec::new(),
-        in_heading: false,
-    };
+    let mut found = Found::new(source, every_break);
     found.walk(&tree, false);
     // In the order of the text, since the tree is walked in that order.
     let mut text = String::with_capacity(source.len() + 64);
@@ -164,11 +178,24 @@ struct Found<'a> {
     every_break: bool,
     /// What to put in place of a part of the text.
     edits: Vec<(Range<usize>, String)>,
+    /// The line ends that stay.
+    breaks: Vec<usize>,
     headings: Vec<(String, usize)>,
     in_heading: bool,
 }
 
-impl Found<'_> {
+impl<'a> Found<'a> {
+    fn new(source: &'a str, every_break: bool) -> Self {
+        Self {
+            source,
+            every_break,
+            edits: Vec::new(),
+            breaks: Vec::new(),
+            headings: Vec::new(),
+            in_heading: false,
+        }
+    }
+
     fn walk(&mut self, node: &Node, in_link: bool) {
         let at = node
             .position()
@@ -211,6 +238,7 @@ impl Found<'_> {
             let next = source[end + 1..].lines().next().unwrap_or_default();
             if !callout && (self.every_break || !wrapped(line, next)) {
                 self.edits.push((start + line.len()..end, "  ".to_owned()));
+                self.breaks.push(end);
             }
         }
     }
