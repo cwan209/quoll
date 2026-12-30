@@ -107,13 +107,17 @@ impl Subscriptions {
         Ok(())
     }
 
-    /// The run told to handle an event, and those that carried it on, over any number of restarts.
+    /// The run told to handle an event, and those that carried it on, over any number of restarts;
+    /// a new agent too, when its conversation was gone.
     fn handlers(&self, h: &Handling) -> Result<Vec<Run>, CaptainError> {
         let runs = self.runs_of(&h.task_id, false)?;
         self.store.query(|c| {
+            let now = c.run_carrying_on(&h.run_id)?;
             let mut told = Vec::new();
             for r in runs {
-                if c.run_and_before(&r.id)?.contains(&h.run_id) {
+                if now.as_ref().is_some_and(|n| n.id == r.id)
+                    || c.run_and_before(&r.id)?.contains(&h.run_id)
+                {
                     told.push(r);
                 }
             }

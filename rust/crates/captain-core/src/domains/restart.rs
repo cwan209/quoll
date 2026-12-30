@@ -5,7 +5,10 @@ use crate::{Core, Result, Run};
 
 impl Core {
     /// The run that carries on `run_id`'s session: itself while it is up, else the newest live or
-    /// queued run resumed from it, over any number of restarts. None once all of them ended.
+    /// queued run resumed from it, over any number of restarts. Once all of them ended, the newer
+    /// worker or leader that has its task now: a new agent takes the place of one whose
+    /// conversation is gone, and the result of a plan check, or the answer about an eval, reached
+    /// nobody (exploratory test, 12/30). None when nobody is up.
     pub fn run_carrying_on(&self, run_id: &str) -> Result<Option<Run>> {
         let up = select_runs(
             &self.conn,
@@ -17,7 +20,19 @@ impl Core {
              ORDER BY id DESC LIMIT 1",
             &[&run_id],
         )?;
-        Ok(up.into_iter().next().map(|r| r.run))
+        if let Some(r) = up.into_iter().next() {
+            return Ok(Some(r.run));
+        }
+        let newer = select_runs(
+            &self.conn,
+            "WHERE state NOT IN ('exited', 'killed', 'interrupted') AND trial_id IS NULL
+                 AND id > ?1 AND role IN ('worker', 'leader')
+                 AND (task_id, role) IN (SELECT task_id, role FROM runs
+                     WHERE id = ?1 AND trial_id IS NULL)
+             ORDER BY id DESC LIMIT 1",
+            &[&run_id],
+        )?;
+        Ok(newer.into_iter().next().map(|r| r.run))
     }
 
     /// `run_id` and the runs it carries on, newest first: after a daemon restart an agent goes on as
