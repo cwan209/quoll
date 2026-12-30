@@ -235,7 +235,7 @@ export const BUILD_BYTES = { check: 8 * GB, desktop: 5 * GB, release: 6 * GB } a
 
 /** What a check of `scope` writes: only the daemon and the desktop together need the most. */
 export function buildOf(scope: Scope): number {
-  const daemon = scope.others.some((w) => w !== '-p' && w !== 'captain-web');
+  const daemon = scope.others.some((w) => !['-p', 'captain-web', 'captain-voice'].includes(w));
   return daemon && scope.desktop ? BUILD_BYTES.check : BUILD_BYTES.desktop;
 }
 

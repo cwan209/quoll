@@ -89,13 +89,22 @@ const mapped = [
   [root, '/captain'],
 ] as const;
 const desktop = plat.os === 'darwin' && !values['no-desktop'];
-const crates = ['-p', 'captain-cli', ...(desktop ? ['-p', 'captain-desktop'] : [])];
+const crates = [
+  '-p',
+  'captain-cli',
+  ...(desktop ? ['-p', 'captain-desktop', '--features', 'captain-desktop/voice'] : []),
+];
+// The engine for speaking into the message box is C++; without a CMake there is no release.
+const cmake = desktop
+  ? execFileSync('sh', [join(root, 'scripts', 'cmake.sh')], { encoding: 'utf8' }).trim()
+  : undefined;
 execFileSync('cargo', ['build', '--release', '--locked', ...crates, '--target', target], {
   cwd: join(root, 'rust'),
   stdio: ['ignore', 'inherit', 'inherit'],
   env: {
     ...process.env,
     CAPTAIN_BUILD_HASH: hash,
+    ...(cmake === undefined ? {} : { CMAKE: cmake }),
     CARGO_TARGET_DIR: targetDir,
     CARGO_PROFILE_RELEASE_STRIP: 'symbols',
     CARGO_ENCODED_RUSTFLAGS: mapped.map(([a, b]) => `--remap-path-prefix=${a}=${b}`).join('\x1f'),

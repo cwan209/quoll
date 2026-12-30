@@ -21,6 +21,7 @@ on:
       - 'rust/crates/captain-client/**'
       - 'rust/crates/captain-mux/**'
       - 'rust/crates/captain-protocol/**'
+      - 'rust/crates/captain-voice/**'
       - 'rust/crates/captain-web/**'
       - 'rust/Cargo.lock'
       - 'rust/rust-toolchain.toml'
