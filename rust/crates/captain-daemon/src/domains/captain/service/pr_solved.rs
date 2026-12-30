@@ -22,7 +22,9 @@ use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::sees_only;
 
 /// What the chat agent does while the order is kept.
-const HOLDS: &str = "The person's words hold until this PR is merged: no card, neither for the commits nor for the merge. Have the conflict solved in a task whose commits go to this PR (`capi task push-to-pr`), and once they are there and the checks have passed run this again with the same --words";
+/// "#185 的分支含最新的 main" stood in the task: each merge of another PR meant one more push there and its checks anew,
+/// 4 pushes and 11 min; and words that main had got meanwhile were asked about, two of two (real Claude, 12/29).
+const HOLDS: &str = "The person's words hold until this PR is merged: no card, neither for the commits nor for the merge. Have the conflict solved in a task whose commits go to this PR (`capi task push-to-pr`), and once they are there and the checks have passed run this again with the same --words. Say in the task: it is done once GitHub shows no conflict, not once the branch has the newest main, so main is merged in again only when it conflicts again; and what main has got meanwhile stays as it is there, without a question";
 
 /// The same for a PR of Quoll's own, about whose conflicts they said nothing.
 const UNTIL: &str = "The person's words hold until this PR is merged: ask nothing about the conflict, on no card. Quoll sees to it in the PR's own task. Once that task is done and the checks have passed, run this again with the same --words";
