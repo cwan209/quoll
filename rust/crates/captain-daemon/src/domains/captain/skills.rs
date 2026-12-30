@@ -60,6 +60,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "13f84b4d634663656ff81200d944d708deeae92aa7ec9769e6f1706f129a6bd1",
     "ac0ffc1e933de83a5f05fb2a39cf9142dafe70a72322574a1622bffe8e82fe0b",
     "19fd3bad77c1036407efc7f1c77cf45a7e9e202fc8f80621d937c0fce9e2b4c2",
+    "cbf59a6255f2721c2f3bc23f3bca8e0f90276b0da8f07bc7421e862a3009cf6f",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -204,9 +205,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when a slip about one repository held the orders in all of them (12/30).
+    fn old_holding_every_shop() -> String {
+        let now = TASK_SIZING_SKILL.replace(
+            "and take what nobody is to look at any more\nout of its criteria, or the check stops at it. Then send it to be checked yourself,",
+            "then send it to be checked yourself,",
+        );
+        let cut = |now: &str, from: &str, to: &str| {
+            let (start, end) = (now.find(from).unwrap(), now.find(to).unwrap());
+            format!("{}{}", &now[..start], &now[end..])
+        };
+        let now = cut(
+            &now,
+            "\"改好先给我看\", \"show",
+            "An agent waits with a card for",
+        );
+        cut(
+            &now,
+            "When it names a repository",
+            "\n### A question about a PR",
+        )
+    }
+
     /// The default when a push they said yes to in the chat was left to the worker (12/30).
     fn old_leaving_the_push() -> String {
-        let now = TASK_SIZING_SKILL;
+        let now = old_holding_every_shop();
         let start = now.find("An agent waits with a card for").unwrap();
         let end = now.find("When it changes something an").unwrap();
         format!("{}{}", &now[..start], &now[end..])
@@ -597,10 +620,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "cbf59a6255f2721c2f3bc23f3bca8e0f90276b0da8f07bc7421e862a3009cf6f",
+            "e4664eb00fd10ed502e5d92b508a55ed5a798af8d101a942f5df0da92995c2d1",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_holding_every_shop(),
             old_leaving_the_push(),
             old_writing_to_the_worker(),
             old_leaving_the_check_to_the_worker(),
