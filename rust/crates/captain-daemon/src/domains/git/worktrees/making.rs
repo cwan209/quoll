@@ -131,6 +131,10 @@ impl Worktrees {
                 continue;
             }
             let gone = async {
+                // Stopped after the trial was recorded and before the note went: agents work there.
+                if self.is_a_variant(task_id, &path)? {
+                    return self.made(&path);
+                }
                 let repo = self.repo_for(Some(task_id)).await?;
                 self.clear_variant(Path::new(&repo), &path, &format!("quoll/{name}"))
                     .await
@@ -139,6 +143,12 @@ impl Worktrees {
                 tracing::warn!(path = %path.display(), error = %e, "half-made variant not removed");
             }
         }
+    }
+
+    fn is_a_variant(&self, task_id: &str, path: &Path) -> Result<bool, CaptainError> {
+        let trials = self.store().query(|c| c.trials_of_task(task_id))?;
+        let mut variants = trials.iter().flat_map(|t| &t.variants);
+        Ok(variants.any(|v| Path::new(&v.worktree_path) == path))
     }
 
     /// Takes away what an unfinished variant left. Its branch is Quoll's own: the note is written

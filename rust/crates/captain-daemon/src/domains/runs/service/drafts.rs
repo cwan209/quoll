@@ -104,24 +104,23 @@ impl Runs {
         let free = loop {
             sleep(POLL).await;
             // The run's end takes `queued`; a message taken back leaves it empty.
-            let waiting = lock(&self.st).queued.get(run_id).and_then(|q| {
-                q.iter()
-                    .find(|m| m.origin == Origin::User)
-                    .map(|m| m.text.clone())
-            });
-            let (Some(text), Ok(run)) = (waiting, self.get(run_id)) else {
+            let Some(text) = self.waits_or_let_go(run_id) else {
                 break false;
             };
-            if !run.state.is_live() {
+            let Ok(run) = self.get(run_id) else {
+                lock(&self.st).holding.remove(run_id);
                 break false;
-            }
-            let Ok(adapter) = self.adapter(&run.adapter) else {
+            };
+            let adapter = self.adapter(&run.adapter);
+            let (true, Ok(adapter)) = (run.state.is_live(), adapter) else {
+                lock(&self.st).holding.remove(run_id);
                 break false;
             };
             if self.sup.probe(run_id).is_some_and(|s| {
                 adapter.is_at_input_prompt(&s)
                     || (!aside_failed && adapter.draft_aside_keys(&s).is_some())
             }) {
+                lock(&self.st).holding.remove(run_id);
                 break true;
             }
             // A permission question has its own card, and its answer frees the prompt.
@@ -137,13 +136,26 @@ impl Runs {
                 card = Some(body);
             }
         };
-        lock(&self.st).holding.remove(run_id);
         if free {
             self.flush_queued(run_id).await;
         }
         if let Some(body) = card {
             self.close_waiting_card(run_id, &body);
         }
+    }
+
+    /// The person's first message that waits. With none left nothing holds the next one, and both
+    /// are settled under one lock: one sent in between counted as held, and nobody was left to give
+    /// it to the agent (exploratory 272, 12/30).
+    fn waits_or_let_go(&self, run_id: &str) -> Option<String> {
+        let mut st = lock(&self.st);
+        let mut waiting = st.queued.get(run_id).into_iter().flatten();
+        let first = waiting.find(|m| m.origin == Origin::User);
+        let text = first.map(|m| m.text.clone());
+        if text.is_none() {
+            st.holding.remove(run_id);
+        }
+        text
     }
 
     pub(super) fn close_waiting_card(&self, run_id: &str, body: &str) {

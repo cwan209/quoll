@@ -1,6 +1,6 @@
 // Load round 41 (12/23): with a slow disk the daemon answered after more than 2 s, and an agent's
 // command said "captaind did not answer, report this and stop". Rust only.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { Ask, Run, Task } from '@captain/protocol';
@@ -63,6 +63,23 @@ describe.skipIf(!realDaemonAvailable())('a daemon that is slow to answer', () =>
     const [card] = await asked();
     expect(card).toMatchObject({ kind: 'permission', taskId: task.id });
     await w.capJson`ask decide ${card?.id ?? ''} --decision allow`;
+    const decided = () => w.agentLog().filter((e) => e.t === 'permission');
+    await until('the answer', () => Promise.resolve(decided().length === 1), 15_000);
+    expect(decided()[0]).toMatchObject({ answer: 'hook', approved: true });
+  });
+
+  // Exploratory 272, 12/30: the daemon got to an older hook after the request, and that closed the
+  // new card as "answered in the terminal". The agent stood there, and nobody was asked.
+  test('a hook from before the question does not close its card', { timeout: 60_000 }, async () => {
+    const w = await world({ agents: { worker: 'ask-permission-late-hook' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'One'} --brief ${'b'}`;
+    await w.capJson`run start ${task.id}`;
+    const late = join(w.home, '..', 'late-hook.txt');
+    const heard = () => existsSync(late) && readFileSync(late, 'utf8').includes('sent=0');
+    await until('the late hook', () => Promise.resolve(heard()), 20_000);
+    const { items } = await w.capJson<{ items: Ask[] }>`ask list`;
+    expect(items).toMatchObject([{ kind: 'permission', state: 'open' }]);
+    await w.capJson`ask decide ${items[0]?.id ?? ''} --decision allow`;
     const decided = () => w.agentLog().filter((e) => e.t === 'permission');
     await until('the answer', () => Promise.resolve(decided().length === 1), 15_000);
     expect(decided()[0]).toMatchObject({ answer: 'hook', approved: true });

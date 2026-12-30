@@ -1,0 +1,9 @@
+# Asks for permission while a hook that ran before that is still on its way (exploratory 272): the
+# time of a hook is when it starts, and this one waits for its input.
+- sh: |
+    (
+      (sleep 0.8; echo '{"hook_event_name":"UserPromptSubmit","prompt":"go on"}') | capi hook UserPromptSubmit
+      echo "sent=$?"
+    ) > "$HOME/late-hook.txt" 2>&1 &
+- permission: { tool: Bash, input: { command: 'touch approved.txt' } }
+- stop: 'Done asking for permissions.'

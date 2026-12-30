@@ -330,8 +330,12 @@ impl Runs {
         &self,
         run_id: &str,
         reason: &str,
-        event: Option<&AgentEvent>,
+        event: Option<(&AgentEvent, &str)>,
     ) {
+        // A hook that waited out a standstill of the daemon can come in after the request that
+        // followed it: it closed the new card, and the agent waited on (exploratory 272, 12/30).
+        let old = event.is_some_and(|(_, at)| lock(&self.st).heard.heard_newer(run_id, at));
+        let event = event.map(|(e, _)| e);
         // Claude shows its own dialog while the hook waits (Mac mini, 12/15), so a waited-on ask
         // can be answered there too: the call running says so. Another tool call finishing says
         // nothing about this one, so a waited-on ask stays for that.
@@ -353,7 +357,7 @@ impl Runs {
             }
             let waited = self.is_awaiting_approval(&p.ask.id);
             let ran_it = p.request_id.as_ref().is_some_and(|r| answered.contains(r));
-            if !waited || !is_tool || ran_it {
+            if ran_it || (!old && (!waited || !is_tool)) {
                 self.dismiss(&p.ask.id, reason);
             }
         }

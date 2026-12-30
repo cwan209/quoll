@@ -289,3 +289,34 @@ async fn a_variant_with_a_submodule_can_be_picked_and_given_back() {
     f.wt.release_to_variant(&t.id, &b1).await.unwrap();
     assert!(!here.exists());
 }
+
+/// A daemon killed between the trial's row and the end of the note: agents may work there.
+#[tokio::test]
+async fn a_variant_on_record_is_not_cleared_as_half_made() {
+    let f = fx();
+    let task = create(&f.store, json!({"title": "t"})).id;
+    let base = sh_git(f.wt.workspace(), &["rev-parse", "HEAD"]);
+    let (_, made) = started(&f, &task, base.trim(), 1);
+    let known = Path::new(&made[0].0);
+    let half = f.wt.path_for(&task) + "-try-2";
+    sh_git(
+        f.wt.workspace(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            &format!("quoll/{task}-try-2"),
+            &half,
+        ],
+    );
+    let notes = f.wt.in_progress_dir();
+    std::fs::create_dir_all(&notes).unwrap();
+    for k in 1..=2 {
+        std::fs::write(notes.join(format!("worktree-{task}-try-{k}")), "").unwrap();
+    }
+    f.wt.clear_unfinished_variants().await;
+    assert!(known.join(".git").exists());
+    assert!(!Path::new(&half).exists());
+    assert_eq!(std::fs::read_dir(&notes).unwrap().count(), 0);
+}

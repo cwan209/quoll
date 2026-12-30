@@ -371,7 +371,7 @@ impl Runs {
                 _ => {}
             }
             if moved_on(event) {
-                self.close_stale_permissions(&id, "answered in the terminal", Some(event));
+                self.close_stale_permissions(&id, "answered in the terminal", Some((event, &at)));
             }
             match event {
                 // The prompt stays on screen while the agent goes on: a card that keys it (#603).

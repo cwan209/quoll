@@ -29,6 +29,12 @@ impl Heard {
         self.from_disk.remove(run_id);
     }
 
+    /// Whether a hook that ran after `at` has been heard already.
+    pub(super) fn heard_newer(&self, run_id: &str, at: &str) -> bool {
+        let newest = self.newest.get(run_id);
+        newest.is_some_and(|newest| ms_from_iso(at).is_some_and(|at| at < *newest))
+    }
+
     /// Whether `line` still says how the run is. A `Stop` from before the prompt that is being
     /// worked on would end that turn; the start of a session changes no state.
     fn is_news(&self, line: &SpoolLine) -> bool {
@@ -104,6 +110,18 @@ mod tests {
             payload: serde_json::json!({}),
             at: format!("2026-12-29T10:00:{second:02}.000Z"),
         }
+    }
+
+    #[test]
+    fn what_ran_before_the_newest_hook_is_old() {
+        let mut heard = Heard::default();
+        assert!(!heard.heard_newer("r", &line("Stop", 5).at));
+        let asks = ms_from_iso(&line("PermissionRequest", 6).at).unwrap();
+        heard.newest.insert("r".to_owned(), asks);
+        assert!(heard.heard_newer("r", &line("UserPromptSubmit", 5).at));
+        assert!(!heard.heard_newer("r", &line("PermissionRequest", 6).at));
+        assert!(!heard.heard_newer("r", &line("Stop", 7).at));
+        assert!(!heard.heard_newer("other", &line("Stop", 5).at));
     }
 
     #[test]
