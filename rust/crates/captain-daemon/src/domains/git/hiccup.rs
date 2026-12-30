@@ -141,14 +141,12 @@ mod tests {
 
     /// A `git` that fails as a machine does until it was called `times` times.
     fn flaky(dir: &Path, times: u32) -> GitOptions {
-        use std::os::unix::fs::PermissionsExt;
         let bin = dir.join("git");
         let script = format!(
             "#!/bin/sh\necho x >> {0}/calls\n[ $(wc -l < {0}/calls) -gt {times} ] && echo yes && exit 0\necho 'fatal: Input/output error' >&2\nexit 128\n",
             dir.display()
         );
-        std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::script(&bin, &script);
         let path = format!("{}:/usr/bin:/bin", dir.display());
         GitOptions {
             env: Some(BTreeMap::from([("PATH".to_owned(), path)])),

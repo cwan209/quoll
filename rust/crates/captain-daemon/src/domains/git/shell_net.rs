@@ -117,7 +117,6 @@ fn read(said: &str) -> Vars {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
     use crate::domains::git::cmd::{GitOptions, git};
@@ -127,8 +126,7 @@ mod tests {
         let shell = dir.join("shell");
         // Called with `-lic <command>`.
         let text = format!("#!/bin/sh\necho hello\n{profile}\neval \"$2\"\n");
-        std::fs::write(&shell, text).unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::script(&shell, &text);
         let mut env = proc::host_env();
         env.retain(|k, _| !NETWORK_ENV.contains(&k.as_str()));
         env.insert("SHELL".into(), shell.display().to_string());

@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
-
 use captain_core::domains::lessons::{NewLesson, ProposeParams};
 use serde_json::json;
 
@@ -19,8 +17,7 @@ async fn the_lessons_of_tasks_that_start_together_are_picked_at_once() {
         "#!/bin/sh\ncat >/dev/null\nmkdir -p {0}/in\ntouch {0}/in/$$\nfor i in $(seq 100); do\n[ $(ls {0}/in | wc -l) -ge 3 ] && echo '{printed}' && exit\nsleep 0.05\ndone\n",
         dir.path().display()
     );
-    std::fs::write(&claude, script).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&claude, &script);
     let path = std::env::var("PATH").unwrap();
     let h = Harness::with_vars(&[
         ("CAPTAIN_LESSONS", "1"),

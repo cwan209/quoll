@@ -42,8 +42,13 @@ mod tests {
         let own = tempfile::tempdir().unwrap();
         let bin = dir_with_mktemp(home.path()).unwrap();
         assert_eq!(dir_with_mktemp(home.path()).unwrap(), bin);
+        let rights = fs::metadata(bin.join("mktemp")).unwrap().permissions();
+        assert_eq!(rights.mode() & 0o777, 0o755);
         let made = |args: &[&str], tmp: &Path| {
-            let mut c = Command::new(bin.join("mktemp"));
+            // Through the shell: this process wrote it, and what a test beside this one started may
+            // still hold it open ("Text file busy").
+            let mut c = Command::new("/bin/sh");
+            c.arg(bin.join("mktemp"));
             let out = c.args(args).env("TMPDIR", tmp).output().unwrap();
             assert!(out.status.success(), "{args:?}: {out:?}");
             PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())

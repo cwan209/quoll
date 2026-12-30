@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -23,8 +22,7 @@ async fn home(vars: &[(&str, &str)]) -> (Harness, PathBuf) {
         "#!/bin/sh\ncd '{}' || exit 1\necho \"$@\" >>calls\n[ -e not-yet ] && exit 0\nshift\nfor a; do echo \"$a\"; done\n",
         home.display()
     );
-    std::fs::write(&app, script).unwrap();
-    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&app, &script);
     let saved = json!({ "program": app }).to_string();
     std::fs::write(home.join("desktop-app.json"), saved).unwrap();
     (h, calls)
