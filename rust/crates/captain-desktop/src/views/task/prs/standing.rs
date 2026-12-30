@@ -200,6 +200,8 @@ pub(in crate::views::task) fn why_failed(reason: &str) -> String {
         "timed out",
         "failed to connect",
         "dial tcp",
+        "ssl_error_syscall",
+        "connection closed by",
     ];
     if offline.iter().any(|w| low.contains(w)) {
         return t!("连不上 GitHub", "can't reach GitHub").to_owned();
