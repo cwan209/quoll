@@ -5,8 +5,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::card::UNMERGED;
 use super::several::{answered, is_list, is_named, names_only_this_or_its};
-use super::{Action, NOT, UNMERGED, is_card_of, matches, regex, replaced, urls};
+use super::{Action, NOT, is_card_of, matches, regex, replaced, urls};
 
 /// "都留着", "keep both".
 static KEEPS: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"留|开着|放着"));
