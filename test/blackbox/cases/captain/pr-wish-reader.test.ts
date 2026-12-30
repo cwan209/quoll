@@ -49,42 +49,56 @@ async function say(w: World, text: string): Promise<void> {
   );
 }
 
+const who = ['-c', 'user.name=me', '-c', 'user.email=me@example.com'];
+const git = (at: string, ...args: string[]) =>
+  execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
+
+/** The person's own open PR #41, from the branch `over`. */
+async function withPr(checks: string): Promise<World> {
+  const w = await world({
+    github: { viewer: 'luke' },
+    agents: { captain: 'captain-exec', worker: 'commit-once' },
+    env: {
+      CAPTAIN_AUTO_VERIFY: '1',
+      CAPTAIN_AUTO_PR: '1',
+      CAPTAIN_MERGE_READER: '1',
+      CAPTAIN_CLAUDE_PATH: model(),
+    },
+  });
+  git(w.repo, 'checkout', '-q', '-b', 'over', 'main');
+  writeFileSync(join(w.repo, 'over.md'), 'over\n');
+  git(w.repo, 'add', 'over.md');
+  git(w.repo, 'commit', '-qm', 'Over');
+  git(w.repo, 'push', '-q', 'origin', 'over');
+  git(w.repo, 'checkout', '-q', 'main');
+  const pr = { repo: 'acme/app', number: 41, title: 'Past evenings', headRef: 'over', checks };
+  w.github?.set([pr]);
+  return w;
+}
+
+/** A task for #41 whose worker is through, with that PR's branch merged in. */
+async function worked(w: World): Promise<{ task: Task; tree: string }> {
+  const { task } = await w.capJson<{
+    task: Task;
+  }>`task new Over --phase approved --brief ${`Write Over in ${PR}`} --acceptance ok`;
+  await w.capJson`run start ${task.id}`;
+  await until(
+    'the work',
+    async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'verify',
+  );
+  const tree = `${w.home}/worktrees/${task.id}`;
+  git(tree, 'fetch', '-q', 'origin');
+  git(tree, 'merge', '-q', '--no-edit', 'origin/over');
+  return { task, tree };
+}
+
 describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_000 }, () => {
   test("goes into the person's own PR once a model read that they want it there", async () => {
-    const w = await world({
-      github: { viewer: 'luke' },
-      agents: { captain: 'captain-exec', worker: 'commit-once' },
-      env: {
-        CAPTAIN_AUTO_VERIFY: '1',
-        CAPTAIN_AUTO_PR: '1',
-        CAPTAIN_MERGE_READER: '1',
-        CAPTAIN_CLAUDE_PATH: model(),
-      },
-    });
-    const who = ['-c', 'user.name=me', '-c', 'user.email=me@example.com'];
-    const git = (at: string, ...args: string[]) =>
-      execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
-    git(w.repo, 'checkout', '-q', '-b', 'over', 'main');
-    writeFileSync(join(w.repo, 'over.md'), 'over\n');
-    git(w.repo, 'add', 'over.md');
-    git(w.repo, 'commit', '-qm', 'Over');
-    git(w.repo, 'push', '-q', 'origin', 'over');
-    git(w.repo, 'checkout', '-q', 'main');
-    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Past evenings', headRef: 'over' }]);
+    const w = await withPr('SUCCESS');
     await say(w, `${PR} 这个是我的`);
     const words = '#41 进，over 首字母大写一下';
     await say(w, words);
-    const { task } = await w.capJson<{
-      task: Task;
-    }>`task new Over --phase approved --brief ${`Write Over in ${PR}`} --acceptance ok`;
-    await w.capJson`run start ${task.id}`;
-    await until(
-      'the work',
-      async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'verify',
-    );
-    const tree = `${w.home}/worktrees/${task.id}`;
-    git(tree, 'fetch', '-q', 'origin');
-    git(tree, 'merge', '-q', '--no-edit', 'origin/over');
+    const { task, tree } = await worked(w);
     const push = async () => {
       const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
       return r.stdout + r.stderr;
@@ -107,5 +121,25 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     reads('yes', 'over 首字母大写一下');
     expect(await push()).toContain('over');
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
+  });
+
+  // Real Claude, 12/30: four tasks, four cards, though Quoll had asked about these very PRs.
+  test('"mend it, then merge" is about the PRs in the question it answers', async () => {
+    rmSync(asked, { force: true });
+    const w = await withPr('FAILURE');
+    await say(w, '夜校的 41 合了吧');
+    const question = `夜校的 [#41](${PR}) 还没合并：检查没通过（lint）。照样合并吗？`;
+    await say(w, `RUN capi captain say '${question}'`);
+    await until('the question', async () =>
+      (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some(
+        (m) => m.body === question,
+      ),
+    );
+    await say(w, '改一下再合');
+    const { task, tree } = await worked(w);
+    const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
+    expect(r.stdout + r.stderr).toContain('over');
+    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
+    expect(questions()).toHaveLength(0);
   });
 });

@@ -11,6 +11,7 @@ use regex::Regex;
 
 use super::pr::{FRESH_MS, spoken};
 use super::pr_green::since;
+use super::pr_mend_first::mend_first;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Said, ToMend, is_of_a_twin, names, says_number, speaks_of, to_mend, urls,
@@ -142,7 +143,7 @@ pub(super) fn first_wish(items: &[CaptainMessage], url: &str) -> Option<(i64, Ve
 }
 
 /// When the first of these messages was, and all of them; None when somebody else is to do it.
-fn left_to_us(mine: &[&CaptainMessage]) -> Option<(i64, Vec<String>)> {
+pub(super) fn left_to_us(mine: &[&CaptainMessage]) -> Option<(i64, Vec<String>)> {
     let words: Vec<String> = mine.iter().map(|m| m.body.clone()).collect();
     let not_us = NOT_US
         .as_ref()
@@ -160,7 +161,9 @@ pub(in crate::domains) fn wanted_since(
 ) -> Result<Option<Vec<String>>, CaptainError> {
     let items = of_this_one(since(c)?.0, url);
     let (Some((wished, words)), Some(at)) = (
-        named(&items, url, made).or_else(|| standing(&items, url)),
+        named(&items, url, made)
+            .or_else(|| standing(&items, url))
+            .or_else(|| mend_first(&items, url, made)),
         ms_from_iso(made),
     ) else {
         return Ok(None);

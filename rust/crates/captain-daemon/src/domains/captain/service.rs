@@ -51,6 +51,7 @@ mod pr_grew;
 pub(super) mod pr_list;
 mod pr_list_spare;
 mod pr_meanwhile;
+mod pr_mend_first;
 mod pr_mended;
 mod pr_order;
 mod pr_promised;
