@@ -118,18 +118,21 @@ impl FakeChrome {
     }
 }
 
-fn session() -> Arc<Session> {
-    let (to_chrome, from_us) = pipe::pipe().unwrap();
-    let (to_us, from_chrome) = pipe::pipe().unwrap();
-    tokio::spawn(FakeChrome::default().run(from_us, to_us));
+fn limits() -> Limits {
     let ms = Duration::from_millis;
-    let limits = Limits {
+    Limits {
         page: ms(1500),
         silent: ms(100),
         load: ms(3000),
         pulse: ms(1000),
-    };
-    let cdp = Cdp::start(to_chrome, from_chrome, limits);
+    }
+}
+
+fn session() -> Arc<Session> {
+    let (to_chrome, from_us) = pipe::pipe().unwrap();
+    let (to_us, from_chrome) = pipe::pipe().unwrap();
+    tokio::spawn(FakeChrome::default().run(from_us, to_us));
+    let cdp = Cdp::start(to_chrome, from_chrome, limits());
     let me = Arc::new(Session {
         root: "t_1".into(),
         headed: false,
@@ -214,4 +217,18 @@ async fn a_browser_that_says_nothing_is_given_up_and_whoever_waits_hears_it() {
     let e = waits.unwrap_err();
     assert!(e.body.message.contains("exited"), "{e:?}");
     assert!(!s.is_alive());
+}
+
+#[tokio::test]
+async fn a_browser_that_starts_slowly_is_waited_for() {
+    let (to_chrome, from_us) = pipe::pipe().unwrap();
+    let (to_us, from_chrome) = pipe::pipe().unwrap();
+    tokio::spawn(async move {
+        tokio::time::sleep(limits().page + Duration::from_millis(300)).await;
+        FakeChrome::default().run(from_us, to_us).await;
+    });
+    let cdp = Cdp::start(to_chrome, from_chrome, limits());
+    cdp.call("Browser.getVersion", json!({}), None)
+        .await
+        .unwrap();
 }

@@ -264,12 +264,12 @@ impl Session {
             )
             .await
         };
-        if let Err(e) = tokio::time::timeout(Duration::from_secs(20), setup)
+        if let Err(e) = tokio::time::timeout(Duration::from_secs(60), setup)
             .await
             .unwrap_or_else(|_| {
                 Err(err(
                     ErrorCode::Internal,
-                    "the browser did not answer within 20 s",
+                    "the browser did not answer within 60 s",
                 ))
             })
         {
