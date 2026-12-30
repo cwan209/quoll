@@ -124,6 +124,30 @@ fn before_bash(cap: &str, args: &str, timeout: u64) -> Value {
     })
 }
 
+/// The rules about what leaves this computer. The hook looks at these too, since Claude matches a
+/// rule by the letter and `git -C <dir> push` is none of `git push *`. Not the others: a worker may
+/// well switch branches in a clone it made, and that is written `git -C`.
+#[must_use]
+pub fn rules_for_hook(deny: &[String]) -> Vec<&String> {
+    let leaves = ["Bash(git push", "Bash(gh ", "Bash(*--no-verify"];
+    deny.iter()
+        .filter(|r| leaves.iter().any(|l| r.starts_with(l)))
+        .collect()
+}
+
+/// Has the hook of every command look at the rules in `file`.
+pub fn with_rules(settings: &mut Value, file: &str) {
+    let pre = settings.pointer_mut("/hooks/PreToolUse");
+    for hook in pre.and_then(Value::as_array_mut).into_iter().flatten() {
+        if hook["matcher"] == "Bash"
+            && let Some(Value::String(command)) = hook.pointer_mut("/hooks/0/command")
+        {
+            command.push_str(" --rules ");
+            command.push_str(&shell_quote(file));
+        }
+    }
+}
+
 /// An MCP call that auto mode refused: the daemon asks the person.
 fn after_refusal(cap: &str) -> Value {
     json!([{

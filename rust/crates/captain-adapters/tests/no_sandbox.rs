@@ -33,7 +33,7 @@ fn bash_hooks(settings: &Value) -> usize {
         .filter(|h| h["matcher"] == "Bash")
         .filter(|h| {
             let command = h["hooks"][0]["command"].as_str().unwrap();
-            !command.ends_with(" --starts")
+            !command.contains(" --starts")
         })
         .count()
 }
@@ -261,4 +261,44 @@ fn a_run_writes_its_own_temporary_directory_and_no_other_runs() {
     // One for each letter of the name and one for what goes on after it.
     assert_eq!(patterns.len(), 9, "{patterns:?}");
     assert!(patterns.contains(&"8dd680cf?*") && patterns.contains(&"[-0-79a-z_]*"));
+}
+
+/// Claude takes a deny rule by the letter: `git -C <dir> push origin main` is none of `git push *`.
+#[test]
+fn the_hook_of_every_command_has_the_rules_about_pushes_and_prs() {
+    let mut spec = worker_spec();
+    spec.policy.confine = Some(Confine::Nothing);
+    spec.policy.deny_rules = Some(
+        [
+            "Bash(git push * main)",
+            "Bash(gh pr merge*)",
+            "Bash(git switch *)",
+            "Edit",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+    let rules = |spec: &_| {
+        let plan = ClaudeCode::new().plan(spec).unwrap();
+        let file = plan
+            .setup_files
+            .iter()
+            .find(|f| f.path.ends_with("/claude-deny.json"))
+            .map(|f| (f.path.clone(), f.content.clone()));
+        (settings(&plan), file)
+    };
+    let (s, file) = rules(&spec);
+    let (path, content) = file.unwrap();
+    let hooks = s["hooks"]["PreToolUse"].as_array().unwrap();
+    let bash = hooks.iter().find(|h| h["matcher"] == "Bash").unwrap();
+    let command = bash["hooks"][0]["command"].as_str().unwrap();
+    assert!(
+        command.ends_with(&format!(" --starts --rules '{path}'")),
+        "{command}"
+    );
+    let listed: Vec<String> = serde_json::from_str(&content).unwrap();
+    // A clone the worker made has branches of its own.
+    assert_eq!(listed, ["Bash(git push * main)", "Bash(gh pr merge*)"]);
+    spec.policy.deny_rules = None;
+    assert!(rules(&spec).1.is_none());
 }
