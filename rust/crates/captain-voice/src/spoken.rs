@@ -144,8 +144,10 @@ fn spell_names(text: &str, names: &[String]) -> String {
     }
     // Spoken alike, and the model takes the other one even when it is given the name (Mac mini,
     // 12/30). Where daemons are talked about, nobody means a demon.
-    if names.iter().any(|n| n == "daemon") {
-        out = spell(&out, "daemon", "demon");
+    for (name, said) in [("daemon", "demon"), ("tokio", "tokyo")] {
+        if names.iter().any(|n| n == name) {
+            out = spell(&out, name, said);
+        }
     }
     out
 }
@@ -265,6 +267,9 @@ mod tests {
         assert_eq!(tidy("看一下 demon 的 log", &names), "看一下 daemon 的 log");
         assert_eq!(tidy("demonstrate", &names), "demonstrate");
         assert_eq!(tidy("demon", &[]), "demon");
+        let names = ["tokio".to_owned()];
+        assert_eq!(tidy("the Tokyo runtime", &names), "the tokio runtime");
+        assert_eq!(tidy("the office in Tokyo", &[]), "the office in Tokyo");
     }
 
     #[test]
