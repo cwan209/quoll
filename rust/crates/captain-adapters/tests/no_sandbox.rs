@@ -86,6 +86,21 @@ fn a_free_worker_has_no_sandbox_and_no_way_to_captains_secrets() {
 }
 
 #[test]
+fn a_free_chat_agent_writes_anywhere_but_in_quolls_folder() {
+    let mut spec = worker_spec();
+    spec.policy.confine = Some(Confine::Nothing);
+    let home = spec.sandbox.as_ref().unwrap().captain_home.clone();
+    let drafts = format!("{}/captain/drafts", home.trim_end_matches('/'));
+    spec.policy.writes_only_in = Some(drafts.clone());
+    let s = settings(&ClaudeCode::new().plan(&spec).unwrap());
+    assert_eq!(s["sandbox"], json!({ "enabled": false }));
+    let hooks = s["hooks"]["PreToolUse"].to_string();
+    assert!(hooks.contains(&format!("--keep-out '{home}' '{drafts}'")));
+    assert!(hooks.contains("--plain-bash --free"));
+    assert!(!hooks.contains("--writes-only"));
+}
+
+#[test]
 fn a_role_that_hands_work_out_reaches_everything_but_writes_nothing_of_the_repository() {
     let mut spec = worker_spec();
     spec.policy.confine = Some(Confine::ReadOnly);

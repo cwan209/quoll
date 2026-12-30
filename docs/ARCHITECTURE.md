@@ -128,7 +128,7 @@ daemon 可能在任何两行之间被杀。跨多步的动作，要么每步可�
 
 - agent 是不可信的：它的身份是 run token，只能动自己的任务或子树；破坏性操作要人在卡片上点。
 - 默认**没有沙箱**：worker、verifier 和人配置的检查命令能读写人的任何文件、用人的登录，只有 Claude 的 auto mode 逐条判断 agent 的命令（检查命令是人自己写的，直接跑；`agents.permissionMode` 改成别的，就回到完整的沙箱）。这是模型的判断，不是一堵墙，人知道并接受（12/24）。`config.json` 的 `agents.workerLimits` 可以收紧：`personal` 只关上人的个人配置和密钥，`sandbox` 是完整的沙箱。三档写在 `runs/agent_setup.rs`。
-- 组长（leader）只剩一条限制：命令不能写仓库，其余和 worker 一样开放。模型对比（trial）和它的 verifier 跟着同一个设置走，但不能推送。聊天里的 Quoll 和任务做完后的会话仍在 Claude Code 自带的完整沙箱里。沙箱只管 Bash；Read、Edit 工具靠权限规则另外挡（`claude_code/sandbox.rs`）。钥匙串没有挡住（§22.8）。
+- 组长（leader）只剩一条限制：命令不能写仓库，其余和 worker 一样开放。模型对比（trial）和它的 verifier 跟着同一个设置走，但不能推送。聊天里的 Quoll 在 `auto` 下也没有沙箱：小事自己做，不建任务（Luke 12/29），只有推送、改 PR 和会丢掉未提交改动的 git 命令被拒绝（`capi` 的 `hook_free.rs`）；auto mode 拦下的命令不弹卡，它把命令放进聊天，由人点 Run。`personal` 和 `sandbox` 下它仍在完整沙箱里。任务做完后的会话一直在完整沙箱里。沙箱只管 Bash；Read、Edit 工具靠权限规则另外挡（`claude_code/sandbox.rs`）。钥匙串没有挡住（§22.8）。
 - 外部文本（PR 评论、issue、网页）是数据，不是指令。
 - daemon 用人的 git 和 gh 登录推分支、开 PR。
 

@@ -36,7 +36,7 @@ Quoll was called Captain until December 2026, and folders and settings keep that
 
 > **Agents have your access.** They load your Claude Code settings, and Claude's auto mode is all that
 > checks their commands: it is a model's judgement, not a wall. To close your keys and personal settings
-> to workers, put `"agents": { "workerLimits": "personal" }` in `~/.captain/config.json`; `"sandbox"` is
+> to workers and Quoll's chat, put `"agents": { "workerLimits": "personal" }` in `~/.captain/config.json`; `"sandbox"` is
 > the strict sandbox.
 
 ## How a task goes

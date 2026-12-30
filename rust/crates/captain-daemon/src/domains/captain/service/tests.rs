@@ -22,6 +22,26 @@ fn captain_policy_refuses_writes() {
     assert_eq!(p.writes_only_in.as_deref(), Some("/h/captain/drafts"));
 }
 
+/// Luke 12/29: small things need no task, so nothing may be left that only forces one.
+#[test]
+fn a_free_captain_has_the_tools_for_small_things() {
+    let p = with_free_bash(with_drafts(
+        captain_policy(),
+        Path::new("/h/captain/drafts"),
+    ));
+    let tools = p.allowed_tools.unwrap_or_default();
+    for t in ["Bash", "Edit", "Write", "WebFetch", "WebSearch"] {
+        assert!(tools.iter().any(|x| x == t), "{t}");
+    }
+    let deny = p.deny_rules.unwrap_or_default();
+    for kept in ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(pkill *)"] {
+        assert!(deny.iter().any(|r| r == kept), "{kept}");
+    }
+    assert!(!deny.iter().any(|r| r.starts_with("Bash(git commit")));
+    assert_eq!(p.confine, Some(captain_adapters::Confine::Nothing));
+    assert_eq!(p.read_only_cwd, None);
+}
+
 #[test]
 fn labels_and_hours() {
     assert_eq!(

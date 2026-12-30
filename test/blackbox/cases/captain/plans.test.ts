@@ -94,12 +94,28 @@ describe.skipIf(!realDaemonAvailable())('captain plans', { timeout: 90_000 }, ()
     const captain = w.agentLog().find((e) => e.t === 'start' && e['runId'] === cap?.id);
     const args = (captain?.['args'] ?? []) as string[];
     expect(args[args.indexOf('--append-system-prompt') + 1]).toContain(skill);
-    const denyAt = args.indexOf('--disallowedTools');
-    for (const rule of ['Bash(git commit*)', 'Bash(git push*)', 'Bash(gh pr create*)']) {
-      expect(args.indexOf(rule)).toBeGreaterThan(denyAt);
-    }
+    // It does small things itself, a commit the person asks for too, but pushes through capi (12/29).
+    const denied = args.slice(args.indexOf('--disallowedTools'));
+    expect(denied).toEqual(expect.arrayContaining(['Bash(git push*)', 'Bash(gh pr merge*)']));
+    expect(denied).not.toContain('Bash(git commit*)');
+    expect(args[args.indexOf('--tools') + 1]?.split(',')).toContain('Edit');
     const report = await checkInvariants(w);
     expect(report.violations).toEqual([]);
+  });
+
+  test('with the strict sandbox Quoll only coordinates, as before 12/29', async () => {
+    const w = await world({ agents: { captain: 'captain' } });
+    writeFileSync(
+      join(w.home, 'config.json'),
+      JSON.stringify({ agents: { workerLimits: 'sandbox' } }),
+    );
+    await w.capJson`captain send ${'first'}`;
+    const start = () => w.agentLog().find((e) => e.t === 'start');
+    await until('Quoll to start', async () => Promise.resolve(start() !== undefined));
+    const args = (start()?.['args'] ?? []) as string[];
+    expect(args).toContain('Bash(git commit*)');
+    expect(args[args.indexOf('--tools') + 1]?.split(',')).not.toContain('Edit');
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('you do not implement');
   });
 
   test('an edited skill reaches Quoll with the next message, once per version', async () => {

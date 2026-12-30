@@ -38,8 +38,9 @@ struct AgentsSection {
 }
 
 /// `agents.workerLimits`: what holds the commands of a worker, a verifier and the person's checks,
-/// those of a trial too. For a leader see [`AgentConfig::reader_confine`]; Captain and a session
-/// about a finished task keep their sandbox whatever it says.
+/// those of a trial too. For a leader see [`AgentConfig::reader_confine`]; Captain goes without a
+/// sandbox under `auto` only (`captain/service/policy.rs`); a session about a finished task keeps
+/// its sandbox whatever it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkerLimits {
@@ -186,7 +187,7 @@ impl AgentConfig {
         (self.worker_confine(policy) == Some(Confine::Nothing)).then_some(Confine::ReadOnly)
     }
 
-    /// The person's check commands run as freely as the worker's own.
+    /// The person's check commands and the chat agent's run as freely as the worker's own.
     #[must_use]
     pub fn frees_checks(&self) -> bool {
         self.mode == AgentMode::Auto && self.worker_limits == WorkerLimits::Auto

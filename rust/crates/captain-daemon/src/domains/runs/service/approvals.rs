@@ -24,6 +24,11 @@ nothing chained on but looking at their output. If this one asked to leave the s
 inside. If a criterion cannot be checked that way, say so \
 in your verdict; do not count it against the work.";
 
+/// A card would hold the chat silent until the person saw it; the Run button asks them in the chat.
+const NOT_FOR_THE_CHAT: &str = "Blocked by Claude Code's auto mode. Nobody was asked. Do not try it \
+another way. If the person asked for this, give them a command that does it in its own ```bash block (they get \
+a Run button) and say in half a line why you did not run it.";
+
 impl Runs {
     // ---- takeover ----------------------------------------------------------------------------
 
@@ -156,6 +161,15 @@ impl Runs {
             return adapter.approval_reply(&ApprovalDecision {
                 allow: false,
                 message: Some(NOT_FOR_A_VERIFIER.into()),
+            });
+        } else if run.role == RunRole::Captain
+            && lock(&self.st).asks_only_here.contains(&run.id)
+            && event == "PermissionRequest"
+        {
+            tracing::info!(run = run_id, "a request of the chat agent was refused");
+            return adapter.approval_reply(&ApprovalDecision {
+                allow: false,
+                message: Some(NOT_FOR_THE_CHAT.into()),
             });
         } else {
             return None;

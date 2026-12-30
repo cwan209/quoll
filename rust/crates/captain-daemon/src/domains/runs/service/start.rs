@@ -86,6 +86,11 @@ impl Runs {
 
     // ---- start -------------------------------------------------------------------------------
 
+    fn ssh_agent(&self) -> Option<String> {
+        let socket = self.opts.host_env.get("SSH_AUTH_SOCK").cloned();
+        socket.filter(|s| !s.is_empty())
+    }
+
     /// `trial`: a trial variant (§21.2) reaches nothing outside its worktree, so it gets no
     /// push directory and no SSH agent even as a worker.
     async fn sandbox_for(&self, cwd: &str, role: RunRole, trial: bool) -> Option<SandboxSpec> {
@@ -98,10 +103,7 @@ impl Runs {
         };
         // Only workers push and fetch (Luke 12/17: a worker fixing a conflict could not fetch).
         let worker = role == RunRole::Worker && !trial;
-        let ssh = worker
-            .then(|| self.opts.host_env.get("SSH_AUTH_SOCK").cloned())
-            .flatten()
-            .filter(|s| !s.is_empty());
+        let ssh = worker.then(|| self.ssh_agent()).flatten();
         let push_dir = match wt {
             Some(w) if worker && !plain => w.local_origin_dir(Path::new(cwd)).await,
             _ => None,
@@ -410,8 +412,16 @@ impl Runs {
         if req.follow_up {
             spec.policy = with_follow_up_rules(spec.policy);
         } else if req.role == RunRole::Captain {
-            // Its Bash runs `capi` and quick looks only (`capi hook PreToolUse --plain-bash`):
-            // hosts and sign-ins would give it nothing.
+            // Its own domain decides what it may run (`captain/service/policy.rs`). While a command
+            // runs the chat is silent, so none may ask Claude for ten minutes.
+            if spec.policy.confine.is_some() {
+                lock(&self.st).asks_only_here.insert(id.clone());
+                spec.captain_env
+                    .insert("BASH_MAX_TIMEOUT_MS".into(), "120000".into());
+                if let Some(s) = spec.sandbox.as_mut() {
+                    s.ssh_agent_socket = self.ssh_agent();
+                }
+            }
         } else if req.role == RunRole::Leader {
             if let Some(confine) = agent_config.reader_confine(&spec.policy) {
                 spec.policy = with_open_reads(spec.policy, confine);
@@ -437,7 +447,8 @@ impl Runs {
                 without_worker_limits(spec.policy, confine)
             };
         }
-        if spec.policy.confine.is_some() {
+        // Captain has no repository of its own.
+        if spec.policy.confine.is_some() && req.role != RunRole::Captain {
             lock(&self.st).own_code_free.insert(id.clone());
         }
         if spec.policy.confine.is_some() && spec.sandbox.is_some() {

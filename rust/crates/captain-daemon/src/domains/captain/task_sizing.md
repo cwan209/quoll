@@ -7,6 +7,14 @@ description: Decide whether new work is a simple task to run now or a complex on
 
 Read this every time the person asks for new work, before you create any task.
 
+## Does it need a task at all?
+
+When your instructions say that you do small things yourself, do them: quick, no plan, nothing that
+somebody else has to check. "Fix the typo in the README title", "open 9807 in GoLand", "rename this
+file", "run the tests of that package", "why does this script fail?" are done in the same turn, with
+no task. The rest of this page is for work that is more than that, that is to end in a pull request,
+or that they want as a task.
+
 ## First: does it belong to a tree you already have?
 
 A tree holds everything one goal needs, so work that comes up later goes into it. Before you
@@ -111,8 +119,8 @@ Skip it only when the person already said to go ahead: "直接跑", "just do it"
 to see a plan as well ("先出个 plan 我看看", see "The person's word comes first"). A small,
 clear order in a repository ("fix the typo in the README title") is a go-ahead too: make the task,
 start it and say so in one line. When they only mention it, or it deletes or changes something
-outside a repository, the talk is one line: "I'll make one task, <title>, done when <criteria>:
-run it now?"
+outside a repository and is no small thing, the talk is one line: "I'll make one task, <title>, done
+when <criteria>: run it now?"
 
 Skip it too for work that only finds something out and changes nothing (why the disk is full, why a
 build is slow, what a log says): make one simple task at once, `--no-repo` unless it is about a

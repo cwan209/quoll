@@ -55,6 +55,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "36a694aa9d352ea39a90c87a78a7bdbbcc5bac734a5a631a4b8f0d4e1596fd75",
     "cf70915424cc469006dd4696382986c8b6f303f6d8065570529e144daf355934",
     "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
+    "70815cb78595dbaf817b22d4c06617644cb21ecc8ee14a8aa35866a2c8d3eb44",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -199,6 +200,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when every small thing was a task (Luke 12/29).
+    fn old_task_for_everything() -> String {
+        let now = TASK_SIZING_SKILL.replace(
+            "outside a repository and is no small thing, the talk is one line: \"I'll make one task, <title>, done\nwhen <criteria>: run it now?\"",
+            "outside a repository, the talk is one line: \"I'll make one task, <title>, done when <criteria>:\nrun it now?\"",
+        );
+        let start = now.find("## Does it need a task at all?").unwrap();
+        let end = now
+            .find("## First: does it belong to a tree you already have?")
+            .unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
     /// The default when up to five choices of Quoll's were told for each task (12/29).
     fn old_with_five_choices() -> String {
         let was = include_str!("testdata/task_sizing_choices_1229.md");
@@ -212,7 +226,7 @@ mod tests {
                 "## The person's word comes first",
             ),
         ];
-        let mut now = TASK_SIZING_SKILL.to_owned();
+        let mut now = old_task_for_everything();
         for ((start, end), was) in places.into_iter().zip(was.split("=====\n")) {
             let start = now.find(start).unwrap();
             let end = start + now[start..].find(end).unwrap();
@@ -547,10 +561,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "70815cb78595dbaf817b22d4c06617644cb21ecc8ee14a8aa35866a2c8d3eb44",
+            "a70ba4699f9551dbcd29c29a1db79aeee32d624af5236669b4f8fa7438e53039",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_task_for_everything(),
             old_with_five_choices(),
             old_with_one_repo(),
             old_long_talk(),

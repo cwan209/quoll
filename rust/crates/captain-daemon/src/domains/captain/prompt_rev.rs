@@ -8,7 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use captain_adapters::role_prompt::{TaskLanguage, captain_language, role_prompt};
+use captain_adapters::role_prompt::{
+    TaskLanguage, captain_language, role_prompt, with_less_sandbox,
+};
 use captain_adapters::{AgentRole, ReplyLanguage, RunPolicy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -25,6 +27,10 @@ pub fn captain_prompt(p: &RunPolicy) -> String {
         TaskLanguage::Other,
         p.reply_language,
     );
+    let base = match p.confine {
+        Some(c) => with_less_sandbox(&base, c),
+        None => base,
+    };
     match &p.append_prompt {
         Some(extra) => format!("{base}\n\n{extra}"),
         None => base,
