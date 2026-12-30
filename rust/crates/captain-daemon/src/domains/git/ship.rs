@@ -242,15 +242,19 @@ impl ShipTrees {
             Ok(None) => self.offer(&task, &repo).await.map(|()| None),
             Err(e) => Err(e),
         };
+        let mut asked = true;
         if out.is_ok()
             && let Err(e) = self.unanswered(&task, &repo).await
         {
+            // Its look at the PR takes up to 15 s. A stop in them left a reviewer without an answer
+            // and the person without a word (exploratory, 12/30): the next daemon looks again.
+            asked = !self.rt.shutdown.is_cancelled();
             tracing::error!(task = task.id, error = %e, "nobody hears that a PR stays in trouble");
         }
         // A failure nobody hears of would leave the task done and its work on its branch. When not
         // even the card can be written (the daemon is stopping), the next daemon tries again.
         let told = match &out {
-            Ok(_) => true,
+            Ok(_) => asked,
             Err(e) => self.broke_off(&task, &repo, &e.body.message).await.is_ok(),
         };
         if !self.waits.is_waiting(&task.id) && told {
