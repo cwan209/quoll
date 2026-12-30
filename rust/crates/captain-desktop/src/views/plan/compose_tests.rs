@@ -189,7 +189,8 @@ fn words_of_what_an_agent_is_told_can_be_commented(cx: &mut TestAppContext) {
     const TOLD: &str = "接口改成先查缓存。";
     let (h, page, store) = open(cx);
     let mut d = small();
-    d.nodes[1].brief = format!("\n{TOLD}");
+    // On a line of its own, as it was written: a comment on it keeps its place.
+    d.nodes[1].brief = format!("\n先读文档。\n{TOLD}");
     let doc = d.doc.as_mut().unwrap();
     doc.sections.push(super::data::Section {
         task_id: "t_0002".into(),
@@ -197,7 +198,7 @@ fn words_of_what_an_agent_is_told_can_be_commented(cx: &mut TestAppContext) {
         line: doc.markdown.matches('\n').count() + 1,
         col: 0,
     });
-    doc.markdown = format!("{}\n\n{TOLD}\n", doc.markdown);
+    doc.markdown = format!("{}\n\n先读文档。\n{TOLD}\n", doc.markdown);
     // As `fetch.rs` does. Without it this test passed while no comment ever had its words.
     super::table::rows::prose_only(doc, "t_0001");
     assert!(!doc.markdown.contains(TOLD));
@@ -215,8 +216,9 @@ fn words_of_what_an_agent_is_told_can_be_commented(cx: &mut TestAppContext) {
     act(&|w, cx| w.click("table-says-t_0002", cx));
     act(&|w, cx| {
         let told = w.find("table-told-t_0002").bounds();
-        let from = point(told.left() + px(1.), told.center().y);
-        let to = point(told.right() - px(1.), told.center().y);
+        let last_line = told.bottom() - px(6.);
+        let from = point(told.left() + px(1.), last_line);
+        let to = point(told.right() - px(1.), last_line);
         w.pointer_down(from, MouseButton::Left, cx);
         w.pointer_move(to, Some(MouseButton::Left), cx);
         w.pointer_up(to, MouseButton::Left, cx);
