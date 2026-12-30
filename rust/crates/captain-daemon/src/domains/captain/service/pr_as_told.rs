@@ -113,7 +113,11 @@ fn head_at(rows: &str, since_ms: i64, head: &str) -> Option<String> {
         if ms_from_iso(at)? <= since_ms {
             break;
         }
-        found = Some(before.to_owned());
+        // Where the branch was made there is nothing before: GitHub was asked for "main...0000000" (real Claude,
+        // 12/30). What it was made with is the oldest state.
+        if before.chars().any(|c| c != '0') {
+            found = Some(before.to_owned());
+        }
     }
     found
 }
@@ -376,6 +380,8 @@ mod tests {
         let at = ms_from_iso("2026-12-27T22:17:00Z").unwrap();
         assert_eq!(head_at(rows, at, "c").as_deref(), Some("a"));
         assert_eq!(head_at(rows, at, "d"), None);
+        let before_all = ms_from_iso("2026-12-27T21:00:00Z").unwrap();
+        assert_eq!(head_at(rows, before_all, "c").as_deref(), Some("a"));
         let late = ms_from_iso("2026-12-27T22:40:00Z").unwrap();
         assert_eq!(head_at(rows, late, "c"), None);
         assert_eq!(head_at("", at, "c"), None);

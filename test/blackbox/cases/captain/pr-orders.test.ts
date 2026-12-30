@@ -1181,6 +1181,10 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await click(promise)).toContain('after the person');
     onTop('MERGED');
     expect(await click(promise)).toContain('Merged');
+    // Real Claude, 12/30: the promise in the words of the card for #266.
+    onTop('MERGED');
+    const colon = ' #1 有冲突：我先解决，推到它的分支上，不再另问。';
+    expect(await click(colon)).toContain('Merged');
     solved(landed.mergeSha);
     await say(w, `merge ${url} now, and resolve any conflicts first`);
     expect(await order(w, `merge ${url} --words 'merge ${url} now'`)).toContain('Merged');
