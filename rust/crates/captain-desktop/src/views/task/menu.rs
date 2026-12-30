@@ -341,6 +341,20 @@ pub fn entries(d: &Data, n: &Node) -> Vec<Entry> {
                 {
                     Some(t!("正在归档", "It is being archived"))
                 }
+                // The check took the task's own, empty folder: it could read "done" with all versions
+                // still being made (exploratory HS287, 12/30).
+                Item::Start | Item::Rerun | Item::Verify
+                    if d.evals.contains(&n.id) && !closed(n) =>
+                {
+                    Some(t!(
+                        "正在评测：等它跑完，或到「评测」页停掉",
+                        "An eval is running: wait for it, or stop it on the Eval page"
+                    ))
+                }
+                Item::Verify if d.waits_for_pick(&n.id) => Some(t!(
+                    "评测跑完了：先选一个版本",
+                    "Its eval is over: pick a version first"
+                )),
                 // The yes covers those too, and only the plan shows them.
                 Item::Approve => parent.then_some(t!(
                     "它下面还有子任务：在「计划」页的列表里看过再批准",

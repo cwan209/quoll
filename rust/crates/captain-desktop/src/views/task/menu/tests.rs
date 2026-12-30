@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use super::calls::{Action, action};
 use super::*;
+use crate::views::status::Status;
 use crate::views::task::editor::What;
 use crate::views::task::fixtures::{dep, get, node, tree, with_run};
 
@@ -323,4 +324,36 @@ fn cancelling_a_part_names_only_the_tasks_that_start_without_it() {
     }
     let said = ask(&d, Item::Cancel);
     assert!(said.contains("「任务t_3」、「任务t_5」在等它"), "{said}");
+}
+
+/// A pause stops no eval: the notice promised that its agents stop, and they went on spending. A
+/// check beside one judged a folder in which nobody had worked (exploratory HS286-287, 12/30).
+#[test]
+fn an_eval_goes_on_through_a_pause_and_the_task_starts_nothing_beside_it() {
+    let mut d = tree();
+    d.runs.clear();
+    with_run(&mut d, "t_3", "r_1", "opus");
+    d.runs.get_mut("r_1").unwrap().variant = Some(1);
+    d.nodes[3].current_run_id = None;
+    d.evals.insert("t_3".into());
+    // Of the task itself and of the tree it is in.
+    for id in ["t_3", "t_1"] {
+        for item in [Item::Blocked, Item::Done] {
+            let Action::Calls(c) = action(&d, get(&d, id), item) else {
+                panic!("no call");
+            };
+            assert!(c[0].ok.contains("评测不会停"), "{}", c[0].ok);
+            assert!(!c[0].ok.contains("agent 会停下"), "{}", c[0].ok);
+        }
+    }
+    for key in ['s', 'r', 'v'] {
+        assert_eq!(by_key(&d, get(&d, "t_3"), key), None, "{key}");
+    }
+    let mut n = get(&d, "t_3").clone();
+    n.intent = "blocked".into();
+    let says = crate::views::standing::standing(&d, &n, Status::Paused, None, None);
+    assert_eq!(says.as_deref(), Some("已暂停 · 评测还在跑"));
+    // One that is done is only compared: it can be checked again meanwhile.
+    d.nodes[3].intent = "done".into();
+    assert_eq!(by_key(&d, get(&d, "t_3"), 'v'), Some(Item::Verify));
 }
