@@ -39,6 +39,8 @@ pub enum Theirs {
     /// They were the task's own, pushed from here and rewritten since (`git commit --amend`). The
     /// branch keeps them in its history, so that it can be pushed, and its files as they are.
     Own,
+    /// Somebody rebased the branch there: its new work is on top of that now.
+    Rebased,
     /// Nothing changed; these files need an agent.
     Conflicts(Vec<String>),
     /// Nothing changed: the worktree could not take the merge.
@@ -222,11 +224,20 @@ impl Worktrees {
             return Ok(Theirs::Unknown);
         }
         let seen = seen.stdout.lines().filter_map(|l| l.split_once(' '));
+        let mut rebased = false;
         for (sha, _) in seen.clone() {
-            if !self.is_ancestor(repo, sha, &theirs).await {
+            if self.is_ancestor(repo, sha, &theirs).await {
+                continue;
+            }
+            if !self.only_rebased(repo, sha, &theirs).await? {
                 let now = self.g(repo, &["rev-parse", &theirs]).await?;
                 return Ok(Theirs::Rewritten(now));
             }
+            rebased = true;
+        }
+        if rebased {
+            let seen: Vec<&str> = seen.map(|(sha, _)| sha).collect();
+            return self.take_rebased(repo, unit, &seen, &theirs).await;
         }
         let mut old = self.g(repo, &["rev-parse", &full]).await?;
         // Merged like somebody's, they would bring back what the agent took out.
@@ -256,8 +267,10 @@ impl Worktrees {
             );
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let new = self.g(repo, &args).await?;
-            if let Restacked::Busy(why) = self.advance(repo, unit, &full, &old, &new).await? {
-                return Ok(Theirs::Busy(why));
+            match self.advance(repo, unit, &full, &old, &new).await? {
+                Restacked::Busy(why) => return Ok(Theirs::Busy(why)),
+                Restacked::Conflicts(files) => return Ok(Theirs::Conflicts(files)),
+                Restacked::Done => {}
             }
             old = new;
             if self.is_ancestor(repo, &theirs, own).await {
@@ -385,38 +398,8 @@ impl Worktrees {
         };
         Ok(match self.advance(repo, unit, &full, old, &new).await? {
             Restacked::Busy(why) => Theirs::Busy(why),
-            _ => Theirs::Merged(count),
-        })
-    }
-
-    /// Moves a branch to `new`, a commit on top of it, with its files where it is checked out.
-    pub(in crate::domains::git) async fn advance(
-        &self,
-        repo: &Path,
-        unit: &Task,
-        full: &str,
-        old: &str,
-        new: &str,
-    ) -> Result<Restacked, CaptainError> {
-        let live = self
-            .record_of(&unit.id)?
-            .filter(|r| r.removed_at.is_none() && Path::new(&r.path).is_dir());
-        let Some(rec) = live else {
-            self.g(repo, &["update-ref", full, new, old]).await?;
-            return Ok(Restacked::Done);
-        };
-        let cwd = Path::new(&rec.path);
-        let aside = self.copy_aside(&unit.id, cwd, new).await?;
-        let ff = ["merge", "--ff-only", "--quiet", new];
-        let r = match self.merge_whole(cwd, new, &ff).await {
-            Ok(r) => r,
-            Err(e) => return Ok(Restacked::Busy(e.body.message.clone())),
-        };
-        Ok(if r.code == 0 {
-            self.keep_aside(&unit.id, "the default branch", aside)?;
-            Restacked::Done
-        } else {
-            Restacked::Busy(r.stderr.trim().to_owned())
+            Restacked::Conflicts(files) => Theirs::Conflicts(files),
+            Restacked::Done => Theirs::Merged(count),
         })
     }
 }

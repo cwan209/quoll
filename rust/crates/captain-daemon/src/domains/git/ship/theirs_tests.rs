@@ -92,7 +92,8 @@ async fn rewritten_branch(fetched: bool) {
     let r = reviewed().await;
     let git = |args: &[&str]| sh_git(&r.reviewer, args);
     git(&["reset", "-q", "--soft", "origin/main"]);
-    git(&["commit", "-q", "-m", "squashed by hand"]);
+    std::fs::write(r.reviewer.join("a.txt"), "other\n").unwrap();
+    git(&["commit", "-q", "-a", "-m", "squashed by hand"]);
     git(&["push", "-q", "-f"]);
     let theirs = git(&["rev-parse", "HEAD"]);
     if fetched {
@@ -128,6 +129,92 @@ async fn a_branch_rewritten_on_origin_is_the_persons_to_decide() {
 #[tokio::test]
 async fn a_rewrite_is_noticed_when_it_was_fetched_already() {
     rewritten_branch(true).await;
+}
+
+impl Reviewed {
+    /// GitHub's "Update with rebase", with something new on main.
+    fn rebased(&self) {
+        let git = |args: &[&str]| sh_git(&self.reviewer, args);
+        git(&["checkout", "-q", "main"]);
+        commit_file(&self.reviewer, "main.txt", "x\n");
+        git(&["push", "-q", "origin", "main"]);
+        git(&["fetch", "-q", "origin"]);
+        git(&[
+            "checkout",
+            "-q",
+            "-B",
+            &self.branch,
+            &format!("origin/{}", self.branch),
+        ]);
+        git(&["rebase", "-q", "main"]);
+        git(&["push", "-q", "-f", "origin", &self.branch]);
+    }
+
+    fn origin_tip(&self) -> String {
+        let origin = self.s.home.join("origin.git");
+        sh_git(&origin, &["rev-parse", &self.branch])
+    }
+}
+
+/// The task went on changing a line that is in the rebased commits.
+#[tokio::test]
+async fn a_branch_only_rebased_on_origin_asks_nobody() {
+    let r = reviewed().await;
+    r.rebased();
+    let theirs = r.origin_tip();
+    for text in ["two\n", "three\n"] {
+        commit_file(&r.dir, "a.txt", text);
+        assert!(r.push().await, "{:?}", r.s.asks());
+        assert_eq!(r.origin_has("a.txt"), text.trim());
+        assert_eq!(r.origin_has("b.txt"), "later");
+        let origin = r.s.home.join("origin.git");
+        sh_git(
+            &origin,
+            &["merge-base", "--is-ancestor", &theirs, &r.branch],
+        );
+    }
+    // And a reviewer goes on from there.
+    sh_git(
+        &r.reviewer,
+        &["pull", "-q", "--ff-only", "origin", &r.branch],
+    );
+    commit_file(&r.reviewer, "review.txt", "theirs\n");
+    sh_git(&r.reviewer, &["push", "-q", "origin", &r.branch]);
+    commit_file(&r.dir, "a.txt", "four\n");
+    assert!(r.push().await, "{:?}", r.s.asks());
+    assert_eq!(r.origin_has("review.txt"), "theirs");
+    assert_eq!(r.origin_has("a.txt"), "four");
+    assert_eq!(sh_git(&r.dir, &["status", "--porcelain"]), "");
+    assert!(r.s.asks().is_empty(), "{:?}", r.s.asks());
+    let said = logged(&r.s.st, &r.t.id).unwrap().join("\n");
+    assert!(said.contains("Somebody rebased"), "{said}");
+}
+
+/// Rebased, and then a commit of the task's taken back: that one stays out.
+#[tokio::test]
+async fn what_was_reverted_after_a_rebase_stays_out() {
+    let r = reviewed().await;
+    r.rebased();
+    sh_git(&r.reviewer, &["revert", "--no-edit", "HEAD"]);
+    sh_git(&r.reviewer, &["push", "-q", "origin", &r.branch]);
+    assert!(r.push().await, "{:?}", r.s.asks());
+    let files = ["ls-tree", "--name-only", &r.branch];
+    let on_origin = sh_git(&r.s.home.join("origin.git"), &files);
+    assert!(!on_origin.contains("a.txt"), "{on_origin}");
+    assert!(on_origin.contains("b.txt"), "{on_origin}");
+}
+
+/// Rebased with one of two commits left out: that is taking something out.
+#[tokio::test]
+async fn a_rebase_that_drops_a_commit_is_still_asked_about() {
+    let r = reviewed().await;
+    assert!(r.push().await);
+    r.rebased();
+    sh_git(&r.reviewer, &["reset", "-q", "--hard", "HEAD~1"]);
+    sh_git(&r.reviewer, &["push", "-q", "-f", "origin", &r.branch]);
+    commit_file(&r.dir, "c.txt", "more\n");
+    assert!(!r.push().await);
+    assert!(r.s.asks()[0].contains("somebody rewrote that branch"));
 }
 
 /// The branch on origin is then only older than the task's, and git took the push (12/29).
