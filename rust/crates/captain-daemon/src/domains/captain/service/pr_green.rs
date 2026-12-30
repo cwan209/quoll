@@ -16,8 +16,8 @@ use super::pr_list::LOOK_BACK;
 use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_up, is_named, is_of_others, is_plain_hold, names, undoes_green, unlike_items,
-    urls, with_sharp, without_others,
+    Action, holds_another_number, holds_up, is_named, is_of_others, is_plain_hold, names,
+    undoes_green, unlike_items, urls, with_sharp, without_others,
 };
 use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
@@ -127,7 +127,8 @@ impl Green {
         let all = all_against(&kept, &url, (&items, &cards), &seen);
         let known = seen.into_iter().chain([url.clone()]).collect();
         let clear = |b: &Against| {
-            b.clicked || is_plain_hold(&b.words, &url) || names(&b.words, &url, &known)
+            let of_it = is_plain_hold(&b.words, &url) && !holds_another_number(&b.words, &url);
+            b.clicked || of_it || names(&b.words, &url, &known)
         };
         Ok((!all.iter().any(clear)).then(|| Due {
             source: kept.source,
