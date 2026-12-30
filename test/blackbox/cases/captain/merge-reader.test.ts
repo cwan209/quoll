@@ -109,6 +109,27 @@ async function start(): Promise<World> {
   return w;
 }
 
+// Real Claude, 12/30: five orders of one sentence were read five times, 7 s each.
+test('PRs named by bare numbers, or just listed, are asked about at once', async () => {
+  const w = await start();
+  const about = () => questions().at(-1)?.split('# Asked about\n')[1];
+  const words = '珠子店 41 42 送走吧，辛苦';
+  await say(w, words);
+  reads({ 41: 'no', 42: 'no' }, '');
+  expect(await merge(w, 41, words)).toContain('Not done');
+  expect(await merge(w, 42, words)).toContain('Not done');
+  expect(questions()).toHaveLength(1);
+  expect(about()).toContain('acme/app#41, acme/app#42');
+
+  await run(w, `capi captain say '这两个现在都能合：[#41](${url(41)})、[#42](${url(42)})'`);
+  const both = '这两个送走吧，辛苦';
+  await say(w, both);
+  expect(await merge(w, 41, both)).toContain('Not done');
+  expect(await merge(w, 42, both)).toContain('Not done');
+  expect(questions()).toHaveLength(2);
+  expect(about()).toContain('acme/app#41, acme/app#42');
+});
+
 test('words no pattern knows are read once, and merge what the person named', async () => {
   const w = await start();
   const words = '#41 跟 #42 送走吧，辛苦';

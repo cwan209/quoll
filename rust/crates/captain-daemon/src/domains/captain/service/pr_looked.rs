@@ -5,11 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::pr_second_look::{Line, Say, Verdict, is_led_by_number, name_of};
-use crate::domains::captain::pr_words::names;
+use super::pr_second_look::{Line, Say, Verdict, name_of};
+use crate::domains::captain::pr_words::{is_named, names};
 
 /// So many of the person's newest messages say what may be asked next.
 const NEWEST: usize = 3;
+/// "这五个都合了吧" is about what Quoll had just listed. A list of all that is open is too long to ask about.
+const LISTED: usize = 8;
 
 /// The last answer, and the person's words it was for: five PRs of one sentence are one question, and
 /// asking again until the answer is yes gets nowhere. With what was open then: "49 前面的都合完了就把它也合了" was a
@@ -44,12 +46,30 @@ impl Drop for OnItsWay<'_> {
     }
 }
 
+/// Whether the number of the PR at `url` stands in `text`, with or without a `#`. A count taken for one only
+/// makes the answer a line longer.
+fn has_number(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next();
+    text.split(|c: char| !c.is_ascii_digit())
+        .any(|n| Some(n) == number)
+}
+
+/// The PRs of `known` in what Quoll wrote right before the newest words of the person.
+fn just_told<'a>(chat: &[Line], known: &'a BTreeSet<String>) -> Vec<&'a String> {
+    let before = chat.iter().rev().skip_while(|l| l.source.is_none()).skip(1);
+    let told: Vec<&Line> = before.take_while(|l| l.source.is_none()).collect();
+    let is_told = |u: &&String| told.iter().any(|l| is_named(&l.text, u));
+    let all: Vec<&String> = known.iter().filter(is_told).collect();
+    if all.len() > LISTED { Vec::new() } else { all }
+}
+
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Looked {
     /// An order for the PR at `url` comes: they are carried out one after another, and one reading does for all.
+    /// Claude Code runs the commands of one answer in turn, so mostly just one is on its way.
     pub fn comes(&self, url: &str) -> OnItsWay<'_> {
         *locked(&self.waiting).entry(url.to_owned()).or_default() += 1;
         OnItsWay(self, url.to_owned())
@@ -60,9 +80,11 @@ impl Looked {
         let newest = chat.iter().rev().filter(|l| l.source.is_some());
         let newest: Vec<&Line> = newest.take(NEWEST).collect();
         let waiting: Vec<String> = locked(&self.waiting).keys().cloned().collect();
+        let told = just_told(chat, known);
         let is_meant = |u: &&String| {
             waiting.contains(u)
-                || (newest.iter()).any(|l| names(&l.text, u, known) || is_led_by_number(&l.text, u))
+                || told.contains(u)
+                || (newest.iter()).any(|l| names(&l.text, u, known) || has_number(&l.text, u))
         };
         let open = known.iter().filter(is_meant).map(String::as_str);
         open.chain([url]).map(name_of).collect()
@@ -159,5 +181,20 @@ mod tests {
         assert!(about(50).contains(&name(49)));
         drop(on_its_way.1);
         assert!(!about(50).contains(&name(49)));
+        // Five orders of one sentence were read five times, 7 s each (real Claude, 12/30).
+        let of = |chat: &[Line]| looked.about(&url(41), chat, &known);
+        let three: BTreeSet<String> = [name(41), name(42), name(43)].into();
+        assert_eq!(of(&[line("p", "夜校 41 42 43 都合了吧")]), three);
+        let row = |n: u8| format!("[#{n}]({})\n", url(n));
+        let list = |n: std::ops::Range<u8>| n.map(row).collect::<Vec<_>>().concat();
+        let these = [
+            line("p", "还有哪些"),
+            line("q", &format!("这三个现在都能合：\n{}", list(41..44))),
+            line("p", "这三个都合了吧"),
+            line("q", &format!("已合并 {}", list(44..45))),
+        ];
+        assert_eq!(of(&these), three);
+        let long = [line("q", &list(30..50)), line("p", "都合了吧")];
+        assert_eq!(of(&long), [name(41)].into());
     }
 }
