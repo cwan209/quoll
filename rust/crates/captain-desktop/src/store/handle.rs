@@ -63,6 +63,7 @@ pub struct Store {
     checking: HashMap<String, CheckNow>,
     setting_up: HashMap<String, CheckNow>,
     deliveries: HashMap<String, Delivery>,
+    pr_looks: u64,
     max_workers: Option<usize>,
     between: HashSet<String>,
     /// The tasks the person archived here, until the list no longer has them.
@@ -112,6 +113,7 @@ impl Store {
             checking: HashMap::new(),
             setting_up: HashMap::new(),
             deliveries: HashMap::new(),
+            pr_looks: 0,
             max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
@@ -134,6 +136,7 @@ impl Store {
             checking: HashMap::new(),
             setting_up: HashMap::new(),
             deliveries: HashMap::new(),
+            pr_looks: 0,
             max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
@@ -262,6 +265,15 @@ impl Store {
         }
     }
 
+    /// While a PR is open, everything that shows PRs reads them again now and then. No event tells of
+    /// checks that began: "can merge" stood there while they ran (exploratory HS293, 12/30).
+    pub fn look_at_prs(&mut self, cx: &mut Context<Self>) {
+        if !self.deliveries.is_empty() {
+            self.pr_looks += 1;
+            self.set_data(self.data.clone(), cx);
+        }
+    }
+
     /// The tasks whose worktree is being set up. No event tells of it either.
     pub fn set_setting_up(
         &mut self,
@@ -322,6 +334,7 @@ impl Store {
         data.checking.clone_from(&self.checking);
         data.setting_up.clone_from(&self.setting_up);
         data.deliveries.clone_from(&self.deliveries);
+        data.pr_looks = self.pr_looks;
         data.max_workers = self.max_workers;
         data.between.clone_from(&self.between);
         self.archiving.retain(|id, l| {

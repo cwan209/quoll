@@ -21,6 +21,8 @@ pub(super) const HIGH: f32 = 18.;
 const WORDS: f32 = 12.;
 /// Working agents make news many times a second, and nearly none of it is about a PR.
 const REST: Duration = Duration::from_secs(2);
+/// The daemon asks GitHub about as often.
+const LOOK: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct TaskPrs {
@@ -28,6 +30,7 @@ pub(super) struct TaskPrs {
     /// The news they were last read at.
     at: Option<u64>,
     reading: Option<Task<()>>,
+    clock: Option<Task<()>>,
 }
 
 fn news(d: &Data) -> u64 {
@@ -39,6 +42,20 @@ fn news(d: &Data) -> u64 {
 }
 
 impl Sidebar {
+    pub(super) fn look_at_prs(&mut self, cx: &mut Context<Self>) {
+        self.prs.clock = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK).await;
+                let looked = this.update(cx, |this, cx| {
+                    this.store.update(cx, crate::store::Store::look_at_prs);
+                });
+                if looked.is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
     /// Reads the PRs of all tasks again if something may have moved, once in a while at most.
     pub(super) fn read_prs(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);

@@ -207,6 +207,7 @@ impl Sidebar {
         };
         this.sort_done(cx);
         this.read_prs(cx);
+        this.look_at_prs(cx);
         this
     }
 

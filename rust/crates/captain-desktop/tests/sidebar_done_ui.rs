@@ -135,6 +135,10 @@ fn what_finished_while_the_app_was_closed_is_news(cx: &mut TestAppContext) {
 }
 
 fn prs(app: &TestApp, cx: &mut TestAppContext, state: &'static str) {
+    prs_with(app, cx, state, "PENDING");
+}
+
+fn prs_with(app: &TestApp, cx: &mut TestAppContext, state: &'static str, checks: &'static str) {
     cx.update(|cx| {
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, _| {
@@ -142,7 +146,7 @@ fn prs(app: &TestApp, cx: &mut TestAppContext, state: &'static str) {
                     "task.allPrs" => json!({"trees": [{"rootId": "t_old", "failed": [], "items": [{
                         "taskId": "t_old", "url": "https://github.com/o/r/pull/7",
                         "key": "o/r#7", "title": "Flags", "doing": {"state": "none"},
-                        "status": {"state": state, "draft": false, "checks": "PENDING",
+                        "status": {"state": state, "draft": false, "checks": checks,
                             "review": null, "mergeable": "MERGEABLE", "headSha": "a"},
                     }]}]}),
                     _ => json!({"items": []}),
@@ -175,4 +179,35 @@ fn a_finished_task_stays_above_until_its_pr_is_in(cx: &mut TestAppContext) {
     app.set_data(cx, d);
     support::wait(cx, 2100);
     assert_eq!(rows(&app, cx), ["task-t_root", "sidebar-done"]);
+}
+
+/// Exploratory HS293, 12/30: the daemon has no news for checks that began.
+#[gpui_kit::test]
+fn an_open_pr_is_read_again_without_news(cx: &mut TestAppContext) {
+    let mut d = data();
+    let app = support::open(cx, d.clone());
+    prs_with(&app, cx, "OPEN", "FAILURE");
+    d.bumps.insert("source".into(), 1);
+    support::wait(cx, 2100);
+    app.set_data(cx, d);
+    support::wait(cx, 100);
+    let line = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            w.find("task-prs-t_old").label().map(str::to_owned)
+        })
+    };
+    assert_ne!(line(cx).as_deref(), Some("#7 · CI 在跑"));
+    prs(&app, cx, "OPEN");
+    support::wait(cx, 31_000);
+    assert_eq!(line(cx).as_deref(), Some("#7 · CI 在跑"));
+    // Nothing is open any more: nobody asks.
+    prs(&app, cx, "MERGED");
+    support::wait(cx, 31_000);
+    let asked = |cx: &mut TestAppContext| {
+        let calls = app.calls(cx);
+        calls.iter().filter(|c| c.method == "task.allPrs").count()
+    };
+    let before = asked(cx);
+    support::wait(cx, 61_000);
+    assert_eq!(asked(cx), before);
 }
