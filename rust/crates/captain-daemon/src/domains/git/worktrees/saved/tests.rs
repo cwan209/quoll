@@ -229,3 +229,31 @@ async fn an_editor_that_looks_at_the_files_meanwhile_does_not_keep_them_staged()
     editor.await.unwrap();
     assert_eq!(sh_git(p, &["status", "--porcelain"]), "?? new.txt");
 }
+
+/// The filter turns what is on disk into something else, as git-lfs does with a large file.
+#[tokio::test]
+async fn work_past_a_filter_comes_back_as_it_was_on_disk() {
+    let f = fx();
+    let ws = f.tmp.path().join("ws");
+    sh_git(&ws, &["config", "filter.up.clean", "tr a-z A-Z"]);
+    sh_git(&ws, &["config", "filter.up.smudge", "tr A-Z a-z"]);
+    // Files written in the same second as the index looked changed.
+    for _ in 0..3 {
+        let (t, w) = task(&f).await;
+        let p = Path::new(&w.path);
+        commit_file(p, ".gitattributes", "*.up filter=up\n");
+        for name in ["same.up", "edited.up", "restaged.up"] {
+            commit_file(p, name, "one\n");
+        }
+        std::fs::write(p.join("staged.up"), "new\n").unwrap();
+        std::fs::write(p.join("restaged.up"), "two\n").unwrap();
+        sh_git(p, &["add", "-A"]);
+        std::fs::write(p.join("edited.up"), "two\n").unwrap();
+        archive(&f, &t).await;
+        assert!(f.wt.ensure(&t.id).await.unwrap().created);
+        let read = |n: &str| std::fs::read_to_string(p.join(n)).unwrap_or_default();
+        let all = ["same.up", "edited.up", "restaged.up", "staged.up"].map(read);
+        assert_eq!(all, ["one\n", "two\n", "two\n", "new\n"]);
+        assert!(!f.wt.has_saved(&t.id).await.unwrap());
+    }
+}

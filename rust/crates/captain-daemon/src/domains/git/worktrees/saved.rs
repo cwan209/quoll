@@ -251,6 +251,16 @@ impl Worktrees {
                 args.extend(chunk.iter().map(String::as_str));
                 git(&args).await?;
             }
+            // Only what a commit holds comes back through the filter: a large file that was only
+            // staged came back as its pointer (exploratory test 12/30).
+            let staged = git(&["diff-index", "--cached", "--name-only", "-z", "HEAD"]).await?;
+            let on_disk = |f: &&str| dir.join(f).symlink_metadata().is_ok_and(|m| !m.is_dir());
+            let staged: Vec<&str> = names(&staged).filter(on_disk).collect();
+            for chunk in staged.chunks(200) {
+                // Out first: git does not read a file again that looks as it did.
+                git(&[&["update-index", "--force-remove", "--"], chunk].concat()).await?;
+                git(&[&["add", "--sparse", "-f", "--"], chunk].concat()).await?;
+            }
         }
         // `--sparse`: in a checkout of part of a repository, git leaves out what the agent wrote
         // outside that part, or refuses it, and the task could not be archived.
@@ -359,17 +369,46 @@ impl Worktrees {
         }
         let mut raw_bytes = self.no_filters(dir).await;
         raw_bytes.extend(["-c", "core.autocrlf=false"].map(str::to_owned));
-        for args in [
-            // Files outside the checked-out part come back too: git would skip them and say nothing.
-            &["read-tree", "--no-sparse-checkout", "-m", "-u", "HEAD", sha][..],
-            // Uncommitted again, not staged.
-            &["reset", "-q"],
-        ] {
-            let mut all = refs(&raw_bytes);
-            all.extend(args);
-            self.once_free(dir, &all).await?;
-        }
+        self.lay_over(dir, &raw_bytes, "HEAD", sha).await?;
+        // Uncommitted again, not staged.
+        let mut all = refs(&raw_bytes);
+        all.extend(["reset", "-q"]);
+        self.once_free(dir, &all).await?;
         Ok(true)
+    }
+
+    /// Writes the files of `to` over those of `from`, which `dir` has now, with the config `with`.
+    pub(super) async fn lay_over(
+        &self,
+        dir: &Path,
+        with: &[String],
+        from: &str,
+        to: &str,
+    ) -> Result<(), CaptainError> {
+        let mut args = refs(with);
+        // Files outside the checked-out part come too: git would skip them and say nothing.
+        args.extend(["read-tree", "--no-sparse-checkout", "-m", "-u", from, to]);
+        let done = self.once_free(dir, &args).await;
+        let old = |e: &CaptainError| e.body.message.contains("not uptodate");
+        if !done.as_ref().is_err_and(old) {
+            return done;
+        }
+        // Files written in the same second as the index: git reads those again, and without the
+        // filter that wrote them they look changed. An index written later settles it. Work kept
+        // from an archived task went to a branch over this (exploratory test 12/30).
+        tokio::time::sleep(Duration::from_millis(1_050)).await;
+        self.refresh(dir, with).await;
+        self.once_free(dir, &args).await
+    }
+
+    /// Makes the index of `dir` know its files as they are: those a filter wrote first, then those
+    /// whose bytes are in the index as they are on disk (`with`).
+    pub(super) async fn refresh(&self, dir: &Path, with: &[String]) {
+        let now = ["update-index", "-q", "--refresh", "--force-write-index"];
+        self.raw(dir, &now).await;
+        if !with.is_empty() {
+            self.raw(dir, &[&refs(with)[..], &now].concat()).await;
+        }
     }
 
     /// The files are there at once, and an editor that sees them asks for their state: `git status`

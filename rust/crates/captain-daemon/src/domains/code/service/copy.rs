@@ -113,7 +113,7 @@ impl Code {
             repo: rec.repo.into(),
             base,
             tree,
-            raw,
+            from: raw.then(|| rec.path.into()),
         };
         let _one = self.copying.lock().await;
         let copy = self.worktrees.review_copy(&change).await?;
