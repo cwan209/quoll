@@ -295,7 +295,7 @@ impl Dictation {
                     self.let_go(by, cx);
                 }
             }
-            Said::SoFar(_) => {}
+            Said::Preparing | Said::Ready | Said::SoFar(_) => {}
             Said::Text(text) => {
                 let by = match self.step {
                     Step::Writing(by) => by,

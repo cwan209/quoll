@@ -32,6 +32,9 @@ pub enum Said {
     Listening,
     /// The recording ended by itself, at its longest.
     Full,
+    /// The model is not in the memory yet: words come late.
+    Preparing,
+    Ready,
     /// What was said until now, while the recording goes on; each one replaces the last.
     SoFar(String),
     /// The recording as text; empty when there was no speech in it.
@@ -140,7 +143,7 @@ struct Thread {
 
 /// How a recording came to its end.
 enum End {
-    Stop,
+    Stop(Live),
     Cancel,
     Gone,
 }
@@ -168,16 +171,16 @@ impl Thread {
             Ok(r) => r,
             Err(e) => return self.say(Said::Failed(e)),
         };
-        match self.wait(recording.as_ref(), asked, names) {
-            End::Stop => {}
+        let live = match self.wait(recording.as_ref(), asked, names) {
+            End::Stop(live) => live,
             End::Cancel => return true,
             End::Gone => return false,
-        }
+        };
         let sound = recording.finish();
         let said = match sound::worth(&sound) {
             Worth::TooShort => Said::Text(String::new()),
             Worth::Muted => Said::Failed(Failure::NotAllowed),
-            Worth::Speech => match self.recognise(&sound, names) {
+            Worth::Speech => match live.end(&sound, |s| self.recognise(s, names)) {
                 Ok(text) => Said::Text(text),
                 Err(e) => Said::Failed(e),
             },
@@ -195,14 +198,18 @@ impl Thread {
                 self.say(Said::Listening);
                 // While the person speaks, so that they do not wait for it afterwards. If it fails,
                 // it fails again when there is something to write down.
-                let _ = self.loaded();
+                if self.model.is_none() {
+                    self.say(Said::Preparing);
+                    let _ = self.loaded();
+                    self.say(Said::Ready);
+                }
             }
             if !full && since.elapsed() > LONGEST {
                 full = true;
                 self.say(Said::Full);
             }
             match asked.recv_timeout(LOOK) {
-                Ok(Do::Stop) => return End::Stop,
+                Ok(Do::Stop) => return End::Stop(live),
                 Ok(Do::Cancel) => return End::Cancel,
                 Ok(Do::Start(_)) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return End::Gone,
@@ -277,7 +284,12 @@ mod tests {
     }
 
     fn next(said: &Receiver<Said>) -> Said {
-        said.recv_timeout(Duration::from_secs(5)).unwrap()
+        loop {
+            match said.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Said::Preparing | Said::Ready => {}
+                other => return other,
+            }
+        }
     }
 
     #[test]
@@ -308,14 +320,14 @@ mod tests {
         }
         let mut v = Voice::new(
             Box::new(|| Ok(Box::new(Runs(vec![0.1; 16_000])))),
-            Box::new(|| Ok(Box::new(Writes("看PR二七三一。")))),
+            Box::new(|| Ok(Box::new(Writes("看PR二七三一的。")))),
         );
         let said = v.said().unwrap();
         v.start(Vec::new());
         assert_eq!(next(&said), Said::Listening);
-        assert_eq!(next(&said), Said::SoFar("看PR 2731".into()));
+        assert_eq!(next(&said), Said::SoFar("看PR 2731的".into()));
         v.stop();
-        assert_eq!(next(&said), Said::Text("看PR 2731。".into()));
+        assert_eq!(next(&said), Said::Text("看PR 2731的。".into()));
     }
 
     #[test]
