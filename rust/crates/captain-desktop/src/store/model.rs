@@ -267,6 +267,8 @@ pub struct Data {
     pub loose_asks: Vec<Ask>,
     /// Evals that wait for a pick, as asks ([`super::picks`]).
     pub picks: Vec<Ask>,
+    /// The tasks with an eval that is still going on.
+    pub evals: HashSet<String>,
     pub runs: HashMap<String, Run>,
     pub connected: bool,
     pub loaded: bool,
