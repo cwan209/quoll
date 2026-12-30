@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use captain_client::editor::{self, Editor, Goto, Target};
+use captain_client::editor::{self, Editor, Goto, Started, Target};
 use captain_client::{CallOptions, Env};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
@@ -219,7 +219,7 @@ fn report_json(env: &Env, dir: &Dir, t: &Target, print: bool) -> Result<String, 
 }
 
 fn launch(ed: &Editor, t: &Target) -> Result<(), CaptainError> {
-    ed.launch(t).map_err(|e| {
+    ed.launch(t).map(Started::finish).map_err(|e| {
         CaptainError::new(
             ErrorCode::Internal,
             format!("could not start {}: {e}", ed.program.display()),

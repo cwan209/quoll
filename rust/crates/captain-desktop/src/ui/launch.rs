@@ -76,8 +76,11 @@ pub fn launcher(cx: &App) -> Launcher {
 
 fn for_real(job: &Job) -> Result<(), String> {
     match job {
-        Job::Code(ed, at) => ed.launch(at).map_err(|e| e.to_string()),
-        Job::File(ed, file, line) => ed.launch_file(file, *line).map_err(|e| e.to_string()),
+        Job::Code(ed, at) => ed.launch(at).map(drop).map_err(|e| e.to_string()),
+        Job::File(ed, file, line) => ed
+            .launch_file(file, *line)
+            .map(drop)
+            .map_err(|e| e.to_string()),
         Job::Text(file) => text_editor(file),
         Job::AirDrop(file) => airdrop::open(file),
         Job::Notification(title, text) => notification(title, text),

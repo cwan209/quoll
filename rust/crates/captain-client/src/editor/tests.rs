@@ -169,3 +169,14 @@ fn an_editor_that_needs_a_terminal_is_not_said_to_be_open() {
     let why = ed.launch(&target(None, None)).unwrap_err().to_string();
     assert!(why.contains("inside a terminal"), "{why}");
 }
+
+#[test]
+fn a_running_app_is_known_by_its_bundle() {
+    let ps = "/sbin/launchd\n/Applications/GoLand.app/Contents/MacOS/goland\n/usr/local/bin/idea\n";
+    let up = |program: &str| runs_in(ps, Path::new(program));
+    assert!(up("/Applications/GoLand.app/Contents/MacOS/goland"));
+    // JetBrains Toolbox puts a script of that name on PATH.
+    assert!(up("/Users/l/bin/goland"));
+    assert!(!up("/Applications/PyCharm.app/Contents/MacOS/pycharm"));
+    assert!(!up("/usr/local/bin/idea"), "a script, not the app");
+}
