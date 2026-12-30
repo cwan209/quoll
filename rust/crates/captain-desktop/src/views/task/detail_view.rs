@@ -686,7 +686,10 @@ impl Render for DetailPanel {
                 )
                 .into_any_element(),
         ];
-        rows.extend((x.standing.clone()).map(|s| line("detail-standing", s, tone(x.status), cx)));
+        rows.extend(
+            (x.standing.clone())
+                .map(|s| line("detail-standing", s, tone(x.status, x.delivery), cx)),
+        );
         let evidence = if self.read.old_verdict {
             from_last_round(x.evidence.clone())
         } else {

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::refs::{self, TASK};
-use crate::store::model::Data;
+use crate::store::model::{Data, Delivery};
 use crate::views::status::Status;
 use crate::views::task::pr_track::pr_key;
 
@@ -33,6 +33,8 @@ pub struct Target {
     main: bool,
     /// A task's state; none for a pull request.
     pub status: Option<Status>,
+    /// How far its pull requests are.
+    pub prs: Delivery,
     /// Short enough to be typed: a task's id, a pull request's number.
     number: String,
     changed: String,
@@ -133,6 +135,7 @@ fn tasks(d: &Data) -> impl Iterator<Item = Target> + '_ {
         task: String::new(),
         main: n.parent_id.is_none(),
         status: Some(Status::of(d, n)),
+        prs: d.delivery(&n.id),
         number: n.id.to_lowercase(),
         changed: n.updated_at.clone().unwrap_or_default(),
     })
@@ -177,6 +180,7 @@ pub fn prs(listed: &Value, d: &Data) -> Vec<Target> {
                 task: p.task_id,
                 main: false,
                 status: None,
+                prs: Delivery::Over,
                 number: number.to_owned(),
                 changed: p.created_at,
             };

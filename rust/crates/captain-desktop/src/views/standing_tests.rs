@@ -159,7 +159,7 @@ fn a_task_nobody_is_at_says_so_and_what_is_left() {
     // Taken up again after it was finished: "进行中 · 2/2" for good (12/24).
     set(&mut d, "t_1", "todo");
     says(&d, "t_1", "等你说还缺什么", "Say what is missing");
-    assert_eq!(tone(Status::Idle), Tone::Muted);
+    assert_eq!(tone(Status::Idle, Delivery::Over), Tone::Muted);
 }
 
 #[test]
@@ -524,4 +524,16 @@ fn an_agent_that_only_waits_for_its_turn_does_not_read_as_working() {
         "排队测试 · bbtest-v1",
         "In line for tests · bbtest-v1",
     );
+}
+
+/// Red "!" beside a green "PR needs fixing" (HS288); a tick in the chat for work not in yet (HS290).
+#[test]
+fn finished_work_whose_pr_is_not_in_is_never_green_nor_ticked() {
+    let looks = |prs| (letter(Status::Done, prs), tone(Status::Done, prs));
+    assert_eq!(looks(Delivery::Over), ("✓", Tone::Success));
+    assert_eq!(looks(Delivery::Open), ("◷", Tone::Muted));
+    assert_eq!(looks(Delivery::Stuck), ("!", Tone::Failed));
+    // Work goes on: what the PR lacks is not the news.
+    assert_eq!(letter(Status::Running, Delivery::Stuck), "●");
+    assert_eq!(tone(Status::Running, Delivery::Stuck), Tone::Running);
 }

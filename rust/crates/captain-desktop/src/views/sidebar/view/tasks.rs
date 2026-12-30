@@ -350,7 +350,7 @@ impl Sidebar {
         let status = below.status(d, n);
         let main = row.depth == 0;
         let open_id = id.clone();
-        let label = word(d, n, status);
+        let (label, delivery) = (word(d, n, status), d.delivery(&id));
         let under = self.under(d, n, row.depth, below);
         let beneath = under.as_ref().map(|u| u.draw(&id, status, main, cx));
         let under = under.map(|u| u.whole());
@@ -358,7 +358,7 @@ impl Sidebar {
             n,
             row,
             under.is_some(),
-            (status, label, d.delivery(&id)),
+            (status, label, delivery),
             width,
             window,
         );
@@ -383,7 +383,7 @@ impl Sidebar {
             .gap(sized(GAP))
             .child(mark(
                 &id,
-                (status, d.delivery(&id)),
+                (status, delivery),
                 below.doing(n, status).filter(|_| main),
                 main.then_some(title + words),
                 (main && row.has_children)
@@ -395,7 +395,14 @@ impl Sidebar {
                 self.title(n, two)
                     .when(status.is_later(), |t| t.text_color(Tone::Muted.hsla(cx))),
             )
-            .children(word.map(|w| small(format!("task-state-{id}"), w.into(), tone(status), cx)))
+            .children(word.map(|w| {
+                small(
+                    format!("task-state-{id}"),
+                    w.into(),
+                    tone(status, delivery),
+                    cx,
+                )
+            }))
             .children(cost.map(|c| small(format!("task-cost-{id}"), c.into(), Tone::Muted, cx)))
             .children(archive.take_if(|_| under.is_none()))
             .when(row.has_children, |h| {
@@ -431,17 +438,7 @@ impl Sidebar {
                 prs.map(|line| Self::opens_prs(&id, prs::draw(&id, line, MAIN_MARK + GAP, cx), cx)),
             );
         let line = self.with_menu(&id, Self::pointed(&id, line, cx), pick);
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .w_full()
-                .top(sized(row.place.y))
-                .h(sized(row.visible))
-                .overflow_hidden()
-                .child(line)
-                .into_any_element(),
-        )
+        Some(placed(row, line))
     }
 
     fn title(&self, n: &Node, two_lines: bool) -> impl Styled + IntoElement + use<> {
@@ -588,6 +585,19 @@ impl Sidebar {
 /// What a row and its button share, so that the pointer on one shows the other.
 fn group(id: &str) -> SharedString {
     format!("row-{id}").into()
+}
+
+/// `line` where its row is in the list, cut to what shows of it.
+fn placed(row: &Shown, line: impl IntoElement) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .w_full()
+        .top(sized(row.place.y))
+        .h(sized(row.visible))
+        .overflow_hidden()
+        .child(line)
+        .into_any_element()
 }
 
 /// The small words of a row, which tests find by `id`.

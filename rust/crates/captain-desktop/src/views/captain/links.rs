@@ -20,6 +20,7 @@ use crate::tf;
 use crate::ui::paths::{Made, PathRef, Target, resolve};
 use crate::ui::tone::Tone;
 use crate::ui::{open_path, paths};
+use crate::views::standing::letter;
 use crate::views::status::Status;
 use crate::views::task::links::{Artifact, parse};
 
@@ -63,7 +64,7 @@ impl Links {
         }
         for n in nodes {
             known.read_addresses(&n.brief);
-            known.stands(&n.id, Status::of(data, n).shape());
+            known.stands(&n.id, letter(Status::of(data, n), data.delivery(&n.id)));
         }
         for text in chat {
             known.read_addresses(text);
