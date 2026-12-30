@@ -9,6 +9,7 @@ pub mod baseline;
 pub mod budget;
 pub mod carry_on;
 pub mod cleanup;
+mod over_budget;
 pub mod pick;
 mod picking;
 pub mod runner;
@@ -27,7 +28,6 @@ use captain_adapters::{AgentEvent, ErrorKind};
 use captain_core::RunRole;
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::bus::Subscription;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
@@ -121,7 +121,7 @@ pub struct Trials {
     pub(crate) saved: InFlightFile<runner::restart::SavedVariant>,
     /// A leader's trial over its budget cap, waiting for the person's yes (ask id → the start). On
     /// disk: the card outlives the daemon.
-    pub(crate) pending: InFlightFile<start::Pending>,
+    pub(crate) pending: InFlightFile<over_budget::Pending>,
     pub(crate) report: OnceLock<Arc<Report>>,
     /// Held while one variant's `asked` is worked out and written.
     pub(crate) asking: Mutex<()>,
@@ -209,23 +209,12 @@ impl Trials {
     }
 
     /// Bus listener, under the store lock: only reads the batch.
-    fn answered_pending(&self, batch: &Committed) -> Vec<(String, String)> {
-        batch
-            .0
-            .iter()
-            .filter(|e| e.json.get("type").and_then(Value::as_str) == Some("ask.answered"))
+    fn answered_pending(&self, batch: &Committed) -> Vec<String> {
+        let events = batch.0.iter();
+        events
+            .filter(|e| e.json["type"] == "ask.answered" && e.json["actor"] == "user")
             .filter(|e| self.pending.get(&e.entity_id).is_some())
-            .filter_map(|e| {
-                let actor = e.json.get("actor").and_then(Value::as_str)?;
-                let answer = e
-                    .json
-                    .get("payload")
-                    .and_then(|p| p.get("after"))
-                    .and_then(|a| a.get("answer"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                (actor == "user").then(|| (e.entity_id.clone(), answer.to_owned()))
-            })
+            .map(|e| e.entity_id.clone())
             .collect()
     }
 }
@@ -298,12 +287,7 @@ impl Domain for Trials {
             }
             let answered = me.answered_pending(b);
             if !answered.is_empty() {
-                let me = Arc::clone(&me);
-                tokio::spawn(async move {
-                    for (ask, answer) in answered {
-                        me.on_pending_answer(&ask, &answer).await;
-                    }
-                });
+                me.act_on_answers(answered);
             }
         });
         self.lock().subs.extend([on_run, on_event, on_commit]);
@@ -312,6 +296,7 @@ impl Domain for Trials {
             if let Err(err) = self.recover() {
                 tracing::error!(error = %err, "could not recover running trials");
             }
+            self.act_on_old_answers();
             Ok(())
         })
     }

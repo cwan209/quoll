@@ -427,10 +427,14 @@ describe.skipIf(!realDaemonAvailable())(
         (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'done';
       git('fetch', '-q');
       const headSha = git('rev-parse', `origin/${branch}`);
+      const began = Date.now();
       await trouble({ headSha, checks: 'FAILURE' });
       await trouble({ headSha, checks: 'PENDING' });
       await until('the first try to end', async () => (await tries()) === 1 && (await done()));
-      await new Promise((r) => setTimeout(r, 4000));
+      // Quoll looks once more after its push, and that look must still see the checks run. On a busy
+      // machine it came later than 4 s, saw the next failure, and the card came one try early.
+      const slow = 2 * (Date.now() - began);
+      await new Promise((r) => setTimeout(r, Math.max(4000, slow)));
       expect(await openAsks(w)).toEqual([]);
 
       await until('the second try', async () => {

@@ -4,14 +4,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use captain_adapters::{Origin, RunPolicy};
+use captain_adapters::RunPolicy;
 use captain_core::domains::runs::{RunListParams, RunTrial};
 use captain_core::domains::trials::{
     CreateTrialParams, NewTrialVariant, TrialFull, TrialVariantRow, VariantRunParams,
 };
-use captain_core::{AskKind, CreateAskParams, Run, RunRole, Size, TaskIntent, TrialState};
+use captain_core::{Run, RunRole, Size, TaskIntent, TrialState};
 use captain_protocol::{CaptainError, ErrorCode, Role};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -36,15 +36,6 @@ pub struct StartParams {
     pub preset: Option<String>,
     pub budget_usd: Option<f64>,
     pub verifier: Option<String>,
-}
-
-/// A leader's trial over its cap, kept until the person answers its ask.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Pending {
-    pub task_id: String,
-    pub resolved: Resolved,
-    pub actor: String,
-    pub leader_run: String,
 }
 
 fn conflict(msg: impl Into<String>) -> CaptainError {
@@ -223,104 +214,12 @@ impl Trials {
         )?;
         if call.caller.kind == Role::Leader && resolved.budget_usd > cfg.agent_max_budget_usd + 1e-9
         {
+            self.refuse_second(&task_id)?;
             let ask = self.ask_for_budget(&task_id, &resolved, call, cfg.agent_max_budget_usd)?;
             return Ok(json!({ "trial": null, "estimate": estimate, "ask": ask }));
         }
         let trial = self.launch(&task_id, &resolved, &call.caller.actor).await?;
         Ok(json!({ "trial": trial, "estimate": estimate, "ask": null }))
-    }
-
-    /// A leader asked for more than agents may spend alone: the person decides (§21.4).
-    fn ask_for_budget(
-        &self,
-        task_id: &str,
-        r: &Resolved,
-        call: &Call,
-        cap: f64,
-    ) -> Result<Value, CaptainError> {
-        let leader_run = call
-            .caller
-            .run
-            .as_ref()
-            .map(|run| run.id.clone())
-            .unwrap_or_default();
-        let variants: Vec<String> = r
-            .variants
-            .iter()
-            .map(|v| match &v.effort {
-                Some(e) => format!("{}:{e}", v.model),
-                None => v.model.clone(),
-            })
-            .collect();
-        let body = format!(
-            "A leader wants to run a trial on task {} with {} (verifier {}) and a budget of ${:.2}, over the ${cap:.2} agents may start alone. Answer \"yes\" to start it; anything else declines.",
-            short_id(task_id),
-            variants.join(", "),
-            r.verifier,
-            r.budget_usd
-        );
-        let p = CreateAskParams {
-            goes_on_with: None,
-            reason: None,
-            options: Vec::new(),
-            body,
-            task_id: Some(task_id.to_owned()),
-            run_id: (!leader_run.is_empty()).then(|| leader_run.clone()),
-            kind: Some(AskKind::Question),
-            route_to: Some("user".into()),
-            request_id: None,
-        };
-        let ask = self
-            .store
-            .command(call, |c, ctx| c.ask_create(ctx, &p))?
-            .ask;
-        self.pending.set(
-            &ask.id,
-            Pending {
-                task_id: task_id.to_owned(),
-                resolved: r.clone(),
-                actor: call.caller.actor.clone(),
-                leader_run,
-            },
-        );
-        Ok(serde_json::to_value(ask).unwrap_or(Value::Null))
-    }
-
-    pub(crate) async fn on_pending_answer(self: &Arc<Self>, ask_id: &str, answer: &str) {
-        let Some(p) = self.pending.get(ask_id) else {
-            return;
-        };
-        self.pending.forget(ask_id);
-        let note = if is_yes(answer) {
-            match self.launch(&p.task_id, &p.resolved, &p.actor).await {
-                Ok(t) => format!(
-                    "[capi] The person approved your trial on task {}: {} started.",
-                    short_id(&p.task_id),
-                    t.get("id").and_then(Value::as_str).unwrap_or("it")
-                ),
-                Err(e) => format!(
-                    "[capi] The person approved your trial on task {}, but it could not start: {e}",
-                    short_id(&p.task_id)
-                ),
-            }
-        } else {
-            format!(
-                "[capi] The person declined your trial on task {} ({answer}).",
-                short_id(&p.task_id)
-            )
-        };
-        // After a restart its leader goes on as another run.
-        let leader = self.store.query(|c| c.run_carrying_on(&p.leader_run));
-        let leader = leader.ok().flatten().map_or(p.leader_run, |r| r.id);
-        if !leader.is_empty()
-            && let Err(e) = self
-                .rt
-                .run_control()
-                .send_to_run(&leader, &note, Origin::System)
-                .await
-        {
-            tracing::warn!(error = %e, "could not tell the leader about its trial");
-        }
     }
 
     /// Worktrees, the trial row, then one worker per variant. Returns the trial (wire form).
@@ -563,6 +462,10 @@ impl Trials {
                 short_id(&r.id)
             )));
         }
+        self.refuse_second(task_id)
+    }
+
+    pub(super) fn refuse_second(&self, task_id: &str) -> Result<(), CaptainError> {
         let open = self
             .store
             .query(|c| c.trials_of_task(task_id))?
