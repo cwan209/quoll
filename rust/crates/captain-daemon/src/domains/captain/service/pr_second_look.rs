@@ -18,6 +18,7 @@ use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
 use super::pr_as_told::Change;
 use super::pr_changed::standing;
+use super::pr_goes_on::is_of_an_old_order;
 use super::pr_green::since;
 use super::pr_mended::wish;
 use super::pr_solved::says_nothing;
@@ -268,7 +269,7 @@ fn is_by_number(quote: &str, url: &str) -> Option<bool> {
 /// Whether `quote`, an order as the model read it, begins with the bare number of the PR at `url`: "32 发货的人说
 /// 可以了，合吧", "夜校的 77 我看过了，合". The model said to merge them, and a card asked all the same, three of three
 /// (real Claude, 12/29). Not "32 个测试都过了，合吧": a count taken for a PR lifts its hold, so in doubt it is a count.
-fn is_led_by_number(quote: &str, url: &str) -> bool {
+pub(super) fn is_led_by_number(quote: &str, url: &str) -> bool {
     const COUNTED: &str = "个条次分点天人年月日秒小行处件份%.:：/-号家位张种轮遍步组套项段句章节层楼题类倍周期页版篇台名块元米";
     // "3 tests pass, merge" counts too. "3 Petra 看过了" does not.
     const SAID_OF_IT: [&str; 9] = [
@@ -330,7 +331,11 @@ fn stands<'a>(
     let bare_yes = lets_number_go(&line.text, url);
     let by_name = bare_yes || names(&line.text, url, known);
     let led = is_led_by_number(&v.quote, url);
-    let named = by_number.is_some() || by_name || led || asked.is_some();
+    let named = by_number.is_some()
+        || by_name
+        || led
+        || asked.is_some()
+        || is_of_an_old_order(chat, at, url, known);
     let by_sharp = unlike_items(
         known.iter().chain(seen).cloned(),
         chat.iter().map(|l| l.text.as_str()),

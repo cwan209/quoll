@@ -45,6 +45,7 @@ pub(in crate::domains) mod pr_changed;
 mod pr_close_look;
 mod pr_excerpt;
 mod pr_github;
+mod pr_goes_on;
 mod pr_green;
 mod pr_grew;
 pub(super) mod pr_list;
