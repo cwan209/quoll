@@ -18,7 +18,7 @@ use crate::domains::captain::pr_words::{
     Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
     without_others,
 };
-use crate::domains::sources::pr_checks::all_seen;
+use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
 
@@ -213,7 +213,7 @@ pub(super) fn since(c: &Core) -> Result<(Vec<CaptainMessage>, Vec<Ask>), Captain
 pub(super) fn unopposed(c: &Core, kept: &Kept, url: &str) -> Result<bool, CaptainError> {
     let (items, cards) = since(c)?;
     Ok(stands(kept, &items, &cards)
-        && against(kept, url, (&items, &cards), &all_seen(c)?).is_none())
+        && against(kept, url, (&items, &cards), &all_open(c)?).is_none())
 }
 
 impl Captain {
@@ -225,7 +225,7 @@ impl Captain {
         let Some(kept) = kept.filter(|k| p.action == Action::Merge && fits(k)) else {
             return Ok(None);
         };
-        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_seen(c)?)))?;
+        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_open(c)?)))?;
         if !stands(&kept, &items, &cards) {
             return Ok(None);
         }

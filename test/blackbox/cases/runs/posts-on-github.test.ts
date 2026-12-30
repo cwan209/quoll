@@ -111,6 +111,38 @@ describe.skipIf(!realDaemonAvailable())('words on GitHub', { timeout: 120_000 },
     expect(await cards(w)).toEqual([]);
   });
 
+  // Exploratory round 241: a card said that they could not be posted, and they stood there.
+  test.each([
+    ['the answer', 'and lost'],
+    ['the way there', 'never'],
+  ])('go out once when %s is lost', async (_, posts) => {
+    const { w, before } = await worker('Fix the 409. A reviewer had a question.');
+    await before(`gh api ${REPLIES} -f body='It gets a 409.'`);
+    const gh = join((w.env['PATH'] ?? '').split(':')[0] ?? '', 'gh');
+    const cut = join(w.home, 'cut-off');
+    writeFileSync(cut, '');
+    renameSync(gh, `${gh}.real`);
+    const fake = `#!/bin/sh
+case "$*" in *POST*) [ -e "${cut}" ] && {
+  rm "${cut}"
+  ${posts === 'never' ? ':' : `"${gh}.real" "$@" >/dev/null`}
+  echo 'Post "https://api.github.com/${REPLIES}": EOF' >&2
+  exit 1
+} ;; esac
+exec "${gh}.real" "$@"
+`;
+    writeFileSync(gh, fake, { mode: 0o755 });
+    const card = (await cards(w))[0];
+    await w.capJson`ask answer ${card?.id ?? ''} --text ${card?.options?.[0] ?? ''}`;
+    const looked = () =>
+      (w.github?.calls() ?? []).some((a) => a[1]?.includes('?per_page') === true);
+    await until('the look', () => Promise.resolve(looked() || undefined));
+    await until('the post', () => Promise.resolve(posted(w)[0]));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(posted(w)).toEqual([[REPLIES, '{"body":"It gets a 409."}']]);
+    expect(await cards(w)).toEqual([]);
+  });
+
   // Real Claude, 12/26: such an agent gets no card of its own, and its finished work was "partial".
   test('that Quoll asks about itself are no fault of the work', async () => {
     const { w, task, before } = await worker('Fix the 409. A reviewer had a question.');

@@ -6,11 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use captain_core::{Ask, CaptainMessage};
 use captain_protocol::{CaptainError, ErrorCode};
+use regex::Regex;
 use serde::Deserialize;
 
 use super::Captain;
@@ -30,7 +31,7 @@ use crate::domains::captain::pr_words::{
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
-use crate::domains::sources::pr_checks::{all_seen, sees_only};
+use crate::domains::sources::pr_checks::{all_open, sees_only};
 use crate::domains::text::clip;
 
 /// So many of the newest lines of the chat are shown to it, and so many older ones of the person that name
@@ -273,13 +274,16 @@ fn is_led_by_number(quote: &str, url: &str) -> bool {
     const SAID_OF_IT: [&str; 9] = [
         "is", "was", "looks", "can", "may", "has", "got", "ok", "please",
     ];
+    static LIST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^\d{1,7}(?:(?:\s*[、,，和跟与]\s*|\s+(?:and\s+)?)\d{1,7})*").ok()
+    });
     let quote = quote.trim_start();
     let at = quote.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
     let (before, rest) = quote.split_at(at);
-    let end = rest
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(rest.len());
-    let (number, after) = rest.split_at(end);
+    // "165 168 绿了就合": what is said is said of each.
+    let end = (LIST.as_ref().and_then(|r| r.find(rest))).map_or(0, |m| m.end());
+    let (numbers, after) = rest.split_at(end);
+    let mut numbers = numbers.split(|c: char| !c.is_ascii_digit());
     let place = before.trim_end();
     let of_place = place.is_empty() || place.ends_with('的') && place.chars().count() <= 8;
     let after = after.trim_start();
@@ -290,7 +294,7 @@ fn is_led_by_number(quote: &str, url: &str) -> bool {
             let is_name = w.starts_with(|c: char| c.is_ascii_uppercase()) && !w.starts_with("PR");
             !is_name && !SAID_OF_IT.contains(&w)
         });
-    of_place && !counts && url.rsplit('/').next() == Some(number)
+    of_place && !counts && numbers.any(|n| url.rsplit('/').next() == Some(n))
 }
 
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
@@ -434,7 +438,7 @@ impl Captain {
         p: &PrOrder,
         settled: bool,
     ) -> Result<Option<Given>, CaptainError> {
-        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_seen(c)?)))?;
+        let ((items, cards), seen) = self.store.query(|c| Ok((since(c)?, all_open(c)?)))?;
         let chat = lines(&items, &cards);
         let words = bare(&p.words);
         let theirs = |l: &Line| l.source.is_some() && bare(&l.text).contains(&words);
