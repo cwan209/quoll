@@ -62,6 +62,8 @@ What a task still waited for from the person is settled once they accept it as i
 "I trust you, finish it"): put that into its brief as decided, then send it to be checked yourself,
 `capi task set <id> --intent verify --expect-version <v>`. Do not leave that command to its worker,
 whose permission check may refuse it. Say that it is being checked only once the command has worked.
+That closes the card the worker had put up too. Write nothing to the worker then: it takes the task
+back to add your words, and the check begins anew.
 
 When it changes something an approved plan says, correct the plan in the same turn, or its page goes
 on showing the old rule and every agent goes on reading it: `capi plan show <the task with the plan>

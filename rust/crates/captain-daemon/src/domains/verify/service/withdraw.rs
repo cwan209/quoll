@@ -40,6 +40,18 @@ impl Flight {
     }
 }
 
+/// Whether event `seq` of the task is Quoll's in the chat, which does what the person said there.
+fn by_quoll(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> {
+    let events = c.read_events(&ReadEventsParams {
+        since: seq - 1,
+        limit: Some(1),
+        entity: Some("task".into()),
+        entity_id: Some(task_id.to_owned()),
+        ..ReadEventsParams::default()
+    })?;
+    Ok((events.iter()).any(|e| e.seq == seq && e.actor == "captain"))
+}
+
 impl Verify {
     pub(super) fn withdrawn(&self, task_id: &str, since: i64) -> Result<bool, CaptainError> {
         self.store.query(|c| moved_since(c, task_id, since))
@@ -117,7 +129,9 @@ impl Verify {
         if self.lock().in_flight.contains_key(&task) || self.withdrawn(&task, seq)? {
             return Ok(());
         }
-        if let Err(err) = close_cards(&self.store, &task) {
+        let closed = (self.store.query(|c| by_quoll(c, &task, seq)))
+            .and_then(|settled| close_cards(&self.store, &task, settled));
+        if let Err(err) = closed {
             tracing::warn!(task, error = %err, "could not close the card of a worker that stopped");
         }
         let me = Arc::clone(self);
