@@ -100,11 +100,20 @@ pub(super) fn title(tool: &str) -> Option<String> {
 }
 
 /// What the call is given, a line for each field: as JSON a ticket's text was one long line full of
-/// `\n`. All of it, however long, since the person answers for it. The tool's own name comes last.
+/// `\n`. All of it, however long, since the person answers for it. What it is called comes first: a
+/// folded card shows only the first line or two. The tool's own name comes last.
 pub(super) fn content(tool: &str, input: Option<&Value>) -> String {
     let mut out: Vec<String> = Vec::new();
     match input {
         Some(Value::Object(fields)) => {
+            let names = |key: &str| {
+                matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "summary" | "title" | "subject" | "name"
+                )
+            };
+            let mut fields: Vec<_> = fields.iter().collect();
+            fields.sort_by_key(|(key, _)| !names(key));
             for (key, value) in fields {
                 out.push(match value {
                     Value::String(s) if s.contains('\n') => format!("{key}:\n{s}\n"),
@@ -163,8 +172,9 @@ mod tests {
         assert_eq!(title(tool).unwrap(), "Atlassian Rovo: create jira issue");
         assert_eq!(title("mcp__x__add_comment").unwrap(), "x: add comment");
         let long = format!("Problem\n{}end", "y ".repeat(4000));
-        let input = json!({ "projectKey": "DEMO", "fields": {"labels": ["a"]}, "text": long });
+        let input = json!({ "projectKey": "DEMO", "fields": {"labels": ["a"]}, "text": long, "summary": "Add retries" });
         let shown = content(tool, Some(&input));
+        assert!(shown.starts_with("summary: Add retries\n"));
         assert!(shown.contains("projectKey: DEMO\n"));
         assert!(shown.contains(r#"fields: {"labels":["a"]}"#));
         assert!(shown.contains(&format!("text:\n{long}\n")));
