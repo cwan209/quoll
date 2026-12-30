@@ -167,3 +167,11 @@ fn behind_a_symbolic_link_the_rules_hold_for_the_real_path_too() {
     let hooks = real.join(".agents/hooks.json").display().to_string();
     assert!(r.closed.contains(&hooks), "{:?}", r.closed);
 }
+
+#[test]
+fn the_persons_mcp_servers_are_open_only_where_they_say_so() {
+    let mut spec = worker_spec();
+    assert!(!rules(&plan(&spec).unwrap()).mcp);
+    spec.policy.no_user_mcp = Some(false);
+    assert!(rules(&plan(&spec).unwrap()).mcp);
+}

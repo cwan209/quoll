@@ -22,6 +22,8 @@ pub struct Rules {
     pub closed: Vec<String>,
     /// Whether what goes beyond the sandbox is asked of the person; refused otherwise.
     pub asks: bool,
+    /// Whether the person lets agents use their own MCP servers. agy loads them always.
+    pub mcp: bool,
 }
 
 /// `.agents/hooks.json`. The hook before a tool call waits for the person when it must.
