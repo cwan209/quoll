@@ -18,10 +18,10 @@ use crate::domains::captain::pr_words::{
 };
 use crate::domains::sources::pr_checks::{is_over, sees_only};
 
-/// Somebody else is to change it.
+/// Somebody else is to change it. "iPad 我改天自己看" is about another day (real Claude, 12/30).
 static NOT_US: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)我(?:自己)?(?:来|去|会|再|先|直接)*(?:把\S{1,8})?[改修弄补]|我(?:自己)?来(?:吧|就|$|[，。,!！])|我自己(?:$|[，。,!！])|",
+        r"(?i)我(?:自己)?(?:来|去|会|再|先|直接)*(?:把\S{1,8})?(?:[修弄补]|改(?:[^天日期]|$))|我(?:自己)?来(?:吧|就|$|[，。,!！])|我自己(?:$|[，。,!！])|",
         r"自己(?:来|会|去)?[改修弄]|[让叫请等]\s*\S{1,8}\s*[改修弄]|",
         r"\b(?:i['’]ll|i will|let me)\s+(?:do|fix|change|edit|handle)\b|\b(?:my|her|him|them)sel(?:f|ves)\b",
     ))
@@ -76,6 +76,22 @@ pub(super) fn standing(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<
         return None;
     };
     left_to_us(&mine[at..])
+}
+
+/// They want to see it before anything else happens.
+static LOOK_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)[给让]我(?:先)?(?:看|过目|瞧)|我(?:要|想)?(?:先|自己)看|\b(?:show me|let me (?:see|look|check))\b").ok()
+});
+
+/// Whether `words` ask to see the change of the PR at `url` first, or of no PR they name. "441 检查没过吧，改一下，改好先给我看" was on the PR for 3 min before they
+/// saw it (real Claude, 12/30): whether they have said yes since is for a model to read.
+pub(in crate::domains) fn asks_to_see(words: &[String], url: &str) -> bool {
+    static NUMBER: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"#\d|\d{2}").ok());
+    let of_it = |w: &str| {
+        w.contains(url) || says_number(w, url) || NUMBER.as_ref().is_none_or(|re| !re.is_match(w))
+    };
+    let first = |w: &str| LOOK_FIRST.as_ref().is_none_or(|re| re.is_match(w));
+    words.iter().any(|w| of_it(w) && first(w))
 }
 
 /// The PR, which is "§" here, comes first in its clause, and then what is to be done before it goes in.
@@ -266,11 +282,36 @@ mod tests {
     }
 
     #[test]
+    fn what_they_want_to_see_first() {
+        let url = "https://github.com/acme/app/pull/41";
+        let see = |t: &str| asks_to_see(&["好".into(), t.into()], url);
+        for t in [
+            "41 检查没过吧，改一下，改好先给我看",
+            "41 也是没过吧？改好了给我看一眼再说",
+            "夜校 41 检查没过吧，改一下，先给我看，我点头了再推",
+            "改好先给我看",
+            "#41's checks failed, fix it and show me first",
+        ] {
+            assert!(see(t), "{t}");
+        }
+        for t in [
+            "41 改一下，改完直接推，别再问我",
+            "41 检查没过，你看着改",
+            "夜校 454 检查没过吧，改一下，先给我看，我点头了再推",
+            "41 改吧，iPad 我改天自己看",
+        ] {
+            assert!(!see(t), "{t}");
+        }
+    }
+
+    #[test]
     fn who_is_to_change_it() {
         let not_us = |t: &str| NOT_US.as_ref().is_some_and(|re| re.is_match(t));
         for t in [
             "#41 要改，我自己来",
             "#41 那句要改，我会改",
+            "#41 要改，我改",
+            "#41 要改，我改一下",
             "#41 要改，让 Nils 改",
             "#41 needs a fix, I'll do it",
         ] {
@@ -281,6 +322,7 @@ mod tests {
             "Wim 要写成在办公室和楼下大厅都响",
             "行啊，绿了就合，我去开会了",
             "#41 needs work: the title is too long",
+            "人员页表格那个就这样，iPad 我改天自己看，收了吧",
         ] {
             assert!(!not_us(t), "{t}");
         }
