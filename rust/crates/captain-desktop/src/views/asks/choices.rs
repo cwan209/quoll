@@ -17,6 +17,9 @@ pub type Choice = (char, String);
 
 /// What stands before and after the question, folded, takes at most this many columns each.
 const QUIET: usize = 220;
+/// Up to this much more is shown as well: most folded cards hid only a line or two, often the
+/// condition one says yes to, such as "if there is a conflict, I resolve it" (real Claude, 12/30).
+const LITTLE: usize = 110;
 /// More than these are no answers to pick from.
 const MOST: usize = 6;
 /// A quote is what the person decides about: only one that would push the answers out of sight is
@@ -46,7 +49,11 @@ impl Asked {
         let cut = |text: &str| {
             // Every PR of a list shows before the person says yes to them.
             let (hidden, links) = unseen(text);
-            clip(text, hidden + if links > 1 { 2 * QUIET } else { QUIET })
+            let max = hidden + if links > 1 { 2 * QUIET } else { QUIET };
+            if columns(text) <= max + LITTLE {
+                return (text.to_owned(), false);
+            }
+            clip(text, max)
         };
         let ((context, a), (notes, b)) = (cut(&self.context), cut(&self.notes));
         (context, notes, a || b || self.quote().1)
@@ -432,6 +439,19 @@ mod tests {
 
     fn of(all: &[(char, &str)]) -> Vec<(char, String)> {
         all.iter().map(|(c, s)| (*c, (*s).to_owned())).collect()
+    }
+
+    #[test]
+    fn a_line_or_two_more_is_not_folded_away() {
+        let folded = |rest: usize| {
+            let (long, more) = ("写".repeat(105), "解".repeat(rest)); // lang: as-is
+            let asked = read(&format!("合并 #7 吗？\n{long}。{more}。")).unwrap(); // lang: as-is
+            let (_, notes, cut) = asked.folded();
+            assert_eq!(notes.ends_with('…'), cut);
+            cut
+        };
+        assert!(!folded(40));
+        assert!(folded(80));
     }
 
     #[test]
