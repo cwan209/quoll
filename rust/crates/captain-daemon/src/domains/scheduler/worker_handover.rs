@@ -83,8 +83,10 @@ fn is_card(ask: &Ask, reason: AskReason) -> bool {
 }
 
 /// The task is being checked after all: nothing is left to decide on the card of a worker that
-/// stopped. After "I accept that, close it" it went on asking (real Claude, 12/30).
-pub fn close_cards(store: &Store, task_id: &str) -> Result<(), CaptainError> {
+/// stopped. After "I accept that, close it" it went on asking (real Claude, 12/30). `settled`: the person said so
+/// in the chat, which answers what its own agent asked them as well: "try it on a real iPad" stood there for 9 min
+/// after "I look at it later, finish it", for a worker may not take its question back.
+pub fn close_cards(store: &Store, task_id: &str, settled: bool) -> Result<(), CaptainError> {
     let open = store.query(|c| {
         c.ask_all(&AskListParams {
             task_id: Some(task_id.to_owned()),
@@ -92,7 +94,14 @@ pub fn close_cards(store: &Store, task_id: &str) -> Result<(), CaptainError> {
             ..AskListParams::default()
         })
     })?;
-    let over = |a: &Ask| is_card(a, AskReason::WorkerBlocked) || is_card(a, AskReason::WorkerQuiet);
+    let asked = |a: &Ask| {
+        a.kind == AskKind::Question && a.route_to == "user" && a.author.starts_with("run:")
+    };
+    let over = |a: &Ask| {
+        is_card(a, AskReason::WorkerBlocked)
+            || is_card(a, AskReason::WorkerQuiet)
+            || settled && asked(a)
+    };
     for a in open.into_iter().filter(over) {
         let p = DismissParams {
             id: a.id,

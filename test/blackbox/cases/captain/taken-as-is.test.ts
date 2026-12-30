@@ -87,4 +87,26 @@ describe.skipIf(!realDaemonAvailable())('taken as it is in the chat', { timeout:
     expect(card?.closeReason).toBe('its task is being checked');
     expect(await open()).toEqual([]);
   });
+
+  // "Please open it on a real iPad" stood there for 9 min after "I look at that later, finish it" (real Claude, 12/30).
+  test('what its worker asked them is settled by it too', async () => {
+    const w = await world({
+      agents: { captain: 'captain-exec', worker: 'asks-and-stops', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_WORKER_HANDOVER: '1' },
+    });
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Buttons on a tablet'} --phase approved --brief hi --acceptance ${'1. a\n2. b'}`;
+    await w.capJson`run start ${task.id}`;
+    await until('the question', async () =>
+      (await asks(w, task.id)).some((a) => a.kind === 'question' && a.state === 'open'),
+    );
+    const version = String((await now(w, task.id)).version);
+    const script = join(w.home, 'order.sh');
+    writeFileSync(script, `capi task set ${task.id} --intent verify --expect-version ${version}\n`);
+    await w.capJson`captain send ${`I look at it later, finish it\n> RUN sh ${script}`}`;
+    await until('the check', async () => (await now(w, task.id)).intent === 'done');
+    const card = (await asks(w, task.id)).find((a) => a.kind === 'question');
+    expect(card?.closeReason).toBe('its task is being checked');
+  });
 });
