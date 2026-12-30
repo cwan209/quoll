@@ -254,3 +254,32 @@ async fn a_variant_that_shows_somebody_elses_branch_does_not_keep_it_as_its_work
     assert!(!kept.unwrap());
     assert_eq!(t.tip(), tip);
 }
+
+/// A picked version's branch goes to the PR: a large file has to be in it as its pointer.
+#[tokio::test]
+async fn a_variants_uncommitted_files_are_committed_through_their_filter() {
+    let t = tree().await;
+    t.git(&["config", "filter.up.clean", "tr a-z A-Z"]);
+    t.git(&["config", "filter.up.smudge", "tr A-Z a-z"]);
+    commit_file(&t.dir, ".gitattributes", "*.up filter=up\n*.txt text\n");
+    commit_file(&t.dir, "same.up", "one\n");
+    let base = t.tip();
+    std::fs::write(t.dir.join("staged.up"), "two\n").unwrap();
+    t.git(&["add", "staged.up"]);
+    std::fs::write(t.dir.join("new.up"), "three\n").unwrap();
+    std::fs::write(t.dir.join("win.txt"), "a\r\n").unwrap();
+    let kept = t.f.wt.keep_on_own_branch(&t.dir, &t.branch, &base).await;
+    assert!(kept.unwrap());
+    let changed = t.git(&["diff", "--name-only", &base, &t.branch]);
+    assert_eq!(changed, "new.up\nstaged.up\nwin.txt");
+    let show = |f: &str| t.git(&["cat-file", "blob", &format!("{}:{f}", t.branch)]);
+    assert_eq!((&*show("staged.up"), &*show("new.up")), ("TWO", "THREE"));
+    // A filter that fails: better the bytes than nothing.
+    t.git(&["config", "filter.up.clean", "false"]);
+    t.git(&["config", "filter.up.required", "true"]);
+    std::fs::write(t.dir.join("new.up"), "four\n").unwrap();
+    t.git(&["reset", "-q", "--soft", &t.branch]);
+    let kept = t.f.wt.keep_on_own_branch(&t.dir, &t.branch, &base).await;
+    assert!(kept.unwrap());
+    assert_eq!(show("new.up"), "four");
+}

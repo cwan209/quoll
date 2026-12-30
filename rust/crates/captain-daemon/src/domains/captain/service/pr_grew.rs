@@ -37,6 +37,22 @@ impl<'a> Main<'a> {
         Some(out.ok()?.stdout.trim().to_owned())
     }
 
+    /// Whether all of the commit `sha` is on this branch. GitHub squashes a merge, so the commits of a merged PR
+    /// themselves never get there: a solution for #216 made on top of the merged #215 cost another click on the same
+    /// two PRs (real Claude, 12/30).
+    async fn has(&self, sha: &str) -> Option<bool> {
+        let new = format!("compare/{}...{sha}", self.name);
+        if self.ask(&new, ".ahead_by").await? == "0" {
+            return Some(true);
+        }
+        let merged = format!(
+            "[.[] | select(.merged_at != null and .head.sha == \"{sha}\" and .base.ref == \"{}\")] | length",
+            self.name
+        );
+        let prs = self.ask(&format!("commits/{sha}/pulls"), &merged).await?;
+        Some(prs.parse::<u32>().is_ok_and(|n| n > 0))
+    }
+
     /// The commit under `sha`, when `sha` is a merge of this branch with it.
     async fn brought_into(&self, sha: &str) -> Option<String> {
         let what = "[.commit.committer.date, .parents[].sha] | join(\" \")";
@@ -48,8 +64,7 @@ impl<'a> Main<'a> {
         // conflicts of the person's own PR starts from main and merges the PR in: its parents stand
         // the other way round, and the person was asked again (real Claude, 12/26).
         for (merged, before) in [(second, first), (first, second)] {
-            let new = format!("compare/{}...{merged}", self.name);
-            if self.ask(&new, ".ahead_by").await? == "0" {
+            if self.has(merged).await? {
                 return Some(before.to_owned());
             }
         }

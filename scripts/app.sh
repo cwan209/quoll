@@ -42,7 +42,17 @@ if [ -e "$app" ]; then
 fi
 
 cd "$root/rust"
-cargo build --release --locked -p captain-cli -p captain-desktop
+# Speaking into the message box is C++ and needs CMake. Without one, or where it does not build, the
+# app comes without the microphone rather than not at all.
+build() { cargo build --release --locked -p captain-cli -p captain-desktop "$@"; }
+no_voice="app.sh: this build cannot listen: the message box has no microphone"
+if CMAKE=$(sh "$root/scripts/cmake.sh"); then
+  export CMAKE
+  build --features captain-desktop/voice || { echo "$no_voice" >&2; build; }
+else
+  echo "$no_voice" >&2
+  build
+fi
 # Wherever a CARGO_TARGET_DIR or a cargo config puts it.
 target=$(cargo metadata --format-version 1 --no-deps --locked | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
 

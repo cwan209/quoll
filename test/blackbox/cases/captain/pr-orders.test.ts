@@ -1155,6 +1155,18 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       landed,
     ]);
     expect(await click(promise)).toContain('Merged');
+    // Real Claude, 12/30: solved on top of another PR, by its commit, which was squashed into main since.
+    const onTop = (state: 'MERGED' | 'CLOSED') => {
+      const [head, part, below] = ['e'.repeat(40), '1'.repeat(40), '2'.repeat(40)];
+      const under = { sha: part, at: newest.headAt, parents: [below, old] };
+      const by = { headSha: head, parents: [below, part], ...newest };
+      const other = { ...landed, number: 3, state, headSha: below, mergeSha: '3'.repeat(40) };
+      w.github?.set([{ ...pr, ...by, earlier: [under, seen] }, other]);
+    };
+    onTop('CLOSED');
+    expect(await click(promise)).toContain('after the person');
+    onTop('MERGED');
+    expect(await click(promise)).toContain('Merged');
     solved(landed.mergeSha);
     await say(w, `merge ${url} now, and resolve any conflicts first`);
     expect(await order(w, `merge ${url} --words 'merge ${url} now'`)).toContain('Merged');

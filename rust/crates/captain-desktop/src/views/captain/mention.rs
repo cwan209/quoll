@@ -48,6 +48,12 @@ impl Target {
         }
         refs::link(&self.label, &format!("{} \"task {}\"", self.url, self.task))
     }
+
+    /// A pull request's number; none for a task.
+    #[must_use]
+    pub fn pr_number(&self) -> Option<u32> {
+        self.number.parse().ok().filter(|_| self.status.is_none())
+    }
 }
 
 /// The `@…` the cursor is at the end of. A letter or digit before the `@` makes it part of a word

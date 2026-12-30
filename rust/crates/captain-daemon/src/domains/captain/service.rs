@@ -480,6 +480,9 @@ impl Captain {
                     .with_hint("type there, or press Ctrl+` to bring it back to the dock"),
             );
         }
+        if let Some(live) = self.live() {
+            self.runs.person_writes(&live.id);
+        }
         self.deliver(Pending {
             origin: Origin::User,
             text: text.to_owned(),

@@ -63,6 +63,7 @@ fn captain_panel_titles_its_state_beside_the_cards(cx: &mut TestAppContext) {
             Some("Quoll opus · 上下文 12%"),
             "idle says nothing"
         );
+        assert_eq!(w.find("captain-spend").label(), Some("opus"));
         // Captain is in the middle; the cards are in the column to its right.
         let captain = w.find("captain-input").bounds();
         let tasks = w.find("tray").bounds();

@@ -292,6 +292,7 @@ describe.skipIf(!realDaemonAvailable())('tasks without a repository', { timeout:
         (r) => r.state === 'working',
       ),
     );
-    expect(await cards()).toEqual([]);
+    // Its leader can still be on its way (red on main, 12/30).
+    await waitFor('both cards to go', async () => (await cards()).length === 0);
   });
 });

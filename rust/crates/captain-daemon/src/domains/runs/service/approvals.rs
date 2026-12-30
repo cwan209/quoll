@@ -205,6 +205,20 @@ impl Runs {
     ) -> Option<String> {
         let run = self.get(run_id).ok()?;
         let adapter = self.adapter(&run.adapter).ok()?;
+        let decided = self.decision(run_id, request_id, exact, gone).await?;
+        adapter.approval_reply(&decided)
+    }
+
+    /// The person's decision itself; see [`Self::await_approval`].
+    pub(super) async fn decision(
+        &self,
+        run_id: &str,
+        request_id: &str,
+        exact: Option<String>,
+        gone: CancellationToken,
+    ) -> Option<ApprovalDecision> {
+        let run = self.get(run_id).ok()?;
+        let adapter = self.adapter(&run.adapter).ok()?;
         if adapter.capabilities().approvals != Approvals::Decide {
             return None;
         }
@@ -271,7 +285,7 @@ impl Runs {
             lock(&self.st).allowed_calls.insert((task, call));
         }
         let message = answer.strip_prefix("deny: ").map(str::to_owned);
-        adapter.approval_reply(&ApprovalDecision {
+        Some(ApprovalDecision {
             allow: person && (answer == "allow" || answer == ALLOWED_FOR_TASK),
             message,
         })

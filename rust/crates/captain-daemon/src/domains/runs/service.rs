@@ -49,6 +49,7 @@ mod never_started;
 mod new_tools;
 mod not_started;
 mod outage;
+mod outside_write;
 mod own_command;
 mod own_process;
 mod own_tmp;
@@ -306,6 +307,7 @@ struct State {
     /// What the person allowed outside the sandbox for the rest of a task, by task
     /// (`Adapter::exact_call`). Kept in memory only: after a restart the person is asked again.
     allowed_calls: HashSet<(String, String)>,
+    outside: HashMap<String, outside_write::Known>,
     /// Runs taken over while a terminal-only permission ask was open: handed back once it closes.
     for_dialog: HashSet<String>,
     /// Cards that say what waits for a taken-over run, by run (`hand_back.rs`).

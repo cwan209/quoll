@@ -21,6 +21,7 @@ path = "src/bin/captain-desktop-demo.rs"
 captain-client.workspace = true
 captain-mux.workspace = true
 captain-protocol.workspace = true
+captain-voice.workspace = true
 captain-web.workspace = true
 async-channel = "2"
 base64.workspace = true
@@ -92,6 +93,8 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 [features]
 # gpui-kit's in-process UI driver (e2e scripts, screenshots). Debug builds only.
 driver = ["gpui-kit/driver"]
+# Speaking into the message box: scripts/app.sh and the release build turn it on. Builds C++ with CMake.
+voice = ["captain-voice/engine"]
 
 [dev-dependencies]
 tempfile.workspace = true

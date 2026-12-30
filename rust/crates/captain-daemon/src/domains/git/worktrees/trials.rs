@@ -207,7 +207,7 @@ impl Worktrees {
             self.g(dir, &["rev-parse", "HEAD"]).await?
         } else {
             let message = "Uncommitted work of the eval run (committed by Quoll)";
-            match self.snapshot(dir, message).await? {
+            match self.commit_all(dir, message).await? {
                 Snapshot::Commit(sha) => sha,
                 Snapshot::Unsaveable => return Ok(false),
             }

@@ -111,7 +111,9 @@ async fn without_an_agent_a_failure_is_a_card_and_a_watch_of_the_person_asks_for
     h.watch(json!({"source": "gh", "match": {"kind": {"eq": "pr.commented"}}, "actions": [{"do": "ask_user"}]}));
     h.observe(&[(KEY, snap(&ALL))], &news());
     wait().await;
-    assert_eq!(h.open_asks().len(), 3);
+    let asks = h.open_asks();
+    let parts = captain_protocol::pr_card::comments(&asks[0].body).len();
+    assert_eq!((asks.len(), parts), (1, 3));
 }
 
 /// Cards that an older Quoll made: it did not store who is an app.
@@ -120,14 +122,19 @@ async fn an_old_card_that_only_informs_goes() {
     let h = H::new().await;
     let t = create(&h.store, json!({"title": "fix", "noRepo": true}));
     own_watch(&h, Some(&t.id));
-    let old = [
-        (KEY, said("1", "owners-app", None)),
-        (KEY, said("2", "github-actions", None)),
-        (KEY, said("3", "ana", None)),
-    ];
-    h.observe(&[(KEY, snap(&ALL))], &old);
-    wait().await;
-    assert_eq!(h.open_asks().len(), 3);
+    for (id, who, _, text) in ALL {
+        let p = captain_core::CreateAskParams {
+            body: format!("PR {KEY}: new comment by @{who}\n{URL}#issuecomment-{id}\n{text}"),
+            task_id: Some(t.id.clone()),
+            kind: Some(captain_core::AskKind::Event),
+            route_to: Some("user".into()),
+            ..captain_core::CreateAskParams::default()
+        };
+        let author = format!("source:{}", h.source);
+        h.store
+            .command_as(&author, |c, ctx| c.ask_create(ctx, &p))
+            .unwrap();
+    }
     h.rt.clock.advance(1000);
     h.observe(&[(KEY, snap(&ALL))], &[]);
     wait().await;
@@ -135,4 +142,44 @@ async fn an_old_card_that_only_informs_goes() {
     let left = h.open_asks();
     assert_eq!(left.len(), 2, "{left:?}");
     assert!(left.iter().all(|a| !a.body.contains("owners-app")));
+}
+
+/// Three cards for one PR, and nobody's words get lost on the way to one (Luke, 12/30).
+#[tokio::test(start_paused = true)]
+async fn what_people_wrote_on_one_pr_is_one_card_until_each_has_an_answer() {
+    let h = H::new().await;
+    let t = create(&h.store, json!({"title": "fix", "noRepo": true}));
+    own_watch(&h, Some(&t.id));
+    let at = |mut s: Value| {
+        for (n, c) in s["comments"].as_array_mut().unwrap().iter_mut().enumerate() {
+            c["at"] = json!(format!("2026-12-30T00:0{n}:00Z"));
+        }
+        s
+    };
+    let (ana, ben) = (
+        ("1", "ana", false, "Why?"),
+        ("2", "ben", false, "Add a test"),
+    );
+    h.observe(&[(KEY, at(snap(&[ana])))], &[(KEY, said("1", "ana", None))]);
+    wait().await;
+    h.observe(
+        &[(KEY, at(snap(&[ana, ben])))],
+        &[(KEY, said("2", "ben", None))],
+    );
+    wait().await;
+    let asks = h.open_asks();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let has = |w: &str| asks[0].body.contains(w);
+    assert!(has("@ana") && has("Why?") && has("@ben") && has("Add a test"));
+
+    let answers = |all: &[(&str, &str, bool, &str)]| {
+        h.rt.clock.advance(1000);
+        h.observe(&[(KEY, at(snap(all)))], &[]);
+        h.watch.subscriptions.service.retire_finished().unwrap();
+        h.open_asks().len()
+    };
+    let to_ana = ("3", "luke", false, "@ana because");
+    let to_ben = ("4", "luke", false, "@ben done");
+    assert_eq!(answers(&[ana, ben, to_ana]), 1);
+    assert_eq!(answers(&[ana, ben, to_ana, to_ben]), 0);
 }

@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Pixels, SharedString, TestSupportExt as _, div, px,
 };
 
-use super::super::rows::terminal_title;
+use super::super::rows::{TerminalTitle, terminal_title};
 use super::super::{empty, side_width, talk_view};
 use super::{QUEUED, TaskPage};
 use crate::app::nav;
@@ -194,9 +194,12 @@ impl TaskPage {
         let sel = self.selected(cx);
         let node = data.node(&sel);
         let check = self.check.clone().filter(|_| self.check_on_screen());
-        let title = node.map_or_else(String::new, |n| match check {
+        let title = node.map_or_else(TerminalTitle::default, |n| match check {
             // The bar tells of the agent in the terminal, which is not on screen.
-            Some(_) => n.title.clone(),
+            Some(_) => TerminalTitle {
+                whole: n.title.clone(),
+                ..TerminalTitle::default()
+            },
             None => terminal_title(&data, n),
         });
         let switch = node.and_then(|n| self.front_switch(&data, n, cx));
@@ -243,17 +246,18 @@ impl TaskPage {
                     .gap_2()
                     .px_2()
                     .py_1()
-                    .border_b_1()
-                    .border_color(Tone::Border.hsla(cx))
+                    .justify_end()
                     .child(
                         div()
                             .id("term-title")
                             .test_support()
-                            .aria_label(SharedString::from(title.clone()))
-                            .flex_1()
+                            .aria_label(SharedString::from(title.whole.clone()))
                             .min_w_0()
+                            .truncate()
                             .text_sm()
-                            .child(title),
+                            .text_color(Tone::Muted.hsla(cx))
+                            .child(title.line)
+                            .tooltip(parts::whole(title.whole)),
                     )
                     .children(switch),
             )

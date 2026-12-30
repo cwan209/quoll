@@ -48,6 +48,8 @@ pub struct McpHook<'a> {
     pub gate: Option<&'a [String]>,
     /// Allow what only reads.
     pub reads: bool,
+    /// The daemon hears of the rest and may ask the person (`outside_writes.rs`).
+    pub asks: bool,
 }
 
 /// What `capi hook PreToolUse` decides about the tools that write files. They do not run in the
@@ -122,6 +124,50 @@ fn before_bash(cap: &str, args: &str, timeout: u64) -> Value {
     })
 }
 
+/// An MCP call that auto mode refused: the daemon asks the person.
+fn after_refusal(cap: &str) -> Value {
+    json!([{
+        "matcher": "^mcp__.*",
+        "hooks": [{
+            "type": "command",
+            "command": format!("{cap} hook PermissionDenied"),
+            "timeout": PERMISSION_HOOK_TIMEOUT_S,
+        }],
+    }])
+}
+
+impl McpHook<'_> {
+    /// Lookups run; a gated role has the rest refused, except through the run's own servers, which
+    /// are left to Claude's rules and the daemon's proxy.
+    fn before(self, cap: &str) -> Option<Value> {
+        let flags = match self.gate {
+            Some(own) => format!("--user-mcp {}", shell_quote(&own.join(","))),
+            None if self.reads => "--mcp-reads".to_owned(),
+            None => return None,
+        };
+        // The person may take long to decide.
+        let (asks, timeout) = if self.asks {
+            (" --asks", PERMISSION_HOOK_TIMEOUT_S)
+        } else {
+            ("", HOOK_TIMEOUT_S)
+        };
+        // Not allow rules for the web tools: Claude merges those into the sandbox's hosts.
+        let matcher = if self.reads {
+            "^(mcp__.*|WebFetch|WebSearch)$"
+        } else {
+            "^mcp__"
+        };
+        Some(json!({
+            "matcher": matcher,
+            "hooks": [{
+                "type": "command",
+                "command": format!("{cap} hook PreToolUse {flags}{asks}"),
+                "timeout": timeout,
+            }],
+        }))
+    }
+}
+
 #[must_use]
 pub fn build_settings(
     cap_path: &str,
@@ -167,27 +213,11 @@ pub fn build_settings(
         let locked = if locked { " --sandbox-locked" } else { "" };
         pre.push(before_bash(&cap, locked, PERMISSION_HOOK_TIMEOUT_S));
     }
-    // Lookups run; a gated role has the rest refused, except through the run's own servers, which
-    // are left to Claude's rules and the daemon's proxy.
-    let flags = match mcp.gate {
-        Some(own) => Some(format!("--user-mcp {}", shell_quote(&own.join(",")))),
-        None => mcp.reads.then(|| "--mcp-reads".to_owned()),
-    };
-    if let Some(flags) = flags {
-        // Not allow rules for the web tools: Claude merges those into the sandbox's hosts.
-        let matcher = if mcp.reads {
-            "^(mcp__.*|WebFetch|WebSearch)$"
-        } else {
-            "^mcp__"
-        };
-        pre.push(json!({
-            "matcher": matcher,
-            "hooks": [{
-                "type": "command",
-                "command": format!("{cap} hook PreToolUse {flags}"),
-                "timeout": HOOK_TIMEOUT_S,
-            }],
-        }));
+    if let Some(hook) = mcp.before(&cap) {
+        pre.push(hook);
+    }
+    if mcp.asks {
+        hooks.insert("PermissionDenied".into(), after_refusal(&cap));
     }
     if let Some(flags) = writes.flags() {
         pre.push(json!({
@@ -275,7 +305,11 @@ mod tests {
     fn mcp_gate_hook_names_the_runs_own_servers() {
         let own = ["jira".to_owned(), "slack".to_owned()];
         let hook = |gate, reads| {
-            let mcp = McpHook { gate, reads };
+            let mcp = McpHook {
+                gate,
+                reads,
+                asks: false,
+            };
             let s = build_settings("/bin/capi", None, false, mcp, Writes::Unchecked);
             let pre = &s["hooks"]["PreToolUse"];
             [&pre[0]["matcher"], &pre[0]["hooks"][0]["command"]]
@@ -287,6 +321,19 @@ mod tests {
         assert_eq!(hook(Some(&own[..]), false), ["^mcp__", gated]);
         assert_eq!(hook(Some(&own[..]), true), [web, gated]);
         assert_eq!(hook(None, true), [web, reads]);
+        let asks = McpHook {
+            asks: true,
+            reads: true,
+            gate: None,
+        };
+        let s = build_settings("/bin/capi", None, false, asks, Writes::Unchecked);
+        let held = &s["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(held["command"], format!("{reads} --asks"));
+        assert_eq!(
+            held["timeout"], PERMISSION_HOOK_TIMEOUT_S,
+            "the person may take long"
+        );
+        assert_eq!(s["hooks"]["PermissionDenied"][0]["matcher"], "^mcp__.*");
         let starts = "'/bin/capi' hook PreToolUse --starts";
         assert_eq!(hook(None, false), ["Bash", starts]);
     }

@@ -2,7 +2,10 @@
 //! (`captain_protocol::reads`) is allowed here, in every role, before Claude's rules or auto mode's
 //! classifier see it (Luke 12/22: "All the read access should be allowed").
 //!
-//! The rest depends on the role. `--mcp-reads` (workers) leaves it to Claude: the classifier, or a
+//! With `--asks` the daemon hears of the rest first and may ask the person (`outside_write.rs` there);
+//! the hook then waits for their decision.
+//!
+//! Else it depends on the role. `--mcp-reads` (workers) leaves it to Claude: the classifier, or a
 //! card. `--user-mcp` is for roles that never ask (Captain, leaders, verifiers): a sent mail or a
 //! changed file cannot be taken back and nobody watches them, so it is refused with a way out.
 
@@ -48,6 +51,24 @@ pub fn output(payload: &Value, rest: Rest<'_>) -> Option<String> {
     )
 }
 
+/// Whether the daemon has a say in `payload`: an MCP call that does more than read, and not through
+/// one of the run's own servers, which their proxy gates.
+#[must_use]
+pub fn may_ask(args: &[String], payload: &Value) -> bool {
+    let own = match args.get(1).map(String::as_str) {
+        Some("--user-mcp") => args.get(2).map_or("", String::as_str),
+        Some("--mcp-reads") => "",
+        _ => return false,
+    };
+    let Some(name) = payload.get("tool_name").and_then(Value::as_str) else {
+        return false;
+    };
+    let server = name.strip_prefix("mcp__").and_then(|n| n.split_once("__"));
+    args.last().is_some_and(|a| a == "--asks")
+        && server.is_some_and(|(server, _)| !own.split(',').any(|o| o == server))
+        && !reads::only_reads(name, payload.get("tool_input"))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -86,6 +107,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_daemon_hears_of_changes_only() {
+        let asks = |args: &[&str], name: &str| {
+            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            may_ask(&args, &json!({ "tool_name": name, "tool_input": {} }))
+        };
+        let worker = ["PreToolUse", "--mcp-reads", "--asks"];
+        let gated = ["PreToolUse", "--user-mcp", "jira", "--asks"];
+        let create = "mcp__wiki__createPage";
+        assert!(asks(&worker, create) && asks(&gated, create));
+        assert!(!asks(&worker[..2], create) && !asks(&gated[..3], create));
+        assert!(!asks(&worker, "mcp__wiki__getPage") && !asks(&worker, "WebFetch"));
+        assert!(!asks(&gated, "mcp__jira__createJiraIssue"));
     }
 
     #[test]

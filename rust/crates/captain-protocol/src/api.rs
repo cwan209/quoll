@@ -379,16 +379,24 @@ pub fn pattern_rule(pattern: &str) -> Option<&'static str> {
     })
 }
 
+/// Commands on a task that act outside the core: on GitHub, in git, or by running checks. Neither a dry run nor a
+/// key stops them: `task push-to-pr --dry-run` pushed, twice, and answered "nothing was changed" (real Claude,
+/// 12/30).
+const OUTSIDE: [&str; 6] = [
+    "task.handOn",
+    "task.openPr",
+    "task.pushToPr",
+    "task.mergePr",
+    "task.readyPr",
+    "task.verify",
+];
+
 /// Whether the daemon can preview `method` with `dryRun`. Only the core writes can (TS
 /// `CORE_WRITES`); the CLI reads this so its help and hints stop offering a preview that the
 /// daemon refuses (#257).
 #[must_use]
 pub fn has_dry_run(method: &str) -> bool {
-    // These act outside the core: on GitHub, or by running checks.
-    if matches!(
-        method,
-        "task.handOn" | "task.openPr" | "task.mergePr" | "task.readyPr" | "task.verify"
-    ) {
+    if OUTSIDE.contains(&method) {
         return false;
     }
     // trial.start's dry run is its cost estimate (§21.3). plan.approve and plan.pick are core
@@ -405,18 +413,8 @@ pub fn has_dry_run(method: &str) -> bool {
 /// connectors) and did the thing twice, with a key that promised otherwise.
 #[must_use]
 pub fn takes_idempotency_key(method: &str) -> bool {
-    if matches!(
-        method,
-        "task.handOn"
-            | "task.openPr"
-            | "task.mergePr"
-            | "task.readyPr"
-            | "task.verify"
-            | "plan.check"
-            | "plan.checked"
-            | "plan.finding"
-            | "source.poll"
-    ) {
+    let checks = ["plan.check", "plan.checked", "plan.finding", "source.poll"];
+    if OUTSIDE.contains(&method) || checks.contains(&method) {
         return false;
     }
     matches!(method, "trial.pick" | "trial.stop")

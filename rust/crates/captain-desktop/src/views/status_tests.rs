@@ -293,3 +293,44 @@ fn what_is_left_in_a_cancelled_part_is_cancelled_with_it() {
     set(&mut d, "running");
     assert_eq!(status(&d), Status::Running);
 }
+
+/// Three agents were at it, and the sidebar, the plan and its page said "Not started" (exploratory
+/// HS284, 12/30).
+#[test]
+fn a_task_with_an_eval_going_on_is_in_work() {
+    use crate::views::sidebar::rollup::Rollup;
+    use crate::views::standing::{standing, word};
+
+    let mut try_1 = run("r_1", "x", "worker", "working");
+    try_1.1.variant = Some(1);
+    try_1.1.activity = Some("reading".into());
+    let mut parent = node("p", "todo", 1);
+    parent.current_run_id = None;
+    let mut x = node("x", "ready", 0);
+    x.current_run_id = None;
+    x.parent_id = Some("p".into());
+    let mut d = Data {
+        nodes: vec![parent, x.clone()],
+        runs: [try_1].into(),
+        evals: ["x".to_owned()].into(),
+        ..Data::default()
+    };
+    let says = |d: &Data| {
+        let n = d.node("x").unwrap();
+        let below = Rollup::new(d);
+        let status = below.status(d, n);
+        assert_eq!(word(d, n, status), "正在评测");
+        standing(d, n, status, below.doing(n, status), None).unwrap()
+    };
+    assert_eq!(says(&d), "正在评测");
+    // Between a version's work and its check, no agent is there.
+    d.runs.clear();
+    assert_eq!(says(&d), "正在评测");
+    let below = Rollup::new(&d);
+    let parent = d.node("p").unwrap();
+    assert_eq!(below.status(&d, parent), Status::Running);
+    assert_eq!(below.at(parent).map(|(n, _)| n.id.as_str()), Some("x"));
+    // One that only compares with work that is done leaves the task done.
+    d.nodes[1].display_state = "done".into();
+    assert_eq!(Status::of(&d, d.node("x").unwrap()), Status::Done);
+}

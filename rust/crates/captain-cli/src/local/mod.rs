@@ -60,7 +60,7 @@ pub const LOCAL_COMMANDS: &[LocalCommand] = &[
     },
     LocalCommand {
         path: &["task", "open"],
-        summary: "Open a task's code (its worktree, or a no-repo task's directory) in your editor or IDE.",
+        summary: "Open a task's code, or any pull request's, in your editor or IDE, with the whole change uncommitted so that it is marked.",
         usage: task_open::USAGE,
         run: task_open::run,
     },

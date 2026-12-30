@@ -122,6 +122,7 @@ mod tests {
     fn clicks_and_the_wheel_are_no_typing() {
         assert!(only_mouse(b"\x1b[<0;12;5M\x1b[<0;12;5m"));
         assert!(only_mouse(&b"\x1b[<65;12;5M".repeat(3)));
+        assert!(only_mouse(b"\x1b[<32;13;6M"));
         assert!(only_mouse(b"\x1b[M !!"));
         for typed in [
             &b""[..],

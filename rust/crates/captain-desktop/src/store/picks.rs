@@ -49,6 +49,13 @@ pub fn over(rows: Vec<Row>) -> Vec<Row> {
     out
 }
 
+/// The tasks whose versions are still being made or checked.
+#[must_use]
+pub fn going_on(rows: &[Row]) -> HashSet<String> {
+    let on = rows.iter().filter(|r| r.state == "running");
+    on.map(|r| r.task_id.clone()).collect()
+}
+
 #[must_use]
 pub fn ask(row: Row) -> Ask {
     Ask {
@@ -119,6 +126,8 @@ mod tests {
             row("tr_2", "t_a", "done"),
             row("tr_1", "t_a", "done"),
         ];
+        assert!(going_on(&rows).is_empty());
+        assert!(going_on(&[row("tr_8", "t_e", "running")]).contains("t_e"));
         let ids: Vec<String> = over(rows).into_iter().map(|r| r.id).collect();
         assert_eq!(ids, ["tr_2"]);
     }

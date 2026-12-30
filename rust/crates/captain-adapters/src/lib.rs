@@ -7,6 +7,7 @@ pub mod codex;
 pub mod gemini;
 pub mod marks;
 pub mod no_tests;
+pub mod outside_writes;
 pub mod pick;
 pub mod role_prompt;
 pub mod text;

@@ -12,9 +12,9 @@ use serde_json::json;
 use super::super::prs::{Known, Line};
 use super::{Sidebar, sized};
 use crate::store::model::{Data, Node};
-use crate::ui::glyph::Glyph;
 use crate::ui::parts::whole;
 use crate::ui::tone::Tone;
+use crate::views::task::prs_view::picture;
 
 /// How tall the line is, and its words.
 pub(super) const HIGH: f32 = 18.;
@@ -85,13 +85,8 @@ pub(super) fn draw(
 ) -> impl StatefulInteractiveElement + Styled + IntoElement + use<> {
     let label = SharedString::from(line.text.clone());
     let colours_only = line.said.is_none();
-    let marks = line.marks.into_iter().map(|tone| {
-        Glyph::PullRequest
-            .icon()
-            .flex_none()
-            .size(sized(WORDS + 1.))
-            .text_color(tone.hsla(cx))
-    });
+    let marks = (line.marks.into_iter())
+        .map(|(shape, tone)| picture(shape, tone, cx).size(sized(WORDS + 1.)));
     let dot = (line.said.is_some() && line.which.is_some()).then(|| {
         let muted = Tone::Muted.hsla(cx);
         div().flex_none().ml(sized(4.)).text_color(muted).child("·")

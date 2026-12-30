@@ -11,7 +11,7 @@ use super::Captain;
 use super::pr::{Given, PrOrder, Seen, conflict, row_of, spoken, squeezed};
 use super::pr_agreed::is_read;
 use super::pr_green::since;
-use super::pr_red::{ask_first, knew_it_failed};
+use super::pr_red::{ask_first, knew_it_failed, wants_it_as_it_is};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, asks_about_checks, asks_for_later, corrected, is_same_too, once_passed,
@@ -244,9 +244,12 @@ impl Captain {
                 ..AskListParams::default()
             })
         })?;
+        let failed = ["FAILURE", "ERROR"].contains(&checks.as_str());
+        if failed && wants_it_as_it_is(&items, &given.source, url) {
+            return Ok(());
+        }
         given.condition = asked_after_checks(&items, &cards, &given.source, url);
         // There is no end to the ways to ask it: a model reads what the patterns do not know.
-        let failed = ["FAILURE", "ERROR"].contains(&checks.as_str());
         if given.condition.is_none()
             && !failed
             && self.rt.config.flag("CAPTAIN_MERGE_READER")

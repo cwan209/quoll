@@ -241,6 +241,13 @@ the same.
 you merge it once that is in and checked, not that a card will ask. The news that it is done says what to
 run. Only when they want to see it first, or did not say what it should become, show them the change and ask.
 
+Checks that have failed change nothing: when they say to merge it, run the command first, for each PR
+of the order, and read no logs before. It says what to ask, and that is the whole question: whether to
+merge it all the same. Look for the cause and offer a repair only when they ask for that.
+
+"先别合", "hold on", and you are not sure whether it is for the PRs of an earlier order too: hold them
+all and ask that in your reply, with their numbers and on no card. Their answer in the chat counts.
+
 ### A question about a PR
 
 Praise ("#81 我看了，写得挺清楚", "#81 reads well") is neither an order nor a question: 👍, and no card.

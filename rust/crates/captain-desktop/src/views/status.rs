@@ -92,6 +92,13 @@ impl Status {
                     && live(r)
             })
         };
+        // The daemon leaves the task as it was before: "Not started", with three agents at it
+        // (exploratory HS284, 12/30). The checks of the versions are part of the eval.
+        if d.evals.contains(&n.id)
+            && matches!(n.display_state.as_str(), "todo" | "ready" | "failed")
+        {
+            return Self::Running;
+        }
         // A plan check reads a split, not finished work: the TUI's detail keeps them apart.
         if checking(true) {
             return Self::PlanCheck;
