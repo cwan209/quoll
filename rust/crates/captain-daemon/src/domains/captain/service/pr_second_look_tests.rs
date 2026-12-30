@@ -58,6 +58,9 @@ fn a_plain_hold_is_no_matter_for_the_model() {
     assert!(!counts(&[go, ("p", "#41 别合了")], go.1, true));
     assert!(counts(&[go, ("p", "#42 先别合")], go.1, true));
     assert!(!counts(&[("p", "#41 先别合"), go], go.1, true));
+    // A slip of the pen; the first may be one for #41 itself.
+    assert!(!counts(&[go, ("p", "夜校 49 先别合")], go.1, true));
+    assert!(counts(&[go, ("p", "夜校 499 先别合")], go.1, true));
     let named = "#41 可以送走了";
     assert!(counts(&[("p", "#41 先别合"), ("p", named)], named, true));
     let both = "都送走吧，#41 先别合";

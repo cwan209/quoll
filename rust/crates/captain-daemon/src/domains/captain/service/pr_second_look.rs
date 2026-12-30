@@ -27,9 +27,9 @@ use super::pr_stacked::merged_below;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, holds_only_others, is_for_each_asked, is_named, is_placed_here,
-    is_plain_hold, lets_number_go, names, promises_to_solve, says_to_solve, sets_a_wait,
-    unlike_items, urls, with_sharp, without_others,
+    Action, holds_another_number, holds_by_name, holds_only_others, is_for_each_asked, is_named,
+    is_placed_here, is_plain_hold, lets_number_go, may_mean_it, names, promises_to_solve,
+    says_to_solve, sets_a_wait, unlike_items, urls, with_sharp, without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -319,10 +319,13 @@ fn stands<'a>(
         chat.iter().map(|l| l.text.as_str()),
     );
     let of_this = |l: &Line| without_others(&l.text, url, &by_sharp);
+    // "夜校 499 先别合", where no PR has that number, held up four PRs of two shops, each a card, though the model
+    // had read it right (real Claude, 12/30).
     let mine = |l: &&Line| {
         l.source.is_some()
             && is_plain_hold(&with_sharp(&of_this(l), &by_sharp), url)
             && !holds_only_others(&l.text, url, &by_sharp)
+            && (!holds_another_number(&l.text, url) || may_mean_it(&l.text, url))
     };
     let held_since = |at: usize| chat[at..].iter().any(|l| mine(&l));
     // The model may name the old order, and not the answer that lets it go on.

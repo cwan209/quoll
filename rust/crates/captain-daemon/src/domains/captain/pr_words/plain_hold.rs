@@ -148,8 +148,8 @@ pub fn speaks_of(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
 static OF_NUMBERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)^(?:那|嗯|好|但|不过|还有)?\s*(?:",
-        r"(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:让|把|动|碰|合并?|并)?\s*(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:进去?|合并?|并|动|上)?|",
-        r"(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:都|也|还)?\s*(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:进去?|合并?|并|动|碰|上)?|",
+        r"(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:让|把|动|碰|合并?|并)?\s*(?:[\p{Han}&&[^除了外不只就别等先再也都让把前后其余剩共这那些第到过年月日号点分]]{2,6}的?\s*)?(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:进去?|合并?|并|动|上)?|",
+        r"(?:[\p{Han}&&[^除了外不只就别等先再也都让把前后其余剩共这那些第到过年月日号点分]]{2,6}的?\s*)?(\d{1,7}(?:\s*[、和跟与]\s*\d{1,7})*)\s*(?:都|也|还)?\s*(?:先\s*)?(?:别|不要|不能)\s*(?:急着)?\s*(?:进去?|合并?|并|动|碰|上)?|",
         r"(?:please\s+)?(?:don['’]?t|do not)\s+merge\s+(\d{1,7}(?:\s+and\s+\d{1,7})*)(?:\s+yet)?",
         r")\s*(?:了|吧|啊|哦)?\.?$",
     ))
@@ -170,6 +170,17 @@ pub fn holds_only_others(text: &str, url: &str, known: &BTreeSet<String>) -> boo
 pub fn holds_another_number(text: &str, url: &str) -> bool {
     let known = BTreeSet::from([url.to_owned()]);
     !speaks_of(text, url, &known) && holds_only(text, url, &|_| true)
+}
+
+/// Whether `text` has a number that is the one of the PR at `url` but for one digit: "499 先别合" may well mean #419.
+#[must_use]
+pub fn may_mean_it(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let is_close = |n: &str| {
+        let other = n.chars().zip(number.chars()).filter(|(a, b)| a != b);
+        n.len() == number.len() && other.count() == 1
+    };
+    text.split(|c: char| !c.is_ascii_digit()).any(is_close)
 }
 
 /// Whether each hold in `text` is of numbers without a `#` that `may_be` takes for a PR.
@@ -411,7 +422,14 @@ mod tests {
             assert!(!holds_only_others(t, PR, &known), "{t}");
         }
         // Not open, not known, and not this one.
-        for t in ["28 先别合", "那 401 先别合", "先别让 28 进，发货的人还没问"] {
+        for t in [
+            "28 先别合",
+            "那 401 先别合",
+            "先别让 28 进，发货的人还没问",
+            "夜校 499 先别合",
+            "珠子店的 498 先别合",
+            "先别合夜校 499",
+        ] {
             assert!(holds_another_number(t, PR), "{t}");
         }
         for t in [
@@ -420,10 +438,15 @@ mod tests {
             "41、401 先别合",
             "401 先别合，别的也先别合",
             "401 个先别合",
+            "除了 401 先别合",
+            "其他的 401 先别合",
+            "夜校先别合",
             "401 可以",
         ] {
             assert!(!holds_another_number(t, PR), "{t}");
         }
+        assert!(may_mean_it("49 先别合", PR) && may_mean_it("夜校 11 先别合", PR));
+        assert!(!may_mean_it("499 先别合", PR) && !may_mean_it("14 先别合", PR));
     }
 
     #[test]
