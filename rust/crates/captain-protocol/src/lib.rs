@@ -15,6 +15,7 @@ pub mod gemini_call;
 pub mod go_on;
 pub mod id;
 pub mod network_env;
+pub mod pr_card;
 pub mod product;
 pub mod ran;
 pub mod reads;

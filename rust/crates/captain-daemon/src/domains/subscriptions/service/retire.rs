@@ -51,7 +51,7 @@ fn settles(kind: &str, trouble: &str) -> bool {
 }
 
 impl Subscriptions {
-    fn open_user_asks(&self) -> Result<Vec<Ask>, CaptainError> {
+    pub(super) fn open_user_asks(&self) -> Result<Vec<Ask>, CaptainError> {
         self.store.query(|c| {
             c.ask_all(&AskListParams {
                 state: Some(AskState::Open),
@@ -61,7 +61,7 @@ impl Subscriptions {
         })
     }
 
-    fn dismiss(&self, id: &str, reason: String) -> Result<(), CaptainError> {
+    pub(super) fn dismiss(&self, id: &str, reason: String) -> Result<(), CaptainError> {
         let p = captain_core::domains::asks::DismissParams {
             id: id.to_owned(),
             reason: Some(reason),

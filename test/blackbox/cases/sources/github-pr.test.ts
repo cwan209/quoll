@@ -152,7 +152,10 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
       ]);
       await w.capJson`source poll gh-mine`;
       const asks = await openEventAsks(w, child.id);
-      expect(asks).toHaveLength(2);
+      // One card for the PR, with what both wrote (Luke, 12/30).
+      expect(asks).toHaveLength(1);
+      expect(asks[0]?.body).toContain(stranger.body);
+      expect(asks[0]?.body).toContain('Drop it.');
       expect(asks[0]?.body).toContain(
         'does not say that the author can push to this repository, so no agent was woken',
       );
@@ -248,20 +251,19 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
     await poll(ana, since);
     await cards().toEqual([]);
 
-    // Two are waiting, and the thread says whose answer it is.
+    // Two are waiting on one card, which stays until each has an answer.
     const line = { path: 'a.ts', line: 3 };
     const review = { association: 'MEMBER', body: '', review: 'COMMENTED' };
     const ben = { id: 3, author: 'ben', association: 'MEMBER', body: 'How many?', at: at(2) };
     const tom = { ...review, id: 4, author: 'tom', at: at(3) };
     const asked = { ...tom, inline: [{ ...line, id: 41, body: 'Why here?' }] };
     await poll(ana, since, ben, asked);
-    await cards().toHaveLength(2);
+    const both = expect.stringMatching(/@ben[^]*@tom/) as unknown;
+    await cards().toEqual([expect.objectContaining({ body: both })]);
     const reply = [{ ...line, id: 51, thread: 41, reply: true, body: 'It is read there.' }];
     const answer = { ...review, ...luke, id: 5, at: at(4), inline: reply };
     await poll(ana, since, ben, asked, answer);
-    await cards().toEqual([
-      expect.objectContaining({ body: expect.stringContaining('@ben') as unknown }),
-    ]);
+    await cards().toEqual([expect.objectContaining({ body: both })]);
     await poll(ana, since, ben, asked, answer, { ...luke, id: 6, body: 'Two.', at: at(5) });
     await cards().toEqual([]);
   });
