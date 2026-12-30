@@ -3,30 +3,13 @@
 //! so one list serves every agent; each command of a line is matched apart, as Claude does.
 
 use std::fs;
-use std::iter::Peekable;
-use std::str::Chars;
 
 use serde_json::{Value, json};
 
-/// Programs that run the command after them.
-const WRAPPERS: [&str; 12] = [
-    "caffeinate",
-    "command",
-    "env",
-    "exec",
-    "gtimeout",
-    "nice",
-    "nohup",
-    "setsid",
-    "stdbuf",
-    "time",
-    "timeout",
-    "xargs",
-];
-/// Their options, and git's, that take the next word.
-const TAKES_WORD: [&str; 5] = ["-u", "-s", "-a", "-C", "-c"];
-/// Words of the shell with a command after them.
-const KEYWORDS: [&str; 8] = ["!", "do", "elif", "else", "if", "then", "until", "while"];
+use super::hook_shell::calls;
+
+/// Options of git before its verb that take the next word.
+const TAKES_WORD: [&str; 2] = ["-C", "-c"];
 
 /// How Codex edits files.
 const PATCH: &str = "apply_patch";
@@ -72,7 +55,7 @@ fn deny(why: &str) -> String {
 
 /// The rule that keeps the command `line` from running.
 pub(super) fn refused_by<'a>(line: &str, rules: &'a [String]) -> Option<&'a String> {
-    let commands: Vec<String> = commands(line).iter().map(|c| bare(c)).collect();
+    let commands: Vec<String> = calls(line).iter().map(|c| bare(&c.words)).collect();
     rules.iter().find(|rule| {
         let pattern = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')'));
         pattern.is_some_and(|p| commands.iter().any(|c| matches(p, c)))
@@ -109,28 +92,10 @@ fn glob(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-/// `command` without the variables set for it, the programs that only run it, and git's options
-/// before its verb.
-fn bare(command: &str) -> String {
-    let mut words = command.split_whitespace().peekable();
-    let mut inside = false;
-    while let Some(word) = words.peek().copied() {
-        let assigns = word.split_once('=').is_some_and(|(name, _)| {
-            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        });
-        let option =
-            inside && word.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
-        let wrapper = WRAPPERS.contains(&program(word));
-        if !(assigns || option || wrapper || KEYWORDS.contains(&word)) {
-            break;
-        }
-        inside |= wrapper;
-        words.next();
-        if option && TAKES_WORD.contains(&word) {
-            words.next();
-        }
-    }
-    let name = program(words.next().unwrap_or_default());
+/// The command as the rules write it: without git's options before its verb.
+fn bare(words: &[String]) -> String {
+    let mut words = words.iter().map(String::as_str).peekable();
+    let name = words.next().unwrap_or_default();
     if name == "git" {
         while let Some(option) = words.next_if(|w| w.starts_with('-')) {
             if TAKES_WORD.contains(&option) {
@@ -142,175 +107,6 @@ fn bare(command: &str) -> String {
         .chain(words)
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// A program named by its place is the same program.
-fn program(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
-}
-
-/// The commands of a shell line without their quotes, those in `$(…)`, backticks and `sh -c '…'`
-/// too. The text of a heredoc is no command.
-fn commands(line: &str) -> Vec<String> {
-    let mut scan = Scan {
-        rest: line.chars().peekable(),
-        found: Vec::new(),
-        heredocs: Vec::new(),
-    };
-    while scan.rest.peek().is_some() {
-        scan.until(None);
-    }
-    let scripts: Vec<String> = scan.found.iter().filter_map(|c| script(c)).collect();
-    for s in scripts {
-        scan.found.extend(commands(&s));
-    }
-    scan.found.retain(|c| !c.is_empty());
-    scan.found
-}
-
-/// What `sh -c` or `eval` runs. Its quotes are gone: too many commands found in it do no harm.
-fn script(command: &str) -> Option<String> {
-    let command = bare(command);
-    let (shell, mut rest) = command.split_once(' ')?;
-    if shell == "eval" {
-        return Some(rest.to_owned());
-    }
-    if !["sh", "bash", "zsh"].contains(&shell) {
-        return None;
-    }
-    while let Some((option, after)) = rest.split_once(' ') {
-        if !option.starts_with('-') {
-            break;
-        }
-        if option.ends_with('c') && !option.starts_with("--") {
-            return Some(after.to_owned());
-        }
-        // `-o pipefail`
-        rest = match after.split_once(' ') {
-            Some((_, more)) if option.ends_with('o') => more,
-            _ => after,
-        };
-    }
-    None
-}
-
-struct Scan<'a> {
-    rest: Peekable<Chars<'a>>,
-    found: Vec<String>,
-    /// The end words of the heredocs that start on the next line.
-    heredocs: Vec<String>,
-}
-
-impl Scan<'_> {
-    /// Reads commands up to `end`, the bracket or backtick that closes them.
-    fn until(&mut self, end: Option<char>) {
-        let mut now = String::new();
-        // Where the file of a redirection starts in `now`: it is no word of the command.
-        let mut file: Option<usize> = None;
-        while let Some(c) = self.rest.next() {
-            if Some(c) == end {
-                break;
-            }
-            if " \t\n;&|(){}<>".contains(c)
-                && let Some(at) = file.take_if(|at| now.len() > *at)
-            {
-                now.truncate(at);
-            }
-            match c {
-                '\\' => match self.rest.next() {
-                    Some('\n') | None => {}
-                    Some(e) => now.push(e),
-                },
-                '\'' => now.extend(self.rest.by_ref().take_while(|c| *c != '\'')),
-                '"' => self.double_quoted(&mut now),
-                '`' if end != Some('`') => self.until(Some('`')),
-                '#' if now.is_empty() || now.ends_with([' ', '\t']) => {
-                    while self.rest.next_if(|c| *c != '\n').is_some() {}
-                }
-                '$' | '<' | '>' if self.rest.next_if_eq(&'(').is_some() => self.until(Some(')')),
-                '<' if self.rest.peek() == Some(&'<') => {
-                    self.rest.next();
-                    if self.rest.next_if_eq(&'<').is_some() {
-                        file = Some(self.redirect(&mut now));
-                    } else {
-                        self.heredoc();
-                    }
-                }
-                '<' | '>' => file = Some(self.redirect(&mut now)),
-                '&' if self.rest.next_if_eq(&'>').is_some() => {
-                    file = Some(self.redirect(&mut now));
-                }
-                ' ' | '\t' if file == Some(now.len()) => {}
-                ';' | '&' | '|' | '(' | ')' | '{' | '}' => {
-                    file = None;
-                    self.end(&mut now);
-                }
-                '\n' => {
-                    file = None;
-                    self.end(&mut now);
-                    self.skip_heredocs();
-                }
-                c => now.push(c),
-            }
-        }
-        if let Some(at) = file {
-            now.truncate(at);
-        }
-        self.end(&mut now);
-    }
-
-    /// Takes the rest of `2>&`, `>>` and the like; where the name of its file will start in `now`.
-    fn redirect(&mut self, now: &mut String) -> usize {
-        while self.rest.next_if(|c| ">|&".contains(*c)).is_some() {}
-        let command = now.trim_end_matches(|c: char| c.is_ascii_digit());
-        // `2>`, but not `x2>`.
-        if command.is_empty() || command.ends_with([' ', '\t']) {
-            now.truncate(command.len());
-        }
-        now.push(' ');
-        now.len()
-    }
-
-    fn end(&mut self, now: &mut String) {
-        self.found.push(std::mem::take(now).trim().to_owned());
-    }
-
-    fn double_quoted(&mut self, now: &mut String) {
-        while let Some(c) = self.rest.next() {
-            match c {
-                '"' => return,
-                '\\' => now.extend(self.rest.next()),
-                '`' => self.until(Some('`')),
-                '$' if self.rest.next_if_eq(&'(').is_some() => self.until(Some(')')),
-                c => now.push(c),
-            }
-        }
-    }
-
-    fn heredoc(&mut self) {
-        while self.rest.next_if(|c| "- \t".contains(*c)).is_some() {}
-        let mut word = String::new();
-        while let Some(c) = self.rest.next_if(|c| !" \t\n;&|()<>".contains(*c)) {
-            if !"'\"\\".contains(c) {
-                word.push(c);
-            }
-        }
-        self.heredocs.push(word);
-    }
-
-    /// A text without its end word is none: `$((1<<2))`.
-    fn skip_heredocs(&mut self) {
-        for word in std::mem::take(&mut self.heredocs) {
-            let mut after = self.rest.clone();
-            while after.peek().is_some() {
-                let line: String = after.by_ref().take_while(|c| *c != '\n').collect();
-                if line.trim() == word {
-                    self.rest = after;
-                    break;
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -378,6 +174,8 @@ mod tests {
             "bash -o pipefail -c 'git push --force'",
             "bash -e -c 'sudo id'",
             "git -C ../app push --force",
+            "git -C \"/Users/l/My Repos/app\" push --force",
+            "GIT_SSH_COMMAND=\"ssh -i k\" git push --force",
             "git -c user.name=a --no-pager push origin main",
             "x=$((1<<2))\nsudo id",
             "diff <(sudo id) b",
