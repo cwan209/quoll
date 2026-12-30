@@ -142,4 +142,18 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
     expect(questions()).toHaveLength(0);
   });
+
+  // Real Claude, 12/30: a card asked "may I push to #349" for each of these.
+  test('nor is it asked when they say themselves that its checks failed', async () => {
+    rmSync(asked, { force: true });
+    const w = await withPr('FAILURE');
+    await say(w, `${PR} 这个是我的`);
+    await say(w, '41 检查没过吧，改一下，改好先给我看');
+    const { task, tree } = await worked(w);
+    await say(w, '辛苦了');
+    const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
+    expect(r.stdout + r.stderr).toContain('over');
+    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
+    expect(questions()).toHaveLength(0);
+  });
 });
