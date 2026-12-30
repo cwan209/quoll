@@ -263,3 +263,19 @@ fn a_new_agent_takes_over_the_open_questions_of_the_one_it_replaces() {
     assert_eq!(whose(&question), Some(fresh.id));
     assert_eq!(whose(&permission), Some(first.id));
 }
+
+#[test]
+fn a_new_agent_on_the_task_carries_on_what_the_old_one_started() {
+    let mut t = tree();
+    let worker = run(&mut t.core, &t.child, RunRole::Worker, None);
+    end(&mut t.core, &worker, RunState::Killed);
+    end(&mut t.core, &t.leader, RunState::Killed);
+    let root = t.leader.task_id.clone().unwrap();
+    let on = |t: &Tree, r: &Run| t.core.run_carrying_on(&r.id).unwrap().map(|r| r.id);
+    // Nobody is up; a checker of the same task, or an agent of another one, does not count.
+    run(&mut t.core, &root, RunRole::Verifier, None);
+    assert_eq!(on(&t, &t.leader), None);
+    let fresh = run(&mut t.core, &root, RunRole::Leader, None);
+    assert_eq!(on(&t, &t.leader), Some(fresh.id));
+    assert_eq!(on(&t, &worker), None);
+}
