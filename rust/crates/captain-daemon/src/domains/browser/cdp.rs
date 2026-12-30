@@ -21,7 +21,8 @@ pub struct Limits {
     pub page: Duration,
     /// A page that left the call before unanswered: a click is many calls.
     pub silent: Duration,
-    /// `Page.navigate` answers once the server did, and a dev server compiles the page first.
+    /// `Page.navigate` answers once the server did, and a dev server compiles the page first. Chrome's
+    /// first answer comes once it has started: a cold disk under load took over 15 s (CI 12/30).
     pub load: Duration,
     /// Chrome's own process: it answers at any load, or it is dead.
     pub pulse: Duration,
@@ -154,7 +155,7 @@ impl Cdp {
         }
         let loads = method == "Page.navigate";
         let limit = match session {
-            _ if loads => self.limits.load,
+            _ if loads || method == "Browser.getVersion" => self.limits.load,
             Some(s) if self.is_silent(s) => self.limits.silent,
             _ => self.limits.page,
         };
