@@ -206,6 +206,8 @@ pub struct TermPane {
     focus: FocusHandle,
     wheel_px: f32,
     selecting: Option<select::Drag>,
+    /// The left button is down for the program: the cell it was last told of.
+    held: Option<(u16, u16)>,
     /// The left button went down on a link: its drag and release are not the program's either.
     on_link: bool,
     roots: Option<links::Roots>,
@@ -254,6 +256,7 @@ impl TermPane {
             focus: cx.focus_handle(),
             wheel_px: 0.0,
             selecting: None,
+            held: None,
             on_link: false,
             roots: None,
             takes_files: false,
@@ -463,6 +466,7 @@ impl TermPane {
             if let Some(b) = mouse::report(mode, Button::Left, col, row, true, false) {
                 sh.send_mouse(&b);
             }
+            self.held = Some((col, row));
         } else {
             match ev.click_count {
                 2 => sh.screen.select_whole(col, row, false),
@@ -479,20 +483,6 @@ impl TermPane {
         if self.hover_link(ev.position, ev.modifiers) {
             cx.notify();
         }
-        // A selection follows the pointer out of the pane too: `select.rs`.
-        if ev.pressed_button != Some(MouseButton::Left) || self.on_link || self.selecting.is_some()
-        {
-            return;
-        }
-        let mut sh = self.shared.borrow_mut();
-        let (col, row) = sh.cell_at(ev.position);
-        if sh.screen.mode().contains(TermMode::MOUSE_DRAG)
-            && let Some(b) = mouse::report(sh.screen.mode(), Button::Left, col, row, true, true)
-        {
-            sh.send_mouse(&b);
-        }
-        drop(sh);
-        cx.notify();
     }
 
     fn mouse_up(&mut self, ev: &MouseUpEvent, _w: &mut Window, cx: &mut Context<Self>) {
@@ -503,14 +493,7 @@ impl TermPane {
             cx.notify();
             return;
         }
-        let mut sh = self.shared.borrow_mut();
-        if mouse::reporting(sh.screen.mode()) {
-            let (col, row) = sh.cell_at(ev.position);
-            if let Some(b) = mouse::report(sh.screen.mode(), Button::Left, col, row, false, false) {
-                sh.send_mouse(&b);
-            }
-        }
-        drop(sh);
+        self.let_go(ev.position);
         cx.notify();
     }
 }

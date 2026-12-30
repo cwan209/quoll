@@ -1,6 +1,9 @@
 //! Selecting text with the mouse beyond the pane: the pointer leaves it, the selection goes on, and
 //! above or below it the screen scrolls along. The pane's own listeners only hear the pointer over
 //! it, so the selection stopped at the edge, and a button let go outside was never noticed.
+//!
+//! A program that asked for the mouse selects by itself: it is told of the same moves, held at the
+//! pane's edge, where it scrolls its own text.
 
 use std::time::Duration;
 
@@ -11,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::{Shared, TermPane};
+use crate::term::mouse::{self, Button};
 
 /// Between two scrolls while the pointer rests outside.
 const EVERY: Duration = Duration::from_millis(50);
@@ -23,17 +27,22 @@ pub(super) struct Drag {
     scrolling: Option<Task<()>>,
 }
 
-/// Hears the pointer in the whole window while a selection is being made. Called while painting.
+/// Hears the pointer in the whole window while a selection is being made, ours or the program's. Called while painting.
 pub(super) fn follow(pane: &Entity<TermPane>, window: &mut Window, cx: &App) {
-    if pane.read(cx).selecting.is_none() {
+    let p = pane.read(cx);
+    if p.selecting.is_none() && p.held.is_none() {
         return;
     }
     let moved = pane.downgrade();
     window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
         if phase == DispatchPhase::Capture {
             let _ = moved.update(cx, |p, cx| match ev.pressed_button {
+                Some(MouseButton::Left) if p.held.is_some() => p.report_drag(ev.position),
                 Some(MouseButton::Left) => p.drag_to(ev.position, cx),
-                _ => p.selecting = None,
+                _ => {
+                    p.selecting = None;
+                    p.let_go(ev.position);
+                }
             });
         }
     });
@@ -41,7 +50,10 @@ pub(super) fn follow(pane: &Entity<TermPane>, window: &mut Window, cx: &App) {
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
         // After the pane's own listener, which must still see that this was a selection.
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
-            let _ = up.update(cx, |p, _| p.selecting = None);
+            let _ = up.update(cx, |p, _| {
+                p.selecting = None;
+                p.let_go(ev.position);
+            });
         }
     });
 }
@@ -63,6 +75,32 @@ fn lines_out(sh: &Shared, y: Pixels) -> i32 {
 }
 
 impl TermPane {
+    /// Tells the program where the held pointer is, once for each cell.
+    fn report_drag(&mut self, pos: Point<Pixels>) {
+        let mut sh = self.shared.borrow_mut();
+        let (mode, cell) = (sh.screen.mode(), sh.cell_at(pos));
+        if !mouse::reports_drags(mode) || self.held.replace(cell) == Some(cell) {
+            return;
+        }
+        if let Some(b) = mouse::report(mode, Button::Left, cell.0, cell.1, true, true) {
+            sh.send_mouse(&b);
+        }
+    }
+
+    /// The button the program was told of is up again, wherever the pointer is.
+    pub(super) fn let_go(&mut self, pos: Point<Pixels>) {
+        if self.held.take().is_none() {
+            return;
+        }
+        let mut sh = self.shared.borrow_mut();
+        let (mode, (col, row)) = (sh.screen.mode(), sh.cell_at(pos));
+        if mouse::reporting(mode)
+            && let Some(b) = mouse::report(mode, Button::Left, col, row, false, false)
+        {
+            sh.send_mouse(&b);
+        }
+    }
+
     fn drag_to(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(drag) = &mut self.selecting else {
             return;

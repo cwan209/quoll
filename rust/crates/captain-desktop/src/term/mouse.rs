@@ -18,6 +18,13 @@ pub fn reporting(mode: TermMode) -> bool {
     mode.intersects(TermMode::MOUSE_MODE)
 }
 
+/// Whether it wants to hear of the pointer moving with a button down. Claude Code asks for 1000,
+/// 1002 and 1003, and only the last one asked for stays on.
+#[must_use]
+pub fn reports_drags(mode: TermMode) -> bool {
+    mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
+}
+
 /// One report at cell `col`,`row` (0-based). `motion` marks a drag. SGR (1006) when the program
 /// asked for it, else the X10 form, which cannot address past column/row 222.
 #[must_use]
