@@ -6,3 +6,4 @@
 pub mod model;
 pub mod sound;
 pub mod spoken;
+pub mod worker;
