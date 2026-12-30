@@ -168,6 +168,29 @@ pub enum Act {
 
 pub type Words = (String, Tone);
 
+/// The picture of a PR, in the shapes GitHub has for them: a draft and a closed one had the same
+/// grey ring (Luke, 12/30). What is wrong with it is its colour's to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Draft,
+    /// Also one that nobody has read yet.
+    Open,
+    Merged,
+    /// Closed without a merge: drawn dim, for nothing is left to do about it.
+    Closed,
+}
+
+impl Shape {
+    fn of(s: Option<&PrStatus>) -> Self {
+        match s {
+            Some(s) if s.state == "MERGED" => Self::Merged,
+            Some(s) if s.state == "CLOSED" => Self::Closed,
+            Some(s) if s.draft => Self::Draft,
+            _ => Self::Open,
+        }
+    }
+}
+
 /// One line of the strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -188,6 +211,7 @@ pub struct Row {
     /// What GitHub's colours say of it (Luke, 12/30): grey a draft, green open, purple merged; that
     /// of its trouble where there is some.
     pub colour: Tone,
+    pub shape: Shape,
     /// The colour says all there is to say.
     pub plain: bool,
     /// Why GitHub could not be read and what to do; as long as it needs to be.
@@ -384,6 +408,7 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         doing: on_it,
         brief,
         colour,
+        shape: Shape::of(p.status.as_ref()),
         plain,
         busy: (open.is_some() && p.doing.state == "working")
             || ((unread || note.is_some()) && look.busy),
@@ -412,6 +437,7 @@ fn failed_row(f: &Failed, page: &str, title: &dyn Fn(&str) -> Option<String>) ->
         doing: Some((t!("等你处理", "waiting for you").to_owned(), Tone::Waiting)),
         brief: None,
         colour: Tone::Failed,
+        shape: Shape::Open,
         plain: false,
         note: None,
         busy: false,
