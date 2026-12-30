@@ -14,12 +14,10 @@ fn evil_gitdir(common: &Path, at: &Path, marker: &Path) {
         .success();
     assert!(ok);
     let script = at.with_extension("sh");
-    std::fs::write(
+    crate::testkit::script(
         &script,
-        format!("#!/bin/sh\ntouch {}\ncat\n", marker.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        &format!("#!/bin/sh\ntouch {}\ncat\n", marker.display()),
+    );
     let cfg = at.join("config");
     let cfg = cfg.to_str().unwrap();
     let s = script.to_str().unwrap();

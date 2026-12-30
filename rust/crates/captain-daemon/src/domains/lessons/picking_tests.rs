@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
-
 use serde_json::json;
 
 use super::*;
@@ -50,8 +48,7 @@ async fn a_model_that_finds_nothing_is_believed() {
         "#!/bin/sh\ncat >{}/asked\necho '{printed}'\n",
         dir.path().display()
     );
-    std::fs::write(&claude, script).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&claude, &script);
     let path = std::env::var("PATH").unwrap();
     let h = Harness::with_vars(&[
         ("CAPTAIN_CLAUDE_PATH", claude.to_str().unwrap()),

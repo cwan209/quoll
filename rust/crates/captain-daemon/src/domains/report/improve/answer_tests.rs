@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
-
 use captain_core::RunRole;
 use serde_json::{Value, json};
 
@@ -19,8 +17,7 @@ async fn the_answer_is_kept_for_its_repository() {
         "#!/bin/sh\ncat >>{0}/asked\ncat {0}/answer\n",
         dir.path().display()
     );
-    std::fs::write(&claude, script).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&claude, &script);
     let path = std::env::var("PATH").unwrap();
     let h = Harness::with_vars(&[
         ("CAPTAIN_CLAUDE_PATH", claude.to_str().unwrap()),

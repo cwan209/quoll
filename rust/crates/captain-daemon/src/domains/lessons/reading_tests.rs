@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -30,8 +29,7 @@ async fn home() -> Harness {
     .await;
     std::fs::create_dir_all(&h.rt.config.home).unwrap();
     let script = "#!/bin/sh\ncd \"$HOME\" || exit 1\necho x >>calls\ncat >asked\ncat answer\n";
-    std::fs::write(&claude, script).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&claude, script);
     h
 }
 

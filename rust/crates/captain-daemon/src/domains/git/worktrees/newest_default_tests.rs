@@ -221,14 +221,12 @@ async fn a_clone_of_one_branch_notes_what_it_pushes() {
 // The other push was Quoll's own, and the task that lost got a card (random plan, 12/27).
 #[tokio::test]
 async fn a_push_that_meets_another_one_is_sent_again() {
-    use std::os::unix::fs::PermissionsExt;
     let h = host();
     let hook = h.dir.path().join("origin.git/hooks/pre-receive");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     let refuses_once = "#!/bin/sh\n[ -e met ] && exit 0\ntouch met\n\
                         echo \"error: cannot lock ref 'refs/heads/main'\" >&2\nexit 1\n";
-    std::fs::write(&hook, refuses_once).unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testkit::script(&hook, refuses_once);
     commit_file(&h.repo, "new.txt", "x\n");
     let pushed = h.wt.push(&h.repo, "main").await;
     assert_eq!(pushed.code, 0, "{}", pushed.stderr);

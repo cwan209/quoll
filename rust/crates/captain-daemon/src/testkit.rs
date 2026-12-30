@@ -86,6 +86,18 @@ pub fn waits_for(store: &Store, then: &str, first: &str) {
         .unwrap();
 }
 
+/// A program at `path` that a test runs. Another process writes it: whatever a test beside this one
+/// starts while the file is open here holds it open too, and Linux runs no file that somebody
+/// still writes ("Text file busy").
+pub fn script(path: &Path, text: &str) {
+    let write = r#"printf %s "$1" >"$2" && chmod 755 "$2""#;
+    let done = std::process::Command::new("/bin/sh")
+        .args(["-c", write, "sh", text])
+        .arg(path)
+        .status();
+    assert!(done.unwrap().success());
+}
+
 /// `git` in `dir` with a fixed identity, panicking on failure.
 pub fn sh_git(dir: &Path, args: &[&str]) -> String {
     let mut cmd = Command::new("git");
