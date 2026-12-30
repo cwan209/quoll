@@ -77,6 +77,24 @@ describe.skipIf(!realDaemonAvailable())('a run the person typed into', { timeout
     await term.exited;
   });
 
+  // The watch on taken-over runs looked between the two halves of a takeover and undid the first.
+  test('is theirs as soon as they take it, whenever Quoll looks', async () => {
+    const w = await world({
+      agents: { worker: 'busy-long' },
+      env: { CAPTAIN_HAND_BACK_SECONDS: '0.01' },
+    });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Notes'} --brief ${'b'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await w.capJson`wait --any ${run.id}:working --timeout 60s`;
+    const theirs: boolean[] = [];
+    for (let i = 0; i < 40; i++) {
+      const on = await w.capJson<{ run: Run }>`run takeover ${run.id} --on`;
+      theirs.push(on.run.takenOver);
+      await w.capJson`run takeover ${run.id} --no-on`;
+    }
+    expect(theirs).toEqual(theirs.map(() => true));
+  });
+
   test('what Quoll sends does not wait for the quiet', async () => {
     const w = await world({
       agents: { captain: 'captain-exec', worker: 'answers-each' },
