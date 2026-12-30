@@ -428,3 +428,47 @@ fn every_number_of_a_list_is_named() {
         assert!(!counts(&[("p", words)], words, false), "{words}");
     }
 }
+
+/// The last two rows of round 48, with what the model gave for them.
+#[test]
+fn an_answer_lets_the_order_go_on_whatever_the_model_quotes() {
+    let link = |n: u8| format!("[#{n}](https://github.com/acme/site/pull/{n})");
+    let order = ("p", "珠子店的 41 43 44 都合了吧");
+    let hold = ("p", "先别合");
+    let (this, other) = (link(41), link(42));
+    let which = format!("都先不合了。“先别合”是只指 {other}，还是这些也算在内？\n- {this}");
+    let choices = format!(
+        "你要哪一种？\n\n1. 只有 {other} 不合；{this} 检查通过就合\n2. 两个都先不合\n3. 都照旧，检查通过就合"
+    );
+    let goes_on = |asked: &str, answer: &str, quote: &str| {
+        counts(
+            &[order, ("q", "好。"), hold, ("q", asked), ("p", answer)],
+            quote,
+            true,
+        )
+    };
+    assert!(goes_on(&which, "只有 42，别的照旧", order.1));
+    assert!(goes_on(&choices, "1", order.1));
+    assert!(goes_on(&choices, "3.", order.1));
+    assert!(goes_on(&choices, "都合，42 也合", "都合"));
+    // The choice itself is a hold, there is none with that number, or the answer holds it.
+    assert!(!goes_on(&choices, "2", order.1));
+    assert!(!goes_on(&choices, "4", order.1));
+    assert!(!goes_on(&which, "都先别合", order.1));
+    // Not asked about #41, or they hold it again.
+    assert!(!goes_on(
+        &format!("{other} 也先不合吗？"),
+        "别的照旧",
+        order.1
+    ));
+    let again = [order, hold, ("q", which.as_str()), ("p", "别的照旧"), hold];
+    assert!(!counts(&again, order.1, true));
+    // Never ordered by its number.
+    let all = [
+        ("p", "都合了吧"),
+        hold,
+        ("q", which.as_str()),
+        ("p", "别的照旧"),
+    ];
+    assert!(!counts(&all, "都合了吧", true));
+}
