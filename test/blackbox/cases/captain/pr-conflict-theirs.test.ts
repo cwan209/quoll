@@ -115,8 +115,10 @@ async function ordered(author: string) {
 }
 
 /** Quoll asks on a card that tells how the conflict goes away; its id. */
-async function planCard(w: World): Promise<string> {
-  const plan = `解决 #41 的冲突，推到 mara 的分支 notes 上，然后合并 #41 吗？ ${PR}`;
+async function planCard(
+  w: World,
+  plan = `解决 #41 的冲突，推到 mara 的分支 notes 上，然后合并 #41 吗？ ${PR}`,
+): Promise<string> {
   const buttons = "--options '合并 #41' --options '先不动 #41'";
   const made = await asQuoll(w, `capi ask create '${plan}' --route-to user ${buttons}`);
   const id = /\b(a_\w+)/.exec(made)?.[1];
@@ -170,6 +172,17 @@ describe.skipIf(!realDaemonAvailable())(
     test('the click on that card covers the push', async () => {
       const { w, push } = await ordered('mara');
       const id = await planCard(w);
+      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
+      expect(await push()).toMatch(/true/);
+    });
+
+    // Real Claude, 12/30: two of two such pushes cost a card.
+    test('so does the click on one for several that says it of each', async () => {
+      const { w, push } = await ordered('mara');
+      const two = `合并 #41 和 #43 吗？ ${PR} ${PR.replace('41', '43')}`;
+      const each = '如果有冲突，我先解决，推到它们各自的分支上，不再另问。';
+      const id = await planCard(w, `${two} ${each}`);
+      expect(await push()).toContain('nothing the person said');
       await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
       expect(await push()).toMatch(/true/);
     });
