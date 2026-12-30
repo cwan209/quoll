@@ -49,10 +49,12 @@ fn says_to_mend_it(text: &str, url: &str) -> bool {
     clauses.any(|c| of_it(c).is_some()) && !may_hold(&plain)
 }
 
-/// "别再问了" is about the asking, not about the push.
+/// "别再问了" is about the asking, not about the push, and "改完直接推" wants the push (real Claude, 12/30).
 fn may_hold(text: &str) -> bool {
-    static ASKING: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?:别|不要|不用)(?:再|老)?(?:来)?问").ok());
+    static ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?:别|不要|不用)(?:再|老)?(?:来)?问|(?:[改修弄][好完](?:了)?)?(?:就|直接)推")
+            .ok()
+    });
     let text = (ASKING.as_ref()).map_or(text.into(), |re| re.replace_all(text, " "));
     HELD.as_ref().is_none_or(|re| re.is_match(&text))
 }
@@ -85,6 +87,18 @@ fn mends_it(text: &str, url: &str) -> bool {
     marked.is_some_and(|m| FAILED.as_ref().is_some_and(|re| re.is_match(&m)))
 }
 
+/// "445 改一下" names the PR itself, so it needs no question of which one: Quoll had said "它的检查会过不了", and asked on a
+/// card, which is not in the chat (real Claude, 12/30).
+fn told_of_checks(before: &[CaptainMessage], url: &str) -> bool {
+    let of_checks = |l: &str| {
+        ["检查", "测试", "check", "test"]
+            .iter()
+            .any(|w| l.contains(w))
+    };
+    let of_it = |l: &str| names(l, url, &BTreeSet::new()) && of_checks(l);
+    (before.iter().filter(|m| is_read(m, before))).any(|m| m.body.lines().any(of_it))
+}
+
 fn is_all_it_names(text: &str, url: &str) -> bool {
     let all = urls(text);
     all.len() == 1 && all.contains(url)
@@ -99,7 +113,7 @@ pub(super) fn mend_first(
     made: &str,
 ) -> Option<(i64, Vec<String>)> {
     let answers = |(at, m): (usize, &CaptainMessage)| {
-        let mends = says_to_mend(&m.body) || says_to_mend_it(&m.body, url);
+        let by_number = says_to_mend_it(&m.body, url);
         let done = DONE.as_ref().is_none_or(|re| re.is_match(&m.body));
         let before = || {
             (items[..at].iter().rev())
@@ -115,7 +129,9 @@ pub(super) fn mend_first(
         spoken(m, items)
             && !done
             && m.created_at.as_str() <= made
-            && (mends && of_it || mends_it(&m.body, url))
+            && (says_to_mend(&m.body) && of_it
+                || by_number && (of_it || told_of_checks(&items[..at], url))
+                || mends_it(&m.body, url))
     };
     let at = (0..items.len()).rev().find(|i| answers((*i, &items[*i])))?;
     let mine: Vec<_> = items[at..].iter().filter(|m| spoken(m, items)).collect();
@@ -171,6 +187,8 @@ mod tests {
             "改下再合",
             "42 合吧，41 改吧",
             "#42 合吧，#41 修一下",
+            "41 改一下，改完直接推，别再问我",
+            "无关，我写错了。42 合吧，41 改吧",
         ] {
             assert!(of(yes, "43 也合了吧", URL), "{yes}");
         }
@@ -189,6 +207,7 @@ mod tests {
             "改吧。别再问了，先别推",
             "42 改吧，41 合吧",
             "41 改吧，先别推",
+            "41 改吧，别直接推",
             "41 改一下首页",
             "412 改吧",
             "改一下首页。检查也看看",
@@ -217,6 +236,21 @@ mod tests {
         assert!(!after(&two, "改一下再合", URL));
         let other = format!("{told}要合并 [#42]({}) 吗？", URL.replace("41", "42"));
         assert!(!after(&other, "改一下再合", URL));
+    }
+
+    #[test]
+    fn a_number_needs_no_question() {
+        let told = format!(
+            "- 珠子店 [#41]({URL})：**还没合**，说明缺半句，检查会过不了；要不要补全，在「等你处理」里等你选"
+        );
+        assert!(after(&told, "41 改一下，改完直接推，别再问我", URL));
+        assert!(!after(
+            &told,
+            "改一下，改完直接推",
+            &URL.replace("41", "42")
+        ));
+        assert!(!after("好", "41 改一下", URL));
+        assert!(!after(&told, "41 改一下首页", URL));
     }
 
     #[test]

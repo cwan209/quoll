@@ -160,13 +160,33 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
       await w.capJson`source poll gh-mine`;
     }
     await say(w, `${PR.replace('app', 'shop')} 合了，谢谢`);
-    await say(w, '41 检查没过吧，改一下，改好先给我看');
+    await say(w, '41 检查没过吧，改一下，好了告诉我');
     const { task, tree } = await worked(w);
     await say(w, '辛苦了');
     const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
     expect(r.stdout + r.stderr).toContain('over');
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
     expect(questions()).toHaveLength(0);
+  });
+
+  // Real Claude, 12/30: on the PR for 3 min before they saw it, after "改好先给我看".
+  test('what they want to see first waits for their yes', async () => {
+    rmSync(asked, { force: true });
+    const w = await withPr('FAILURE');
+    await say(w, `${PR} 这个是我的`);
+    await say(w, '41 检查没过吧，改一下，改好先给我看');
+    const { task, tree } = await worked(w);
+    const push = async () => {
+      const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
+      return r.stdout + r.stderr;
+    };
+    reads('no', '');
+    expect(await push()).toContain('nothing the person said');
+    expect(questions()).toHaveLength(1);
+    await say(w, '41 这句可以，推吧');
+    reads('yes', '41 这句可以，推吧');
+    expect(await push()).toContain('over');
+    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
   });
 
   // Real Claude, 12/30: passed on to the worker, the push was refused by Claude Code, and the card had to be clicked.
@@ -182,6 +202,7 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
         .filter((a) => a.kind === 'question')
         .sort((a, b) => a.body.localeCompare(b.body));
     await until('both cards', async () => (await cards()).length === 2);
+    reads('yes', '这句可以，推吧');
     await say(w, `这句可以，推吧\n> RUN capi task push-to-pr ${task.id} ${PR}`);
     const [push, colour] = await (async () => {
       await until('the push', async () => (await cards())[0]?.state === 'dismissed');

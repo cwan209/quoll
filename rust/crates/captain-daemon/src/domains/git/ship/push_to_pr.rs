@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::theirs::TRIES;
 use super::{ShipTrees, gh_read};
 use crate::domains::app_language::{answer_in, app_language};
-use crate::domains::captain::service::pr_changed::{named_since, wanted_since};
+use crate::domains::captain::service::pr_changed::{asks_to_see, named_since, wanted_since};
 use crate::domains::captain::service::pr_solved::is_to_be_solved;
 use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
@@ -239,7 +239,7 @@ impl ShipTrees {
         let Some(title) = self.title_of_theirs(repo_p, url).await? else {
             return Ok(false);
         };
-        let wanted = match (wanted, named) {
+        let wanted = match (wanted.filter(|words| !asks_to_see(words, url)), named) {
             (Some(words), _) => words,
             (None, Some(words)) => {
                 let pr = format!("#{number} {title}");
