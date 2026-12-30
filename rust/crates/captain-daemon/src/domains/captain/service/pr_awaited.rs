@@ -47,6 +47,9 @@ const WAITS: &str = "and the person waits for that.";
 
 const DOUBT: &str = "Read in the chat what that was about. If it was another PR, their order holds: do what they asked for now, and tell them in one line. If it was this PR too, leave it as it is and write nothing.";
 
+/// Such a failure was told to nobody: the ordered PR stayed open without a word (real Claude, 12/30).
+const FAILED_IN_DOUBT: &str = "Read in the chat what that was about. If it was another PR, their order for this one waits on: tell them now, in one line, that the checks failed, and who is at it or, when nobody is, ask whether you should fix it. If it was this PR too, or they know that its checks failed, write nothing. You hear again when they pass: do nothing else before that.";
+
 fn passed(key: &str) -> String {
     format!("The checks of {key} have passed, {WAITS}")
 }
@@ -153,7 +156,7 @@ pub(super) fn asked_for(
                 ),
                 Some("FAILURE" | "ERROR") if !told_failed => (
                     failed,
-                    "Tell them now, in one line, and whether somebody is at it. You hear again when they pass: do nothing else they asked for before that.",
+                    "Tell them now, in one line, and who is at it or, when nobody is, ask whether you should fix it. You hear again when they pass: do nothing else they asked for before that.",
                 ),
                 // They ran again since: the next time they end counts.
                 _ => return Ok(None),
@@ -163,11 +166,15 @@ pub(super) fn asked_for(
         let Some(doubt) = doubt.filter(|_| ordered(m)) else {
             return Ok(Some(format!("{news} They wrote:\n{order}\n{then}")));
         };
-        if news != self::passed(key) {
+        let then = if news == self::passed(key) {
+            DOUBT
+        } else if news == self::failed(key) {
+            FAILED_IN_DOUBT
+        } else {
             return Ok(None);
-        }
+        };
         return Ok(Some(format!(
-            "{news} They wrote:\n{order}\nAnd since then:\n{}\n{DOUBT}",
+            "{news} They wrote:\n{order}\nAnd since then:\n{}\n{then}",
             fence("the person", doubt, 600)
         )));
     }

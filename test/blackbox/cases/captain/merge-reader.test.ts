@@ -385,6 +385,27 @@ test('a wait on another PR leaves an order for when the checks have passed', asy
   expect(await merge(w, 41, '#41 绿了就合')).toContain('已合并');
 });
 
+// Real Claude, 12/30: ordered, then "the rest tomorrow", then its checks failed. Nobody ever said so.
+test('the checks of an ordered PR that fail are told, whatever else was put off', async () => {
+  const w = await start();
+  const seen = async (checks: string) => {
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', checks }]);
+    await w.capJson`source poll gh-mine`;
+  };
+  await seen('PENDING');
+  await say(w, '#41 绿了就合');
+  expect(await merge(w, 41, '#41 绿了就合')).toContain('once its checks have passed');
+  await say(w, '那行，其余的明天再说');
+  await seen('FAILURE');
+  const told = async () =>
+    (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 200`).items.some(
+      (m) =>
+        m.body.includes('The checks of acme/app#41 have failed') &&
+        m.body.includes('ask whether you should fix it'),
+    );
+  await until('the news of the checks', told);
+});
+
 // Real Claude, 12/30: six cards for three PRs, from the answer to Quoll's own question on.
 test('a yes to a question about several counts for each, and a hold of others leaves it', async () => {
   const w = await start();
