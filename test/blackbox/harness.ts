@@ -85,7 +85,13 @@ export interface FakeGitHub {
    */
   set(
     prs: readonly FakePr[],
-    opts?: { as?: string; gone?: readonly string[]; renamed?: string; landed?: readonly Landed[] },
+    opts?: {
+      as?: string;
+      gone?: readonly string[];
+      renamed?: string;
+      landed?: readonly Landed[];
+      failingOnMain?: readonly string[];
+    },
   ): void;
   /** argv of every gh call so far. */
   calls(): string[][];
@@ -178,10 +184,10 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
     const callsFile = join(root, 'gh-calls.jsonl');
     let viewer = opts.github.viewer;
     github = {
-      set(prs, { as, gone = [], renamed, landed = [] } = {}) {
+      set(prs, { as, gone = [], renamed, landed = [], failingOnMain = [] } = {}) {
         viewer = as ?? viewer;
         locked(stateFile, () => {
-          writeState(stateFile, { viewer, prs, gone, renamed, landed });
+          writeState(stateFile, { viewer, prs, gone, renamed, landed, failingOnMain });
         });
       },
       calls: () =>

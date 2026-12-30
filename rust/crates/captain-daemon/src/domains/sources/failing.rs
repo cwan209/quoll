@@ -88,7 +88,7 @@ fn failed(answer: &Value) -> Vec<String> {
 }
 
 /// Whoever wrote the workflow chose the name: one short line of it, without what could end a quote.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     let one_line: String = name
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

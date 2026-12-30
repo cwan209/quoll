@@ -325,6 +325,35 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await merge()).toContain('已合并');
   });
 
+  // Real Claude, 12/30: merged at once, and only then the person read that main was likely broken.
+  test('a PR whose checks had failed is asked about once, in the chat', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const red = { repo: 'acme/app', title: 'Spacing', checks: 'FAILURE' };
+    const prs = [
+      { ...red, number: 41 },
+      { ...red, number: 42, checks: 'SUCCESS' },
+      { ...red, number: 43 },
+    ];
+    w.github?.set(prs, { failingOnMain: ['lint'] });
+    await w.capJson`source poll gh-mine`;
+    const [two, three] = [PR.replace('41', '42'), PR.replace('41', '43')];
+    await say(w, `${PR} ${two} ${three}`);
+    await say(w, '#41、#42、#43 都合了吧');
+    const merge = (url: string, words: string) => order(w, `merge ${url} --words '${words}'`);
+    const refused = await merge(PR, '#41、#42、#43 都合了吧');
+    expect(refused).toContain('had failed before the order: `lint`');
+    expect(refused).toContain('The same fails on main already');
+    expect(refused).toContain('on no card');
+    expect(await merge(two, '#41、#42、#43 都合了吧')).toContain('已合并');
+    w.github?.set(prs);
+    expect(await merge(three, '#41、#42、#43 都合了吧')).not.toContain('on main already');
+    const asks = `[#41](${PR}) 的检查 lint 没通过。还要合吗？`;
+    await asCaptain(w, `capi captain say '${asks}'`);
+    await say(w, '合吧');
+    expect(await merge(PR, '合吧')).toContain('已合并');
+  });
+
   test.each(['#41 现在就合', '#41 马上合'])('does not wait: %s', async (words) => {
     const w = await start();
     await w.capJson`source add gh-mine --kind github-pr`;

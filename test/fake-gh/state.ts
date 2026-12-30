@@ -66,6 +66,8 @@ export const StateSchema = z.object({
   prs: z.array(FakePrSchema),
   /** What came into main, oldest first; a PR that names none of these commits lacks them all. */
   landed: z.array(LandedSchema).default([]),
+  /** The checks that fail on main itself. */
+  failingOnMain: z.array(z.string()).default([]),
   /** Repositories the login cannot see: deleted, or no access any more. */
   gone: z.array(z.string()).default([]),
   /** What the repository of `FAKE_GH_REPO` is called now: its old name is still understood. */

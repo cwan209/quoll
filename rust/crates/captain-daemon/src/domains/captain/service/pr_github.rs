@@ -30,27 +30,46 @@ pub(super) struct Seen {
 
 /// GitHub's word on one check: of its own kind, or a commit status.
 #[derive(Debug, Deserialize)]
-struct Check {
+pub(super) struct Check {
     conclusion: Option<String>,
     state: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    context: Option<String>,
+}
+
+impl Check {
+    fn word(&self) -> &str {
+        let said = self.conclusion.as_deref().filter(|w| !w.is_empty());
+        said.or(self.state.as_deref()).unwrap_or_default()
+    }
+
+    pub(super) fn has_failed(&self) -> bool {
+        // REST writes it in small letters.
+        FAILED.iter().any(|f| f.eq_ignore_ascii_case(self.word()))
+    }
+
+    pub(super) fn called(&self) -> &str {
+        let name = self.name.as_deref().or(self.context.as_deref());
+        name.unwrap_or_default()
+    }
 }
 
 impl Seen {
+    pub(super) fn all_checks(&self) -> &[Check] {
+        self.status_check_rollup.as_deref().unwrap_or_default()
+    }
+
     /// How the checks stand right now, in the words a source has for it; `None` without any.
     pub(super) fn checks(&self) -> Option<&'static str> {
-        let all = self.status_check_rollup.as_deref().unwrap_or_default();
-        let any = |words: &[&str]| {
-            all.iter().any(|c| {
-                let said = c.conclusion.as_deref().filter(|w| !w.is_empty());
-                words.contains(&said.or(c.state.as_deref()).unwrap_or_default())
-            })
-        };
-        let runs = ["", "PENDING", "EXPECTED"];
+        let all = self.all_checks();
+        let runs = |c: &Check| ["", "PENDING", "EXPECTED"].contains(&c.word());
         if all.is_empty() {
             None
-        } else if any(&FAILED) {
+        } else if all.iter().any(Check::has_failed) {
             Some("FAILURE")
-        } else if any(&runs) {
+        } else if all.iter().any(runs) {
             Some("PENDING")
         } else {
             Some("SUCCESS")
