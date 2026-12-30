@@ -139,7 +139,7 @@ fn report(env: &Env, dir: &Dir, t: &Target, print: bool) -> Result<String, Capta
         let _ = writeln!(out, "note: {note}");
     }
     let Some(ed) = editor::for_env(env) else {
-        out.push_str("no editor found: set \"editor\" in config.json (e.g. \"code\", \"cursor\", \"zed\", \"idea\") or CAPTAIN_EDITOR\n");
+        out.push_str("no editor found: set \"editor\" in config.json (e.g. \"goland\", \"code\", \"cursor\") or CAPTAIN_EDITOR\n");
         return Ok(out);
     };
     let lost = t.line.is_some() && !ed.jumps_to_line();

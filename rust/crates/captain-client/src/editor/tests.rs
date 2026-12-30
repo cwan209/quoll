@@ -36,6 +36,20 @@ fn auto_detect_finds_an_app_bundle_without_path_and_prefers_cursor() {
     assert_eq!(e.goto, Goto::Flag);
 }
 
+/// Luke 12/30: with both installed, code opened in VS Code.
+#[test]
+fn goland_comes_before_the_other_editors_and_a_chosen_one_before_it() {
+    let exists = files(&[
+        "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+        "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
+        "/Applications/GoLand.app/Contents/MacOS/goland",
+    ]);
+    let e = resolve(&lookup(None, true), &exists).unwrap();
+    assert_eq!((e.label.as_str(), e.goto), ("GoLand", Goto::LineFlag));
+    let e = resolve(&lookup(Some("code"), true), &exists).unwrap();
+    assert_eq!(e.label, "VS Code");
+}
+
 #[test]
 fn path_beats_bundle_and_relative_path_entries_are_ignored() {
     let exists = files(&[
