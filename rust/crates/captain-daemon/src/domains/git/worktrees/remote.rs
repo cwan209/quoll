@@ -2,7 +2,7 @@
 //! (`git clone -o github`) counted as having no remote, and finished work landed on the local
 //! default branch where the person expected a PR (exploratory MR43, 12/23).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use captain_protocol::{CaptainError, ErrorCode};
@@ -159,6 +159,39 @@ impl Worktrees {
             return None;
         };
         real_name(&self.url_of(repo, &name).await).await
+    }
+
+    /// The remote of `repo` that is `name` (`host/owner/name`), whatever it is called: a PR lies in
+    /// `upstream` where `origin` is the person's fork.
+    pub async fn remote_for(&self, repo: &Path, name: &str) -> Option<String> {
+        let (_, wanted) = name.split_once('/')?;
+        let r = self
+            .raw(repo, &["config", "--get-regexp", r"^remote\..*\.url$"])
+            .await;
+        for (key, url) in r.stdout.lines().filter_map(|l| l.split_once(' ')) {
+            let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+            let it = gh_name(url);
+            // Asking ssh takes a moment: only for one that can be it.
+            if it.is_some_and(|n| n.split_once('/').is_some_and(|(_, n)| same(n, wanted)))
+                && real_name(url).await.is_some_and(|n| same(&n, name))
+            {
+                let remote = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+                return Some(remote.to_owned());
+            }
+        }
+        None
+    }
+
+    /// The repository a linked worktree belongs to: the worktree can go, and what was made from it
+    /// is then no longer git's to remove.
+    pub async fn main_of(&self, dir: &Path) -> PathBuf {
+        let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let r = self.raw(dir, &args).await;
+        let git = PathBuf::from(r.stdout.trim());
+        match git.parent() {
+            Some(top) if r.code == 0 && git.ends_with(".git") => top.to_owned(),
+            _ => dir.to_owned(),
+        }
     }
 
     /// Where Captain pushes to; `None` without a remote.
