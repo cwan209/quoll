@@ -11,6 +11,7 @@ use super::Captain;
 use super::pr::{Given, PrOrder, Seen, conflict, row_of, spoken, squeezed};
 use super::pr_agreed::is_read;
 use super::pr_green::since;
+use super::pr_red::{ask_first, knew_it_failed};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, asks_about_checks, asks_for_later, corrected, is_same_too, once_passed,
@@ -70,7 +71,7 @@ pub(super) fn waits_for_checks(card: &Ask) -> Option<String> {
 }
 
 /// Whether the card `a` of Quoll's was before the person when they wrote at `at`.
-fn is_there(a: &Ask, at: &str) -> bool {
+pub(super) fn is_there(a: &Ask, at: &str) -> bool {
     a.author == "captain"
         && a.created_at.as_str() < at
         && (a.state == AskState::Open || a.answered_at.as_deref().is_some_and(|t| t > at))
@@ -216,7 +217,7 @@ pub(super) fn after_checks(
 impl Captain {
     /// Has `given` wait for the checks when they still run, unless it says to merge now: after
     /// a plain "都合了吧" two PRs were merged 32 and 15 s before their checks were through (real Claude, 12/29).
-    /// Checks that had failed before the order hold up only a yes to a question about them.
+    /// Checks that had failed before the order hold it up until the person knows (`pr_red.rs`).
     pub(super) async fn wait_as_asked(
         &self,
         p: &PrOrder,
@@ -258,8 +259,13 @@ impl Captain {
         }
         // One that waited and then saw them fail is not merged after all.
         let waits = !failed || self.merge_green.waits(url, &given.source);
-        if given.condition.is_none() && waits && !says_now(&items, &cards, &given.source) {
+        if given.condition.is_some() || says_now(&items, &cards, &given.source) {
+            return Ok(());
+        }
+        if waits {
             given.condition = Some(p.words.clone());
+        } else if seen.state == "OPEN" && !knew_it_failed(&items, &cards, &given.source, url) {
+            return Err(ask_first(url, seen).await);
         }
         Ok(())
     }

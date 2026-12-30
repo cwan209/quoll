@@ -133,6 +133,11 @@ function main(): number {
     process.stdout.write(JSON.stringify({ permission }));
     return 0;
   }
+  if (args[0] === 'api' && args[1]?.includes('/commits/main/check-runs?') === true) {
+    const runs = state.failingOnMain.map((name) => ({ name, conclusion: 'failure' }));
+    process.stdout.write(JSON.stringify({ check_runs: runs }));
+    return 0;
+  }
   const commit = /^repos\/(.+)\/commits\/([^/]+)$/.exec(args[1] ?? '');
   if (args[0] === 'api' && commit !== null) {
     const of = state.prs
@@ -309,7 +314,7 @@ function pr(
       headRepositoryOwner: { login },
       mergeable: seen.mergeable,
       reviewDecision: seen.reviewDecision ?? '',
-      statusCheckRollup: seen.checks === null ? [] : [{ state: seen.checks }],
+      statusCheckRollup: seen.checks === null ? [] : [{ context: 'lint', state: seen.checks }],
       additions: 0,
       deletions: 0,
       changedFiles: 0,

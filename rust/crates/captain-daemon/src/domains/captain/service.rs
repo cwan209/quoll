@@ -54,6 +54,7 @@ mod pr_mended;
 mod pr_order;
 mod pr_promised;
 mod pr_read;
+mod pr_red;
 mod pr_second_look;
 pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
