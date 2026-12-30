@@ -33,8 +33,8 @@ pub struct HardRules {
     pub now: &'static [&'static str],
     /// Prints those the agent comes with.
     pub built_in: &'static [&'static str],
-    /// Whether there are rules in the first output that are not in the second. Unreadable: yes.
-    pub added: fn(&str, &str) -> bool,
+    /// The rules in the first output that are not in the second; `None`: unreadable.
+    pub added: fn(&str, &str) -> Option<Vec<String>>,
 }
 
 const DO_IT: &str = "What the task or the person wants made or changed in a service you have an MCP tool for (a Jira ticket, a comment there, a page) you do yourself with that tool. \

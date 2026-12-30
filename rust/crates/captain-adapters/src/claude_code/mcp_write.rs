@@ -19,15 +19,18 @@ pub(super) const HARD_RULES: HardRules = HardRules {
     added: adds_hard_rules,
 };
 
-fn adds_hard_rules(now: &str, built_in: &str) -> bool {
+fn adds_hard_rules(now: &str, built_in: &str) -> Option<Vec<String>> {
     let rules = |said: &str| {
         let said: Value = serde_json::from_str(said).ok()?;
         said.get("hard_deny")?.as_array().cloned()
     };
-    match (rules(now), rules(built_in)) {
-        (Some(now), Some(built_in)) => now.iter().any(|r| !built_in.contains(r)),
-        _ => true,
-    }
+    let (now, built_in) = (rules(now)?, rules(built_in)?);
+    let added = now.iter().filter(|r| !built_in.contains(r));
+    Some(
+        added
+            .map(|r| r.as_str().map_or_else(|| r.to_string(), str::to_owned))
+            .collect(),
+    )
 }
 
 pub(super) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
@@ -142,9 +145,13 @@ mod tests {
         let own = r#"{"hard_deny": ["Data Exfiltration"], "soft_deny": ["a"]}"#;
         let soft = r#"{"hard_deny": ["Data Exfiltration"], "soft_deny": ["a", "Jira"]}"#;
         let hard = r#"{"hard_deny": ["Data Exfiltration", "Jira"], "soft_deny": ["a"]}"#;
-        assert!(!adds_hard_rules(own, own) && !adds_hard_rules(soft, own));
-        assert!(adds_hard_rules(hard, own));
-        assert!(adds_hard_rules("", own) && adds_hard_rules("{}", own));
+        assert_eq!(adds_hard_rules(own, own), Some(vec![]));
+        assert_eq!(adds_hard_rules(soft, own), Some(vec![]));
+        assert_eq!(adds_hard_rules(hard, own), Some(vec!["Jira".to_owned()]));
+        assert_eq!(
+            adds_hard_rules("", own).or(adds_hard_rules("{}", own)),
+            None
+        );
     }
 
     #[test]

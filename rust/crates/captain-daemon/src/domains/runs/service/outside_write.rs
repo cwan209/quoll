@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::super::params::SignalParams;
 use super::{Runs, lock};
 use crate::domains::proc::{self, Spec};
+use crate::domains::text::clip;
 
 const ANSWERS_IN: Duration = Duration::from_secs(15);
 /// An agent that makes the call again by itself needs no message.
@@ -34,8 +35,25 @@ pub(super) struct Known {
     allowed: HashSet<String>,
     /// Calls with the person's yes, which the agent's own rules may ask about once more.
     agreed: HashSet<String>,
-    /// The person's settings have rules that no yes lifts: no card, and no second try.
-    held: bool,
+    /// The agent knows that rules no yes lifts keep Quoll from asking.
+    told_of_rules: bool,
+}
+
+/// A rule about something else keeps the card away too, and nobody could tell (real Claude, 12/30).
+fn no_card(rules: Option<&[String]>) -> String {
+    let which = rules.map_or_else(
+        || "Quoll could not read the rules of auto mode".to_owned(),
+        |r| {
+            let each: Vec<String> = r.iter().map(|t| format!("- {}", clip(t, 200))).collect();
+            format!(
+                "the person's settings have rules under `autoMode.hard_deny`, which no yes lifts:\n{}\nClaude Code does not say which rule refused a call",
+                each.join("\n")
+            )
+        },
+    );
+    format!(
+        "[Quoll] Quoll shows the person no card for such a call: {which}. Do not try it another way. When you report that it was not done, say this reason, and that only a change of these settings (`claude auto-mode config` shows them) brings the card."
+    )
 }
 
 impl Runs {
@@ -61,8 +79,7 @@ impl Runs {
         };
         match write.stage {
             WriteStage::Refused => {
-                let held = lock(&self.st).outside.get(run_id).is_some_and(|k| k.held);
-                if held || self.answers_in_terminal(&run) || self.hard_rules_hold(&run).await {
+                if self.answers_in_terminal(&run) || self.hard_rules_hold(&run).await {
                     return Some(None);
                 }
                 let decided = self.ask_about(run_id, p, gone).await;
@@ -152,7 +169,7 @@ impl Runs {
 
     /// Not told apart from other refusals by the agent, so any such rule counts; and so does an
     /// answer that does not come.
-    async fn hard_rules_hold(&self, run: &Run) -> bool {
+    async fn hard_rules_hold(self: &Arc<Self>, run: &Run) -> bool {
         let rules = self.adapter(&run.adapter).ok().and_then(|a| a.hard_rules());
         let Some(rules) = rules else { return false };
         let path = self.opts.agent_paths.get(&run.adapter);
@@ -168,16 +185,23 @@ impl Runs {
             proc::run(spec).await.stdout
         };
         let (now, built_in) = tokio::join!(ask(rules.now), ask(rules.built_in));
-        let held = (rules.added)(&now, &built_in);
-        if held {
-            let mut st = lock(&self.st);
-            st.outside.entry(run.id.clone()).or_default().held = true;
-            tracing::info!(
-                run = run.id,
-                "no card: the person's settings have rules that no yes lifts"
-            );
+        let added = (rules.added)(&now, &built_in);
+        if added.as_ref().is_some_and(Vec::is_empty) {
+            return false;
         }
-        held
+        tracing::info!(run = run.id, "no card: rules that no yes lifts");
+        let first = {
+            let mut st = lock(&self.st);
+            let known = st.outside.entry(run.id.clone()).or_default();
+            !std::mem::replace(&mut known.told_of_rules, true)
+        };
+        if first {
+            let text = no_card(added.as_deref());
+            if let Err(e) = self.send_to_run(&run.id, &text, Origin::System).await {
+                tracing::warn!(run_id = run.id, error = %e, "the agent does not know why there is no card");
+            }
+        }
+        true
     }
 
     async fn ask_about(
@@ -245,5 +269,17 @@ impl Runs {
                 tracing::warn!(run_id, error = %e, "could not close the card the person wrote past");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rules_that_keep_the_card_away_are_named() {
+        let named = no_card(Some(&["Payroll: never touch it".to_owned()]));
+        assert!(named.contains("- Payroll: never touch it\n"), "{named}");
+        assert!(no_card(None).contains("could not read"));
     }
 }
