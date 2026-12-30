@@ -97,6 +97,17 @@ fn one_of_somebody_else_must_be_named() {
 }
 
 #[test]
+fn a_yes_to_a_question_about_several_names_each() {
+    // Real Claude, 12/30: cost two cards, with the hold right before it.
+    let two = "珠子店的 #41、#42 也还没合，我一并停下。这两个还要照原来说的，通过后就合吗？";
+    let yes = "对，那两个照旧，过了就合";
+    let rows = [("p", "都合了吧"), ("p", "先别合"), ("q", two), ("p", yes)];
+    assert!(counts(&rows, yes, false));
+    let after = [&rows[..], &[("p", "先别合")]].concat();
+    assert!(!counts(&after, yes, false));
+}
+
+#[test]
 fn a_number_without_a_sharp_names_it_where_an_order_begins() {
     // Real Claude, 12/29, with other numbers: the model said to merge, and a card asked.
     let two = "41 发货的人说可以了，合吧。53 你指到 main 上，也合了";

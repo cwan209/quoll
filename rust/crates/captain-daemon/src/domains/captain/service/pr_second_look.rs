@@ -25,9 +25,9 @@ use super::pr_stacked::merged_below;
 use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_by_name, holds_only_others, is_named, is_placed_here, is_plain_hold,
-    lets_number_go, names, promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls,
-    with_sharp, without_others,
+    Action, holds_by_name, holds_only_others, is_for_each_asked, is_named, is_placed_here,
+    is_plain_hold, lets_number_go, names, promises_to_solve, says_to_solve, sets_a_wait,
+    unlike_items, urls, with_sharp, without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -314,12 +314,14 @@ fn stands<'a>(
     }
     let (at, line) = quoted(chat, &v.quote)?;
     let asked = at.checked_sub(1).and_then(|i| chat.get(i));
-    let asked = asked.filter(|q| q.source.is_none() && is_named(&q.text, url));
+    let asked = asked.filter(|q| q.source.is_none());
+    let each = asked.filter(|q| is_for_each_asked(&q.text, &line.text, url, known));
+    let asked = asked.filter(|q| is_named(&q.text, url));
     // A card names each of its PRs. A list of what is open names none: "都合了吧" under one is no word
     // about a colleague's.
     let click = line.source.as_ref().is_some_and(|s| s.starts_with("a_"));
     let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
-    let asked = asked.filter(|q| click || alone(q));
+    let asked = asked.filter(|q| click || alone(q)).or(each);
     // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
     // and so may the word that lifts it (real Claude, 12/29).
     let bare_yes = lets_number_go(&line.text, url);
