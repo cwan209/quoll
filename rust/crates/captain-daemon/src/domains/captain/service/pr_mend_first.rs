@@ -18,7 +18,7 @@ use crate::domains::captain::pr_words::{names, urls};
 /// To mend it, and nothing else but the merge after that. "改一下首页" is about something of its own.
 static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)^\W*(?:(?:不|先别合|先不合|别合|嗯|好|好的|那|都|就|先|你|请|帮我|帮忙|把)[\s，,。]*)*(?:它们?|检查|测试|这[两三四几]个)?\s*",
+        r"(?i)^\W*(?:(?:不[\s，,。、！!]|先别合|先不合|别合|嗯|好|好的|那|都|就|先|你|请|帮我|帮忙|把)[\s，,。]*)*(?:它们?|检查|测试|这[两三四几]个)?\s*",
         r"(?:改|修|弄)(?:一下|一改|一修|好|掉|对|过)*(?:它们?|检查|测试)?(?:了)?[\s，,]*",
         r"(?:(?:之?后|然后|等?(?:检查|测试)?(?:过了|绿了|通过了?)|再|就)[\s，,]*)*(?:合并?|进)?(?:吧|了|呗)?\W*$|",
         r"^\W*(?:(?:no|yes|ok|please|then|just)\W+)*(?:fix|repair|mend) (?:it|them|that|those|the (?:checks?|tests?))(?: first)?(?:,? (?:and |then )*merge(?: it| them)?)?\W*$",
@@ -49,7 +49,7 @@ static DONE: LazyLock<Option<Regex>> =
 /// what they want to see first is what goes into main.
 static FAILED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)^\W*(?:(?:嗯|好|那|哦|啊|[^\s，,。#§]{1,6}的?)[\s，,]*)?§\s*的?\s*(?:检查|测试|ci)\s*(?:好像|是不是|又|都|还)?(?:(?:没有?|不)(?:通?过|绿)|挂|红|失败)了?[吧啊呢]?[\s，,。]+",
+        r"(?i)^\W*(?:(?:嗯|好|那|哦|啊|[^\s，,。#§不别]{1,6}的?)[\s，,]*)?§\s*的?\s*(?:检查|测试|ci)\s*(?:好像|是不是|又|都|还)?(?:(?:没有?|不)(?:通?过|绿)|挂|红|失败)了?[吧啊呢]?[\s，,。]+",
         r"(?:你|请|就|那|先|帮我|把它)*(?:改|修|弄)(?:一下|一改|一修|好|掉)*(?:[\s，,]*(?:[改修弄]?好了?|然?后|完了?|再|先)*(?:给我看(?:看|一下|一眼)?|让我看(?:看|一下|一眼)?|告诉我|合并?))?[吧了]?\W*$|",
         r"^\W*(?:the )?§(?:['’]s)? (?:checks?|tests?|ci) (?:has |have |is |are )?(?:failed|failing|fails?|red)\W+(?:(?:please|then|just|and|so)\W+)*(?:fix|repair|mend) (?:it|them|that)(?:\W+(?:and |then )*(?:show me(?: first)?|merge(?: it)?))?\W*$",
     ))
@@ -156,6 +156,8 @@ mod tests {
             "我改一下再合",
             "不用改，合吧",
             "改一下 #42 再合",
+            "不改",
+            "不修",
             "改好了，合吧",
             "检查修好了",
             "改吧。先别推",

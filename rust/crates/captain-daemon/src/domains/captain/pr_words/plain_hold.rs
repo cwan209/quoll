@@ -30,12 +30,18 @@ static ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 /// "刚才先别合的 358 359 也可以合了" says which ones were held up, and lets them go. In "371 合了吧，刚才先别合的 …" it
-/// was a hold of 371 (real Claude, 12/30).
+/// was a hold of 371 (real Claude, 12/30). Not "先别合的都放着" (exploratory TQ182, 12/30).
 static LET_GO: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(concat!(
         r"(?i)(?:先\s*)?(?:别|不要|不能|不让|不)\s*(?:再|急着)?\s*(?:合并?|并|进|动|上)\s*的",
-        r"[\d\s#、和跟与到号那这几两三四五六七八九十些个]*(?:pr\s*)?(?:现在|这下)?\s*(?:(?:也|都|就|全|可以|能)\s*)+(?:合|并|进|送|放)",
+        r"[\d\s#、和跟与到号那这几两三四五六七八九十些个]*(?:pr\s*)?(?:现在|这下)?\s*(?:(?:也|都|就|全|可以|能)\s*)+(?:合并?|并|进|送|放[行过])[了吧啦呗掉去走上]*\s*$",
     ))
+});
+/// "先别合的都放着" names nobody: the ones held up stay so, and what was ordered goes on.
+static HELD_BEFORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?:先\s*)?(?:别|不要|不能|不让|不)\s*(?:再|急着)?\s*(?:合并?|并|进|动|上)\s*的(?:都|也|几|那|这|我)",
+    )
 });
 const ENDS: [char; 14] = [
     '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '（', '）', '(', ')',
@@ -59,7 +65,11 @@ pub fn is_plain_hold(text: &str, url: &str) -> bool {
         if !here.is_empty() {
             named = here;
         }
-        let plain = replaced(&ASKING, &without(&OTHER, &without(&LET_GO, part)), " ");
+        let mut own = without(&LET_GO, part);
+        if !own.contains(|c: char| c.is_ascii_digit()) {
+            own = without(&HELD_BEFORE, &own);
+        }
+        let plain = replaced(&ASKING, &without(&OTHER, &own), " ");
         super::matches(&HOLD, &plain) && (named.is_empty() || named.contains(number))
     })
 }
@@ -84,17 +94,21 @@ pub fn says_number(text: &str, url: &str) -> bool {
     alone.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
 }
 
-/// "珠子店 366 367 夜校 396 都合了吧": where the next numbers are, between two of them.
+/// "珠子店 366 367 夜校 396 都合了吧": where the next numbers are, between two of them. Not what becomes of the ones
+/// before: "41 关掉 42 43 都合了吧" ordered #41 as well (exploratory TQ183, 12/30).
 static NEXT_PLACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
-        r"(\b\d{2,7})[\s，,、]+(?:还有|以及|和|跟|与)?\s*[\p{Han}&&[^合并进动等先别不没未要改看问可能行好过完了后前再也就都只是到成分秒天年月个张条件位]]{2,6}的?\s*(#?\d{2,7}\b)",
+        r"(\b\d{2,7})[\s，,、]+(?:还有|以及|和|跟|与)?\s*[\p{Han}&&[^合并进动等先别不没未要改看问可能行好过完了后前再也就都只是到成分秒天年月个张条件位关留弃废撤丑错给归缓除外冲突修重明早晚挂跳红坏差慢停删扔退拒换补缺乱暂还继续算让待过期罢搁略滚打驳消推迟甭疑怪失败掉我他她你谁]]{2,6}的?\s*(#?\d{2,7}\b)",
     )
 });
 
 /// `line` without such places, when it ends with one word for all of its numbers.
 fn without_places(line: &str) -> String {
     static ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        regex(r"\d\s*(?:这[\p{Han}\d]{1,2}个)?\s*(?:也|就)?都(?:可以|能)?(?:合|进|并)[^\d]{0,4}$")
+        // Who has PRs of two places in mind names the first one as well.
+        regex(
+            r"^\W*(?:好的?|嗯|那)?[\s，,]*\p{Han}{2,6}\s*#?\d.*\d\s*(?:这[\p{Han}\d]{1,2}个)?\s*(?:也|就)?都(?:可以|能)?(?:合|进|并)[^\d]{0,4}$",
+        )
     });
     if super::matches(&ALL, line) {
         replaced(&NEXT_PLACE, line, "$1 $2")
@@ -306,6 +320,12 @@ mod tests {
             "珠子店 367 有问题，夜校 396 合了吧",
             "珠子店 367 太丑 夜校 396 可以",
             "等了 367 分钟 396 都合了吧",
+            "367 关掉 396 397 都合了吧",
+            "367 留着 396 397 都合了吧",
+            "367 除外 396 397 都合了吧",
+            "367 归我 396 都合了吧",
+            "367 草稿 396 都合了吧",
+            "珠子店 367 取消 396 397 都合了吧",
         ] {
             assert!(!lets_number_go(t, &first), "{t}");
         }
@@ -329,6 +349,10 @@ mod tests {
             "先别合的 38 39 也别合",
             "先别合的是 #41",
             "先别合的 38 也合，#41 先别合",
+            "先别合的那三个也别合",
+            "先别合的 #41 也放着吧",
+            "先别合的 #41 也合不了",
+            "刚才先别合的 #41 也可以合了吗",
         ] {
             assert!(is_plain_hold(t, PR), "{t}");
         }
@@ -345,6 +369,8 @@ mod tests {
             "刚才先别合的 38 39 40 也可以合了",
             "刚才先别合的那三个现在可以合了",
             "之前不让进的都进吧",
+            "先别合的都放着",
+            "先别合的那几个我明天看",
         ] {
             assert!(!is_plain_hold(t, PR), "{t}");
         }
