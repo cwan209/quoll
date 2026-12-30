@@ -24,7 +24,7 @@ describe.skipIf(!realDaemonAvailable())('what capi says back', { timeout: 120_00
     expect(help.code).toBe(2);
     expect(help.stderr).toContain('unknown command: capi nope');
     const local = await w.capArgv(['help', 'task']);
-    expect(local.stdout).toContain('capi task open <task>');
+    expect(local.stdout).toContain('capi task open <task|PR URL>');
 
     const { task } = await w.capJson<{ task: Task }>`task new ${'A'} --brief ${'red \u001b[31m'}`;
     const field = await w.capArgv(['task', 'get', task.id, '--fields', 'nope']);

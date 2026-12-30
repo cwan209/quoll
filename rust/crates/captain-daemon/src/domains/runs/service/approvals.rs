@@ -51,15 +51,23 @@ impl Runs {
                 run.id
             )));
         }
-        self.update(
-            &UpdateRunParams {
-                id: run.id.clone(),
-                taken_over: Some(on),
-                ..UpdateRunParams::default()
-            },
-            actor,
-        )?;
-        self.sup.set_taken_over(&run.id, on);
+        // The terminal before the row: the watch on taken-over runs gives one back whose terminal
+        // nobody has. Between the two it did, and the person typed on in a run that read as Quoll's.
+        if on {
+            self.sup.set_taken_over(&run.id, true);
+        }
+        let row = UpdateRunParams {
+            id: run.id.clone(),
+            taken_over: Some(on),
+            ..UpdateRunParams::default()
+        };
+        if let Err(e) = self.update(&row, actor) {
+            self.sup.set_taken_over(&run.id, run.taken_over);
+            return Err(e);
+        }
+        if !on {
+            self.sup.set_taken_over(&run.id, false);
+        }
         // Taken over to answer a dialog only the terminal can answer: hand it back once that is
         // done, or the run stays "taken over" and Captain's messages wait (web, Mac mini 12/17).
         let for_dialog = on && !self.terminal_asks(&run.id).is_empty();
