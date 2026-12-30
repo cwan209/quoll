@@ -247,6 +247,11 @@ impl ShipTrees {
                 if !self.wish_read.wants(&self.rt, &pr, &change, &words).await {
                     return Ok(false);
                 }
+                // "等等，先别推" written while the model read: the next try has it read as well.
+                let now = self.store.query(|c| named_since(c, url, made))?;
+                if now.as_ref() != Some(&words) {
+                    return Ok(false);
+                }
                 words
             }
             (None, None) => return Ok(false),

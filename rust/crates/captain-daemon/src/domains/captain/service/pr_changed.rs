@@ -18,6 +18,9 @@ use crate::domains::captain::pr_words::{
 };
 use crate::domains::sources::pr_checks::{is_over, sees_only};
 
+mod see_first;
+pub(in crate::domains) use see_first::asks_to_see;
+
 /// Somebody else is to change it. "iPad 我改天自己看" is about another day (real Claude, 12/30).
 static NOT_US: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -76,22 +79,6 @@ pub(super) fn standing(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<
         return None;
     };
     left_to_us(&mine[at..])
-}
-
-/// They want to see it before anything else happens.
-static LOOK_FIRST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)[给让]我(?:先)?(?:看|过目|瞧)|我(?:要|想)?(?:先|自己)看|\b(?:show me|let me (?:see|look|check))\b").ok()
-});
-
-/// Whether `words` ask to see the change of the PR at `url` first, or of no PR they name. "441 检查没过吧，改一下，改好先给我看" was on the PR for 3 min before they
-/// saw it (real Claude, 12/30): whether they have said yes since is for a model to read.
-pub(in crate::domains) fn asks_to_see(words: &[String], url: &str) -> bool {
-    static NUMBER: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"#\d|\d{2}").ok());
-    let of_it = |w: &str| {
-        w.contains(url) || says_number(w, url) || NUMBER.as_ref().is_none_or(|re| !re.is_match(w))
-    };
-    let first = |w: &str| LOOK_FIRST.as_ref().is_none_or(|re| re.is_match(w));
-    words.iter().any(|w| of_it(w) && first(w))
 }
 
 /// The PR, which is "§" here, comes first in its clause, and then what is to be done before it goes in.
@@ -278,29 +265,6 @@ mod tests {
             "照 73 的样子给库存也做一个，不过短一点",
         ] {
             assert!(!wants_it_first(t, url), "{t}");
-        }
-    }
-
-    #[test]
-    fn what_they_want_to_see_first() {
-        let url = "https://github.com/acme/app/pull/41";
-        let see = |t: &str| asks_to_see(&["好".into(), t.into()], url);
-        for t in [
-            "41 检查没过吧，改一下，改好先给我看",
-            "41 也是没过吧？改好了给我看一眼再说",
-            "夜校 41 检查没过吧，改一下，先给我看，我点头了再推",
-            "改好先给我看",
-            "#41's checks failed, fix it and show me first",
-        ] {
-            assert!(see(t), "{t}");
-        }
-        for t in [
-            "41 改一下，改完直接推，别再问我",
-            "41 检查没过，你看着改",
-            "夜校 454 检查没过吧，改一下，先给我看，我点头了再推",
-            "41 改吧，iPad 我改天自己看",
-        ] {
-            assert!(!see(t), "{t}");
         }
     }
 

@@ -14,12 +14,17 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 const [answer, asked] = [join(dir, 'answer.json'), join(dir, 'asked')];
+/** While it is there, the model goes on reading. */
+const slow = join(dir, 'slow');
 const PR = 'https://github.com/acme/app/pull/41';
 
 /** A `claude` that says what `reads` wrote last, and keeps every question. */
 function model(): string {
   const file = join(dir, 'claude');
-  writeFileSync(file, `#!/bin/sh\ncat >> ${asked}\necho '=== end' >> ${asked}\ncat ${answer}\n`);
+  writeFileSync(
+    file,
+    `#!/bin/sh\ncat >> ${asked}\necho '=== end' >> ${asked}\nwhile [ -e ${slow} ]; do sleep 0.1; done\ncat ${answer}\n`,
+  );
   chmodSync(file, 0o755);
   return file;
 }
@@ -170,11 +175,12 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
   });
 
   // Real Claude, 12/30: on the PR for 3 min before they saw it, after "改好先给我看".
-  test('what they want to see first waits for their yes', async () => {
+  // "改好我过一眼" was pushed at once (exploratory testing, 12/30).
+  test.each(['改好先给我看', '改好我过一眼'])('"%s" waits for their yes', async (first) => {
     rmSync(asked, { force: true });
     const w = await withPr('FAILURE');
     await say(w, `${PR} 这个是我的`);
-    await say(w, '41 检查没过吧，改一下，改好先给我看');
+    await say(w, `#41 能进，不过标题先改短，${first}`);
     const { task, tree } = await worked(w);
     const push = async () => {
       const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
@@ -185,6 +191,13 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     expect(questions()).toHaveLength(1);
     await say(w, '41 这句可以，推吧');
     reads('yes', '41 这句可以，推吧');
+    // What they write while the model reads counts too.
+    writeFileSync(slow, '');
+    const late = push();
+    await until('the question', async () => Promise.resolve(questions().length === 2));
+    await say(w, '等等，我再想想');
+    rmSync(slow);
+    expect(await late).toContain('nothing the person said');
     expect(await push()).toContain('over');
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
   });
