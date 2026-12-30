@@ -57,6 +57,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "cb2c49c2210764acfe3be1a73507e60edc1f108d5ea7d883f4254727b96f1d49",
     "70815cb78595dbaf817b22d4c06617644cb21ecc8ee14a8aa35866a2c8d3eb44",
     "a70ba4699f9551dbcd29c29a1db79aeee32d624af5236669b4f8fa7438e53039",
+    "13f84b4d634663656ff81200d944d708deeae92aa7ec9769e6f1706f129a6bd1",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
@@ -201,9 +202,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
     }
 
+    /// The default when "I trust you, finish it" went to the worker, whose command was refused (12/30).
+    fn old_leaving_the_check_to_the_worker() -> String {
+        let now = TASK_SIZING_SKILL;
+        let start = now.find("What a task still waited for").unwrap();
+        let end = now.find("When it changes something an").unwrap();
+        format!("{}{}", &now[..start], &now[end..])
+    }
+
     /// The default when Quoll read the logs of a red PR before it tried the merge (12/30).
     fn old_reading_logs_first() -> String {
-        let now = TASK_SIZING_SKILL;
+        let now = old_leaving_the_check_to_the_worker();
         let start = now.find("Checks that have failed change nothing").unwrap();
         let end = now.find("### A question about a PR").unwrap();
         format!("{}{}", &now[..start], &now[end..])
@@ -570,10 +579,11 @@ it waits for them. The
     fn a_changed_default_lists_the_one_before() {
         assert_eq!(
             sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-            "13f84b4d634663656ff81200d944d708deeae92aa7ec9769e6f1706f129a6bd1",
+            "ac0ffc1e933de83a5f05fb2a39cf9142dafe70a72322574a1622bffe8e82fe0b",
             "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
         );
         for old in [
+            old_leaving_the_check_to_the_worker(),
             old_reading_logs_first(),
             old_task_for_everything(),
             old_with_five_choices(),

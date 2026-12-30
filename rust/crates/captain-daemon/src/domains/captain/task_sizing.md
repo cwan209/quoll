@@ -58,6 +58,11 @@ When it belongs, what you do depends on that tree:
 What the person just decided goes into the brief as decided ("the amounts lose the A$: decided on
 12/23, replaces the earlier wish"), so that no agent puts the same question on a card.
 
+What a task still waited for from the person is settled once they accept it as it is ("不用看了，交吧",
+"I trust you, finish it"): put that into its brief as decided, then send it to be checked yourself,
+`capi task set <id> --intent verify --expect-version <v>`. Do not leave that command to its worker,
+whose permission check may refuse it. Say that it is being checked only once the command has worked.
+
 When it changes something an approved plan says, correct the plan in the same turn, or its page goes
 on showing the old rule and every agent goes on reading it: `capi plan show <the task with the plan>
 --json` has its parts and version, `capi plan write <task> --parts-file <file> --expect-version <v>`
