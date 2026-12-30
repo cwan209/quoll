@@ -448,3 +448,25 @@ fn an_answer_lets_the_order_go_on_whatever_the_model_quotes() {
     ];
     assert!(!counts(&all, "都合了吧", true));
 }
+
+/// #327 of round 49 (real Claude, 12/30): Quoll had mended it, and a card asked all the same.
+#[test]
+fn an_order_counts_again_once_the_pr_is_mended() {
+    let said = |more: &[(&'static str, &'static str)]| {
+        let mut all = vec![
+            ("p", "珠子店 41 也合了"),
+            ("p", "改一下再合"),
+            ("q", "#41 还没合并：检查没通过。要我把这句补上再合吗？"),
+            ("p", "夜校 42 也合了吧"),
+            ("q", "#42 的检查没通过。照样合并 #42 吗？"),
+            ("p", "改一下再合"),
+        ];
+        all.extend(more);
+        all
+    };
+    let goes =
+        |rows: &[(&str, &str)], words: &str| goes_by(rows, words, ("珠子店 41 也合了", ""), false);
+    assert!(goes(&said(&[]), "改一下再合"));
+    assert!(goes(&said(&[]), "珠子店 41 也合了"));
+    assert!(!goes(&said(&[("p", "先别合")]), "珠子店 41 也合了"));
+}
