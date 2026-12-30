@@ -27,6 +27,7 @@ use crate::run_control::{RunChanged, short_id};
 use crate::runtime::Runtime;
 use crate::store::Store;
 
+mod after_done;
 mod hand_on;
 mod in_its_merge;
 mod not_merged;
@@ -280,6 +281,9 @@ impl Integration {
         let task = self.store.query(|c| c.task_get(&p.task_id))?.task.task;
         // Cancelled or taken up again while git was asked: there is nothing to decide now.
         if task.intent != TaskIntent::Done || task.archived_at.is_some() {
+            return Ok(());
+        }
+        if onto == Onto::OwnPr && self.merge_decides(&task, p)? {
             return Ok(());
         }
         let what = if p.detail.starts_with(ONE_NAME) {

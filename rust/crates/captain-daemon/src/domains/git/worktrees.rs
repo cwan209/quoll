@@ -361,7 +361,7 @@ impl Worktrees {
     }
 
     /// The top-level task of a task's tree.
-    fn root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
+    pub(super) fn root_of(&self, task_id: &str) -> Result<Task, CaptainError> {
         let mut task = self.task(task_id)?;
         while let Some(parent) = task.parent_id.clone() {
             task = self.task(&parent)?;
