@@ -12,6 +12,7 @@ use captain_core::{RunListParams, RunRole, Task, TaskIntent};
 use captain_protocol::CaptainError;
 use serde_json::Value;
 
+use super::mend_card::told;
 use super::offline::{BEHIND_THE_CARD, PAUSES};
 use super::other_branch::task_of_news;
 use super::outgrown::{BACK_NOTE, MERGED_NOTE, NEEDS_YOU, Trouble, agent_note, is_trouble};
@@ -148,7 +149,7 @@ impl ShipTrees {
         }
     }
 
-    async fn go_on_mending(
+    pub(super) async fn go_on_mending(
         &self,
         trouble: Trouble,
         o: &Observed,
@@ -201,12 +202,19 @@ impl ShipTrees {
         };
         let remote = self.worktrees.remote_name(repo).await;
         let at = (remote.as_str(), base.as_str());
-        let note = agent_note(&task, back.role(&task)?, trouble, (at, there), what, o);
+        let note = told(
+            agent_note(&task, back.role(&task)?, trouble, (at, there), what, o),
+            o,
+        );
         back.again(&task, &note).await.map(|_| ())
     }
 
     /// When and what was noted on the task from `since` on, oldest first.
-    fn notes_since(&self, id: &str, since: &str) -> Result<Vec<(String, String)>, CaptainError> {
+    pub(super) fn notes_since(
+        &self,
+        id: &str,
+        since: &str,
+    ) -> Result<Vec<(String, String)>, CaptainError> {
         let past = self.store.query(|c| c.task_past(id))?;
         Ok(past
             .into_iter()
@@ -215,7 +223,7 @@ impl ShipTrees {
             .collect())
     }
 
-    fn agent_since(&self, task: &Task, at: &str) -> Result<bool, CaptainError> {
+    pub(super) fn agent_since(&self, task: &Task, at: &str) -> Result<bool, CaptainError> {
         let runs = self.store.query(|c| {
             c.run_list(&RunListParams {
                 task_id: Some(task.id.clone()),

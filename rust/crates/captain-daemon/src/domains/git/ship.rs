@@ -73,6 +73,7 @@ pub mod outgrown;
 mod own_repo_tests;
 #[cfg(test)]
 mod own_work_tests;
+mod pr_answers;
 pub mod pr_buttons;
 mod pr_checked;
 mod pr_question;
@@ -123,6 +124,8 @@ pub struct ShipTrees {
     heard: Heard,
     /// News of PRs nobody has dealt with yet (`news.rs`).
     news: InFlightFile<serde_json::Value>,
+    /// Answers on cards about PRs, by the card, that were not acted on yet (`pr_answers.rs`).
+    answers: InFlightFile<String>,
     waits: offline::Waits,
     sub: Mutex<Option<Subscription>>,
     broke_sub: Mutex<Option<Subscription>>,
@@ -156,6 +159,7 @@ impl ShipTrees {
         let saved = InFlightFile::named(&rt.config.home, "landing-in-flight.json");
         let heard = Heard::named(&rt.config.home, "done-heard.json");
         let news = InFlightFile::named(&rt.config.home, "pr-news.json");
+        let answers = InFlightFile::named(&rt.config.home, "pr-answers.json");
         let conflicts = InFlightFile::named(&rt.config.home, "pr-conflicts.json");
         let rechecks = InFlightFile::named(&rt.config.home, "rechecks.json");
         Arc::new(Self {
@@ -172,6 +176,7 @@ impl ShipTrees {
             saved,
             heard,
             news,
+            answers,
             waits: offline::Waits::default(),
             sub: Mutex::new(None),
             broke_sub: Mutex::new(None),
@@ -420,9 +425,8 @@ impl ShipTrees {
             for id in &again {
                 me.begun(id);
             }
-            for ask in me.pr_answers(&answers) {
-                let me = Arc::clone(&me);
-                tokio::spawn(async move { me.do_as_told(&ask).await });
+            for ask in me.kept_answers(&answers) {
+                tokio::spawn(Arc::clone(&me).do_as_told(ask));
             }
             // A stopping daemon can't read the answers: the next one looks for them.
             if answers.is_empty() || !me.rt.shutdown.is_cancelled() {
@@ -509,14 +513,15 @@ impl Domain for ShipTrees {
         self.hear_broken();
         let mut pending: HashSet<String> = self.saved.load().into_keys().collect();
         let mut news = self.news.load();
+        self.answers.load();
         match self.unheard() {
             Ok(u) => {
                 pending.extend(u.done);
                 news.extend(u.news);
-                tokio::spawn(Arc::clone(&self).finish_pr_answers(u.pr_answers));
             }
             Err(e) => tracing::warn!(error = %e, "could not look for what nobody heard of"),
         }
+        tokio::spawn(Arc::clone(&self).finish_pr_answers());
         tokio::spawn(Arc::clone(&self).finish_news(news));
         // Read now: what finishes from here on is this daemon's own work.
         let done = self.finished_before(&pending);
