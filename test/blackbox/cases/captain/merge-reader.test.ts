@@ -406,6 +406,19 @@ test('the checks of an ordered PR that fail are told, whatever else was put off'
   await until('the news of the checks', told);
 });
 
+// Real Claude, 12/30: a card for each of the first repository, and one where the model had added the place.
+test('an order for two places counts for both, and a place the model adds does no harm', async () => {
+  const w = await start();
+  await say(w, `${url(41)} ${url(42)} 是珠子店的`);
+  const words = '珠子店 41 42 夜校 96 97 都合了吧';
+  await say(w, words);
+  reads({ 41: 'merge' }, words);
+  expect(await merge(w, 41, words)).toContain('已合并');
+  await say(w, '43 也合了');
+  reads({ 43: 'merge' }, '珠子店 43 也合了');
+  expect(await merge(w, 43, '43 也合了')).toContain('已合并');
+});
+
 // Real Claude, 12/30: six cards for three PRs, from the answer to Quoll's own question on.
 test('a yes to a question about several counts for each, and a hold of others leaves it', async () => {
   const w = await start();
