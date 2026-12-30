@@ -14,11 +14,36 @@ const TAKES_WORD: [&str; 5] = ["-C", "-c", "--git-dir", "--work-tree", "--namesp
 /// How Codex edits files.
 const PATCH: &str = "apply_patch";
 
+/// How Codex 0.180.0 speaks to whoever sits at its terminal, and nobody does. Its own instructions
+/// tell it to ask that way and to wait for the answer.
+const TO_THE_TERMINAL: [(&str, &str); 2] = [
+    (
+        "request_user_input_async",
+        "Nobody sees this question. Ask with `capi ask create`.",
+    ),
+    (
+        "send_message_to_user_async",
+        "Nobody sees this message. If you need an answer or something is in your way, ask with `capi ask create`; else say it in your next ordinary message.",
+    ),
+];
+
+/// Codex's tools for its other conversations: the person's own, which an agent has no business in,
+/// and new ones, which would work in the run's folder beside it and report as the run.
+const ITS_CONVERSATIONS: &str = "mcp__codex_tui__";
+
 /// The refusal of the command in `payload`, or `None` when no rule in `file` names it. Without its
 /// rules nothing runs: they are what keeps the agent from merging or force-pushing.
 #[must_use]
 pub fn output(payload: &Value, file: &str) -> Option<String> {
     let tool = payload.get("tool_name").and_then(Value::as_str)?;
+    if let Some((_, why)) = TO_THE_TERMINAL.iter().find(|(n, _)| *n == tool) {
+        return Some(deny(why));
+    }
+    if tool.starts_with(ITS_CONVERSATIONS) {
+        return Some(deny(
+            "Quoll gives out the work: do this task yourself, in this conversation.",
+        ));
+    }
     let rules = fs::read_to_string(file)
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok());
@@ -144,6 +169,16 @@ mod tests {
             "Read(/etc/**)",
         ];
         refused_by(line, &rules.map(str::to_owned)).is_some()
+    }
+
+    #[test]
+    fn a_question_to_the_terminal_is_sent_back() {
+        let asks = |tool: &str| output(&json!({ "tool_name": tool, "tool_input": {} }), "");
+        for tool in ["request_user_input_async", "send_message_to_user_async"] {
+            assert!(asks(tool).unwrap().contains("capi ask create"), "{tool}");
+        }
+        assert!(asks("mcp__codex_tui__create_thread").is_some());
+        assert_eq!(asks("list_agent_models"), None);
     }
 
     #[test]

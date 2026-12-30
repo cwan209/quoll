@@ -63,6 +63,9 @@ struct Rules {
     writes: Vec<PathBuf>,
     closed: Vec<PathBuf>,
     asks: bool,
+    /// Not in the file of a run from before 12/30.
+    #[serde(default)]
+    mcp: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -107,6 +110,11 @@ fn verdict(call: &Call, rules: Option<&Rules>, own: Option<&str>) -> Verdict {
     if let Some((_, why)) = REFUSED.iter().find(|(n, _)| *n == call.name) {
         return Verdict::Refused((*why).to_owned());
     }
+    let mcp = call.name.starts_with("mcp__");
+    if mcp && !rules.mcp {
+        let why = "The person does not let this run use their MCP servers. Do the task without.";
+        return Verdict::Refused(why.to_owned());
+    }
     let text = |key: &str| call.input.get(key).and_then(Value::as_str);
     let runs = match call.name.as_str() {
         "Bash" => {
@@ -122,10 +130,7 @@ fn verdict(call: &Call, rules: Option<&Rules>, own: Option<&str>) -> Verdict {
                 || only_tells_quoll(command)
         }
         "Write" | "Edit" => text("file_path").is_some_and(|f| may_write(f, rules, own)),
-        name => {
-            let mcp = name.starts_with("mcp__");
-            HARMLESS.contains(&name) || (mcp && reads::only_reads(name, Some(&call.input)))
-        }
+        name => HARMLESS.contains(&name) || (mcp && reads::only_reads(name, Some(&call.input))),
     };
     if runs {
         Verdict::Runs
@@ -305,6 +310,7 @@ mod tests {
             writes: vec![dir.to_owned()],
             closed: vec![dir.join(".git/hooks")],
             asks: true,
+            mcp: true,
         }
     }
 
@@ -334,6 +340,10 @@ mod tests {
         }
         let force = json!({ "CommandLine": "cd a && git push --force", "BypassSandbox": true });
         let no = of("run_command", &force, &rules);
+        assert!(matches!(no, Verdict::Refused(_)));
+
+        rules.mcp = false;
+        let no = of("call_mcp_tool", &mcp("get_issue"), &rules);
         assert!(matches!(no, Verdict::Refused(_)));
 
         rules.asks = false;
