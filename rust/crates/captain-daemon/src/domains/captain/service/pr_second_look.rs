@@ -43,7 +43,7 @@ const LINES: usize = 40;
 const OLDER: usize = 15;
 const UNNAMED: usize = 25;
 const LONGEST: usize = 800;
-/// Quoll waits for the answer, which takes 2 to 10 s, and on a busy computer 25 and more: given up then, it
+/// Quoll waits for the answer, which takes 3 to 6 s, and on a busy computer 25 and more: given up then, it
 /// cost a card (real Claude, 12/28).
 const WITHIN: Duration = Duration::from_secs(60);
 const MAX_COST_USD: f64 = 0.1;
@@ -112,8 +112,18 @@ impl Looked {
     fn at(&self, words: &str, name: &str, open: &BTreeSet<String>) -> Option<Verdict> {
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let kept = kept.as_ref().filter(|a| a.words == words)?;
-        let found = kept.all.iter().find(|v| v.pr == name)?;
-        (found.say != Say::No || kept.open == *open).then(|| found.clone())
+        // It leaves out the PRs the person's words are not about: with 20 of them open, a line for each took
+        // it 11 to 19 s (real Claude, 12/30).
+        let left_out = || Verdict {
+            pr: name.to_owned(),
+            say: Say::No,
+            quote: String::new(),
+            came: String::new(),
+            why: "left out of the answer".to_owned(),
+        };
+        let found = kept.all.iter().find(|v| v.pr == name).cloned();
+        let found = found.unwrap_or_else(left_out);
+        (found.say != Say::No || kept.open == *open).then_some(found)
     }
 
     fn keep(&self, words: String, open: BTreeSet<String>, all: Vec<Verdict>) {
@@ -613,7 +623,14 @@ impl Captain {
             max_cost_usd: MAX_COST_USD,
             within: WITHIN,
         };
+        let from = self.rt.clock.now_ms();
         let answer = Box::pin(ask(&self.rt, asked)).await;
+        let ms = self.rt.clock.now_ms() - from;
+        tracing::info!(
+            ms,
+            answered = answer.is_ok(),
+            "a model was asked about a merge"
+        );
         let answer = answer.map_err(|no| failed(&no.why))?;
         let read: Read = serde_json::from_str(json(&answer.text))
             .map_err(|_| failed("its answer cannot be read"))?;

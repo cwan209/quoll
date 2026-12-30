@@ -247,12 +247,14 @@ fn one_answer_serves_every_pr_of_the_same_words() {
     looked.keep("1 2".into(), open.clone(), all);
     let say = |words: &str, name: &str| looked.at(words, name, &open).map(|v| v.say);
     assert_eq!(say("1 2", "acme/site#42"), Some(Say::No));
-    assert_eq!(say("1 2", "acme/site#43"), None);
+    // One it leaves out is not among those the words are about.
+    assert_eq!(say("1 2", "acme/site#43"), Some(Say::No));
     assert_eq!(say("1 2 3", "acme/site#41"), None);
     // What it waited for may have been merged; a yes stays one.
     let fewer = [PR.replace("41", "42")].into();
     assert!(looked.at("1 2", "acme/site#42", &fewer).is_none());
     assert!(looked.at("1 2", "acme/site#41", &fewer).is_some());
+    assert!(looked.at("1 2", "acme/site#43", &fewer).is_none());
 }
 
 #[test]
