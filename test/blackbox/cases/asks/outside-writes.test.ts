@@ -58,6 +58,8 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
     const card = await theCard(w);
     await w.capJson`ask decide ${card.id} --decision deny --message ${'wrong project'}`;
     await heard(w, 'Their decision is no: wrong project');
+    // The fake agent logs the hook's answer first, and the call a moment later.
+    await until('the call', () => Promise.resolve(calls(w).length === 1), 30_000);
     expect(calls(w)).toMatchObject([{ ran: false, asked: null, retry: false }]);
   });
 
