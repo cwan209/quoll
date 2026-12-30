@@ -425,3 +425,21 @@ fn a_pr_of_a_renamed_repository_is_found_under_its_new_name() {
     );
     assert_eq!(got.missing, []);
 }
+
+#[test]
+fn an_apps_comment_says_whether_anything_failed() {
+    let by = |id: u64, kind: &str, body: &str| {
+        json!({"databaseId": id, "url": "u", "body": body, "authorAssociation": "NONE",
+            "author": {"__typename": kind, "login": "x"}})
+    };
+    let pr = item(pr(json!({"comments": {"nodes": [
+        by(1, "Bot", "Quality Gate: Error"), by(2, "Bot", "Preview is ready"),
+        by(3, "User", "This fails for me"),
+    ]}})));
+    let said: Vec<Option<Value>> = diff(&Before::default(), &pr)
+        .iter()
+        .filter(|c| c.kind == "pr.commented")
+        .map(|c| c.data.get("report").cloned())
+        .collect();
+    assert_eq!(said, [Some(json!("trouble")), Some(json!("nothing")), None]);
+}

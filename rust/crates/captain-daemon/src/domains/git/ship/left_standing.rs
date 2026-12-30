@@ -104,7 +104,7 @@ impl ShipTrees {
         let found = self.store.query(|c| in_trouble(c, source_id))?;
         for (key, o) in self.left(source_id, found) {
             let (Some(trouble), Some(task)) = (
-                Trouble::of(&o.change.kind),
+                Trouble::of(&o.change),
                 looks_after(&self.rt.config, &self.store, &o),
             ) else {
                 continue;

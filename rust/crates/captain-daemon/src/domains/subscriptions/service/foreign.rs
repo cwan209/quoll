@@ -66,13 +66,19 @@ impl Subscriptions {
         if a.task_id.is_some() || a.author != format!("source:{}", source.id) {
             return Ok(false);
         }
-        self.store.query(|c| {
-            let theirs = c.watch_list(None)?.iter().any(|w| {
-                w.task_id.is_none()
-                    && !is_default(w)
-                    && w.source_id.as_ref().is_none_or(|id| *id == source.id)
-            });
-            Ok(!theirs && !named(source, key) && !of_a_task(c, key, head)?)
-        })
+        let theirs = self.is_asked_for(a, source)?;
+        self.store
+            .query(|c| Ok(!theirs && !named(source, key) && !of_a_task(c, key, head)?))
+    }
+
+    /// Whether a watch that Quoll did not make itself may have asked for the card `a`.
+    pub(super) fn is_asked_for(&self, a: &Ask, source: &Source) -> Result<bool, CaptainError> {
+        let theirs = |w: &Watch| {
+            w.task_id == a.task_id
+                && w.created_by != "system"
+                && w.source_id.as_ref().is_none_or(|id| *id == source.id)
+        };
+        self.store
+            .query(|c| Ok(c.watch_list(None)?.iter().any(theirs)))
     }
 }

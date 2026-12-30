@@ -18,6 +18,8 @@ export const CommentSchema = z.object({
   association: z.string().default('NONE'),
   body: z.string(),
   review: z.string().optional(),
+  /** An app wrote it. */
+  bot: z.boolean().default(false),
   /** Whether its author can push; left out, their association decides. */
   canPush: z.boolean().optional(),
   /** When it was written (ISO); left out, the answer has no date. */

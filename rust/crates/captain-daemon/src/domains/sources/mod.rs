@@ -2,6 +2,7 @@
 //! changes. A kind fetches a full list and says how items are keyed and compared; schedule, dedupe
 //! and baseline are the generic layer's. Reacting to changes is the subscriptions domain's.
 
+pub mod bots;
 mod broken;
 pub mod defaults;
 pub mod failing;

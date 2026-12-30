@@ -11,6 +11,7 @@ use captain_core::PrMoved;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::bots::{REPORT, report_of};
 use super::known::Before;
 use super::{Change, GhOutput, Polled};
 
@@ -75,6 +76,9 @@ pub struct PrComment {
     pub kind: String,
     pub author: String,
     pub association: String,
+    /// An app wrote it, by GitHub's word.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot: bool,
     /// A review: its author can push, by GitHub's own word. A comment: its author belongs to the
     /// repository; whether they can push is asked when it is new, see [`super::writers`].
     pub trusted: bool,
@@ -171,8 +175,8 @@ const PR_FIELDS: &str = "
   author { login }
   repository { nameWithOwner }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-  comments(last: 20) { nodes { databaseId url body createdAt authorAssociation author { login } } }
-  reviews(last: 20) { nodes { databaseId url body state authorAssociation author { login }
+  comments(last: 20) { nodes { databaseId url body createdAt authorAssociation author { __typename login } } }
+  reviews(last: 20) { nodes { databaseId url body state authorAssociation author { __typename login }
     authorCanPushToRepository submittedAt comments(first: 10) { nodes { databaseId path line body replyTo { databaseId } } } } }";
 
 /// The exact query shape the source sends (the fake gh in test/fake-gh parses it).
@@ -276,6 +280,7 @@ fn to_item(node: &Value, viewer: &str, trusted_logins: &HashSet<&str>) -> Option
                     },
                 author,
                 association,
+                bot: c.pointer("/author/__typename").and_then(Value::as_str) == Some("Bot"),
                 url: str_or(c, "url", ""),
                 body: str_or(c, "body", ""),
                 at: ["submittedAt", "createdAt"]
@@ -624,6 +629,9 @@ pub fn diff(before: &Before, next: &PrItem) -> Vec<Change> {
         extra.insert("commentId".into(), c.id.clone().into());
         extra.insert("commentUrl".into(), c.url.clone().into());
         extra.insert("self".into(), (c.author == next.viewer).into());
+        if let Some(report) = report_of(c, next) {
+            extra.insert(REPORT.into(), json!(report));
+        }
         if c.approves() {
             extra.insert("approves".into(), true.into());
         }

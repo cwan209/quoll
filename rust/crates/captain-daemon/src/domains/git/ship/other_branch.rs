@@ -114,7 +114,7 @@ impl ShipTrees {
             // Resolved and pushed since GitHub looked.
             Trouble::Conflict if solved => return Ok(()),
             Trouble::Conflict => format!("it conflicts with {base}"),
-            Trouble::Ci | Trouble::Review => trouble.said(o),
+            Trouble::Ci | Trouble::Review | Trouble::Report => trouble.said(o),
         };
         let case = Case {
             trouble,

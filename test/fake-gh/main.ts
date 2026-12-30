@@ -29,7 +29,7 @@ function node(pr: z.infer<typeof FakePrSchema>, viewer: string) {
     body: c.body,
     createdAt: c.at,
     authorAssociation: c.association,
-    author: { login: c.author },
+    author: { __typename: c.bot ? 'Bot' : 'User', login: c.author },
     ...(c.review === undefined
       ? {}
       : {
