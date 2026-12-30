@@ -368,6 +368,9 @@ impl Worktrees {
                 } else {
                     format!("exit {}", out.code)
                 };
+                if plan.commands.is_some() {
+                    self.note_failed_setup(path);
+                }
                 return Some(format!(
                     "`{c}` failed ({why}):\n{}\n{}",
                     out.stdout.trim(),
