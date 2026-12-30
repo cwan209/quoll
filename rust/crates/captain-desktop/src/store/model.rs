@@ -294,6 +294,8 @@ pub struct Data {
     pub setting_up: HashMap<String, CheckNow>,
     /// The tasks with a PR that is not merged yet (`views::sidebar::prs`).
     pub deliveries: HashMap<String, Delivery>,
+    /// How often they were to be read again without news ([`super::Store::look_at_prs`]).
+    pub pr_looks: u64,
     /// How many workers may be busy at once; none when unknown or when nothing starts by itself.
     pub max_workers: Option<usize>,
     /// Those nobody has been at for only a moment (`views::between`).
@@ -337,7 +339,8 @@ impl Data {
             kind.contains('.') || super::live::TOPICS.contains(&kind),
             "no event has the entity {kind}"
         );
-        self.connects + self.bumps.get(kind).copied().unwrap_or(0)
+        let looks = if kind == "source" { self.pr_looks } else { 0 };
+        self.connects + self.bumps.get(kind).copied().unwrap_or(0) + looks
     }
 
     #[must_use]
