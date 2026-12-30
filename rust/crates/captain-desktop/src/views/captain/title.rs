@@ -16,7 +16,9 @@ pub enum State {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Title {
     pub state: State,
-    /// `opus · 上下文 42% · $1.00 · 评测 24h $0.25`; only the eval spend while Captain is off.
+    /// What stays in sight: `opus · $1.00` (Luke 12/30); only the eval spend while Captain is off.
+    pub line: String,
+    /// `opus · 上下文 42% · $1.00 · 评测 24h $0.25`, for whoever points at the line.
     pub detail: String,
 }
 
@@ -33,9 +35,11 @@ pub fn title(c: Option<&Captain>, reports_working: bool) -> Title {
     };
     let Some(c) = c.filter(|c| !c.mode.is_empty() && c.mode != "off") else {
         // Evals spend whether or not Captain runs (Mac mini 12/21: hidden while it was off).
+        let detail = c.and_then(evals).unwrap_or_default();
         return Title {
             state: State::Off,
-            detail: c.and_then(evals).unwrap_or_default(),
+            line: detail.clone(),
+            detail,
         };
     };
     let run_state = c.run.as_ref().map_or("", |r| r.state.as_str());
@@ -45,9 +49,10 @@ pub fn title(c: Option<&Captain>, reports_working: bool) -> Title {
     } else {
         State::Idle
     };
-    let mut parts = Vec::new();
+    let (mut line, mut parts) = (Vec::new(), Vec::new());
     if let Some(r) = &c.run {
         if !r.model.is_empty() {
+            line.push(r.model.clone());
             parts.push(r.model.clone());
         }
         if let Some(p) = r.ctx_pct {
@@ -55,11 +60,13 @@ pub fn title(c: Option<&Captain>, reports_working: bool) -> Title {
         }
     }
     if let Some((cost, est)) = c.cost() {
+        line.push(usd(cost, est));
         parts.push(usd(cost, est));
     }
     parts.extend(evals(c));
     Title {
         state,
+        line: line.join(" · "),
         detail: parts.join(" · "),
     }
 }
@@ -147,6 +154,7 @@ mod tests {
             (t.state, t.detail.as_str()),
             (State::Idle, "opus · 上下文 42% · $1.00 · 评测 24h $0.25")
         );
+        assert_eq!(t.line, "opus · $1.00");
         assert_eq!(title(Some(&c), true).state, State::Busy);
         // A resumed session's run counts only its own spend: all of Captain's runs are shown.
         let mut all = c.clone();
@@ -166,7 +174,11 @@ mod tests {
         c.mode = "off".into();
         assert_eq!(title(Some(&c), false).state, State::Off);
         c.trial_spent_usd = Some(0.05);
-        assert_eq!(title(Some(&c), false).detail, "评测 24h $0.050");
+        let t = title(Some(&c), false);
+        assert_eq!(
+            (t.line.as_str(), t.detail.as_str()),
+            ("评测 24h $0.050", "评测 24h $0.050")
+        );
     }
 
     #[test]

@@ -28,11 +28,20 @@ pub fn in_cancelled_part(d: &Data, id: &str) -> bool {
         .any(|up| d.node(&up).is_some_and(|n| n.intent == "cancelled"))
 }
 
-/// The terminal's title bar: `任务名 · sonnet · 在跑 · 上下文 42%`. The run is the one the
-/// terminal shows (the live one, else the one that did the work).
+/// The line over a task's terminal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalTitle {
+    /// What stays in sight: `sonnet · 在跑`. The detail beside it names the task (Luke 12/30).
+    pub line: String,
+    /// `任务名 · sonnet · 在跑 · 上下文 42%`, for whoever points at the line.
+    pub whole: String,
+}
+
+/// The run is the one the terminal shows (the live one, else the one that did the work).
 #[must_use]
-pub fn terminal_title(d: &Data, n: &Node) -> String {
-    let mut parts = vec![n.title.clone()];
+pub fn terminal_title(d: &Data, n: &Node) -> TerminalTitle {
+    let mut parts = Vec::new();
+    let mut context = None;
     match d.run_of(n) {
         Some(r) => {
             parts.push(r.model.clone());
@@ -53,13 +62,25 @@ pub fn terminal_title(d: &Data, n: &Node) -> String {
                 parts.push(note.to_owned());
             }
             if let Some(c) = r.ctx_pct {
-                parts.push(tf!("上下文 {c:.0}%", "context {c:.0}%"));
+                context = Some(tf!("上下文 {c:.0}%", "context {c:.0}%"));
             }
         }
-        None => parts.push(t!("还没有运行", "not run yet").to_owned()),
+        // The column under it says what there is instead of a terminal.
+        None => {
+            return TerminalTitle {
+                line: String::new(),
+                whole: format!("{} · {}", n.title, t!("还没有运行", "not run yet")),
+            };
+        }
     }
     // No cost here: the detail beside it says it (Luke 12/21, three costs on one page).
-    parts.join(" · ")
+    let line = parts.join(" · ");
+    parts.insert(0, n.title.clone());
+    parts.extend(context);
+    TerminalTitle {
+        line,
+        whole: parts.join(" · "),
+    }
 }
 
 #[cfg(test)]
