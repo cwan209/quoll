@@ -28,6 +28,7 @@ use crate::store::Store;
 mod approvals;
 mod escalate;
 mod foreign;
+mod one_card;
 mod restart;
 mod retire;
 mod unheard;
@@ -607,12 +608,11 @@ impl Subscriptions {
                     .into(),
             );
         }
-        let p = event_ask(lines.join("\n"), task_id.map(str::to_owned));
-        self.store
-            .command_as(&format!("source:{}", o.source_id), |c, ctx| {
-                c.ask_create(ctx, &p)
-            })?;
-        Ok(())
+        self.one_card(
+            task_id,
+            &format!("source:{}", o.source_id),
+            lines.join("\n"),
+        )
     }
 
     /// [`comment_of`].

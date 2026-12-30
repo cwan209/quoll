@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use captain_core::domains::asks::DismissParams;
 use captain_core::{Ask, AskKind, AskListParams, AskState, Core};
-use captain_protocol::CaptainError;
+use captain_protocol::{CaptainError, pr_card};
 use serde_json::Value;
 
 use super::pr_links::prs_in;
@@ -14,20 +14,26 @@ use crate::store::Store;
 /// The card's address may go on to the comment itself, `#issuecomment-…`: with the whole address
 /// compared, no such card ever closed (real Claude, 12/25).
 fn is_comment_on(a: &Ask, url: &str) -> bool {
-    let there = comment_at(a).and_then(|at| prs_in(at).into_iter().next());
+    let there = comments_at(a)
+        .first()
+        .and_then(|at| prs_in(at).into_iter().next());
     there.is_some_and(|(key, _)| prs_in(url).first().is_some_and(|(pr, _)| *pr == key))
 }
 
-/// The address on a card about a comment or a review.
-fn comment_at(a: &Ask) -> Option<&str> {
-    let mut lines = a.body.lines();
-    let first = lines.next().unwrap_or_default();
-    let about = a.kind == AskKind::Event
-        && a.author.starts_with("source:")
-        && [": new comment by @", ": new review by @"]
-            .iter()
-            .any(|w| first.contains(w));
-    lines.next().filter(|_| about)
+/// What people wrote that the card `a` is about.
+fn comments_on(a: &Ask) -> Vec<&str> {
+    if a.kind != AskKind::Event || !a.author.starts_with("source:") {
+        return Vec::new();
+    }
+    pr_card::comments(&a.body)
+}
+
+/// Their addresses.
+fn comments_at(a: &Ask) -> Vec<&str> {
+    let parts = comments_on(a).into_iter();
+    parts
+        .map(|p| p.lines().nth(1).unwrap_or_default())
+        .collect()
 }
 
 /// One comment or review of the PR, as far as it says whose answer it is.
@@ -69,14 +75,20 @@ impl Said {
     }
 }
 
-/// Whether the comment that the card `a` is about has an answer on GitHub, by the PR as last read:
+/// Whether every comment that the card `a` is about has an answer on GitHub.
+#[must_use]
+pub fn has_answer(a: &Ask, pr: &Value) -> bool {
+    let all = comments_at(a);
+    !all.is_empty() && all.iter().all(|url| is_answered(url, pr))
+}
+
+/// Whether the comment at `url` has an answer on GitHub, by the PR as last read:
 /// the login that Quoll polls with wrote in its thread, or to its author by name, or else wrote
 /// next. An agent answers there itself when the person says so, and the person can too; the card
 /// stayed (real Claude, 12/25). With somebody else's words right before it that nobody answered, it
 /// is not clear whose the answer is for.
-pub fn has_answer(a: &Ask, pr: &Value) -> bool {
-    let (Some(url), Some(viewer), Some(comments)) = (
-        comment_at(a),
+fn is_answered(url: &str, pr: &Value) -> bool {
+    let (Some(viewer), Some(comments)) = (
         pr.get("viewer").and_then(Value::as_str),
         pr.get("comments").and_then(Value::as_array),
     ) else {
@@ -121,16 +133,22 @@ pub fn waiting_on(c: &Core, key: &str) -> Result<Vec<String>, CaptainError> {
         ..AskListParams::default()
     })?;
     let about = |a: &&Ask| {
-        let there = comment_at(a).map(prs_in).unwrap_or_default();
-        there.first().is_some_and(|(pr, _)| pr == key)
+        let there = comments_at(a).first().map(|at| prs_in(at));
+        there
+            .unwrap_or_default()
+            .first()
+            .is_some_and(|(pr, _)| pr == key)
     };
-    let who = |a: &Ask| {
-        let (_, who) = a.body.lines().next()?.rsplit_once(" by @")?;
+    let who = |part: &str| {
+        let (_, who) = part.lines().next()?.rsplit_once(" by @")?;
         // Agents read it as Quoll's words: a login, and nothing else that stands there.
         let end = who.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'));
         Some(who[..end.unwrap_or(who.len())].to_owned()).filter(|w| !w.is_empty())
     };
-    let all: BTreeSet<String> = open.iter().filter(about).filter_map(who).collect();
+    let all: BTreeSet<String> = (open.iter().filter(about))
+        .flat_map(comments_on)
+        .filter_map(who)
+        .collect();
     Ok(all.into_iter().collect())
 }
 
@@ -148,6 +166,9 @@ pub fn close_answered(store: &Store, url: &str) -> Result<(), CaptainError> {
     let (Some(card), None) = (about.next(), about.next()) else {
         return Ok(());
     };
+    if comments_on(card).len() > 1 {
+        return Ok(());
+    }
     let p = DismissParams {
         id: card.id.clone(),
         reason: Some("answered on GitHub (closed by the daemon)".into()),

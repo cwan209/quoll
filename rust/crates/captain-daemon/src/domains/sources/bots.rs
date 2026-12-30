@@ -8,6 +8,7 @@
 use std::sync::LazyLock;
 
 use captain_core::Ask;
+use captain_protocol::pr_card::comments;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -88,10 +89,14 @@ pub fn only_informs(a: &Ask, snapshot: &Value) -> bool {
     let Ok(pr) = PrItem::deserialize(snapshot) else {
         return false;
     };
-    let url = a.body.lines().nth(1).unwrap_or_default();
-    let mut said = pr.comments.iter().filter(|c| c.url == url);
-    said.next()
-        .is_some_and(|c| !c.trusted && report_of(c, &pr) == Some(Report::Nothing))
+    let informs = |part: &&str| {
+        let url = part.lines().nth(1).unwrap_or_default();
+        let mut said = pr.comments.iter().filter(|c| c.url == url);
+        said.next()
+            .is_some_and(|c| !c.trusted && report_of(c, &pr) == Some(Report::Nothing))
+    };
+    let parts = comments(&a.body);
+    !parts.is_empty() && parts.iter().all(informs)
 }
 
 #[cfg(test)]

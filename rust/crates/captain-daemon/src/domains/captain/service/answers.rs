@@ -7,6 +7,7 @@
 //! was closed") come here too: they reached nobody, and the card was gone (Mac mini 12/23).
 
 use captain_core::{Ask, AskKind, AskState, Origin};
+use captain_protocol::pr_card;
 
 use serde_json::Value;
 
@@ -145,13 +146,18 @@ fn about_card(ask: &Ask) -> Pending {
         .task_id
         .as_deref()
         .map_or_else(String::new, |t| format!(" of task {}", short_id(t)));
-    let card = format!("Needs-you card{of}: {}", in_one_line(&ask.body));
+    let mut parts = pr_card::comments(&ask.body);
+    if parts.is_empty() {
+        parts.push(&ask.body);
+    }
+    let said: Vec<String> = parts.iter().map(|p| in_one_line(p)).collect();
+    let card = format!("Needs-you card{of}: {}", said.join(" "));
     Pending {
         origin: Origin::User,
         text: format!(
             "Answer to your question {}:\n{}{}",
             short_id(&ask.id),
-            quote(&card, CARD_CHARS),
+            quote(&card, CARD_CHARS * parts.len()),
             ask.answer.as_deref().unwrap_or_default()
         ),
     }
