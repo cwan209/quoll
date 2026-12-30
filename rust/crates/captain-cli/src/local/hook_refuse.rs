@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::hook_shell::calls;
 
 /// Options of git before its verb that take the next word.
-const TAKES_WORD: [&str; 2] = ["-C", "-c"];
+const TAKES_WORD: [&str; 5] = ["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
 /// How Codex edits files.
 const PATCH: &str = "apply_patch";
@@ -34,14 +34,24 @@ pub fn output(payload: &Value, file: &str) -> Option<String> {
     }
     let why = match rules {
         None => "Quoll cannot read this run's rules, so no command runs. Tell the person.".into(),
-        Some(rules) => {
-            let rule = refused_by(line, &rules)?;
-            format!(
-                "Quoll never lets an agent run this ({rule}). Do not try it another way; if the task needs it, say so."
-            )
-        }
+        Some(rules) => never(refused_by(line, &rules)?),
     };
     Some(deny(&why))
+}
+
+/// The same beside Claude's own deny rules. Claude takes them by the letter: `git -C <dir> push
+/// origin main` and `bash -c 'git push --force'` ran past every one (2.1.358, 12/30).
+#[must_use]
+pub fn beside_claudes(payload: &Value, file: &str) -> Option<String> {
+    let line = payload.pointer("/tool_input/command")?.as_str()?;
+    let rules: Vec<String> = serde_json::from_str(&fs::read_to_string(file).ok()?).ok()?;
+    Some(deny(&never(refused_by(line, &rules)?)))
+}
+
+fn never(rule: &str) -> String {
+    format!(
+        "Quoll never lets an agent run this ({rule}). Do not try it another way; if the task needs it, say so."
+    )
 }
 
 fn deny(why: &str) -> String {
@@ -92,7 +102,8 @@ fn glob(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-/// The command as the rules write it: without git's options before its verb.
+/// The command as the rules write it: without git's options before its verb, and without the
+/// repository `gh` is told.
 fn bare(words: &[String]) -> String {
     let mut words = words.iter().map(String::as_str).peekable();
     let name = words.next().unwrap_or_default();
@@ -103,8 +114,15 @@ fn bare(words: &[String]) -> String {
             }
         }
     }
+    let mut rest: Vec<&str> = words.collect();
+    if name == "gh" {
+        while let Some(at) = rest.iter().position(|w| matches!(*w, "-R" | "--repo")) {
+            rest.drain(at..rest.len().min(at + 2));
+        }
+        rest.retain(|w| !w.starts_with("--repo="));
+    }
     std::iter::once(name)
-        .chain(words)
+        .chain(rest)
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -177,6 +195,9 @@ mod tests {
             "git -C \"/Users/l/My Repos/app\" push --force",
             "GIT_SSH_COMMAND=\"ssh -i k\" git push --force",
             "git -c user.name=a --no-pager push origin main",
+            "git --git-dir .git push --force",
+            "gh -R a/b pr merge 12",
+            "gh pr --repo=a/b merge 12",
             "x=$((1<<2))\nsudo id",
             "diff <(sudo id) b",
             "echo $(( $(sudo id) + 1 ))",
@@ -216,6 +237,22 @@ mod tests {
                 .contains("deny")
         );
         assert_eq!(output(&call("apply_patch"), "/no/such/file"), None);
+    }
+
+    #[test]
+    fn claude_is_told_what_its_own_rules_missed() {
+        let file = std::env::temp_dir().join(format!("refuse-claude-{}", std::process::id()));
+        fs::write(&file, r#"["Bash(git push * main)"]"#).unwrap();
+        let says = |command: &str, file: &str| {
+            beside_claudes(&json!({ "tool_input": { "command": command } }), file)
+        };
+        let path = file.to_str().unwrap();
+        let no = says("git -C \"/My Repos/app\" push origin main", path);
+        let other = says("git -C /r push origin quoll/fix", path);
+        fs::remove_file(&file).unwrap();
+        assert!(no.unwrap().contains("Bash(git push * main)"));
+        // Its own rules still hold where these cannot be read.
+        assert_eq!(other.or(says("git push origin main", path)), None);
     }
 
     #[test]

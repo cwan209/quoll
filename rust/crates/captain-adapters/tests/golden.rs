@@ -76,6 +76,13 @@ fn without_rust_only(mut plan: Value) -> Value {
             .collect();
         *a = json!(kept.join("\n\n"));
     }
+    if let Some(files) = plan["setupFiles"].as_array_mut() {
+        files.retain(|f| {
+            f["path"]
+                .as_str()
+                .is_none_or(|p| !p.ends_with("/claude-deny.json"))
+        });
+    }
     for f in plan["setupFiles"].as_array_mut().into_iter().flatten() {
         let Some(text) = f["content"].as_str() else {
             continue;
@@ -93,6 +100,18 @@ fn without_rust_only(mut plan: Value) -> Value {
             && let Some(at) = c.find(" --path ")
         {
             c.truncate(at);
+        }
+        for h in settings
+            .pointer_mut("/hooks/PreToolUse")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(Value::String(c)) = h.pointer_mut("/hooks/0/command")
+                && let Some(at) = c.find(" --rules ")
+            {
+                c.truncate(at);
+            }
         }
         let locked = settings
             .pointer("/hooks/PreToolUse/0/hooks/0/command")

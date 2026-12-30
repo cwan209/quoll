@@ -79,6 +79,11 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
         super::hook_gemini::run(&args[1..], ctx);
         return Ok(0);
     }
+    // Always the last two words.
+    let (args, rules) = match args {
+        [first @ .., flag, file] if flag == "--rules" => (first, Some(file)),
+        _ => (args, None),
+    };
     let event = args.first().cloned();
     let env = hook_env(&ctx.env);
     let at = now_iso();
@@ -107,16 +112,12 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
     if let Some(dir) = &env.record_dir {
         let _ = append_line(&dir.join(format!("{event}.jsonl")), &payload.to_string());
     }
-    // Claude tells every hook which process runs it. A Claude it started itself has this run's id too.
-    if let Some(pid) = ctx
-        .env
-        .get("CLAUDE_PID")
-        .and_then(|p| p.parse::<i32>().ok())
-        && let Some(o) = payload.as_object_mut()
-    {
-        o.insert(HOOK_CLAUDE_PID.to_owned(), json!(pid));
-    }
+    name_process(&ctx.env, &mut payload);
     if event == "PreToolUse" {
+        if let Some(no) = rules.and_then(|f| super::hook_refuse::beside_claudes(&payload, f)) {
+            let _ = ctx.out.write_all(no.as_bytes());
+            return Ok(0);
+        }
         // The daemon says first whether the words of such a command may go out.
         let posts = may_post(args, &payload);
         if posts {
@@ -183,6 +184,15 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
         _ => {}
     }
     Ok(0)
+}
+
+/// Claude tells every hook which process runs it. A Claude it started itself has this run's id too.
+fn name_process(env: &Env, payload: &mut Value) {
+    if let Some(pid) = env.get("CLAUDE_PID").and_then(|p| p.parse::<i32>().ok())
+        && let Some(o) = payload.as_object_mut()
+    {
+        o.insert(HOOK_CLAUDE_PID.to_owned(), json!(pid));
+    }
 }
 
 /// The daemon's word on a call that changes something outside; the person may take long over it.

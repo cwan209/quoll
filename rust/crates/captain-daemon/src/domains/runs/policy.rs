@@ -100,10 +100,16 @@ pub fn chat_denies() -> Vec<String> {
 /// A task's work never goes straight to the repository's default branch, whatever it is called: the
 /// lists above can only name `main` and `master`.
 pub fn refuse_push_to(policy: &mut RunPolicy, default_branch: &str) {
-    let rule = format!("Bash(git push * {default_branch})");
     let deny = policy.deny_rules.get_or_insert_default();
-    if !deny.contains(&rule) {
-        deny.push(rule);
+    for rule in [
+        format!("Bash(git push * {default_branch})"),
+        // `git push origin main --tags`, `git push origin main x`.
+        format!("Bash(git push * {default_branch} *)"),
+        format!("Bash(git push *heads/{default_branch})"),
+    ] {
+        if !deny.contains(&rule) {
+            deny.push(rule);
+        }
     }
 }
 
@@ -350,7 +356,7 @@ mod tests {
         refuse_push_to(&mut p, "main");
         refuse_push_to(&mut p, "develop");
         let deny = p.deny_rules.unwrap_or_default();
-        assert_eq!(deny.len(), before + 1);
+        assert_eq!(deny.len(), before + 5);
         assert!(deny.contains(&"Bash(git push * develop)".to_owned()));
     }
 

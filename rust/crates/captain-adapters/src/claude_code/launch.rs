@@ -7,7 +7,7 @@ use captain_protocol::tools_env::tools_env;
 use serde_json::{Value, json};
 
 use super::sandbox::personal_files;
-use super::settings::{McpHook, Writes, build_settings};
+use super::settings::{McpHook, Writes, build_settings, rules_for_hook, with_rules};
 use crate::outside_writes;
 use crate::role_prompt::{role_prompt, task_language, with_less_sandbox};
 use crate::types::{
@@ -330,11 +330,25 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     {
         s.insert("language".into(), json!("english"));
     }
+    // The chat agent's hook has rules of its own.
+    let rules = rules_for_hook(p.deny_rules.as_deref().unwrap_or_default());
+    let rules_path = (!rules.is_empty() && spec.role != AgentRole::Captain)
+        .then(|| format!("{}/claude-deny.json", spec.run_dir));
+    if let Some(path) = &rules_path {
+        with_rules(&mut settings, path);
+    }
     let mut setup_files = vec![SetupFile {
         path: settings_path,
         content: pretty(&settings)?,
         mode: Some(0o600),
     }];
+    if let Some(path) = rules_path {
+        setup_files.push(SetupFile {
+            path,
+            content: pretty(&json!(rules))?,
+            mode: Some(0o600),
+        });
+    }
     if !mcp_servers.is_empty() {
         setup_files.push(SetupFile {
             path: mcp_path,
