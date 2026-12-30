@@ -404,7 +404,7 @@ impl Sidebar {
             .gap(sized(GAP))
             .child(mark(
                 &id,
-                status,
+                (status, main && self.prs.known.not_in(&id)),
                 below.doing(n, status).filter(|_| main),
                 main.then_some(title + words),
                 (main && row.has_children)
@@ -647,10 +647,10 @@ fn small(
 }
 
 /// A row's mark. A main task's stands in the middle of its first two lines, `text` high in all,
-/// with its subtasks around it as a `ring`.
+/// with its subtasks around it as a `ring`. `not_in`: it has a PR that is still open.
 fn mark(
     id: &str,
-    status: Status,
+    (status, not_in): (Status, bool),
     doing: Option<Activity>,
     text: Option<f32>,
     ring: Option<Vec<Segment>>,
@@ -673,7 +673,7 @@ fn mark(
             .child(ActivityMark::new(a, px(moving * scale)))
             .into_any_element(),
         None if unknown => ActivityMark::working(px(still * scale)).into_any_element(),
-        None => StatusMark::new(at, status)
+        None => StatusMark::until_merged(at, status, not_in)
             .size(px(still * scale))
             .into_any_element(),
     };

@@ -71,6 +71,14 @@ impl Known {
         let of = |p: &Prs| !p.failed.is_empty() || p.items.iter().any(open);
         self.0.get(root).is_some_and(of)
     }
+
+    /// A PR of it is open on GitHub, as last read. One that was closed, or that nobody can read,
+    /// does not count: its task would never be over.
+    #[must_use]
+    pub fn not_in(&self, root: &str) -> bool {
+        let open = |p: &prs::Pr| p.status.as_ref().is_some_and(|s| s.state == "OPEN");
+        (self.0.get(root)).is_some_and(|p| p.items.iter().any(open))
+    }
 }
 
 /// The most pressing first.
@@ -84,7 +92,9 @@ fn line(rows: &[Row]) -> Option<Line> {
         let said = if one.ended() {
             quiet(one)
         } else {
-            one.state.clone()
+            let (state, tone) = &one.state;
+            let on_it = one.brief.map(|who| format!(" · {who}"));
+            (format!("{state}{}", on_it.unwrap_or_default()), *tone)
         };
         return Some(Line { which, said });
     }
@@ -173,6 +183,20 @@ mod tests {
     }
 
     #[test]
+    fn one_that_needs_work_says_who_is_on_it() {
+        for (doing, words, tone) in [
+            ("nobody", "#88 · CI 没过 · 没人在处理", Tone::Failed),
+            ("told", "#88 · CI 没过 · 已告诉 agent", Tone::Caution),
+            ("watching", "#88 · CI 没过 · 已推修改", Tone::Caution),
+            ("you", "#88 · CI 没过 · 等你处理", Tone::Failed),
+        ] {
+            let mut p = pr(88, "OPEN", &json!({"checks": "FAILURE"}));
+            p["doing"] = json!({"state": doing, "about": "ci"});
+            assert_eq!(said(&json!([p])), Some((words.into(), tone)));
+        }
+    }
+
+    #[test]
     fn several_say_only_what_matters_most() {
         let failed = pr(1, "OPEN", &json!({"checks": "FAILURE"}));
         let running = pr(2, "OPEN", &json!({"checks": "PENDING"}));
@@ -213,12 +237,18 @@ mod tests {
             Known::read(&json!({"trees": [{"rootId": "t_1", "items": items, "failed": failed}]}))
         };
         let open = |items: Value| known(items, json!([])).is_open("t_1");
+        let not_in = |items: Value| known(items, json!([])).not_in("t_1");
+        let merged = pr(3, "MERGED", &json!({}));
+        assert!(not_in(json!([merged, pr(1, "OPEN", &json!({}))])));
+        assert!(!not_in(json!([merged, pr(1, "CLOSED", &json!({}))])));
+        assert!(!not_in(json!([])));
         assert!(open(json!([pr(1, "OPEN", &json!({}))])));
         assert!(!open(json!([pr(1, "MERGED", &json!({}))])));
         // GitHub did not answer: that is not the same as merged.
         let mut unread = pr(2, "OPEN", &json!({}));
         unread["status"] = Value::Null;
         assert!(open(json!([unread])));
+        assert!(!not_in(json!([unread])));
         unread["key"] = Value::Null;
         assert!(!open(json!([unread])));
 
