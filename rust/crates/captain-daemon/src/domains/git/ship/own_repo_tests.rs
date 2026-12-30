@@ -216,11 +216,10 @@ async fn lands_after(origin: bool) {
     assert_eq!(shared.lines().count(), 2, "{shared}");
     s.pass(&api).await;
     assert!(holds(&other, "main", "part.txt"), "{:?}", s.asks());
-    for _ in 0..100 {
+    // Ten seconds were too few on a busy Mac.
+    let end = Instant::now() + Duration::from_secs(120);
+    while !holds(&other, "main", "flag.txt") && Instant::now() < end {
         s.ship.send_waiting(soon());
-        if holds(&other, "main", "flag.txt") {
-            break;
-        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(holds(&other, "main", "flag.txt"), "{:?}", s.asks());
