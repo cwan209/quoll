@@ -351,6 +351,19 @@ fn angle_brackets_in_task_text_show_as_written(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn lines_of_the_plan_written_apart_stay_apart(cx: &mut TestAppContext) {
+    let (_, page, _) = open(cx);
+    let mut d = plan();
+    if let Some(doc) = d.doc.as_mut() {
+        doc.markdown = "先跑：\nmake\nmake test\n".into();
+    }
+    cx.update(|cx| page.update(cx, |p, cx| p.show(d, cx)));
+    cx.run_until_parked();
+    let shown = cx.update(|cx| page.read(cx).text().rendered(cx));
+    assert_eq!(shown.trim_end(), "先跑：\nmake\nmake test");
+}
+
+#[gpui_kit::test]
 fn a_long_review_note_wraps_and_keeps_the_buttons_on_screen(cx: &mut TestAppContext) {
     let (handle, page, _) = open(cx);
     let mut d = plan();
