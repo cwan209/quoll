@@ -51,22 +51,20 @@ pub fn output(payload: &Value, rest: Rest<'_>) -> Option<String> {
     )
 }
 
-/// Whether the daemon has a say in `payload`: an MCP call that does more than read, and not through
-/// one of the run's own servers, which their proxy gates.
+/// Whether the daemon has a say in `payload`: an MCP call that does more than read. For one through a
+/// server of the run's own, `Some(true)`.
 #[must_use]
-pub fn may_ask(args: &[String], payload: &Value) -> bool {
+pub fn may_ask(args: &[String], payload: &Value) -> Option<bool> {
     let own = match args.get(1).map(String::as_str) {
         Some("--user-mcp") => args.get(2).map_or("", String::as_str),
         Some("--mcp-reads") => "",
-        _ => return false,
+        _ => return None,
     };
-    let Some(name) = payload.get("tool_name").and_then(Value::as_str) else {
-        return false;
-    };
-    let server = name.strip_prefix("mcp__").and_then(|n| n.split_once("__"));
-    args.last().is_some_and(|a| a == "--asks")
-        && server.is_some_and(|(server, _)| !own.split(',').any(|o| o == server))
-        && !reads::only_reads(name, payload.get("tool_input"))
+    let name = payload.get("tool_name").and_then(Value::as_str)?;
+    let (server, _) = name.strip_prefix("mcp__")?.split_once("__")?;
+    (args.last().is_some_and(|a| a == "--asks")
+        && !reads::only_reads(name, payload.get("tool_input")))
+    .then(|| own.split(',').any(|o| o == server))
 }
 
 #[cfg(test)]
@@ -118,10 +116,15 @@ mod tests {
         let worker = ["PreToolUse", "--mcp-reads", "--asks"];
         let gated = ["PreToolUse", "--user-mcp", "jira", "--asks"];
         let create = "mcp__wiki__createPage";
-        assert!(asks(&worker, create) && asks(&gated, create));
-        assert!(!asks(&worker[..2], create) && !asks(&gated[..3], create));
-        assert!(!asks(&worker, "mcp__wiki__getPage") && !asks(&worker, "WebFetch"));
-        assert!(!asks(&gated, "mcp__jira__createJiraIssue"));
+        assert_eq!(asks(&worker, create), Some(false));
+        assert_eq!(asks(&gated, create), Some(false));
+        assert_eq!(asks(&gated, "mcp__jira__createJiraIssue"), Some(true));
+        assert_eq!(
+            asks(&worker[..2], create).or(asks(&gated[..3], create)),
+            None
+        );
+        assert_eq!(asks(&worker, "mcp__wiki__getPage"), None);
+        assert_eq!(asks(&worker, "WebFetch"), None);
     }
 
     #[test]

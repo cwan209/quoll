@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use captain_client::{ClientOptions, Connection, Credential, Env};
-use captain_protocol::{CaptainError, ErrorCode, HOOK_CLAUDE_PID};
+use captain_protocol::{CaptainError, ErrorCode, HOOK_CLAUDE_PID, HOOK_OWN_SERVER};
 use serde_json::{Value, json};
 
 use crate::app::Ctx;
@@ -140,8 +140,8 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
             }
         }
         // Without an answer the role's own rule below decides.
-        if super::hook_mcp::may_ask(args, &payload)
-            && let Some(reply) = asks_for_it(&env, &run_id, &token, &payload, &at)
+        if let Some(own) = super::hook_mcp::may_ask(args, &payload)
+            && let Some(reply) = asks_for_it(&env, &run_id, &token, &payload, own, &at)
         {
             let _ = ctx.out.write_all(reply.as_bytes());
             return Ok(0);
@@ -191,14 +191,19 @@ fn asks_for_it(
     run_id: &str,
     token: &str,
     payload: &Value,
+    own: bool,
     at: &str,
 ) -> Option<String> {
+    let mut payload = payload.clone();
+    if own && let Some(o) = payload.as_object_mut() {
+        o.insert(HOOK_OWN_SERVER.to_owned(), json!(true));
+    }
     match deliver_signal(
         env,
         run_id.to_owned(),
         token.to_owned(),
         "PreToolUse",
-        payload,
+        &payload,
         at,
         APPROVAL_BUDGET,
     ) {

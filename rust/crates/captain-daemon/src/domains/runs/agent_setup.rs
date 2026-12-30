@@ -19,6 +19,12 @@ pub trait McpServerSource: Send + Sync {
     fn servers_for(&self, role: RunRole, run_token: &str) -> Map<String, Value>;
     /// Tools of those servers that run without asking, per server.
     fn auto_approve_for(&self, names: &[String]) -> BTreeMap<String, Vec<String>>;
+    /// Whether one of those servers runs this call only with the person's yes.
+    fn wants_yes(&self, _: RunRole, _server: &str, _tool: &str, _args: Option<&Value>) -> bool {
+        false
+    }
+    /// The person allowed this call of the run, once.
+    fn let_through(&self, _run_id: &str, _server: &str, _tool: &str, _args: Option<&Value>) {}
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

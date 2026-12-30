@@ -10,6 +10,7 @@
 mod access;
 mod files;
 pub mod oauth;
+mod once;
 mod proxy;
 mod shown;
 mod sign_in;
@@ -120,8 +121,8 @@ struct Logins {
 
 /// The loopback web port, once bound (`None`: web server off).
 pub type PortFn = Box<dyn Fn() -> Option<u16> + Send + Sync>;
-/// A live run's token → its role.
-pub type RunRoleFn = Box<dyn Fn(&str) -> Option<Role> + Send + Sync>;
+/// A live run's token → its id and role.
+pub type RunRoleFn = Box<dyn Fn(&str) -> Option<(String, Role)> + Send + Sync>;
 
 pub struct Connectors {
     home: PathBuf,
@@ -132,6 +133,8 @@ pub struct Connectors {
     remote: Remote,
     port: PortFn,
     run_role: RunRoleFn,
+    /// Calls the person allowed, on their way here (`once.rs`).
+    passes: Mutex<Vec<once::Pass>>,
     logins: Mutex<Logins>,
     /// connectors.json and the secrets are read-modify-written by concurrent handlers.
     files: Mutex<()>,
@@ -261,6 +264,7 @@ impl Connectors {
             remote,
             port,
             run_role,
+            passes: Mutex::default(),
             logins: Mutex::default(),
             files: Mutex::default(),
             cards: OnceLock::new(),
@@ -394,9 +398,9 @@ impl Connectors {
         Ok(self.view(&c))
     }
 
-    /// Tools that run without asking, per connector, and the only ones the proxy lets through.
-    /// Empty by default: a connector signs in as the person, so its write tools (create issue,
-    /// edit page) would otherwise act as them unasked.
+    /// Tools that run without asking, per connector; the proxy lets others through only with the
+    /// person's yes to the call (`once.rs`). Empty by default: a connector signs in as the person,
+    /// so its write tools (create issue, edit page) would otherwise act as them unasked.
     #[must_use]
     pub fn auto_approve_for(&self, names: &[String]) -> BTreeMap<String, Vec<String>> {
         self.read_all()
@@ -463,6 +467,20 @@ impl crate::domains::runs::agent_setup::McpServerSource for Connectors {
 
     fn auto_approve_for(&self, names: &[String]) -> BTreeMap<String, Vec<String>> {
         Self::auto_approve_for(self, names)
+    }
+
+    fn wants_yes(
+        &self,
+        role: captain_core::RunRole,
+        server: &str,
+        tool: &str,
+        args: Option<&Value>,
+    ) -> bool {
+        Self::wants_yes(self, role_of(role), server, tool, args)
+    }
+
+    fn let_through(&self, run_id: &str, server: &str, tool: &str, args: Option<&Value>) {
+        Self::let_through(self, run_id, server, tool, args);
     }
 }
 

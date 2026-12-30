@@ -35,3 +35,7 @@ pub use version::{PROTOCOL_VERSION, is_compatible_protocol};
 /// Added by `capi hook` to a hook's payload: the Claude process that ran the hook. Not Claude's own
 /// field, and only between `capi` and the daemon.
 pub const HOOK_CLAUDE_PID: &str = "captain_claude_pid";
+
+/// Set by `capi hook` on a call through one of the run's own MCP servers, which the person gave to
+/// its role.
+pub const HOOK_OWN_SERVER: &str = "captain_own_server";

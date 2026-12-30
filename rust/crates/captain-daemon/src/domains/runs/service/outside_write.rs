@@ -3,6 +3,9 @@
 //! ticket by hand; leaders and the chat agent were refused every time (Luke 12/30). Now the person
 //! gets one card with the call, and after their yes the agent makes it.
 //!
+//! A connector of Quoll's own runs what its settings approve; for the rest the card's yes goes to its
+//! proxy as well.
+//!
 //! What auto mode lets a worker do needs no card. When it refuses a call, Claude waits for this hook, so
 //! the card comes then; told only that it may try again, real agents did not (4 of 4, 12/30).
 
@@ -15,6 +18,7 @@ use captain_adapters::outside_writes::{OutsideWrite, WriteStage};
 use captain_adapters::{AgentEvent, ApprovalDecision, Approvals, Origin, RawSignal};
 use captain_core::domains::asks::{DecideParams, Decision};
 use captain_core::{Run, RunRole};
+use captain_protocol::HOOK_OWN_SERVER;
 use tokio_util::sync::CancellationToken;
 
 use super::super::params::SignalParams;
@@ -95,7 +99,13 @@ impl Runs {
                     self.agreed(run_id, write.call);
                     return Some(adapter.outside_write_reply(write.stage, &yes));
                 }
-                if !self.asks_each_time(&run)
+                let (server, tool) = (write.server.as_str(), write.name.as_str());
+                let args = p.payload.get("tool_input");
+                let proxy = self.mcp_proxy.get();
+                let by_proxy = proxy.is_some_and(|c| c.wants_yes(run.role, server, tool, args));
+                let own = p.payload.get(HOOK_OWN_SERVER) == Some(&true.into());
+                let each = self.asks_each_time(&run) && !own;
+                if !(by_proxy || each)
                     || self.answers_in_terminal(&run)
                     || self.hard_rules_hold(&run).await
                 {
@@ -103,6 +113,9 @@ impl Runs {
                 }
                 let decided = self.ask_about(run_id, p, gone).await;
                 if decided.allow {
+                    if by_proxy && let Some(c) = proxy {
+                        c.let_through(run_id, server, tool, args);
+                    }
                     self.agreed(run_id, write.call);
                 }
                 Some(adapter.outside_write_reply(write.stage, &decided))

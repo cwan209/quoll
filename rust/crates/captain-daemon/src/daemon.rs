@@ -585,7 +585,7 @@ fn connectors(rt: &Arc<Runtime>, store: &Arc<Store>) -> Result<Arc<Connectors>, 
             let same: bool = rec.run_token.as_bytes().ct_eq(token.as_bytes()).into();
             // A trial variant reaches nothing outside its worktree (§21.2), whatever it was given.
             (same && rec.run.state.is_live() && rec.run.trial_id.is_none())
-                .then(|| role_of(rec.run.role))
+                .then(|| (rec.run.id, role_of(rec.run.role)))
         }),
     ))
 }
