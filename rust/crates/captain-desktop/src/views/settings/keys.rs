@@ -223,8 +223,8 @@ fn code() -> Vec<Row> {
                 t!("「在编辑器里打开」用它", "Used by “Open in editor”"),
             ],
             t!(
-                "自动（Cursor、Zed、VS Code、JetBrains… 找到的第一个）",
-                "auto (first found: Cursor, Zed, VS Code, JetBrains…)"
+                "自动（GoLand、Cursor、Zed、VS Code… 找到的第一个）",
+                "auto (first found: GoLand, Cursor, Zed, VS Code…)"
             ),
             r#""editor": "cursor""#,
         ),

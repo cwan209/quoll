@@ -51,8 +51,8 @@ pub fn opened(label: &str, detected: bool, dir: &Dir, line_lost: bool) -> String
     }
     if detected {
         s.push_str(t!(
-            "。想换编辑器：在 config.json 里设 editor（如 \"code\"、\"cursor\"、\"zed\"、\"idea\"）",
-            ". To choose another: set editor in config.json (e.g. \"code\", \"cursor\", \"zed\", \"idea\")"
+            "。想换编辑器：在 config.json 里设 editor（如 \"goland\"、\"code\"、\"cursor\"）",
+            ". To choose another: set editor in config.json (e.g. \"goland\", \"code\", \"cursor\")"
         ));
     }
     s

@@ -36,9 +36,16 @@ struct Known {
     goto: Goto,
 }
 
-/// In auto-detect order: an editor someone installed on purpose (Cursor, Zed) before the VS Code
-/// that many Macs also have.
+/// In auto-detect order: `GoLand` first (Luke 12/30: it opened VS Code, and he reads code in `GoLand`),
+/// then an editor someone installed on purpose (Cursor, Zed) before the VS Code that many Macs also
+/// have.
 const KNOWN: &[Known] = &[
+    Known {
+        name: "goland",
+        label: "GoLand",
+        bundles: &["GoLand.app/Contents/MacOS/goland"],
+        goto: Goto::LineFlag,
+    },
     Known {
         name: "cursor",
         label: "Cursor",
