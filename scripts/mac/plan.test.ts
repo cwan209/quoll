@@ -36,7 +36,8 @@ describe('Mac mini check', () => {
       'demo-driver',
     ]);
     expect(names('-p captain-cli -p captain-mux')).toEqual(['clippy', 'test']);
-    expect(names('all')).toHaveLength(6);
+    expect(names('-p captain-voice')).toEqual(['clippy', 'test', 'voice']);
+    expect(names('all')).toHaveLength(7);
     expect(() => scopeOf('')).toThrow();
     expect(() => scopeOf('-p captain-cli; rm x')).toThrow();
   });
