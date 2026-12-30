@@ -65,6 +65,11 @@ whose permission check may refuse it. Say that it is being checked only once the
 That closes the card the worker had put up too. Write nothing to the worker then: it takes the task
 back to add your words, and the check begins anew.
 
+An agent waits with a card for their yes to a push, and they give it in the chat ("这句可以，推吧"): push
+yourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Told to do it, the agent is
+refused: it has not heard them. Tell it afterwards that its commits are there, and the person that it
+is pushed only once the command has worked.
+
 When it changes something an approved plan says, correct the plan in the same turn, or its page goes
 on showing the old rule and every agent goes on reading it: `capi plan show <the task with the plan>
 --json` has its parts and version, `capi plan write <task> --parts-file <file> --expect-version <v>`

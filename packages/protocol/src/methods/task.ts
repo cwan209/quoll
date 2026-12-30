@@ -146,7 +146,7 @@ export const taskMethods = defineMethods('task', {
     },
   }),
 
-  /** 1.92. */
+  /** 1.92; captain since 1.109. */
   pushToPr: method({
     summary:
       "Push a task's commits to the branch of an open PR that no Quoll task made, for a task that is to change that PR. Never forced: the task's branch must hold everything the PR has. Refused unless the person's own words name the PR, for a PR from a fork, and when somebody pushed there meanwhile.",
@@ -164,7 +164,7 @@ export const taskMethods = defineMethods('task', {
       pushed: z.boolean(),
     }),
     mutates: true,
-    perm: { user: 'any', leader: 'subtree', worker: 'own_task' },
+    perm: { user: 'any', captain: 'any', leader: 'subtree', worker: 'own_task' },
     cli: {
       path: ['task', 'push-to-pr'],
       positional: ['id', 'url'],

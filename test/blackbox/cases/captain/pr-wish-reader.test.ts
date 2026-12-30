@@ -1,6 +1,6 @@
 // Real Claude, 12/29: "#50 进，over 首字母大写一下" was made, and a card asked whether it may go into #50. A
 // small model reads such words first; the daemon checks that they are the person's.
-import type { CaptainMessage, Task } from '@captain/protocol';
+import type { Ask, CaptainMessage, Task } from '@captain/protocol';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,10 +54,10 @@ const git = (at: string, ...args: string[]) =>
   execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
 
 /** The person's own open PR #41, from the branch `over`. */
-async function withPr(checks: string): Promise<World> {
+async function withPr(checks: string, worker = 'commit-once'): Promise<World> {
   const w = await world({
     github: { viewer: 'luke' },
-    agents: { captain: 'captain-exec', worker: 'commit-once' },
+    agents: { captain: 'captain-exec', worker },
     env: {
       CAPTAIN_AUTO_VERIFY: '1',
       CAPTAIN_AUTO_PR: '1',
@@ -167,5 +167,29 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     expect(r.stdout + r.stderr).toContain('over');
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
     expect(questions()).toHaveLength(0);
+  });
+
+  // Real Claude, 12/30: passed on to the worker, the push was refused by Claude Code, and the card had to be clicked.
+  test('a yes to the push in the chat is carried out by Quoll, and closes the card', async () => {
+    const w = await withPr('SUCCESS', 'commits-then-asks');
+    await say(w, `${PR} 改一下，改好先给我看`);
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new Over --phase approved --brief ${`Write Over in ${PR}`} --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    const cards = async () =>
+      (await w.capJson<{ items: Ask[] }>`ask list --task-id ${task.id}`).items
+        .filter((a) => a.kind === 'question')
+        .sort((a, b) => a.body.localeCompare(b.body));
+    await until('both cards', async () => (await cards()).length === 2);
+    await say(w, `这句可以，推吧\n> RUN capi task push-to-pr ${task.id} ${PR}`);
+    const [push, colour] = await (async () => {
+      await until('the push', async () => (await cards())[0]?.state === 'dismissed');
+      return cards();
+    })();
+    const tree = `${w.home}/worktrees/${task.id}`;
+    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
+    expect(push?.closeReason).toContain('they said yes in the chat');
+    expect(colour?.state).toBe('open');
   });
 });

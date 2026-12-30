@@ -487,9 +487,9 @@ impl Domain for ShipTrees {
             async move { me.open_from_named(&p).await }
         })?;
         let me = Arc::clone(&self);
-        reg.method("task.pushToPr", move |p: push_to_pr::Params, _: Call| {
+        reg.method("task.pushToPr", move |p: push_to_pr::Params, call: Call| {
             let me = Arc::clone(&me);
-            async move { me.push_to_pr(&p).await }
+            async move { me.push_to_pr(call.caller.kind, &p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("task.mergePr", move |p: pr_buttons::Merge, _: Call| {
