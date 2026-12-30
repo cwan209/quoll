@@ -370,6 +370,8 @@ fn a_hold_of_another_pr_beside_the_order_is_not_for_this_one() {
             "夜校的 40 我看过了，合。珠子店的 41 也合，42 先别合",
             "珠子店的 41 也合",
         ),
+        ("41 合了吧，刚才先别合的 38 39 40 也可以合了", "41 合了吧"),
+        ("41 合了吧，刚才先别合的 40 42 也可以合了", "41 合了吧"),
     ] {
         assert!(counts(&[("p", said)], quote, true), "{said}");
     }

@@ -29,6 +29,14 @@ static ASKING: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)(?:先?别|不要|不用|无需)\s*(?:再|又)?\s*(?:来|回头)?\s*(?:问|确认|弹|发|给我|等我)|\b(?:don['’]?t|do not|no need to) (?:ask|confirm)",
     )
 });
+/// "刚才先别合的 358 359 也可以合了" says which ones were held up, and lets them go. In "371 合了吧，刚才先别合的 …" it
+/// was a hold of 371 (real Claude, 12/30).
+static LET_GO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)(?:先\s*)?(?:别|不要|不能|不让|不)\s*(?:再|急着)?\s*(?:合并?|并|进|动|上)\s*的",
+        r"[\d\s#、和跟与到号那这几两三四五六七八九十些个]*(?:pr\s*)?(?:现在|这下)?\s*(?:(?:也|都|就|全|可以|能)\s*)+(?:合|并|进|送|放)",
+    ))
+});
 const ENDS: [char; 14] = [
     '，', ',', '。', '；', ';', '！', '!', '？', '?', '\n', '（', '）', '(', ')',
 ];
@@ -51,7 +59,7 @@ pub fn is_plain_hold(text: &str, url: &str) -> bool {
         if !here.is_empty() {
             named = here;
         }
-        let plain = replaced(&ASKING, &without(&OTHER, part), " ");
+        let plain = replaced(&ASKING, &without(&OTHER, &without(&LET_GO, part)), " ");
         super::matches(&HOLD, &plain) && (named.is_empty() || named.contains(number))
     })
 }
@@ -262,6 +270,10 @@ mod tests {
             "#41 先别",
             "取消合并",
             "not yet，把 #41 到 #44 都合了",
+            "先别合的 38 39，别的都合了",
+            "先别合的 38 39 也别合",
+            "先别合的是 #41",
+            "先别合的 38 也合，#41 先别合",
         ] {
             assert!(is_plain_hold(t, PR), "{t}");
         }
@@ -275,6 +287,9 @@ mod tests {
             "这个颜色不合适",
             "merge it, don't ask me again",
             "别的都合了吧",
+            "刚才先别合的 38 39 40 也可以合了",
+            "刚才先别合的那三个现在可以合了",
+            "之前不让进的都进吧",
         ] {
             assert!(!is_plain_hold(t, PR), "{t}");
         }
