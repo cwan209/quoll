@@ -12,8 +12,19 @@ use serde::Serialize;
 
 use super::{Code, CodeDiff, DiffParams, DiffView, DirParams};
 use crate::domains::git::worktrees::{Change, after_prefix};
+use serde::Deserialize;
 
 const CLEAR_EVERY: Duration = Duration::from_secs(12 * 3600);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyParams {
+    pub task_id: Option<String>,
+    /// The URL of a pull request, instead of a task.
+    pub pr: Option<String>,
+    /// With `pr`: the person's clone of its repository; else it is looked for in the workspace.
+    pub repo: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +43,10 @@ pub struct CopyOut {
 }
 
 impl Code {
-    pub async fn copy(&self, p: &DirParams) -> Result<CopyOut, CaptainError> {
+    pub async fn copy(&self, p: &CopyParams) -> Result<CopyOut, CaptainError> {
+        if let Some(url) = &p.pr {
+            return Box::pin(self.copy_of_pr(url, p.repo.as_deref())).await;
+        }
         let why = match p.task_id.as_deref() {
             Some(id) => match self.copy_of(id).await {
                 Ok(Some(out)) => return Ok(out),
@@ -47,7 +61,11 @@ impl Code {
             },
             None => None,
         };
-        let dir = self.dir(p).await?;
+        let dir = self
+            .dir(&DirParams {
+                task_id: p.task_id.clone(),
+            })
+            .await?;
         Ok(CopyOut {
             path: dir.path,
             kind: dir.kind,
@@ -86,13 +104,7 @@ impl Code {
         };
         let base = format!("{base}^{{commit}}");
         let base = self.g(&rec.repo, &["rev-parse", "--verify", &base]).await?;
-        let differ = self
-            .g(
-                &rec.repo,
-                &["diff-tree", "-r", "-M", "-z", "--name-only", &base, &tree],
-            )
-            .await?;
-        let files = differ.split('\0').filter(|f| !f.is_empty()).count();
+        let files = self.files_between(&rec.repo, &base, &tree).await?;
         let change = Change {
             key: diff.task_id.clone(),
             name: after_prefix(&rec.branch)
@@ -114,6 +126,17 @@ impl Code {
             pending: diff.pending.len(),
             edited: copy.edited.map(|p| p.to_string_lossy().into_owned()),
         }))
+    }
+
+    pub(super) async fn files_between(
+        &self,
+        repo: &str,
+        base: &str,
+        tree: &str,
+    ) -> Result<usize, CaptainError> {
+        let args = ["diff-tree", "-r", "-M", "-z", "--name-only", base, tree];
+        let differ = self.g(repo, &args).await?;
+        Ok(differ.split('\0').filter(|f| !f.is_empty()).count())
     }
 
     pub(super) fn start_clearing(self: &Arc<Self>) {

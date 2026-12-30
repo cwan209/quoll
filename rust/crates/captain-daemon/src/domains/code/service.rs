@@ -19,6 +19,7 @@ use crate::store::Store;
 mod browse;
 mod changes;
 mod copy;
+mod copy_pr;
 mod elsewhere;
 mod landed;
 mod not_in_result;
@@ -609,7 +610,7 @@ impl Domain for Code {
             async move { me.dir(&p).await }
         })?;
         let me = Arc::clone(&self);
-        reg.method("code.copy", move |p: DirParams, _: Call| {
+        reg.method("code.copy", move |p: copy::CopyParams, _: Call| {
             let me = Arc::clone(&me);
             async move { me.copy(&p).await }
         })

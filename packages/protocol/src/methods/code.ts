@@ -215,8 +215,14 @@ export const codeMethods = defineMethods('code', {
 
   copy: method({
     summary:
-      "A copy of a task's code with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
-    params: z.object({ ...TaskScope }),
+      "A copy of a task's code, or of a pull request's, with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
+    params: z.object({
+      ...TaskScope,
+      /** The URL of a pull request, instead of a task. */
+      pr: z.url().max(500).optional(),
+      /** With `pr`: the clone to make it from; else it is looked for in the workspace. */
+      repo: z.string().min(1).max(4096).optional(),
+    }),
     result: z.object({
       /** Absolute, on the daemon's machine. The task's own worktree is left alone. */
       path: z.string(),
@@ -235,7 +241,7 @@ export const codeMethods = defineMethods('code', {
     perm: { user: 'any', captain: 'any' },
     cli: {
       positional: ['taskId'],
-      examples: ['capi code copy t_9c1d'],
+      examples: ['capi code copy t_9c1d', 'capi code copy --pr https://github.com/acme/app/pull/7'],
     },
   }),
 });

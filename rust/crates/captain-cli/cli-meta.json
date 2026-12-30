@@ -1,5 +1,5 @@
 {
-  "protocol": "1.107.0",
+  "protocol": "1.108.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -363,9 +363,10 @@
       "hidden": false
     },
     "code.copy": {
-      "summary": "A copy of a task's code with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
+      "summary": "A copy of a task's code, or of a pull request's, with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
       "examples": [
-        "capi code copy t_9c1d"
+        "capi code copy t_9c1d",
+        "capi code copy --pr https://github.com/acme/app/pull/7"
       ],
       "hidden": false
     },
