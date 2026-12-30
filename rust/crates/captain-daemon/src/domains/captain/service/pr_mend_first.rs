@@ -1,6 +1,7 @@
 //! "改一下再合" to Quoll's question whether #289, #290 and #291 are merged although their checks failed. Quoll made a task
 //! for each and promised to merge them, and then no commit could go to any of them: the answer names no PR, so
-//! four cards asked where to push (real Claude, 12/30). The PRs are those of the question.
+//! four cards asked where to push (real Claude, 12/30). The PRs are those of the question. Nor did "改一下再合"
+//! below a message about #344 alone that asked nothing, or "349 检查没过吧，改一下，改好先给我看".
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -12,7 +13,7 @@ use super::pr::spoken;
 use super::pr_agreed::is_read;
 use super::pr_changed::left_to_us;
 use super::pr_red::tells_it_failed;
-use crate::domains::captain::pr_words::names;
+use crate::domains::captain::pr_words::{names, urls};
 
 /// To mend it, and nothing else but the merge after that. "改一下首页" is about something of its own.
 static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -29,26 +30,56 @@ static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static DONE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"[改修弄][好过完掉]?了\s*(?:$|[，,。.！!])").ok());
 
+/// "349 检查没过吧，改一下，改好先给我看", where the PR is "§": its checks run again only on commits that are pushed, and
+/// what they want to see first is what goes into main.
+static FAILED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^\W*(?:(?:嗯|好|那|哦|啊|[^\s，,。#§]{1,6}的?)[\s，,]*)?§\s*的?\s*(?:检查|测试|ci)\s*(?:好像|是不是|又|都|还)?(?:(?:没有?|不)(?:通?过|绿)|挂|红|失败)了?[吧啊呢]?[\s，,。]+",
+        r"(?:你|请|就|那|先|帮我|把它)*(?:改|修|弄)(?:一下|一改|一修|好|掉)*(?:[\s，,]*(?:[改修弄]?好了?|然?后|完了?|再|先)*(?:给我看(?:看|一下|一眼)?|让我看(?:看|一下|一眼)?|告诉我|合并?))?[吧了]?\W*$|",
+        r"^\W*(?:the )?§(?:['’]s)? (?:checks?|tests?|ci) (?:has |have |is |are )?(?:failed|failing|fails?|red)\W+(?:(?:please|then|just|and|so)\W+)*(?:fix|repair|mend) (?:it|them|that)(?:\W+(?:and |then )*(?:show me(?: first)?|merge(?: it)?))?\W*$",
+    ))
+    .ok()
+});
+
+/// Whether `text` says that the checks of the PR at `url`, and of no other, failed and are to be mended.
+fn mends_it(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let it = Regex::new(&format!(r"(?i)(?:\bpr\s*)?#?\b{number}(?-u:\b)")).ok();
+    let marked = it.map(|r| r.replace_all(&text.replace(url, "§"), "§").into_owned());
+    marked.is_some_and(|m| FAILED.as_ref().is_some_and(|re| re.is_match(&m)))
+}
+
+fn is_all_it_names(text: &str, url: &str) -> bool {
+    let all = urls(text);
+    all.len() == 1 && all.contains(url)
+}
+
 /// What the person wrote from such an answer on, given before `made`, when the question told that the checks of the
-/// PR at `url` had failed; and when that was. None when somebody else is to do it.
+/// PR at `url` had failed, or nothing was asked and the last they read is of that PR alone; and when that was. None
+/// when somebody else is to do it.
 pub(super) fn mend_first(
     items: &[CaptainMessage],
     url: &str,
     made: &str,
 ) -> Option<(i64, Vec<String>)> {
     let answers = |(at, m): (usize, &CaptainMessage)| {
-        let mends = MEND.as_ref().is_some_and(|re| re.is_match(&m.body))
-            && DONE.as_ref().is_some_and(|re| !re.is_match(&m.body));
-        let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
-        let asks = |m: &CaptainMessage| m.body.contains(['?', '？']) && is_read(m, items);
+        let mends = MEND.as_ref().is_some_and(|re| re.is_match(&m.body));
+        let done = DONE.as_ref().is_none_or(|re| re.is_match(&m.body));
+        let before = || {
+            (items[..at].iter().rev())
+                .take_while(|m| !spoken(m, items))
+                .filter(|m| is_read(m, items))
+        };
         // The newest question: an older one is not what they answer.
-        let asked = before.find(|m| asks(m));
-        mends
-            && spoken(m, items)
+        let asked = before().find(|m| m.body.contains(['?', '？']));
+        let of_it = match asked {
+            Some(q) => names(&q.body, url, &BTreeSet::new()) && tells_it_failed(&q.body, url),
+            None => (before().next()).is_some_and(|m| is_all_it_names(&m.body, url)),
+        };
+        spoken(m, items)
+            && !done
             && m.created_at.as_str() <= made
-            && asked.is_some_and(|q| {
-                names(&q.body, url, &BTreeSet::new()) && tells_it_failed(&q.body, url)
-            })
+            && (mends && of_it || mends_it(&m.body, url))
     };
     let at = (0..items.len()).rev().find(|i| answers((*i, &items[*i])))?;
     let mine: Vec<_> = items[at..].iter().filter(|m| spoken(m, items)).collect();
@@ -117,5 +148,48 @@ mod tests {
         assert!(!of("改一下再合", "算了，我来改", URL));
         let early = chat(&[("assistant_text", &asked), ("user_text", "改一下再合")]);
         assert!(mend_first(&early, URL, "2026-12-30T05:00:30.000Z").is_none());
+    }
+
+    fn after(told: &str, answer: &str, url: &str) -> bool {
+        let rows = [("assistant_text", told), ("user_text", answer)];
+        mend_first(&chat(&rows), url, MADE).is_some()
+    }
+
+    #[test]
+    fn where_nothing_was_asked_it_is_the_one_pr_they_just_read_of() {
+        let told =
+            format!("珠子店 [#41]({URL}) 的检查还在跑，**现在还没合并**，通过后会自动合并。");
+        assert!(after(&told, "改一下再合", URL));
+        assert!(!after(&told, "改一下首页", URL));
+        assert!(!after(&told, "改一下再合", &URL.replace("41", "42")));
+        let two = format!("{told}\n[#42]({}) 也是。", URL.replace("41", "42"));
+        assert!(!after(&two, "改一下再合", URL));
+        let other = format!("{told}要合并 [#42]({}) 吗？", URL.replace("41", "42"));
+        assert!(!after(&other, "改一下再合", URL));
+    }
+
+    #[test]
+    fn checks_they_say_have_failed_are_mended_in_that_pr() {
+        for yes in [
+            "41 检查没过吧，改一下，改好先给我看",
+            "珠子店 41 检查没过，修一下",
+            "#41 的测试挂了，你修好再合",
+            "PR 41 的 CI 红了，改一下，好了告诉我",
+            "#41's checks failed, please fix it and show me first",
+        ] {
+            assert!(after("好", yes, URL), "{yes}");
+        }
+        for no in [
+            "41 检查没过吧？",
+            "41 检查过了，改一下",
+            "41 检查没过吧，我改一下",
+            "41 检查没过，改一下首页",
+            "42 检查没过，照 41 改一下",
+            "41 检查没过，改好了",
+            "41 检查没过，改一下，先别推",
+            "41 检查没过，让 Mara 改一下",
+        ] {
+            assert!(!after("好", no, URL), "{no}");
+        }
     }
 }
