@@ -52,6 +52,7 @@ mod kept_back;
 mod landing;
 pub mod late;
 mod left_open;
+mod left_standing;
 mod lfs;
 mod locked_out;
 mod missed;
@@ -124,6 +125,9 @@ pub struct ShipTrees {
     waits: offline::Waits,
     sub: Mutex<Option<Subscription>>,
     broke_sub: Mutex<Option<Subscription>>,
+    polled_sub: Mutex<Option<Subscription>>,
+    /// Trouble that open PRs are in (`left_standing.rs`).
+    standing: Mutex<left_standing::Standing>,
 }
 
 impl std::fmt::Debug for ShipTrees {
@@ -170,6 +174,8 @@ impl ShipTrees {
             waits: offline::Waits::default(),
             sub: Mutex::new(None),
             broke_sub: Mutex::new(None),
+            polled_sub: Mutex::new(None),
+            standing: Mutex::default(),
         })
     }
 
@@ -494,6 +500,7 @@ impl Domain for ShipTrees {
         self.watch_cards();
         self.watch_waiting();
         self.watch_rechecks();
+        self.watch_left_standing();
         self.hear_broken();
         let mut pending: HashSet<String> = self.saved.load().into_keys().collect();
         let mut news = self.news.load();
@@ -512,10 +519,9 @@ impl Domain for ShipTrees {
     }
 
     fn stop(self: Arc<Self>) -> BoxFuture<'static, ()> {
-        self.sub
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        for sub in [&self.sub, &self.polled_sub] {
+            sub.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
         Box::pin(async {})
     }
 }

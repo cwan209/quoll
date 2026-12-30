@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakePr } from '../../../fake-gh/state.ts';
-import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 
 afterEach(closeAllWorlds);
 
@@ -34,7 +34,7 @@ async function begun(worker: string) {
   const w = await world({
     github: { viewer: 'luke' },
     agents: { worker, verifier: 'verify-pass' },
-    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1', CAPTAIN_PR_LEFT_S: '0.2' },
   });
   const gh = w.github;
   if (gh === null) throw new Error('no fake GitHub');
@@ -114,6 +114,35 @@ describe.skipIf(!realDaemonAvailable())(
         (await openAsks(w)).some((t) => t.includes('its agent changed nothing')),
       );
       expect(await openAsks(w)).toHaveLength(1);
+    });
+
+    test('news that came while the task was open is not lost once it is done', async () => {
+      const { w, task, poll } = await begun('commit-more');
+      await until('the PR', () => has(w, task.id, 'opened by Quoll, draft'));
+      const headSha = execFileSync('git', ['-C', w.remote, 'rev-parse', branchOf(task)]);
+      const pr: FakePr = {
+        repo: 'acme/app',
+        number: 1,
+        headRef: branchOf(task),
+        headSha: headSha.toString().trim(),
+      };
+      await poll({ ...pr, checks: 'PENDING' });
+      const set = async (intent: string) => {
+        const { task: now } = await w.capJson<{ task: Task }>`task get ${task.id}`;
+        await w.capJson`task set ${task.id} --intent ${intent} --expect-version ${now.version}`;
+      };
+      await set('blocked');
+      await poll({ ...pr, checks: 'FAILURE' });
+      await set('done');
+      // GitHub says nothing new, and the source says each thing once.
+      const again = async () => {
+        await poll({ ...pr, checks: 'FAILURE' });
+        return told(w, 'its CI fails') > 0;
+      };
+      await until('its agent to hear', again);
+      await until('the task to be done again', async () => (await intentOf(w, task.id)) === 'done');
+      for (let i = 0; i < 8; i += 1) await again();
+      expect(told(w, 'its CI fails')).toBe(1);
     });
   },
 );
