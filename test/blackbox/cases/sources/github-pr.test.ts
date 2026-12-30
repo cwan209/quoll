@@ -25,6 +25,11 @@ const openEventAsks = async (w: World, taskId?: string): Promise<Ask[]> => {
   );
 };
 
+/** A poll answers before the daemon has filed and closed its cards, one after the other. */
+const soon = <T>(look: () => Promise<T>) => expect.poll(look, { timeout: 10_000 });
+const firstLines = async (w: World): Promise<(string | undefined)[]> =>
+  (await openEventAsks(w)).map((a) => a.body.split('\n')[0]).sort();
+
 async function inputsUntil(w: World, pred: (texts: string[]) => boolean): Promise<string[]> {
   const until = Date.now() + 20_000;
   for (;;) {
@@ -67,8 +72,8 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
 
     const polled = await w.capJson<PollResult>`source poll gh-mine`;
     expect(polled.changes.map((c) => c.kind).sort()).toEqual(['pr.ci_failed', 'pr.commented']);
+    await soon(() => openEventAsks(w)).toHaveLength(2);
     const asks = await openEventAsks(w);
-    expect(asks).toHaveLength(2);
     const ci = asks.find((a) => a.body.includes('CI failed'));
     expect(ci?.body).toContain('https://github.com/acme/app/pull/12');
     const comment = asks.find((a) => a.body.includes('new comment by @stranger'));
@@ -151,6 +156,8 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
         },
       ]);
       await w.capJson`source poll gh-mine`;
+      const bodies = async () => (await openEventAsks(w, child.id)).map((a) => a.body);
+      await soon(bodies).toEqual([expect.stringContaining('Drop it.')]);
       const asks = await openEventAsks(w, child.id);
       // One card for the PR, with what both wrote (Luke, 12/30).
       expect(asks).toHaveLength(1);
@@ -185,8 +192,7 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
       { ...other, checks: 'FAILURE' },
     ]);
     await w.capJson<PollResult>`source poll gh-mine`;
-    const asks = await openEventAsks(w);
-    expect(asks.map((a) => a.body.split('\n')[0]).sort()).toEqual([
+    await soon(() => firstLines(w)).toEqual([
       'PR acme/app#12: CI failed on 0000000',
       'PR acme/app#12: conflicts with its base',
       'PR acme/app#13: CI failed on 0000000',
@@ -198,7 +204,7 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
       { ...other, checks: 'FAILURE' },
     ]);
     await w.capJson<PollResult>`source poll gh-mine`;
-    expect((await openEventAsks(w)).map((a) => a.body.split('\n')[0]).sort()).toEqual([
+    await soon(() => firstLines(w)).toEqual([
       'PR acme/app#12: conflicts with its base',
       'PR acme/app#13: CI failed on 0000000',
     ]);
@@ -209,10 +215,7 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
       { ...other, checks: 'FAILURE' },
     ]);
     await w.capJson<PollResult>`source poll gh-mine`;
-    const left = await openEventAsks(w);
-    expect(left.map((a) => a.body.split('\n')[0])).toEqual([
-      'PR acme/app#13: CI failed on 0000000',
-    ]);
+    await soon(() => firstLines(w)).toEqual(['PR acme/app#13: CI failed on 0000000']);
     const all = await w.capJson<{ items: Ask[] }>`ask list --state dismissed`;
     expect(all.items.every((a) => a.body.startsWith('PR acme/app#12'))).toBe(true);
     expect(all.items).toHaveLength(2);
@@ -223,10 +226,7 @@ describe.skipIf(!realDaemonAvailable())('sources: github-pr', () => {
     gh.set([]);
     await w.daemon.start();
     await w.capJson<PollResult>`source poll gh-mine`;
-    const until = Date.now() + 10_000;
-    while ((await openEventAsks(w)).length > 0 && Date.now() < until)
-      await new Promise((r) => setTimeout(r, 200));
-    expect(await openEventAsks(w)).toEqual([]);
+    await soon(() => openEventAsks(w)).toEqual([]);
     expect((await checkInvariants(w)).violations).toEqual([]);
   });
 
