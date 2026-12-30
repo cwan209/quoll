@@ -62,7 +62,8 @@ describe.skipIf(!realDaemonAvailable())(
     test('a worker told to stop hands nothing over', async () => {
       const { w, id, run } = await atWork();
       const stopping = w.cap`run stop ${run} --yes`;
-      await sleep(300);
+      // Long enough for the command to reach the daemon on a busy machine, short of the 5 s it gives.
+      await sleep(1500);
       release(w, id);
       await stopping;
       await keeps(w, id, 'todo');

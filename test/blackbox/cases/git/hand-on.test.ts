@@ -29,6 +29,8 @@ describe.skipIf(!realDaemonAvailable())('work handed on early', { timeout: 240_0
       const engine = await make(first, root.id);
       const page = await make('Page', root.id);
       await w.capJson`task block ${engine.id} ${page.id}`;
+      // Its leader starts by itself, and the task's version goes up with that.
+      await until('its leader', async () => (await node(w, root.id)).leaderRunId !== null);
       const { version } = await node(w, root.id);
       await w.capJson`plan approve ${root.id} --expect-version ${version} --yes`;
 
