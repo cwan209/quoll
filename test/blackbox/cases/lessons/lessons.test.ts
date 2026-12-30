@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Lesson, Run, Task } from '@captain/protocol';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
-import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import {
+  asCaptain,
+  closeAllWorlds,
+  realDaemonAvailable,
+  world,
+  type World,
+} from '../../harness.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'lessons-'));
 afterEach(closeAllWorlds);
@@ -72,6 +78,7 @@ describe.skipIf(!realDaemonAvailable())('lessons', () => {
   async function picking(asked: string, env: Record<string, string> = {}): Promise<World> {
     const picks = `case "$asked" in *'about to start'*) touch ${asked}; sleep 4;; esac`;
     const w = await world({
+      agents: { captain: 'captain-exec' },
       env: {
         CAPTAIN_LESSONS: '1',
         CAPTAIN_LESSONS_SWEEP_S: '0.2',
@@ -100,6 +107,16 @@ describe.skipIf(!realDaemonAvailable())('lessons', () => {
     expect((await start).stdout).toContain('was cancelled or paused');
     const runs = await w.capJson<{ items: unknown[] }>`run list --task-id ${later.id}`;
     expect(runs.items).toEqual([]);
+  });
+
+  // The person waited for the picking at each start, 6.5 of 8.6 s (real Claude, 12/30).
+  test('are picked as soon as Quoll made the task', async () => {
+    const asked = join(dir, 'asked-ahead');
+    const w = await picking(asked);
+    const make = 'capi task new Till --phase approved --brief b --acceptance a';
+    // The first is answered with the tree it might belong to.
+    await asCaptain(w, `${make} || ${make}`);
+    await expect.poll(() => existsSync(asked), { timeout: 20_000 }).toBe(true);
   });
 
   // The same for the leader the daemon starts itself: it worked on in the paused tree (exploratory

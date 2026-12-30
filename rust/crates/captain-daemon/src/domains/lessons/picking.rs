@@ -3,12 +3,14 @@
 //! that did not say for which part of the repository it holds. Counting shared words found 22 and
 //! gave 60, and next to none across languages. Without an answer, the words decide.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use captain_core::Task;
 use captain_core::domains::lessons::Lesson;
 use serde::Deserialize;
+use tokio::sync::OnceCell;
 
 use super::asking::{Asked, ask, json};
 use crate::runtime::Runtime;
@@ -17,7 +19,7 @@ use crate::runtime::Runtime;
 const MOST: usize = 3;
 /// The newest; about 25,000 tokens.
 const MOST_SHOWN: usize = 150;
-/// An agent waits for the answer, which takes about 5 s.
+/// An agent waits for the answer, which takes about 6 s, unless [`Picks`] has it.
 const WITHIN: Duration = Duration::from_secs(30);
 const MAX_COST_USD: f64 = 0.1;
 
@@ -65,14 +67,45 @@ fn picked(answer: &str, lessons: &[Lesson]) -> Option<Vec<String>> {
     Some(out)
 }
 
+type Answer = Arc<OnceCell<Vec<String>>>;
+
+/// The answers to the last questions, also to one still being answered. Quoll makes a task and starts its agent some
+/// 10 s later, and the person waited for the picking then: 6.5 s of the 8.6 s of a start (real Claude, 12/30).
+#[derive(Debug, Default)]
+pub struct Picks(Mutex<VecDeque<(String, Answer)>>);
+
+const KEPT: usize = 16;
+
+impl Picks {
+    fn of(&self, prompt: &str) -> Answer {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, answer)) = all.iter().find(|(p, _)| p == prompt) {
+            return Arc::clone(answer);
+        }
+        if all.len() == KEPT {
+            all.pop_front();
+        }
+        let answer = Answer::default();
+        all.push_back((prompt.to_owned(), Arc::clone(&answer)));
+        answer
+    }
+}
+
 pub(super) async fn pick(rt: &Runtime, task: &Task, mut lessons: Vec<Lesson>) -> Vec<String> {
     if lessons.is_empty() {
         return Vec::new();
     }
     lessons.truncate(MOST_SHOWN);
+    let prompt = prompt(task, &lessons);
+    let answer = rt.picks.of(&prompt);
+    let found = answer.get_or_init(|| asked(rt, task, lessons, prompt));
+    found.await.clone()
+}
+
+async fn asked(rt: &Runtime, task: &Task, lessons: Vec<Lesson>, prompt: String) -> Vec<String> {
     let asked = Asked {
         system: SYSTEM,
-        prompt: prompt(task, &lessons),
+        prompt,
         model: rt.config.var("CAPTAIN_LESSONS_PICKER").unwrap_or("haiku"),
         max_cost_usd: MAX_COST_USD,
         within: WITHIN,

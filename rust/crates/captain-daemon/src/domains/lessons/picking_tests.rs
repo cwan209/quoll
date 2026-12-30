@@ -39,16 +39,50 @@ fn what_fits_comes_first_and_each_list_has_an_end() {
     }
 }
 
+/// A `claude` that answers `picked` after `seconds`, and adds each question to the file `asked` in `dir`.
+fn model(dir: &std::path::Path, picked: &str, seconds: &str) -> std::path::PathBuf {
+    let claude = dir.join("claude");
+    let printed = json!({ "is_error": false, "result": picked, "total_cost_usd": 0.001 });
+    let script = format!(
+        "#!/bin/sh\ncat >>{}/asked\nsleep {seconds}\necho '{printed}'\n",
+        dir.display()
+    );
+    crate::testkit::script(&claude, &script);
+    claude
+}
+
+#[tokio::test]
+async fn one_that_is_asked_already_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let claude = model(dir.path(), r#"{"every": [], "fits": [2]}"#, "0.3");
+    let path = std::env::var("PATH").unwrap();
+    let h = Harness::with_vars(&[
+        ("CAPTAIN_CLAUDE_PATH", claude.to_str().unwrap()),
+        ("PATH", &path),
+    ])
+    .await;
+    std::fs::create_dir_all(&h.rt.config.home).unwrap();
+    let times = || {
+        let asked = std::fs::read_to_string(dir.path().join("asked")).unwrap();
+        asked.matches("# The task\n").count()
+    };
+    let mut task = create(&h.store, json!({ "title": "t1", "brief": "b" }));
+    let (ahead, start) = tokio::join!(
+        pick(&h.rt, &task, lessons(3)),
+        pick(&h.rt, &task, lessons(3))
+    );
+    assert_eq!((ahead, start), (vec!["l_2".into()], vec!["l_2".into()]));
+    assert_eq!(pick(&h.rt, &task, lessons(3)).await, ["l_2"]);
+    assert_eq!(times(), 1);
+    task.brief = "another".into();
+    pick(&h.rt, &task, lessons(3)).await;
+    assert_eq!(times(), 2);
+}
+
 #[tokio::test]
 async fn a_model_that_finds_nothing_is_believed() {
     let dir = tempfile::tempdir().unwrap();
-    let claude = dir.path().join("claude");
-    let printed = json!({ "is_error": false, "result": r#"{"every": [], "fits": []}"#, "total_cost_usd": 0.001 });
-    let script = format!(
-        "#!/bin/sh\ncat >{}/asked\necho '{printed}'\n",
-        dir.path().display()
-    );
-    crate::testkit::script(&claude, &script);
+    let claude = model(dir.path(), r#"{"every": [], "fits": []}"#, "0");
     let path = std::env::var("PATH").unwrap();
     let h = Harness::with_vars(&[
         ("CAPTAIN_CLAUDE_PATH", claude.to_str().unwrap()),
