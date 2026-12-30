@@ -121,6 +121,31 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await openAsks(w)).toEqual([]);
     });
 
+    // Exploratory test, 12/30: the card stayed until the merge, whatever happened on the PR.
+    test.each([
+      ['the program says that all is well', 'github-actions', 'Quality Gate: OK'],
+      ['the person answered it there', 'luke', '@github-actions a false alarm'],
+    ])('the card about such a failure goes once %s', async (_, author, body) => {
+      const { w, trouble } = await delivered('commit-once');
+      const at = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+      // The person's own watch makes cards about the comments too.
+      const cards = async () =>
+        (await openAsks(w)).filter((c) => c.body.includes('reported a failure'));
+      const bot = author !== 'luke';
+      const gate = { author: 'github-actions', bot: true };
+      const failed = { id: 1, ...gate, body: 'Quality Gate: Error', at: at(-60) };
+      await trouble({ comments: [failed] });
+      await until('the card', async () => (await cards()).length > 0);
+      const [card] = await cards();
+      expect(card?.body).toContain('@github-actions reported a failure, and its agent changed');
+      const cover = { id: 2, ...gate, body: 'Coverage 81%', at: at(1) };
+      await trouble({ comments: [failed, cover] });
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(await cards()).toHaveLength(1);
+      await trouble({ comments: [failed, cover, { id: 3, author, bot, body, at: at(2) }] });
+      await until('the card to go', async () => (await cards()).length === 0);
+    });
+
     /** A second task on top of the first; `squash` merges the first one's PR on GitHub. */
     async function onTop(last: string) {
       const { w, task, branch, git } = await delivered();

@@ -12,6 +12,8 @@ use crate::domains::git::ship::other_branch::task_of_pr;
 use crate::domains::git::ship::outgrown::{CONFLICTS, NEEDS_YOU};
 use crate::domains::sources::bots::only_informs;
 use crate::domains::subscriptions::answered::has_answer;
+use crate::domains::subscriptions::pr_links::prs_in;
+use crate::domains::subscriptions::reported::dealt_with;
 
 /// The trouble `a` tells of, when it is a card about the PR at `url`.
 fn trouble<'a>(a: &'a Ask, source_id: &str, url: &str) -> Option<&'a str> {
@@ -29,6 +31,14 @@ fn trouble<'a>(a: &'a Ask, source_id: &str, url: &str) -> Option<&'a str> {
     }
     let rest = a.body.split_once(NEEDS_YOU)?.1;
     rest.split([',', '.']).next()
+}
+
+/// The PR whose address is a line of its own, the last one: the agent's words come before it.
+fn linked_pr(about: &str) -> Option<String> {
+    let url = about
+        .lines()
+        .rfind(|l| l.starts_with("https://github.com/"))?;
+    prs_in(url).into_iter().next().map(|(key, _)| key)
 }
 
 /// What the card about an event that nobody acted on (`escalate.rs`) says of the PR.
@@ -144,7 +154,9 @@ impl Subscriptions {
                 Some((_, rest)) if shipping => rest,
                 _ => silent.unwrap_or(&a.body),
             };
-            let Some(key) = pr_key_in_body(about) else {
+            // "@gate reported a failure, and its agent changed nothing" has the PR only as its address.
+            let linked = shipping.then(|| linked_pr(about)).flatten();
+            let Some(key) = pr_key_in_body(about).or(linked.as_deref()) else {
                 continue;
             };
             let follows = |s: &&captain_core::Source| {
@@ -178,6 +190,8 @@ impl Subscriptions {
             } else {
                 about.lines().next()
             };
+            let reported = (item.as_ref().ok().filter(|_| shipping))
+                .and_then(|i| dealt_with(&a, about, &i.snapshot));
             let why = match of("state") {
                 // Not followed any more: no longer one of the open PRs this source watches.
                 None if item.is_err() => "is no longer open".to_owned(),
@@ -199,7 +213,13 @@ impl Subscriptions {
                 {
                     "is with its agent again".to_owned()
                 }
-                _ if !trouble.is_some_and(|l| l.ends_with(CONFLICTS)) => continue,
+                _ if reported.is_some() => reported.unwrap_or_default().to_owned(),
+                _ if !trouble.is_some_and(|l| {
+                    l.ends_with(CONFLICTS) || (shipping && l.starts_with("it conflicts with "))
+                }) =>
+                {
+                    continue;
+                }
                 _ if of("mergeable") == Some("MERGEABLE") => "has no conflict any more".to_owned(),
                 // It was filed because its agent, which can still be there, did not help.
                 _ if shipping || silent.is_some() || unheard.is_some() => continue,

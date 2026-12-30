@@ -87,7 +87,7 @@ pub fn has_answer(a: &Ask, pr: &Value) -> bool {
 /// next. An agent answers there itself when the person says so, and the person can too; the card
 /// stayed (real Claude, 12/25). With somebody else's words right before it that nobody answered, it
 /// is not clear whose the answer is for.
-fn is_answered(url: &str, pr: &Value) -> bool {
+pub(super) fn is_answered(url: &str, pr: &Value) -> bool {
     let (Some(viewer), Some(comments)) = (
         pr.get("viewer").and_then(Value::as_str),
         pr.get("comments").and_then(Value::as_array),
