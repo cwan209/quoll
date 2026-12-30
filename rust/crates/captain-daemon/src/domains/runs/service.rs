@@ -377,6 +377,8 @@ struct State {
     flushing: HashSet<String>,
     /// The person's answer per run and host on a network card (#603): `true` = allowed.
     net_decided: HashMap<(String, String), bool>,
+    /// Hosts allowed in the middle of a turn, for the prompt that comes at its end.
+    net_allowed: HashSet<(String, String)>,
 }
 
 pub struct Runs {

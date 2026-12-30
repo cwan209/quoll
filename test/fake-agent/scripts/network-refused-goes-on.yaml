@@ -1,0 +1,12 @@
+# The refused call's error names the host; the agent works on for a while without it, and no prompt
+# of Claude's stands under the turn's end.
+- emit:
+    hook: PostToolUseFailure
+    payload:
+      tool_name: Bash
+      tool_input: { command: 'curl -sS https://example.com' }
+      error: "Exit code 56\n<sandbox_violations> deny network-outbound example.com:443 </sandbox_violations>"
+- sleep: 4s
+- stop: 'Done what I could without example.com.'
+- wait_input: {}
+- stop: 'ok'

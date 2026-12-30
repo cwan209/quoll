@@ -70,6 +70,12 @@ fn body(run: &Run, title: Option<&str>, host: &str) -> String {
     .join("\n")
 }
 
+fn allowed(host: &str) -> String {
+    format!(
+        "[Quoll] The person allowed network access to {host} for this run. Run the command that needed it again."
+    )
+}
+
 /// `host` without a trailing `:port`.
 fn bare(host: &str) -> &str {
     match host.rsplit_once(':') {
@@ -120,6 +126,9 @@ impl Runs {
         match decided {
             // Already answered for this run: answer the new prompt the same way, no second card.
             Some(allow) if on_screen => {
+                lock(&self.st)
+                    .net_allowed
+                    .remove(&(run.id.clone(), host.clone()));
                 if !self.press(&run.id, if allow { 'o' } else { 'd' }).await {
                     tracing::warn!(run_id = %run.id, host, "could not answer a host already decided");
                 }
@@ -189,6 +198,29 @@ impl Runs {
             }
             tokio::time::sleep(PROMPT_POLL).await;
         }
+        self.allowed_without_prompt(run_id).await;
+    }
+
+    /// The person allowed a host while the turn still ran, and no prompt came under it: nobody told
+    /// the agent, which had ended its turn without the host (slow hooks, exploratory, 12/30).
+    async fn allowed_without_prompt(&self, run_id: &str) {
+        let mut hosts = Vec::new();
+        lock(&self.st).net_allowed.retain(|(run, host)| {
+            let of_it = run == run_id;
+            if of_it {
+                hosts.push(host.clone());
+            }
+            !of_it
+        });
+        for host in hosts {
+            self.tell_of_host(run_id, &allowed(&host)).await;
+        }
+    }
+
+    async fn tell_of_host(&self, run_id: &str, text: &str) {
+        if let Err(e) = self.send_to_run(run_id, text, Origin::System).await {
+            tracing::warn!(run_id, error = %e, "could not tell the agent about its network card");
+        }
     }
 
     /// Right after a turn ends: whether a network prompt sits under it, or a card for one is open
@@ -234,20 +266,20 @@ impl Runs {
             // Claude retries the command by itself once the prompt is answered. Mid-turn there
             // is no prompt yet: it is keyed at the turn's end, and a message now would be
             // submitted then and close the prompt unanswered.
-            if pressed || matches!(run.state, RunState::Working | RunState::WaitingPermission) {
+            if pressed {
                 return;
             }
-            format!(
-                "[Quoll] The person allowed network access to {host} for this run. Run the command that needed it again."
-            )
+            if matches!(run.state, RunState::Working | RunState::WaitingPermission) {
+                lock(&self.st).net_allowed.insert((run_id.to_owned(), host));
+                return;
+            }
+            allowed(&host)
         } else {
             format!(
                 "[Quoll] The person did not allow network access to {host}. Do without it; if you cannot, ask with `capi ask create`."
             )
         };
-        if let Err(e) = self.send_to_run(run_id, &text, Origin::System).await {
-            tracing::warn!(run_id, error = %e, "could not tell the agent about its network card");
-        }
+        self.tell_of_host(run_id, &text).await;
     }
 }
 

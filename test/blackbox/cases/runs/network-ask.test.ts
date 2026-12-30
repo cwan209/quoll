@@ -88,6 +88,14 @@ describe.skipIf(!realDaemonAvailable())('refused network host', { timeout: 60_00
     expect(await pressed(w, run, 'o')).toBe(false);
   });
 
+  test('allowed before the turn ended, and no prompt under it: the agent is told as well', async () => {
+    const { w, ask } = await refused('network-refused-goes-on');
+    await w.capJson`ask decide ${ask.id} --decision allow`;
+    await until('the agent told', () =>
+      Promise.resolve(typed(w).some((t) => t.includes('allowed network access to example.com'))),
+    );
+  });
+
   test('the card closes when the run ends', async () => {
     const { w, task, run } = await refused('network-refused-reports');
     await w.capJson`run stop ${run.id} --yes`;
