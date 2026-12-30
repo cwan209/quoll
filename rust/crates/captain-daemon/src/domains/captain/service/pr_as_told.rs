@@ -250,7 +250,7 @@ impl Captain {
                 if is_over(c, &a.ref_)? {
                     continue;
                 }
-                let of_it = of_this_one(items.clone(), &a.ref_);
+                let of_it = of_this_one(c, items.clone(), &a.ref_)?;
                 let named = standing(&of_it, &a.ref_)
                     .or_else(|| first_wish(&of_it, &a.ref_))
                     .and_then(|(_, w)| w.into_iter().next());

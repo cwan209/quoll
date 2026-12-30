@@ -26,6 +26,21 @@ static MEND: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+/// Whether `text` says to mend it. What comes after may be of something else: "改吧。邮件那个是我说的，不用看 iPhone，直接交去检查"
+/// (real Claude, 12/30), but not where it may hold up the push.
+fn says_to_mend(text: &str) -> bool {
+    let is_mend = |t: &str| MEND.as_ref().is_some_and(|re| re.is_match(t));
+    let (first, rest) = text
+        .split_once(['。', '；', ';', '！', '\n'])
+        .unwrap_or((text, ""));
+    is_mend(text) || is_mend(first) && !HELD.as_ref().is_none_or(|re| re.is_match(rest))
+}
+
+/// It may hold up the push, or say what else is to be mended and how.
+static HELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)别|不要|不能|不许|先|等|停|算了|推|#\d|\b(?:don['’]?t|not|wait|hold|push|first|stop)\b").ok()
+});
+
 /// They did it themselves: "改好了，合吧" let Quoll push into their PR (exploratory TQ179, 12/30).
 static DONE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"[改修弄][好过完掉]?了\s*(?:$|[，,。.！!])").ok());
@@ -63,7 +78,7 @@ pub(super) fn mend_first(
     made: &str,
 ) -> Option<(i64, Vec<String>)> {
     let answers = |(at, m): (usize, &CaptainMessage)| {
-        let mends = MEND.as_ref().is_some_and(|re| re.is_match(&m.body));
+        let mends = says_to_mend(&m.body);
         let done = DONE.as_ref().is_none_or(|re| re.is_match(&m.body));
         let before = || {
             (items[..at].iter().rev())
@@ -130,6 +145,7 @@ mod tests {
             "先修一下检查，过了再合",
             "不，先改好",
             "fix them first, then merge",
+            "改吧。邮件那个是我说的，不用看 iPhone，直接交去检查",
         ] {
             assert!(of(yes, "43 也合了吧", URL), "{yes}");
         }
@@ -142,6 +158,9 @@ mod tests {
             "改一下 #42 再合",
             "改好了，合吧",
             "检查修好了",
+            "改吧。先别推",
+            "改一下首页。检查也看看",
+            "改吧。我来改 41",
         ] {
             assert!(!of(no, "好", URL), "{no}");
         }

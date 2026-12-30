@@ -46,7 +46,7 @@ pub use theirs::NOT_YOURS;
 pub use to_close::{is_a_choice_to_close, is_the_yes_to_close};
 pub use to_mend::{ToMend, to_mend};
 pub use to_solve::is_the_yes_to_solve;
-pub use twin::{is_of_a_twin, is_placed_here};
+pub use twin::{is_of_a_twin, is_placed_here, is_twin};
 use usual::in_known_words;
 pub use waits_for::{click_waits, counts_right, sets_a_wait, since_agreed, still_waits};
 pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_merging};

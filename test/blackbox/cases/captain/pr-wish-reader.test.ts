@@ -148,6 +148,18 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     rmSync(asked, { force: true });
     const w = await withPr('FAILURE');
     await say(w, `${PR} 这个是我的`);
+    // The #41 of another repository, which is merged by now: "361 检查没过吧" was taken for such a one.
+    const shop = { repo: 'acme/shop', number: 41, title: 'Beads', checks: 'SUCCESS' };
+    const mine = { repo: 'acme/app', number: 41, title: 'Past evenings', headRef: 'over' };
+    await w.capJson`source add gh-mine --kind github-pr`;
+    for (const state of ['OPEN', 'MERGED'] as const) {
+      w.github?.set([
+        { ...mine, checks: 'FAILURE' },
+        { ...shop, state },
+      ]);
+      await w.capJson`source poll gh-mine`;
+    }
+    await say(w, `${PR.replace('app', 'shop')} 合了，谢谢`);
     await say(w, '41 检查没过吧，改一下，改好先给我看');
     const { task, tree } = await worked(w);
     await say(w, '辛苦了');
