@@ -514,8 +514,8 @@ impl CaptainPanel {
     }
 }
 
-/// `Quoll ◐ 在忙`, only `Quoll` while it has nothing to do; held at Claude's trust check it
-/// says what it waits for instead.
+/// For a screen reader: `Quoll ◐ 在忙`, only `Quoll` while it has nothing to do; held at Claude's
+/// trust check it says what it waits for instead.
 fn heading(state: State, held: bool) -> String {
     let state = match state {
         _ if held => t!("⚠ 等你信任工作区", "⚠ Needs workspace trust"),
@@ -526,6 +526,16 @@ fn heading(state: State, held: bool) -> String {
     format!("Quoll {state}")
 }
 
+/// What the person sees of it: only why Quoll does not answer. Its face beside the messages says
+/// who it is and that it thinks (Luke 12/30).
+fn stopped(state: State, held: bool) -> Option<&'static str> {
+    match state {
+        _ if held => Some(t!("⚠ 等你信任工作区", "⚠ Needs workspace trust")),
+        State::Off => Some(t!("未启动", "Not started")),
+        State::Busy | State::Idle => None,
+    }
+}
+
 impl Render for CaptainPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_clock(cx);
@@ -533,6 +543,7 @@ impl Render for CaptainPanel {
         let t = title(d.captain.as_ref(), chat::reports_working(d));
         let held = trust::trust_ask(self.store.read(cx).data()).cloned();
         let heading = heading(t.state, held.is_some());
+        let stopped = stopped(t.state, held.is_some());
         let empty = empty_text(self.store.read(cx).data());
         // The card goes above the conversation, so what the person already sent stays in sight.
         let card = held.map(|ask| Self::trust_view(&ask, cx));
@@ -578,18 +589,21 @@ impl Render for CaptainPanel {
                     .test_support()
                     .aria_label(SharedString::from(format!("{heading} {}", t.detail)))
                     .px_3()
-                    .py_2()
+                    .pt_2()
                     .gap_2()
-                    .border_b_1()
-                    .border_color(Tone::Border.hsla(cx))
-                    .child(div().min_w_0().truncate().child(heading))
+                    .text_sm()
+                    .children(stopped.map(|s| div().min_w_0().truncate().child(s)))
+                    .child(div().flex_1())
                     .child(
                         div()
-                            .flex_1()
+                            .id("captain-spend")
+                            .test_support()
+                            .aria_label(SharedString::from(t.line.clone()))
+                            .min_w_0()
                             .truncate()
-                            .text_sm()
                             .text_color(Tone::Muted.hsla(cx))
-                            .child(t.detail),
+                            .child(t.line)
+                            .tooltip(parts::whole(t.detail)),
                     )
                     .child(parts::with_keys(
                         "captain-mode-keys",
