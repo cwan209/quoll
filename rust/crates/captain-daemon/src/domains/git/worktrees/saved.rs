@@ -375,7 +375,7 @@ impl Worktrees {
     /// The files are there at once, and an editor that sees them asks for their state: `git status`
     /// takes the index's lock for a moment. Work that was back but still staged then counted as not
     /// brought back, and went to a branch as well (hourly test run, 12/28).
-    async fn once_free(&self, dir: &Path, args: &[&str]) -> Result<(), CaptainError> {
+    pub(super) async fn once_free(&self, dir: &Path, args: &[&str]) -> Result<(), CaptainError> {
         let mut done = self.g(dir, args).await;
         for pause in PAUSES {
             let locked = |e: &CaptainError| e.body.message.to_lowercase().contains(LOCKED);

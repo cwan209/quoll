@@ -1,5 +1,5 @@
 {
-  "protocol": "1.106.0",
+  "protocol": "1.107.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -359,6 +359,13 @@
       "examples": [
         "capi captain terminal --on",
         "capi captain terminal --no-on"
+      ],
+      "hidden": false
+    },
+    "code.copy": {
+      "summary": "A copy of a task's code with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
+      "examples": [
+        "capi code copy t_9c1d"
       ],
       "hidden": false
     },

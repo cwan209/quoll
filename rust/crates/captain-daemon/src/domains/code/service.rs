@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use captain_core::Task;
@@ -18,12 +18,14 @@ use crate::store::Store;
 
 mod browse;
 mod changes;
+mod copy;
 mod elsewhere;
 mod landed;
 mod not_in_result;
 mod working;
 
 mod dir;
+pub use copy::CopyOut;
 pub use dir::{DirOut, DirParams};
 
 pub const CODE_DEFAULT_MAX_BYTES: usize = 1024 * 1024;
@@ -252,12 +254,20 @@ fn not_found(msg: String) -> CaptainError {
 pub struct Code {
     store: Arc<Store>,
     worktrees: Arc<Worktrees>,
+    /// One review copy is made, brought up to date or cleared away at a time.
+    copying: tokio::sync::Mutex<()>,
+    clearing: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl Code {
     #[must_use]
     pub fn new(store: Arc<Store>, worktrees: Arc<Worktrees>) -> Arc<Self> {
-        Arc::new(Self { store, worktrees })
+        Arc::new(Self {
+            store,
+            worktrees,
+            copying: tokio::sync::Mutex::default(),
+            clearing: Mutex::default(),
+        })
     }
 
     fn opts(&self, cwd: &str, timeout: Option<Duration>) -> GitOptions {
@@ -597,14 +607,21 @@ impl Domain for Code {
         reg.method("code.dir", move |p: DirParams, _: Call| {
             let me = Arc::clone(&me);
             async move { me.dir(&p).await }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("code.copy", move |p: DirParams, _: Call| {
+            let me = Arc::clone(&me);
+            async move { me.copy(&p).await }
         })
     }
 
     fn start(self: Arc<Self>) -> BoxFuture<'static, Result<(), CaptainError>> {
+        self.start_clearing();
         Box::pin(async { Ok(()) })
     }
 
     fn stop(self: Arc<Self>) -> BoxFuture<'static, ()> {
+        self.stop_clearing();
         Box::pin(async {})
     }
 }
