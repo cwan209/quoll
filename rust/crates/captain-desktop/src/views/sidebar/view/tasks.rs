@@ -30,7 +30,7 @@ use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
 use crate::views::standing::{tone, word};
-use crate::views::status::Status;
+use crate::views::status::{Delivery, Status};
 use crate::views::status_mark::{FADED, StatusMark, around};
 use crate::views::task::menu::Item;
 use crate::views::task::repo;
@@ -370,12 +370,17 @@ impl Sidebar {
         let two = main && title > 1.5 * LINE;
         let pick = self.pick(&id, cx);
         let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
+        let delivery = if main && status == Status::Done {
+            self.prs.known.delivery(&id)
+        } else {
+            Delivery::Over
+        };
         let head = h_flex()
             .items_start()
             .gap(sized(GAP))
             .child(mark(
                 &id,
-                (status, main && self.prs.known.not_in(&id)),
+                (status, delivery),
                 below.doing(n, status).filter(|_| main),
                 main.then_some(title + words),
                 (main && row.has_children)
@@ -600,10 +605,10 @@ pub(super) fn small(
 }
 
 /// A row's mark. A main task's stands in the middle of its first two lines, `text` high in all,
-/// with its subtasks around it as a `ring`. `not_in`: it has a PR that is still open.
+/// with its subtasks around it as a `ring`.
 fn mark(
     id: &str,
-    (status, not_in): (Status, bool),
+    (status, delivery): (Status, Delivery),
     doing: Option<Activity>,
     text: Option<f32>,
     ring: Option<Vec<Segment>>,
@@ -626,7 +631,7 @@ fn mark(
             .child(ActivityMark::new(a, px(moving * scale)))
             .into_any_element(),
         None if unknown => ActivityMark::working(px(still * scale)).into_any_element(),
-        None => StatusMark::until_merged(at, status, not_in)
+        None => StatusMark::until_merged(at, status, delivery)
             .size(px(still * scale))
             .into_any_element(),
     };
