@@ -3,7 +3,7 @@
 // repository is made at once; a GitHub copy is the person's call: their own `--github` makes it, an
 // agent's waits in Needs you and Allow makes it. Rust only: the TS daemon is frozen.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -92,6 +92,42 @@ describe.skipIf(!realDaemonAvailable())('repo.create', { timeout: 90_000 }, () =
         return undefined;
       }
     }, 'main to be pushed');
+  });
+
+  // Exploratory test, 12/30: nothing was made and Quoll's chat heard nothing; after a push that failed
+  // the empty repository on GitHub was in the way of a second try.
+  test.each(['stop', 'kill9'] as const)('the Allow outlives a %s in the middle', async (how) => {
+    const w = await world({ agents: { captain: 'captain-exec' }, github: { viewer: 'viewer' } });
+    await asCaptain(w, 'capi repo create site --github --json');
+    const path = join(w.repo, 'site');
+    const ask = await until(async () => {
+      const { items } = await w.capJson<{ items: Ask[] }>`ask list --state open`;
+      return items.find((a) => a.kind === 'permission' && a.body.includes('site'));
+    }, 'a GitHub ask');
+    // GitHub makes the repository, and the push hangs.
+    const slow = join(w.env['PATH']?.split(':')[0] ?? '', 'git');
+    writeFileSync(
+      slow,
+      `#!/bin/sh\ncase " $* " in *" push "*) exec sleep 60 ;; esac\nPATH="\${PATH#*:}" exec git "$@"\n`,
+      { mode: 0o755 },
+    );
+    await w.capJson`ask decide ${ask.id} --decision allow`;
+    const origin = await until(() => {
+      try {
+        return git(path, 'remote', 'get-url', 'origin');
+      } catch {
+        return undefined;
+      }
+    }, 'origin to be set');
+    await w.daemon[how]();
+    rmSync(slow);
+    await w.daemon.start();
+    await until(
+      () =>
+        w.agentLog().find((e) => e.t === 'input' && String(e['text']).includes('is on GitHub at')),
+      'the chat to be told',
+    );
+    expect(git(origin, 'rev-parse', 'main')).toBe(git(path, 'rev-parse', 'main'));
   });
 
   test('a worker in a repository with no origin is told not to push', async () => {

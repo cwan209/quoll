@@ -153,7 +153,38 @@ impl NewRepos {
         }
     }
 
+    /// The address of the copy on GitHub when it is made already, and whether `main` is there: with
+    /// the network away in between, the empty repository was in the way of a second try.
+    pub(super) async fn on_github(&self, path: &Path, name: &str) -> Option<(String, bool)> {
+        let opts = self.worktrees.git_options(path);
+        let url = git_ok(path, &["remote", "get-url", "origin"], &opts).await;
+        let url = url.ok()?.trim().trim_end_matches(".git").to_owned();
+        let main = ["rev-parse", "--verify", "refs/remotes/origin/main"];
+        let pushed = git_ok(path, &main, &opts).await.is_ok();
+        (url.rsplit(['/', ':']).next() == Some(name)).then_some((url, pushed))
+    }
+
     async fn github(&self, path: &Path, name: &str, public: bool) -> Result<String, String> {
+        let url = match self.on_github(path, name).await {
+            Some((url, true)) => return Ok(url),
+            Some((url, false)) => url,
+            None => self.create_there(path, name, public).await?,
+        };
+        let push = GitOptions {
+            network: true,
+            ..self.worktrees.git_options(path)
+        };
+        Box::pin(git_ok(
+            path,
+            &["push", "--quiet", "-u", "origin", "main"],
+            &push,
+        ))
+        .await
+        .map_err(|e| format!("made on GitHub ({url}) but the push failed: {e}"))?;
+        Ok(url)
+    }
+
+    async fn create_there(&self, path: &Path, name: &str, public: bool) -> Result<String, String> {
         let opts = self.worktrees.git_options(path);
         let vis = format!("--{}", visibility(public));
         let path_s = path.to_string_lossy();
@@ -176,54 +207,29 @@ impl NewRepos {
                 if why.is_empty() { "no output" } else { why }
             ));
         }
-        let url = out
-            .stdout
-            .lines()
-            .map(str::trim)
-            .find(|l| l.starts_with("https://"))
-            .unwrap_or_default()
-            .to_owned();
-        let push = GitOptions {
-            network: true,
-            ..opts
-        };
-        Box::pin(git_ok(
-            path,
-            &["push", "--quiet", "-u", "origin", "main"],
-            &push,
-        ))
-        .await
-        .map_err(|e| format!("made on GitHub ({url}) but the push failed: {e}"))?;
-        Ok(url)
+        let url = out.stdout.lines().map(str::trim);
+        let url = url.into_iter().find(|l| l.starts_with("https://"));
+        Ok(url.unwrap_or_default().to_owned())
     }
 
-    pub(super) async fn on_answer(&self, ask_id: &str) -> Result<(), CaptainError> {
-        let ask = self.store.query(|c| c.ask_get(ask_id))?.ask;
-        let Some(g) = parse(&ask) else {
-            return Ok(());
-        };
-        let outcome = if ask.answer.as_deref() == Some("allow") {
-            let path = self.path_of(&g.name);
-            let r = self.make_remote(&path, &g.name, g.public).await;
-            match (r.state, r.url, r.error) {
-                (RemoteState::Created, Some(url), _) => {
-                    format!(
-                        "The user allowed it: {} is on GitHub at {url}, as origin, with its main branch (README.md and its commits) pushed.",
-                        g.name
-                    )
-                }
-                (_, _, e) => format!(
-                    "The user allowed it, but it failed: {}. {} stays on this computer only.",
-                    e.unwrap_or_default(),
-                    g.name
-                ),
-            }
-        } else {
-            format!(
+    /// What came of the answer, for the agent that asked.
+    pub(super) async fn outcome(&self, ask: &Ask, g: &GithubAsk) -> Result<String, String> {
+        if ask.answer.as_deref() != Some("allow") {
+            return Ok(format!(
                 "The user did not allow it: {} stays on this computer only.",
                 g.name
-            )
-        };
+            ));
+        }
+        let url = self
+            .github(&self.path_of(&g.name), &g.name, g.public)
+            .await?;
+        Ok(format!(
+            "The user allowed it: {} is on GitHub at {url}, as origin, with its main branch (README.md and its commits) pushed.",
+            g.name
+        ))
+    }
+
+    pub(super) async fn tell(&self, ask: &Ask, g: &GithubAsk, outcome: &str) {
         let text = format!(
             "[Quoll] Your request for a GitHub copy of {} (ask {}): {outcome}",
             g.name,
@@ -238,8 +244,7 @@ impl NewRepos {
             Ok(())
         };
         if let Err(e) = told {
-            tracing::warn!(ask = ask_id, error = %e, "could not tell the agent about its GitHub ask");
+            tracing::warn!(ask = ask.id, error = %e, "could not tell the agent about its GitHub ask");
         }
-        Ok(())
     }
 }
