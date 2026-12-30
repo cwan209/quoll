@@ -104,16 +104,17 @@ impl Report {
 
     pub fn report(&self, p: &ReportParams) -> Result<TaskReport, CaptainError> {
         let now = self.rt.clock.now_ms();
-        let tasks = self.subtree(&p.id)?;
+        let mut tasks = self.subtree(&p.id)?;
         let root_id = tasks.first().map(|t| t.task.id.clone()).unwrap_or_default();
         let mut inputs = Vec::new();
         let mut checks = Vec::new();
-        for t in &tasks {
+        for t in &mut tasks {
             let asks = self.asks_of(&t.task.id)?;
+            let runs = self.runs_of(&t.task.id)?;
             // A plan check reads the split before any work: it is planning, not execution, and a
             // task that has not started has no report yet (Luke 12/20).
-            let (plan, work): (Vec<_>, Vec<_>) = self
-                .runs_of(&t.task.id)?
+            t.deleted_usd = not_in(t.deleted_usd, &runs);
+            let (plan, work): (Vec<_>, Vec<_>) = runs
                 .into_iter()
                 .partition(|r| r.purpose == Some(captain_core::RunPurpose::PlanCheck));
             // Still counted apart, in `planning` and the role table (1.34.0).
@@ -201,6 +202,11 @@ impl Report {
             })
         })?;
         let mut kids: HashMap<Option<String>, Vec<Task>> = HashMap::new();
+        let own: HashMap<String, f64> = tree
+            .nodes
+            .iter()
+            .map(|n| (n.task.id.clone(), n.badges.own_cost_usd))
+            .collect();
         for n in tree.nodes {
             kids.entry(n.task.parent_id.clone())
                 .or_default()
@@ -217,7 +223,13 @@ impl Report {
                     stack.push((c, depth + 1));
                 }
             }
-            out.push(TaskInput { task: t, depth });
+            // All that is booked on it; `report` takes off what its runs say.
+            let deleted_usd = own.get(&t.id).copied().unwrap_or(0.0);
+            out.push(TaskInput {
+                task: t,
+                depth,
+                deleted_usd,
+            });
         }
         Ok(out)
     }
@@ -343,6 +355,14 @@ pub(crate) fn commands_so_far(rt: &Runtime, run: &Run) -> Option<Vec<SessionComm
     let adapter = pick::all().remove(&run.adapter)?;
     let log = log_of(rt, adapter.as_ref(), run, run.session_ref.as_deref()?)?;
     Some(adapter.session_commands(&log))
+}
+
+/// The part of `booked` that none of `runs` spent. The runs are read later, so one that works has
+/// spent more by then, never less.
+fn not_in(booked: f64, runs: &[Run]) -> f64 {
+    let spent: f64 = runs.iter().filter_map(|r| r.cost_usd).sum();
+    let left = booked - spent;
+    if left > 0.000_5 { left } else { 0.0 }
 }
 
 /// The first of these logs that is there. A damaged byte costs its own line, not the whole log.

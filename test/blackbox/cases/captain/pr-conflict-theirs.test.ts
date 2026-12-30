@@ -114,6 +114,16 @@ async function ordered(author: string) {
   return { w, done, refused, push, pushed };
 }
 
+/** Quoll asks on a card that tells how the conflict goes away; its id. */
+async function planCard(w: World): Promise<string> {
+  const plan = `解决 #41 的冲突，推到 mara 的分支 notes 上，然后合并 #41 吗？ ${PR}`;
+  const buttons = "--options '合并 #41' --options '先不动 #41'";
+  const made = await asQuoll(w, `capi ask create '${plan}' --route-to user ${buttons}`);
+  const id = /\b(a_\w+)/.exec(made)?.[1];
+  if (!id) throw new Error(`no card: ${made}`);
+  return id;
+}
+
 describe.skipIf(!realDaemonAvailable())(
   'a conflict in a PR that Quoll did not open, after the order to merge it',
   { timeout: 120_000 },
@@ -145,6 +155,23 @@ describe.skipIf(!realDaemonAvailable())(
       const { refused, push } = await ordered('mara');
       expect(refused).not.toContain('no card');
       expect(await push()).toContain('nothing the person said');
+    });
+
+    // Real Claude, 12/29: three of three such clicks cost a second card.
+    test('not before the click on a card that tells of the push, nor after a later hold', async () => {
+      const { w, push } = await ordered('mara');
+      const id = await planCard(w);
+      expect(await push()).toContain('nothing the person said');
+      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
+      await say(w, '先别合');
+      expect(await push()).toContain('nothing the person said');
+    });
+
+    test('the click on that card covers the push', async () => {
+      const { w, push } = await ordered('mara');
+      const id = await planCard(w);
+      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
+      expect(await push()).toMatch(/true/);
     });
   },
 );

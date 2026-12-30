@@ -796,6 +796,18 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await order(w, merge)).toContain('would be merged into tilde/glue');
     w.github?.set([upper, merged, { ...merged, number: 43 }]);
     expect(await order(w, merge)).toContain('would be merged into tilde/glue');
+    // Another one went there: people merge into this branch, and it was brought to main once.
+    const sibling = { ...upper, number: 40, headRef: 'dries-too', state: 'MERGED' } as const;
+    w.github?.set([upper, merged, sibling]);
+    expect(await order(w, merge)).toContain('would be merged into tilde/glue');
+    // The same by its name, also while the release is open.
+    for (const release of [below, merged]) {
+      w.github?.set([
+        { ...upper, baseRef: 'develop' },
+        { ...release, headRef: 'develop' },
+      ]);
+      expect(await order(w, merge)).toContain('would be merged into develop');
+    }
     expect(changed()).toBe(0);
 
     w.github?.set([upper, merged]);

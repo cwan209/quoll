@@ -1,0 +1,42 @@
+# A worker that opens its PR itself, from a branch named as the company wants it. Told of a conflict,
+# it takes main into that branch and pushes it. Told anything else later, it only hands over.
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases:
+              - contains: 'it conflicts with'
+                steps:
+                  - sh: |
+                      set -e
+                      git fetch -q origin main
+                      git switch -q feature/greeting
+                      git -c user.name=fake -c user.email=fake@example.com merge -q --no-edit -X ours origin/main
+                      git push -q origin feature/greeting
+                      J="node $FAKE_AGENT_DIR/jget.ts"
+                      TASK=$(capi whoami --json | $J data.taskId)
+                      VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+                      capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+                  - stop: 'Pushed and handed over.'
+              - contains: 'hand it over'
+                steps:
+                  - sh: |
+                      set -e
+                      J="node $FAKE_AGENT_DIR/jget.ts"
+                      TASK=$(capi whoami --json | $J data.taskId)
+                      VERSION=$(capi task get "$TASK" --json | $J data.task.version)
+                      capi task set "$TASK" --intent verify --expect-version "$VERSION" --json
+                  - stop: 'Handed over.'
+            default:
+              - sh: |
+                  set -e
+                  git switch -q -c feature/greeting
+                  echo ours > greeting.txt
+                  git add -A
+                  git -c user.name=fake -c user.email=fake@example.com commit -q -m "Say hello"
+                  git push -q origin feature/greeting
+              - tool:
+                  name: Bash
+                  input: { command: 'gh pr create --fill' }
+                  run: 'echo https://github.com/acme/app/pull/9'
+              - stop: 'Opened a PR.'

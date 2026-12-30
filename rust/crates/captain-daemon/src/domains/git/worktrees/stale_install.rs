@@ -20,6 +20,9 @@ const DONE: [&str; 6] = [
     "node_modules",
 ];
 
+/// Noted in place of the commit when the person's commands did not run through.
+const FAILED: &str = "failed";
+
 impl Worktrees {
     /// The installs that the lockfiles in `path` are newer than. Where the person sets worktrees up
     /// by commands of their own (`uv sync`): all of those, once the work since `base` changed what
@@ -27,7 +30,9 @@ impl Worktrees {
     pub async fn stale_installs(&self, path: &Path, repo: &Path, base: &str) -> Vec<String> {
         let plan = self.setup_plan(repo);
         if let Some(own) = plan.commands {
-            return if self.wants_changed(path, base).await.is_some() {
+            // With the network away for a moment as the tree began, nobody did it later, and good work
+            // failed its check for want of a program (exploratory test, 12/29).
+            return if self.setup_failed(path) || self.wants_changed(path, base).await.is_some() {
                 own
             } else {
                 Vec::new()
@@ -62,6 +67,22 @@ impl Worktrees {
         let changed = self.g(path, &args).await.unwrap_or_default();
         let any = changed.split('\0').any(names_dependencies);
         any.then(|| since.to_owned())
+    }
+
+    /// Whether the person's commands failed when they last ran at `path`.
+    pub fn setup_failed(&self, path: &Path) -> bool {
+        let last = self
+            .last_setup(path)
+            .and_then(|at| std::fs::read_to_string(at).ok());
+        last.as_deref() == Some(FAILED)
+    }
+
+    pub(super) fn note_failed_setup(&self, path: &Path) {
+        if let Some(at) = self.last_setup(path)
+            && let Err(e) = std::fs::write(&at, FAILED)
+        {
+            tracing::warn!(file = %at.display(), error = %e, "a failed setup was not noted: it will not run again");
+        }
     }
 
     /// The person's commands ran through on what is committed at `path` now.

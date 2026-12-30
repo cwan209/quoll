@@ -173,6 +173,8 @@ pub struct Row {
     pub place: String,
     pub facts: Vec<Words>,
     pub doing: Option<Words>,
+    /// Who is on what has to be fixed, for the line in the list of tasks.
+    pub brief: Option<&'static str>,
     /// Why GitHub could not be read and what to do; as long as it needs to be.
     pub note: Option<Words>,
     /// An agent is at it, or it is being read, right now.
@@ -206,6 +208,7 @@ impl Row {
         Self {
             state: (state.to_owned(), Tone::Running),
             doing: None,
+            brief: None,
             busy: true,
             press: None,
             ..self.clone()
@@ -335,12 +338,12 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         let note = why.map(|e| (unread::explain(e), Tone::Caution));
         ((state.0.to_owned(), state.1), note)
     };
-    let (state, facts, on_it) = match open {
+    let (state, facts, on_it, brief) = match open {
         Some(s) => {
             let s = standing::standing(p, s, now_s);
-            (s.state, s.facts, s.doing)
+            (s.state, s.facts, s.doing, s.brief)
         }
-        None => (state, Vec::new(), None),
+        None => (state, Vec::new(), None, None),
     };
     Row {
         rank,
@@ -354,6 +357,7 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         place: place(repo, &p.task_id, page, title),
         facts,
         doing: on_it,
+        brief,
         busy: (open.is_some() && p.doing.state == "working")
             || ((unread || note.is_some()) && look.busy),
         act: Act::Open(p.url.clone()),
@@ -379,6 +383,7 @@ fn failed_row(f: &Failed, page: &str, title: &dyn Fn(&str) -> Option<String>) ->
         place: String::new(),
         facts: vec![(why_failed(&f.reason), Tone::Muted)],
         doing: Some((t!("等你处理", "waiting for you").to_owned(), Tone::Waiting)),
+        brief: None,
         note: None,
         busy: false,
         act: Act::Handle(

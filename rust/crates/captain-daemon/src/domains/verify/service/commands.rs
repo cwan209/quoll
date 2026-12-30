@@ -99,6 +99,11 @@ impl Verify {
             .stale_installs(cwd, Path::new(&repo), &base_sha)
             .await;
         let last = installs.last().cloned();
+        let why = if self.worktrees.setup_failed(cwd) {
+            "The setup of this worktree had failed"
+        } else {
+            "The subtasks changed the dependencies"
+        };
         todo.extend(installs);
         let mut all_ran = true;
         for install in todo {
@@ -109,7 +114,7 @@ impl Verify {
                 self.worktrees.set_up_again(cwd).await;
             }
             let text = if done.ok {
-                format!("The subtasks changed the dependencies: ran `{install}` before the check.")
+                format!("{why}: ran `{install}` before the check.")
             } else {
                 let why = &done.output;
                 format!("`{install}` failed before the check:\n{why}")

@@ -50,17 +50,28 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// The last time the PR went back, when nobody has asked the person since.
 #[derive(Debug, PartialEq, Eq)]
-struct Back {
+pub(super) struct Back {
     /// "review", "CI" or "conflict".
-    kind: String,
+    pub kind: String,
     /// "@kim asked for changes".
     what: String,
     /// Where the branch was.
-    from: String,
+    pub from: String,
     /// It went back to have the base merged in: that merge is the answer.
     conflict: bool,
     /// The agent's last evidence since.
     said: Option<String>,
+}
+
+impl Back {
+    /// The card about it, after [`NEEDS_YOU`].
+    pub(super) fn changed_nothing(&self, url: &str) -> String {
+        let said = (self.said.as_ref()).map_or(String::new(), |s| format!(" It said: {s}"));
+        format!(
+            "{}, and its agent changed nothing.{said}\nReopen the task and say what to do, or answer on the PR yourself.\n{url}",
+            self.what
+        )
+    }
 }
 
 fn last_back(log: &[String]) -> Option<Back> {
@@ -90,7 +101,7 @@ fn last_back(log: &[String]) -> Option<Back> {
 ///
 /// `from`: where the branch was. Checks that run on something newer have a result of their own, and
 /// that is news: a card stood there while they ran, and they passed (real Claude, 12/26).
-fn is_over(kind: &str, now: &PrStatus, from: &str) -> bool {
+pub(super) fn is_over(kind: &str, now: &PrStatus, from: &str) -> bool {
     match kind {
         "CI" if now.checks.as_deref() == Some("PENDING") => !now.head_sha.starts_with(from),
         "review" => now.review.as_deref() != Some("CHANGES_REQUESTED"),
@@ -105,7 +116,7 @@ fn is_over(kind: &str, now: &PrStatus, from: &str) -> bool {
 impl ShipTrees {
     /// What GitHub says of the PR at `url` now. Its agent ran the failed check again, it passed, and
     /// a minute later the person got a card that it failed (real Claude, 12/26).
-    async fn seen_now(&self, url: &str) -> Result<Option<PrStatus>, CaptainError> {
+    pub(super) async fn seen_now(&self, url: &str) -> Result<Option<PrStatus>, CaptainError> {
         let Some(key) = pr_key_of(url) else {
             return Ok(None);
         };
@@ -131,6 +142,9 @@ impl ShipTrees {
         let Some(back) = last_back(&logged(&self.store, &task.id)?) else {
             return Ok(());
         };
+        if self.unanswered_there(task, &back).await? {
+            return Ok(());
+        }
         let repo = Path::new(repo);
         let (branch, from) = (
             self.worktrees.branch_of(&task.id),
@@ -166,15 +180,9 @@ impl ShipTrees {
         if now.is_some_and(|now| is_over(&back.kind, &now, &back.from)) {
             return Ok(());
         }
-        let said = back
-            .said
-            .map_or(String::new(), |s| format!(" It said: {s}"));
         self.card(
             task,
-            &format!(
-                "{NEEDS_YOU}{}, and its agent changed nothing.{said}\nReopen the task and say what to do, or answer on the PR yourself.\n{}",
-                back.what, pr.url
-            ),
+            &format!("{NEEDS_YOU}{}", back.changed_nothing(&pr.url)),
             &[],
             AskReason::PrNeedsYou,
         )
@@ -242,6 +250,7 @@ mod tests {
             review: review.map(str::to_owned),
             mergeable: "MERGEABLE".into(),
             head_sha: "abc".into(),
+            head_ref: "b".into(),
             base_ref: "main".into(),
             merge_commit: None,
         };

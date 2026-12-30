@@ -332,7 +332,10 @@ describe('fake agent', () => {
           await until(
             () =>
               existsSync(join(dir, 'log.jsonl')) &&
-              readFileSync(join(dir, 'log.jsonl'), 'utf8').includes('SessionStart'),
+              // Its hook is over: one still running then ended after that of SessionEnd (issue 2711).
+              readFileSync(join(dir, 'log.jsonl'), 'utf8')
+                .split('\n')
+                .some((l) => l.includes('"t":"hook"') && l.includes('SessionStart')),
           );
           const start = JSON.parse(
             readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n')[0] ?? '{}',

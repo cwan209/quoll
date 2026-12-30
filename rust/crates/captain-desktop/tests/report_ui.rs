@@ -208,3 +208,54 @@ fn a_report_left_behind_reads_nothing_until_it_is_back(cx: &mut TestAppContext) 
         assert_eq!(back, left + 1);
     }
 }
+
+/// Exploratory 12/29: a check that had failed stood there with its task's tick, and nothing in the
+/// report said that the work was sent back.
+#[gpui_kit::test]
+fn a_check_that_failed_says_so(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let store = cx.new(|_| {
+        let mut s = Store::fake(Data::default());
+        s.answer_with(|method, params| match method {
+            "task.improve" => Ok(json!({"improvements": null})),
+            "verdict.list" => {
+                assert_eq!(params, &json!({"taskId": "t_a"}));
+                Ok(json!({"items": [
+                    {"verifierRunId": "r_2", "result": "pass", "passed": 1, "total": 1},
+                    {"verifierRunId": "r_1", "result": "fail", "passed": 0, "total": 1}]}))
+            }
+            _ => {
+                let mut r = report();
+                r["runs"][0]["role"] = "verifier".into();
+                let mut second = r["runs"][0].clone();
+                second["runId"] = "r_2".into();
+                r["runs"].as_array_mut().unwrap().push(second);
+                Ok(r)
+            }
+        });
+        s
+    });
+    let mut tab = None;
+    let st = store.clone();
+    let window = cx.open_window(
+        size(px(1100.), px(600.)),
+        |window, cx: &mut Context<Root>| {
+            let view = cx.new(|cx| ReportTab::new(st, cx));
+            tab = Some(view.clone());
+            Root::new(view, window, cx)
+        },
+    );
+    let tab = tab.expect("built");
+    cx.update(|cx| tab.update(cx, |t, cx| t.open("t_a", cx)));
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let label = |id: &'static str| window.find(id).label().unwrap_or_default().to_owned();
+        assert_eq!(label("row-r_1"), "暗色模式 验收 · 没过 0/1 2m00s");
+        assert_eq!(label("row-r_2"), "暗色模式 验收 2m00s");
+    })
+    .unwrap();
+    let asked = store.read_with(cx, |s, _| s.fake_calls());
+    let asked = asked.iter().filter(|c| c.method == "verdict.list").count();
+    assert_eq!(asked, 1, "a task is asked about once");
+}
