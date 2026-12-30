@@ -44,10 +44,20 @@ pub(super) struct Kept {
 impl Kept {
     /// What the person wrote in `m`, when it is no older than an order kept may be.
     pub(super) fn of(m: &CaptainMessage, now_ms: i64) -> Option<Self> {
-        let at_ms = ms_from_iso(&m.created_at).filter(|t| now_ms - t < HOLDS_MS)?;
+        Self::to_solve((&m.id, &m.body, &m.created_at), now_ms)
+    }
+
+    /// The same of their click on the card `a`.
+    pub(super) fn of_card(a: &Ask, now_ms: i64) -> Option<Self> {
+        let said = (&*a.id, a.answer.as_deref()?, a.answered_at.as_deref()?);
+        Self::to_solve(said, now_ms)
+    }
+
+    fn to_solve((source, words, at): (&str, &str, &str), now_ms: i64) -> Option<Self> {
+        let at_ms = ms_from_iso(at).filter(|t| now_ms - t < HOLDS_MS)?;
         Some(Self {
-            words: squeezed(&m.body),
-            source: m.id.clone(),
+            words: squeezed(words),
+            source: source.to_owned(),
             at_ms,
             solves: true,
             unsaid: false,
