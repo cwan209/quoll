@@ -464,6 +464,18 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
       expect(writes(w).map((a) => a.slice(0, 3))).toEqual([['pr', 'merge', PR]]);
     });
 
+    // Real Claude, 12/30: two PRs with passed checks stayed open, and Quoll said nothing of them.
+    test('through an answer about another PR', async () => {
+      const { w, seen } = await begin();
+      const merge = () => order(w, `merge ${PR} --words '#41 绿了就合'`);
+      await say(w, '#41 绿了就合');
+      expect(await merge()).toContain('You get a message');
+      await asCaptain(w, `capi captain say '${STACKED} 的检查没过，照样合并吗？'`);
+      await say(w, '改一下再合');
+      await seen('SUCCESS');
+      expect(await merge()).toContain('已合并');
+    });
+
     // Real Claude, 12/26: the correction held the wrong PR up, and a card asked for the right one.
     test('for the PR they name when the number was wrong', async () => {
       const { w, seen } = await begin();

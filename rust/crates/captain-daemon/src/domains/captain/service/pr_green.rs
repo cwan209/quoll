@@ -12,11 +12,12 @@ use serde::{Deserialize, Serialize};
 use super::Captain;
 use super::pr::{Given, PrOrder, card_hint, row_of, spoken, squeezed};
 use super::pr_list::LOOK_BACK;
+use super::pr_told::told_rows;
 use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
-    without_others,
+    Action, holds_up, is_named, is_of_others, is_plain_hold, undoes_green, unlike_items, urls,
+    with_sharp, without_others,
 };
 use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
@@ -166,6 +167,10 @@ fn against(
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     for m in typed {
         let of_this = without_others(&m.body, url, &known);
+        if answers_about_others(items, m, url) {
+            next = false;
+            continue;
+        }
         if undoes_green(&with_sharp(&of_this, &known), url, next) {
             return Some(m.body.clone());
         }
@@ -183,6 +188,26 @@ fn against(
         };
         undone.then(|| answer.to_owned())
     })
+}
+
+/// Whether `m` answers a question of Quoll's that asks about other PRs only, and says no plain "don't merge" nor
+/// anything of all. "#333 的检查没过，照样合并吗？", "改一下再合": it stopped #301 and #302 as well, which had
+/// passed (real Claude, 12/30).
+fn answers_about_others(items: &[CaptainMessage], m: &CaptainMessage, url: &str) -> bool {
+    let Some(at) = items.iter().position(|i| i.id == m.id) else {
+        return false;
+    };
+    let words = m.body.to_lowercase();
+    let of_all = [
+        "都", "全", "所有", "一起", "all", "every", "them", "nothing",
+    ];
+    if is_plain_hold(&m.body, url) || of_all.iter().any(|w| words.contains(w)) {
+        return false;
+    }
+    let told = told_rows(items, at).into_iter().rev();
+    let mut told = told.take_while(|t| !spoken(t, items));
+    let asked = told.find(|t| t.body.contains(['?', '？']));
+    asked.is_some_and(|q| is_of_others(&q.body, url))
 }
 
 /// What the person wrote after `kept`: their messages, and their answers to cards.
@@ -343,6 +368,29 @@ mod tests {
         assert_eq!(no(&items), None);
         items.push(typed(5, "94 先别合，92 也是"));
         assert!(no(&items).is_some());
+    }
+
+    /// Real Claude, 12/30: both waited on, though their checks had passed.
+    #[test]
+    fn an_answer_about_another_pr_leaves_it_as_it_is() {
+        let link = |n: u32| format!("[#{n}](https://github.com/acme/app/pull/{n})");
+        let undone = |asked: &str, answer: &str| {
+            let mut q = typed(1, asked);
+            q.id = "m_q".into();
+            q.kind = CaptainMessageKind::AssistantText;
+            let items = [typed(0, "#2 绿了就合"), q, typed(2, answer)];
+            against(&kept(), URL, (&items, &[]), &[]).is_some()
+        };
+        // This one is in what it tells, and not in what it asks.
+        let told = format!("- {}：通过后我就合并\n- {}：没合", link(2), link(3));
+        let asked = format!("{told}\n\n#3 的检查没过，照样合并吗？");
+        assert!(!undone(&asked, "改一下再合"));
+        assert!(!undone(&asked, "等我看过再合"));
+        assert!(undone(&asked, "先别合"));
+        assert!(undone(&asked, "都等我看过再合"));
+        assert!(undone(&format!("{} 照样合并吗？", link(2)), "改一下再合"));
+        assert!(undone("要不要加目录？", "改一下再合"));
+        assert!(undone(&told, "改一下再合"));
     }
 
     #[test]
