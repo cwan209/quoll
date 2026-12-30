@@ -212,4 +212,30 @@ export const codeMethods = defineMethods('code', {
       examples: ['capi code dir t_9c1d', 'capi code dir'],
     },
   }),
+
+  copy: method({
+    summary:
+      "A copy of a task's code with its whole change uncommitted, to read in an editor; without a change, the directory code.dir names.",
+    params: z.object({ ...TaskScope }),
+    result: z.object({
+      /** Absolute, on the daemon's machine. The task's own worktree is left alone. */
+      path: z.string(),
+      /** `copy`, or as in code.dir: the task changed nothing, or no copy could be made (`note`). */
+      kind: z.enum(['copy', ...CodeDirKindSchema.options]),
+      taskId: TaskIdSchema.nullable(),
+      note: z.string().nullable(),
+      /** Files that differ in the copy. */
+      files: z.int().nonnegative(),
+      /** Subtasks whose work is not in the copy yet. */
+      pending: z.int().nonnegative(),
+      /** An older copy of the same task, kept because the person edited it. */
+      edited: z.string().nullable(),
+    }),
+    mutates: false,
+    perm: { user: 'any', captain: 'any' },
+    cli: {
+      positional: ['taskId'],
+      examples: ['capi code copy t_9c1d'],
+    },
+  }),
 });
