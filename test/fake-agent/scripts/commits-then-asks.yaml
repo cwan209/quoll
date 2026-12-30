@@ -1,0 +1,14 @@
+# A worker that commits and then asks the person whether that may go to the PR they named.
+reply: 'Still waiting for the answer.'
+steps:
+  - sh: |
+      set -e
+      TASK=$(capi whoami --json | node $FAKE_AGENT_DIR/jget.ts data.taskId)
+      git fetch -q origin
+      git -c user.name=fake -c user.email=fake@example.com merge -q --no-edit origin/over
+      echo "$TASK" >> "$TASK.txt"
+      git add -A
+      git -c user.name=fake -c user.email=fake@example.com commit -q -m "work on $TASK"
+      capi ask create "Which colour next time?" --route-to user --json
+      capi ask create "May I push this to #41?" --route-to user --options "Push it" --options "Not yet" --json
+  - stop: 'Asked.'

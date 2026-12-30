@@ -6,6 +6,7 @@
 //! The limits are code, not a prompt: only a PR the person's own words name, never the default
 //! branch or a fork, never forced, and never over commits that came there meanwhile.
 
+mod asked;
 mod built_on;
 mod named;
 mod pushed;
@@ -16,7 +17,7 @@ use std::path::Path;
 use captain_adapters::ReplyLanguage;
 use captain_core::domains::wiki::Artifact;
 use captain_core::{Core, Task, TaskIntent};
-use captain_protocol::{CaptainError, ErrorCode};
+use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::{Deserialize, Serialize};
 
 use super::theirs::TRIES;
@@ -116,7 +117,7 @@ fn speaks_of(task: &Task, url: &str) -> bool {
 }
 
 impl ShipTrees {
-    pub(super) async fn push_to_pr(&self, p: &Params) -> Result<Outcome, CaptainError> {
+    pub(super) async fn push_to_pr(&self, by: Role, p: &Params) -> Result<Outcome, CaptainError> {
         let task = self.store.query(|c| c.task_get(&p.id))?.task.task;
         let Some((_, url)) = prs_in(&p.url).into_iter().next() else {
             return Err(CaptainError::new(
@@ -184,6 +185,7 @@ impl ShipTrees {
             .push_there(&task, repo_p, branch, &default, number)
             .await?;
         self.attached_there(&task, &url)?;
+        self.close_the_question(by, &task.id, &url)?;
         tracing::info!(
             task = task.id,
             url,
