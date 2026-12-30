@@ -113,7 +113,7 @@ impl Subscriptions {
                     "{}{HANDLING} {}{}",
                     o.line(),
                     o.detail_hint(),
-                    todo(&o.change.kind)
+                    todo(&o.change)
                 ),
                 settles(o),
             );

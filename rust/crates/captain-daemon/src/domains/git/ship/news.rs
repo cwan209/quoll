@@ -27,7 +27,7 @@ pub(super) fn news_in(batch: &[PublishedEvent]) -> HashMap<String, Value> {
         .iter()
         .filter(|e| {
             Observed::of_event(&e.json)
-                .is_some_and(|o| is_trouble(&o.change.kind) || o.change.kind == "pr.merged")
+                .is_some_and(|o| is_trouble(&o) || o.change.kind == "pr.merged")
         })
         .map(|e| (e.seq.to_string(), (*e.json).clone()))
         .collect()
@@ -50,7 +50,7 @@ impl ShipTrees {
                 let Some(o) = Observed::of_event(&event) else {
                     return me.news.forget(&key);
                 };
-                let out = if is_trouble(&o.change.kind) {
+                let out = if is_trouble(&o) {
                     me.on_trouble(&o).await
                 } else {
                     me.on_merged(&o).await
@@ -87,7 +87,7 @@ impl ShipTrees {
     }
 
     async fn go_on(&self, o: &Observed, since: &str) -> Result<(), CaptainError> {
-        match Trouble::of(&o.change.kind) {
+        match Trouble::of(&o.change) {
             Some(trouble) => self.go_on_mending(trouble, o, since).await,
             None => self.on_merged(o).await,
         }
@@ -109,7 +109,7 @@ impl ShipTrees {
             let mut out = self.go_on(&o, since).await;
             if let Err(e) = &out
                 && n >= PAUSES.len()
-                && is_trouble(&o.change.kind)
+                && is_trouble(&o)
                 && !self.push_waits(&o)
             {
                 out = self.not_mended(&o, e);

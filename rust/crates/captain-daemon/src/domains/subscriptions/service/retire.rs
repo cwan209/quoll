@@ -10,6 +10,7 @@ use super::unheard::news_on;
 use super::{Observed, Subscriptions, ci_failed_line, pr_key_in_body};
 use crate::domains::git::ship::other_branch::task_of_pr;
 use crate::domains::git::ship::outgrown::{CONFLICTS, NEEDS_YOU};
+use crate::domains::sources::bots::only_informs;
 use crate::domains::subscriptions::answered::has_answer;
 
 /// The trouble `a` tells of, when it is a card about the PR at `url`.
@@ -186,6 +187,11 @@ impl Subscriptions {
                 }
                 _ if item.as_ref().is_ok_and(|i| has_answer(&a, &i.snapshot)) => {
                     "has an answer to that comment".to_owned()
+                }
+                _ if item.as_ref().is_ok_and(|i| only_informs(&a, &i.snapshot))
+                    && !self.is_asked_for(&a, source)? =>
+                {
+                    "has that only from a program, to inform".to_owned()
                 }
                 _ if trouble.is_some_and(ci_failed_line)
                     && !(shipping || silent.is_some() || unheard.is_some())

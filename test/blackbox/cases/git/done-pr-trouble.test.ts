@@ -109,6 +109,18 @@ describe.skipIf(!realDaemonAvailable())(
       expect(creates(w)).toHaveLength(1);
     });
 
+    // Luke 12/30: a failed quality gate was a card. A program reported it, not a person.
+    test('a failure that a program reports in a comment goes to the agent, not the person', async () => {
+      const { w, task, trouble } = await delivered();
+      const gate = { id: 1, author: 'github-actions', bot: true, body: 'Quality Gate: Error' };
+      await trouble({ comments: [gate] });
+      await until('the agent to be told', async () =>
+        Promise.resolve(told(w).some((t) => t.includes('@github-actions reported a failure'))),
+      );
+      expect((await notes(w, task.id)).filter((t) => t.includes('sent back'))).toHaveLength(1);
+      expect(await openAsks(w)).toEqual([]);
+    });
+
     /** A second task on top of the first; `squash` merges the first one's PR on GitHub. */
     async function onTop(last: string) {
       const { w, task, branch, git } = await delivered();

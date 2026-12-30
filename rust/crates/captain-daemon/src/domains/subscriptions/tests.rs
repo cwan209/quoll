@@ -22,6 +22,7 @@ use crate::store::Store;
 use crate::testkit::{FakeRuns, RunCall, create, runtime_with, settle};
 
 mod approvals;
+mod bots;
 mod conflict_card;
 mod foreign;
 mod restart;
