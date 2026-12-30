@@ -653,6 +653,9 @@ impl Runs {
         // Captain's run is resumed by the Captain domain right after this report: name it here so
         // a reader checking that Captain survived a restart is not misled by its absence (S 12/19).
         let captain: Vec<String> = captain.into_iter().map(|i| i.run.run.id).collect();
+        for id in &captain {
+            self.close_dead_dialogs(id);
+        }
         let n = interrupted.len();
         let recovery = if self.opts.safe_mode {
             self.leave_for_later(interrupted, &killed_children)

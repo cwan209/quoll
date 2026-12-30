@@ -70,6 +70,32 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
     expect(await asks(w)).toHaveLength(1);
   });
 
+  // Told of a no that nobody had said, the agent left the ticket after each update of Quoll.
+  test('Quoll stops while the card is open: it is asked again', async () => {
+    const { w } = await worker('creates-ticket');
+    const first = await theCard(w);
+    await w.daemon.stop();
+    await w.daemon.start();
+    const again = async () => (await asks(w)).filter((a) => a.state === 'open');
+    await until('the card again', async () => (await again()).some((a) => a.id !== first.id));
+    expect(await again()).toHaveLength(1);
+    await w.capJson`ask decide ${(await theCard(w)).id} --decision allow`;
+    await until('the ticket', () => Promise.resolve(calls(w).some((c) => c['ran'] === true)));
+    expect(JSON.stringify(w.agentLog())).not.toContain('Their decision is no');
+  });
+
+  test('Quoll crashes while the chat asks: one card is there afterwards', async () => {
+    const w = await world({ agents: { captain: 'creates-ticket' } });
+    await w.capJson`captain send ${'file a ticket for the retries'}`;
+    const first = await theCard(w);
+    await w.daemon.kill9();
+    await w.daemon.start();
+    const open = async () => (await asks(w)).filter((a) => a.state === 'open').map((a) => a.id);
+    await until('the card again', async () => (await open()).some((id) => id !== first.id));
+    expect(await open()).toHaveLength(1);
+    for (const c of calls(w)) expect(String(c['why'])).not.toContain('ask the person to do it');
+  });
+
   test('what auto mode allows needs no card', async () => {
     const { w, run } = await worker('creates-tickets-freely');
     await w.capJson`wait --any ${run.id}:idle --timeout 30s`;

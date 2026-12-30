@@ -208,7 +208,9 @@ fn asks_for_it(
         APPROVAL_BUDGET,
     ) {
         Delivery::Delivered(reply) => reply,
-        Delivery::Refused | Delivery::Unreachable => None,
+        Delivery::Refused => None,
+        // Quoll stopped while the person had the card: the role's own rule could run the call.
+        Delivery::Unreachable => Some(super::hook_mcp::undecided()),
     }
 }
 
