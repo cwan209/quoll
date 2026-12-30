@@ -273,10 +273,13 @@ fn code_opens_at_its_line_and_the_message_box_keeps_the_keys(cx: &mut TestAppCon
     let seen = lines_in_sight(cx);
     assert!(seen.contains(&8) && !seen.contains(&299), "{seen:?}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), lines.join("\n"));
-    // Away for a moment, as when the branch changes: the page is where it was.
-    say(&app, &format!("[line 300](<{}#L300>)", file.display()), cx);
-    click_words(&app, "line 300", cx);
+    // As Quoll writes it: the line is in the words alone (Luke 12/30).
+    say(&app, &format!("[a.rs:300](file://{})", file.display()), cx);
+    click_words(&app, "a.rs:300", cx);
     settle(&app, cx);
+    let seen = lines_in_sight(cx);
+    assert!(seen.contains(&299) && !seen.contains(&200), "{seen:?}");
+    // Away for a moment, as when the branch changes: the page is where it was.
     let before = lines_in_sight(cx);
     let later = |cx: &mut TestAppContext| {
         cx.executor().advance_clock(Duration::from_secs(3));
