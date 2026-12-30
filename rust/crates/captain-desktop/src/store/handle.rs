@@ -13,7 +13,7 @@ use gpui_kit::{App, AppContext as _, Context, EventEmitter, Task};
 use serde_json::{Value, json};
 
 use super::live::{Live, RUNS_PAGE, Reply};
-use super::model::{CheckNow, Data, Node, Run};
+use super::model::{CheckNow, Data, Delivery, Node, Run};
 use crate::t;
 
 /// Emitted after `data` changed (also notifies observers).
@@ -62,6 +62,7 @@ pub struct Store {
     texts: HashMap<String, Node>,
     checking: HashMap<String, CheckNow>,
     setting_up: HashMap<String, CheckNow>,
+    deliveries: HashMap<String, Delivery>,
     max_workers: Option<usize>,
     between: HashSet<String>,
     /// The tasks the person archived here, until the list no longer has them.
@@ -110,6 +111,7 @@ impl Store {
             texts: HashMap::new(),
             checking: HashMap::new(),
             setting_up: HashMap::new(),
+            deliveries: HashMap::new(),
             max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
@@ -131,6 +133,7 @@ impl Store {
             texts: HashMap::new(),
             checking: HashMap::new(),
             setting_up: HashMap::new(),
+            deliveries: HashMap::new(),
             max_workers: None,
             between: HashSet::new(),
             archiving: HashMap::new(),
@@ -251,6 +254,14 @@ impl Store {
         }
     }
 
+    /// The tasks whose PRs are not merged yet.
+    pub fn set_deliveries(&mut self, now: HashMap<String, Delivery>, cx: &mut Context<Self>) {
+        if now != self.deliveries {
+            self.deliveries = now;
+            self.set_data(self.data.clone(), cx);
+        }
+    }
+
     /// The tasks whose worktree is being set up. No event tells of it either.
     pub fn set_setting_up(
         &mut self,
@@ -310,6 +321,7 @@ impl Store {
         data.fill_texts(&self.texts);
         data.checking.clone_from(&self.checking);
         data.setting_up.clone_from(&self.setting_up);
+        data.deliveries.clone_from(&self.deliveries);
         data.max_workers = self.max_workers;
         data.between.clone_from(&self.between);
         self.archiving.retain(|id, l| {

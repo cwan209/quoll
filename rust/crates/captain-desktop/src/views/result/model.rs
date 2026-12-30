@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::store::model::{Data, Node, ago, unix_seconds};
+use crate::store::model::{Data, Delivery, Node, ago, unix_seconds};
 use crate::ui::tone::Tone;
 use crate::views::asks::verdict::{Check, Mark, check_line, read};
 use crate::views::sidebar::rollup::Rollup;
@@ -267,6 +267,7 @@ pub struct Sub {
     pub id: String,
     pub title: String,
     pub status: Status,
+    pub delivery: Delivery,
     /// The first line of what its agent ended with.
     pub said: Option<String>,
 }
@@ -280,6 +281,7 @@ pub fn subtasks(d: &Data, task: &str, replies: &[Reply]) -> Vec<Sub> {
             id: n.id.clone(),
             title: n.title.clone(),
             status: rollup.status(d, n),
+            delivery: d.delivery(&n.id),
             said: replies
                 .iter()
                 .find(|r| r.task_id == n.id)

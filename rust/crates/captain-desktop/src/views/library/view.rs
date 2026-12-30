@@ -360,9 +360,10 @@ pub fn task_link(
     let store = nav::store(cx);
     let data = store.read(cx).data();
     let mark = data.node(task).map(|n| {
-        StatusMark::new(
+        StatusMark::until_merged(
             SharedString::from(format!("{id}-mark")),
             Status::of(data, n),
+            data.delivery(task),
         )
     });
     link(id, label, role, mark, Some(Route::opening(data, task)), cx)

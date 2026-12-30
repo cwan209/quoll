@@ -30,7 +30,8 @@ pub enum Ring {
     /// Waits for the person: a disc with a person in it.
     NeedsYou,
     Done,
-    /// Done, with a PR that is not merged yet: the tick, grey until it is.
+    /// Done, with a PR that is not merged yet: a clock. A grey tick beside the green one did not
+    /// say what the difference was (Luke, 12/30).
     DoneNotIn,
     /// Done, but its PR cannot go in as it is and no agent is on it: an exclamation mark.
     DoneStuck,
@@ -68,7 +69,10 @@ impl Ring {
             Self::NeedsYou => shape!(
                 r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M8 .5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM8 3.4a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM3.9 11.9h8.2c-.4-1.9-2-3-4.1-3s-3.7 1.1-4.1 3z"/>"##
             ),
-            Self::Done | Self::DoneNotIn => shape!(r#"<path d="M2.8 8.6l3.4 3.5 7-8"/>"#),
+            Self::Done => shape!(r#"<path d="M2.8 8.6l3.4 3.5 7-8"/>"#),
+            Self::DoneNotIn => {
+                shape!(r#"<circle cx="8" cy="8" r="6.5"/><path d="M8 4.4V8l2.6 1.7"/>"#)
+            }
             Self::DoneStuck => shape!(
                 r##"<path d="M8 2.2v6.6"/><circle fill="#000" stroke="none" cx="8" cy="13" r="1.4"/>"##
             ),
@@ -199,6 +203,14 @@ mod tests {
         assert_eq!(Ring::NeedsYou.tone(), Tone::Waiting);
         assert_eq!(Ring::Failed.tone(), Tone::Failed);
         assert_ne!(Ring::NeedsYou.shape(), Ring::Failed.shape());
+    }
+
+    #[test]
+    fn only_what_is_over_has_the_tick() {
+        let all = [Ring::Done, Ring::DoneNotIn, Ring::DoneStuck, Ring::Todo];
+        for (i, r) in all.iter().enumerate() {
+            assert!(all.iter().skip(i + 1).all(|o| o.shape() != r.shape()));
+        }
     }
 
     #[test]

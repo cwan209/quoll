@@ -657,9 +657,10 @@ impl Render for DetailPanel {
                 .when(x.status == Status::Archiving, |r| r.opacity(FADED))
                 // The verdict badge under it carries its own mark: two ✓ stacked read twice.
                 .children(x.evidence.is_none().then(|| {
-                    StatusMark::new(
+                    StatusMark::until_merged(
                         SharedString::from(format!("detail-mark-{}", x.id)),
                         x.status,
+                        x.delivery,
                     )
                 }))
                 .child(

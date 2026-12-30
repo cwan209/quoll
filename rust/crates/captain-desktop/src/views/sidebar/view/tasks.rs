@@ -19,7 +19,7 @@ use super::{Sidebar, TASKS, prs, sized, text_scale};
 use crate::app::nav;
 use crate::app::palette::none_yet;
 use crate::app::routes::Route;
-use crate::store::model::{Data, Node, usd};
+use crate::store::model::{Data, Delivery, Node, usd};
 use crate::t;
 use crate::ui::activity::Activity;
 use crate::ui::activity_mark::ActivityMark;
@@ -30,7 +30,7 @@ use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, progress};
 use crate::views::sidebar::menu;
 use crate::views::standing::{tone, word};
-use crate::views::status::{Delivery, Status};
+use crate::views::status::Status;
 use crate::views::status_mark::{FADED, StatusMark, around};
 use crate::views::task::menu::Item;
 use crate::views::task::repo;
@@ -299,7 +299,7 @@ impl Sidebar {
         n: &Node,
         row: &Shown,
         words: bool,
-        (status, label): (Status, &'static str),
+        (status, label, delivery): (Status, &'static str, Delivery),
         width: f32,
         window: &Window,
     ) -> (Option<&'static str>, Option<String>) {
@@ -314,7 +314,8 @@ impl Sidebar {
         let wide = |text: &str| measure(text, META, FontWeight::NORMAL, window) + GAP;
         // At large text in a narrow sidebar the name comes first; the mark still says it.
         let says = row.depth > 0 || status == Status::Archiving;
-        let word = (says && status != Status::Done)
+        let over = status == Status::Done && delivery == Delivery::Over;
+        let word = (says && !over)
             .then_some(label)
             // "Not started" is what the still dot says already: it takes no letter of a name.
             .filter(|w| {
@@ -353,7 +354,14 @@ impl Sidebar {
         let under = self.under(d, n, row.depth, below);
         let beneath = under.as_ref().map(|u| u.draw(&id, status, main, cx));
         let under = under.map(|u| u.whole());
-        let (word, cost) = self.right(n, row, under.is_some(), (status, label), width, window);
+        let (word, cost) = self.right(
+            n,
+            row,
+            under.is_some(),
+            (status, label, d.delivery(&id)),
+            width,
+            window,
+        );
         // What a screen reader says is what stands there.
         let read = match &under {
             Some(words) if self.namesakes.contains(&id) && status == Status::Done => {
@@ -370,17 +378,12 @@ impl Sidebar {
         let two = main && title > 1.5 * LINE;
         let pick = self.pick(&id, cx);
         let mut archive = main.then(|| self.archive(&id, status, &pick, cx));
-        let delivery = if main && status == Status::Done {
-            self.prs.known.delivery(&id)
-        } else {
-            Delivery::Over
-        };
         let head = h_flex()
             .items_start()
             .gap(sized(GAP))
             .child(mark(
                 &id,
-                (status, delivery),
+                (status, d.delivery(&id)),
                 below.doing(n, status).filter(|_| main),
                 main.then_some(title + words),
                 (main && row.has_children)
