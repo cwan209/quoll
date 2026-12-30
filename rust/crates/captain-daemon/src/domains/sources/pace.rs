@@ -11,7 +11,7 @@ use captain_protocol::CaptainError;
 
 use super::pr_status::pr_status_of;
 use crate::clock::ms_from_iso;
-use crate::domains::captain::{is_waited_for, prs_at_hand};
+use crate::domains::captain::{is_ordered, is_waited_for, prs_at_hand};
 use crate::domains::scheduler::after_merge;
 use crate::domains::subscriptions::pr_links::prs_in;
 
@@ -22,21 +22,41 @@ pub struct PrMoved;
 
 /// GitHub allows 5000 such requests an hour; one poll is one request, however many PRs it reads.
 pub(super) const QUICK_MS: f64 = 60_000.0;
+/// The merge is ordered and only the checks are in the way: green for a minute and more, a PR still stood
+/// open (real Claude, 12/30).
+const ORDERED_MS: f64 = 20_000.0;
 /// GitHub says nothing of a new PR's checks until the first one has begun.
 const NEW_PR_MS: i64 = 5 * 60_000;
 /// Nor of a new commit's. A look before that, or none, saw a PR whose checks had passed and nothing to wait
 /// for: two merges they were promised came 3 minutes after the checks (real Claude, 12/29).
 pub(super) const AFTER_A_MOVE_MS: i64 = NEW_PR_MS;
 
-/// Whether something waits for what this source would say next about a PR Captain opened: its checks
-/// run, the person waits for them, it stands in the list the chat agent gave the person, or it is done and open while its tree
-/// goes on.
-pub(super) fn is_awaited(
+/// How soon to look again, when something waits for it.
+pub(super) fn soon(
     c: &Core,
     source: &Source,
     home: &Path,
     now_ms: i64,
-) -> Result<bool, CaptainError> {
+) -> Result<Option<f64>, CaptainError> {
+    let seen = c.source_items(&source.id)?;
+    let checked: Vec<&String> = (seen.iter())
+        .filter(|(_, it)| {
+            pr_status_of(&it.snapshot).is_some_and(|s| {
+                s.state == "OPEN" && matches!(s.checks.as_deref(), Some("PENDING" | "EXPECTED"))
+            })
+        })
+        .map(|(key, _)| key)
+        .collect();
+    if is_ordered(&checked, home, now_ms) {
+        return Ok(Some(ORDERED_MS));
+    }
+    Ok(is_awaited(c, source, home, now_ms)?.then_some(QUICK_MS))
+}
+
+/// Whether something waits for what this source would say next about a PR Captain opened: its checks
+/// run, the person waits for them, it stands in the list the chat agent gave the person, or it is done and open while its tree
+/// goes on.
+fn is_awaited(c: &Core, source: &Source, home: &Path, now_ms: i64) -> Result<bool, CaptainError> {
     let prs = c.artifact_list(&ArtifactListParams {
         kind: Some("pr".into()),
         ..ArtifactListParams::default()

@@ -60,6 +60,15 @@ fn over(key: &str, how: Option<&PrStatus>) -> String {
     format!("{key} {how}, before its checks passed, {WAITS}")
 }
 
+/// Whether an order to merge one of the PRs `keys` is kept until its checks have passed.
+pub(in crate::domains) fn is_ordered(keys: &[&String], home: &Path, now_ms: i64) -> bool {
+    if keys.is_empty() {
+        return false;
+    }
+    let orders = Green::new(home);
+    keys.iter().any(|key| orders.keeps(key, now_ms))
+}
+
 /// Whether the person waits for the checks of one of the PRs `keys`: they said so in the chat lately,
 /// or an order for one is kept until then. A click on "all three" names none, and two PRs were merged
 /// 151 s after green, when the person wrote something else (real Claude, 12/26).
@@ -72,8 +81,7 @@ pub(in crate::domains) fn is_waited_for(
     if keys.is_empty() {
         return Ok(false);
     }
-    let orders = Green::new(home);
-    if keys.iter().any(|key| orders.keeps(key, now_ms)) {
+    if is_ordered(keys, home, now_ms) {
         return Ok(true);
     }
     let page = c.captain_history(&CaptainHistoryParams {

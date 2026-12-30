@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use super::broken::Failures;
-use super::pace::{AFTER_A_MOVE_MS, PrMoved, QUICK_MS, is_awaited};
+use super::pace::{AFTER_A_MOVE_MS, PrMoved, QUICK_MS, soon};
 use super::service::{Sources, waits_for_a_look};
 use crate::bus::Subscription;
 use crate::events::Committed;
@@ -246,13 +246,14 @@ impl SourceScheduler {
         }
     }
 
-    fn is_awaited(&self, s: &Source) -> bool {
+    /// How soon to look, when something waits for the news of `s`.
+    fn soon(&self, s: &Source) -> Option<f64> {
         let now = self.service.now_ms();
         let home = self.service.home();
-        let awaited = (self.service.store()).query(|c| is_awaited(c, s, home, now));
-        awaited.unwrap_or_else(|err| {
+        let soon = (self.service.store()).query(|c| soon(c, s, home, now));
+        soon.unwrap_or_else(|err| {
             tracing::warn!(source = s.name, error = %err, "could not tell whether a PR is awaited");
-            false
+            None
         })
     }
 
@@ -267,8 +268,10 @@ impl SourceScheduler {
         let fails = failures.map_or(0, |f| f.slower);
         // Not while it cannot be read: a refusal asks for longer pauses, and the tries without
         // network are counted before the person hears of it.
-        if failures.is_none() && base > QUICK_MS && (moved || self.is_awaited(s)) {
-            base = QUICK_MS;
+        if failures.is_none()
+            && let Some(soon) = self.soon(s).or(moved.then_some(QUICK_MS))
+        {
+            base = base.min(soon);
         }
         let backoff = if fails == 0 {
             base

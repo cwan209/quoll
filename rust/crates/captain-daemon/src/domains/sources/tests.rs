@@ -605,7 +605,13 @@ async fn a_pr_whose_checks_the_person_waits_for_is_looked_at_every_minute() {
     let click = json!({"https://github.com/acme/app/pull/12": {"words": "三个都合", "source": "a_1", "atMs": at, "solves": false}});
     std::fs::write(&kept, click.to_string()).unwrap();
     polls().await;
-    assert!((16..=24).contains(&polls().await), "a click waits for it");
+    // Green for a minute and more, it still stood open (real Claude, 12/30).
+    assert!((48..=72).contains(&polls().await), "a click waits for it");
+    let passed = json!({"commit": {"statusCheckRollup": {"state": "SUCCESS"}}});
+    gh.set(answer(vec![pr(json!({"commits": {"nodes": [passed]}}))]));
+    polls().await;
+    assert!((16..=24).contains(&polls().await), "its checks are over");
+    gh.set(answer(vec![pr(json!({}))]));
     std::fs::remove_file(&kept).unwrap();
     polls().await;
     assert!(polls().await <= 5, "it is over");
