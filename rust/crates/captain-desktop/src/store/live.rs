@@ -100,7 +100,12 @@ impl Dirty {
             "task" if kind == "task.commits_changed" => {}
             "task" => {
                 self.tree = true;
-                self.trials |= kind.starts_with("trial.");
+                // What a version cost counts once it has ended: Home went on saying $7.69 when
+                // $8.52 was spent (exploratory HS285, 12/30).
+                if kind.starts_with("trial.") {
+                    self.trials = true;
+                    self.captain = true;
+                }
             }
             // An agent goes on to something else many times an hour; its task stays as it was.
             "run" if kind == "run.activity_changed" => self.runs = true,
@@ -403,7 +408,9 @@ fn refresh(conn: &Connection, data: &mut Data, dirty: Dirty) -> Result<(), Capta
     if dirty.trials {
         // A daemon without trials has none that wait.
         let rows = call::<Trials>(conn, "trial.list", &json!({}));
-        let over = picks::over(rows.map(|t| t.items).unwrap_or_default());
+        let rows = rows.map(|t| t.items).unwrap_or_default();
+        data.evals = picks::going_on(&rows);
+        let over = picks::over(rows);
         // One on a task with work of its own only compares: the daemon refuses every pick.
         let compares = |row: &picks::Row| {
             call::<Shown>(conn, "trial.show", &json!({"trialId": row.id}))
@@ -460,7 +467,7 @@ mod tests {
         assert_eq!((data.restored["t1"], data.restored["t2"]), (1, 1));
         let mut d = Dirty::default();
         d.note(&json!({"entity": "task", "type": "trial.done"}), &mut data);
-        assert!(d.tree && d.trials);
+        assert!(d.tree && d.trials && d.captain);
         let mut d = Dirty::default();
         let ev = json!({"entity": "run", "type": "run.activity_changed", "entityId": "r1"});
         d.note(&ev, &mut data);

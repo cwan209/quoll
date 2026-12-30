@@ -51,7 +51,7 @@ impl<'a> Rollup<'a> {
         for n in d.nodes.iter().filter(begun) {
             mark(&parents, &n.id, &mut out.begun);
         }
-        for id in d.setting_up.keys() {
+        for id in d.setting_up.keys().chain(&d.evals) {
             mark(&parents, id, &mut out.begun);
         }
         for r in d.runs.values() {
@@ -149,6 +149,7 @@ fn innermost<'a>(d: &'a Data, parents: &HashMap<&'a str, &'a str>) -> Vec<&'a No
     maybe.extend(d.between.iter().map(String::as_str));
     maybe.extend(d.setting_up.keys().map(String::as_str));
     maybe.extend(d.checking.keys().map(String::as_str));
+    maybe.extend(d.evals.iter().map(String::as_str));
     let at_work = |n: &&Node| {
         let status = Status::work(d, n);
         maybe.contains(n.id.as_str())

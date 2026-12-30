@@ -27,6 +27,7 @@ pub fn standing(
         return Some(words);
     }
     let label = match doing.filter(|_| status == Status::Running) {
+        _ if evaluated(d, n, status) => word(d, n, status),
         Some(Activity::Coding) => t!("正在写代码", "Writing code"),
         Some(Activity::Testing) => t!("正在测试", "Running tests"),
         Some(Activity::Debugging) => t!("正在排查问题", "Debugging"),
@@ -221,6 +222,8 @@ pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
         || (status == Status::Idle && waits_in(d, n).is_some())
     {
         Status::Blocked.label()
+    } else if evaluated(d, n, status) {
+        t!("正在评测", "Eval running")
     } else if status == Status::Running && d.run_of(n).is_some_and(answers) {
         t!("回复评论", "Replying")
     } else if status == Status::Idle && goes_on_below(d, n) {
@@ -228,6 +231,11 @@ pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
     } else {
         status.label()
     }
+}
+
+/// Several agents each make a version of it: what one of them does at the moment is not the news.
+fn evaluated(d: &Data, n: &Node, status: Status) -> bool {
+    status == Status::Running && d.evals.contains(&n.id)
 }
 
 /// It is at the person's comments and changed no code for them: "Working" beside a finished task said

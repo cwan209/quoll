@@ -161,7 +161,7 @@ fn versions(data: &Data, n: &Node) -> Option<String> {
         .runs
         .values()
         .any(|r| r.variant.is_some() && r.task_id.as_deref() == Some(n.id.as_str()) && is_live(r));
-    if at_work {
+    if at_work || data.evals.contains(&n.id) {
         let line = t!(
             "正在评测，几个版本各有自己的 agent：看「结果」页的「评测」。",
             "An eval is running and each version has its own agent: see Eval on the Result page."
