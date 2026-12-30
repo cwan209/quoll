@@ -38,6 +38,7 @@ flowchart LR
 | `captain-client` | 连 daemon 的客户端库（阻塞式，每条连接一个读线程） | |
 | `captain-cli` | `capi`；命令由协议的方法表生成 | 从命令行代码里直接调 daemon |
 | `captain-web` | 在桌面版窗口里显示 agent 写的网页，并把它和本机隔开（macOS 的 WebKit） | 让网页读自己文件夹以外的文件、连本机端口 |
+| `captain-voice` | 把人说的话在本机变成文字：下载模型、整理识别出的文字 | 把录音或文字发出这台电脑；替人猜听错的内容 |
 | `captain-desktop` | Quoll.app（GPUI） | 绕过协议 |
 
 依赖方向在根目录 `CLAUDE.md` 的表里。TypeScript 只剩协议的源头（`packages/protocol`）、黑盒测试和脚本。
