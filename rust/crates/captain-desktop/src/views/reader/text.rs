@@ -93,9 +93,20 @@ pub struct Prepared {
     pub headings: HashMap<String, usize>,
 }
 
-/// Not for the UI thread: a long file takes a while to parse.
+/// A file or a wiki page. Not for the UI thread: a long file takes a while to parse.
 #[must_use]
 pub fn prepare(source: &str) -> Prepared {
+    prepared(source, false)
+}
+
+/// What an agent wrote to a person, who read it with these line breaks in the agent's terminal and
+/// in the chat: each of them stays.
+#[must_use]
+pub fn said(source: &str) -> String {
+    prepared(source, true).text
+}
+
+fn prepared(source: &str, every_break: bool) -> Prepared {
     let source = &as_meant(source);
     let options = ParseOptions {
         constructs: Constructs {
@@ -112,7 +123,13 @@ pub fn prepare(source: &str) -> Prepared {
             headings: HashMap::new(),
         };
     };
-    let mut found = Found::default();
+    let mut found = Found {
+        source,
+        every_break,
+        edits: Vec::new(),
+        headings: Vec::new(),
+        in_heading: false,
+    };
     found.walk(&tree, false);
     // In the order of the text, since the tree is walked in that order.
     let mut text = String::with_capacity(source.len() + 64);
@@ -142,14 +159,16 @@ pub fn prepare(source: &str) -> Prepared {
     Prepared { text, headings }
 }
 
-#[derive(Default)]
-struct Found {
+struct Found<'a> {
+    source: &'a str,
+    every_break: bool,
     /// What to put in place of a part of the text.
     edits: Vec<(Range<usize>, String)>,
     headings: Vec<(String, usize)>,
+    in_heading: bool,
 }
 
-impl Found {
+impl Found<'_> {
     fn walk(&mut self, node: &Node, in_link: bool) {
         let at = node
             .position()
@@ -163,14 +182,53 @@ impl Found {
                 self.edits
                     .push((at, link_to(&image.alt, &image.url, in_link)));
             }
-            Node::Heading(_) => self.headings.push((words(node), at.start)),
+            Node::Heading(_) => {
+                self.headings.push((words(node), at.start));
+                self.in_heading = true;
+            }
+            Node::Text(_) if !self.in_heading => self.breaks(at),
             _ => {}
         }
         let in_link = in_link || matches!(node, Node::Link(_) | Node::LinkReference(_));
         for child in node.children().into_iter().flatten() {
             self.walk(child, in_link);
         }
+        if matches!(node, Node::Heading(_)) {
+            self.in_heading = false;
+        }
     }
+
+    /// Markdown makes one line of `make⏎make test`. Whoever wrote it meant two, unless the lines are
+    /// one paragraph wrapped by hand.
+    fn breaks(&mut self, at: Range<usize>) {
+        let source = self.source;
+        for (i, _) in source[at.clone()].match_indices('\n') {
+            let end = at.start + i;
+            let start = source[..end].rfind('\n').map_or(0, |i| i + 1);
+            let line = source[start..end].trim_end();
+            // `> [!tip]` opens a callout only alone on its line.
+            let callout = line.trim_start_matches(['>', ' ']).starts_with("[!");
+            let next = source[end + 1..].lines().next().unwrap_or_default();
+            if !callout && (self.every_break || !wrapped(line, next)) {
+                self.edits.push((start + line.len()..end, "  ".to_owned()));
+            }
+        }
+    }
+}
+
+/// Whether `line` is as long as people wrap text at, so that the first word of `next` had no room.
+fn wrapped(line: &str, next: &str) -> bool {
+    const NARROWEST: usize = 60;
+    const WIDEST: usize = 130;
+    let width = |s: &str| {
+        s.chars()
+            .map(|c| 1 + usize::from(!c.is_ascii()))
+            .sum::<usize>()
+    };
+    let word = next.split_whitespace().next().unwrap_or_default();
+    // A script without spaces breaks anywhere.
+    let word = width(word).min(20);
+    width(line) <= WIDEST && width(line) + word > NARROWEST
 }
 
 fn on_web(url: &str) -> bool {
@@ -246,6 +304,29 @@ mod tests {
     #[test]
     fn a_text_the_parser_panics_on_stays_as_it_is() {
         assert_eq!(text("1. ```\n- a"), "1. ```\n- a");
+    }
+
+    #[test]
+    fn lines_stay_lines_but_a_wrapped_paragraph_stays_one() {
+        assert_eq!(text("make\nmake test\n\nx"), "make  \nmake test\n\nx");
+        assert_eq!(text("**a**：b\n**c**：d"), "**a**：b  \n**c**：d");
+        assert_eq!(text("> 一\n> 二"), "> 一  \n> 二");
+        assert_eq!(text("- 一 \n  二"), "- 一  \n  二");
+        let paragraph = "Many files in a repository are wrapped by hand at eighty columns or so,\nand their lines belong together.";
+        assert_eq!(text(paragraph), paragraph);
+        assert_eq!(said(paragraph), paragraph.replace('\n', "  \n"));
+        for as_it_was in [
+            "a  \nb",
+            "a\\\nb",
+            "> [!tip]\n> 好",
+            "a\nb\n===",
+            "```\na\nb\n```",
+            "| a | b |\n|---|---|\n| 1 | 2 |",
+            "- a\n- b",
+        ] {
+            assert_eq!(text(as_it_was), as_it_was);
+            assert_eq!(said(as_it_was), as_it_was);
+        }
     }
 
     #[test]

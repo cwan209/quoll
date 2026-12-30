@@ -30,7 +30,6 @@ use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
 use crate::store::model::{Data, Node};
 use crate::ui::diagram::with_diagrams;
-use crate::ui::meant::as_meant;
 use crate::ui::parts;
 use crate::ui::scroll;
 use crate::ui::tone::Tone;
@@ -38,6 +37,7 @@ use crate::views::asks::verdict::Mark;
 use crate::views::captain::bubbles::{now_secs, text_style};
 use crate::views::captain::links;
 use crate::views::problem::reason;
+use crate::views::reader::text::said;
 use crate::views::sidebar::menu::Say;
 use crate::views::status_mark::StatusMark;
 use crate::views::task::menu::calls::Call;
@@ -263,7 +263,7 @@ impl ResultTab {
         // The same words stay laid out, so a selection in them survives a read.
         if self.body.as_ref().map(|b| &b.words) != words.as_ref() {
             self.body = words.map(|words| {
-                let mut md = |text: &str| cx.new(|cx| TextViewState::markdown(&as_meant(text), cx));
+                let mut md = |text: &str| cx.new(|cx| TextViewState::markdown(&said(text), cx));
                 let (first, rest) = split(&words);
                 let (first, rest) = (md(first), (!rest.is_empty()).then(|| md(rest)));
                 Body { words, first, rest }
@@ -272,9 +272,7 @@ impl ResultTab {
         let why = model::why(&read.verdicts);
         if self.why.as_ref().map(|(w, _)| w) != why.as_ref() {
             self.why = why.map(|w| {
-                // Each line of a command's output on its own.
-                let lines = w.replace('\n', "  \n");
-                let md = cx.new(|cx| TextViewState::markdown(&as_meant(&lines), cx));
+                let md = cx.new(|cx| TextViewState::markdown(&said(&w), cx));
                 (w, md)
             });
         }
