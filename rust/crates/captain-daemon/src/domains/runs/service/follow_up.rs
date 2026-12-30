@@ -15,7 +15,6 @@ use captain_core::domains::tasks::SetLeaderParams;
 use captain_core::{Run, RunRole, RunState, Task, TaskIntent, TaskPhase};
 use captain_protocol::CaptainError;
 
-use super::resume_again::Again;
 use super::{Runs, conflict, lock, task_brief};
 use crate::domains::git::worktrees::{CatchUp, another_name};
 use crate::domains::policies::typed_input::note_relayed_request;
@@ -296,12 +295,11 @@ impl Runs {
         origin: Origin,
         resumable: bool,
     ) -> Result<Run, CaptainError> {
-        let brief = req.brief.clone();
         req.resume = resumable.then(|| Resume {
             from: prev.id.clone(),
             note: Some(note.clone()),
         });
-        req.words = Some((note.clone(), origin));
+        req.words = Some((note, origin));
         let next = self.start_run_as(req, "system", None).await?;
         self.held_passed_on(&prev.id);
         tracing::info!(
@@ -310,18 +308,8 @@ impl Runs {
             resumable,
             "ended run written to"
         );
-        self.lead(&next);
-        if resumable {
-            lock(&self.st).written_to.insert(next.id.clone());
-            if next.state == RunState::Exited {
-                self.resume_failed(next.clone(), brief, Vec::new()).await;
-            } else {
-                let deadline = self.rt.clock.now_ms() + self.opts.resume_grace_ms;
-                lock(&self.st)
-                    .resuming
-                    .insert(next.id.clone(), (deadline, Again::new(brief, note)));
-            }
-        } else {
+        if !resumable {
+            self.lead(&next);
             self.note_new_agent(&next);
         }
         Ok(next)

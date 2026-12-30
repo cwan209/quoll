@@ -188,6 +188,7 @@ impl Runs {
         // Captain itself is started for a message the person just wrote.
         let patient = actor == "system" && req.role != RunRole::Captain;
         self.reads_brief(&req);
+        let again = self.should_it_not_open(&req);
         let p = {
             let _on = req.task_id.clone().map(|t| Preparing::new(self, t));
             self.prepare(req, actor, restart).await?
@@ -198,8 +199,12 @@ impl Runs {
             self.enter_gate(&p.run.id).await;
         }
         let id = p.run.id.clone();
+        if let Some(again) = again {
+            self.goes_on_with(&p.run, again);
+        }
         let launched = self.launch(p, patient).await;
         if launched.is_err() {
+            self.does_not_go_on(&id);
             self.hand_back_unstarted(&id);
         } else {
             for run in &left {
