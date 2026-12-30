@@ -8,6 +8,8 @@ mod card_quote;
 pub mod chat;
 mod commands;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod dictate;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod input_box;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod links;
