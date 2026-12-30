@@ -55,6 +55,7 @@ mod left_open;
 mod left_standing;
 mod lfs;
 mod locked_out;
+pub mod mend_card;
 mod missed;
 mod moved_out;
 mod named_branch;
@@ -73,7 +74,6 @@ mod own_repo_tests;
 #[cfg(test)]
 mod own_work_tests;
 pub mod pr_buttons;
-pub mod pr_card;
 mod pr_checked;
 mod pr_question;
 pub(in crate::domains) mod pr_refresh;

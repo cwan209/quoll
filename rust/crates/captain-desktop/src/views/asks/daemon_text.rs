@@ -33,7 +33,7 @@ pub use work::{KEEPS_TRYING, RETRY, command, deliver};
 use crate::store::model::Ask;
 use crate::views::problem;
 
-/// The answers on a card about a finished task's PR (`git/ship/pr_card.rs`).
+/// The answers on a card about a finished task's PR (`git/ship/mend_card.rs`).
 pub const RERUN: &str = "Run the checks again";
 pub const FIX: &str = "Let its agent fix it";
 pub const MINE: &str = "Leave it to me";

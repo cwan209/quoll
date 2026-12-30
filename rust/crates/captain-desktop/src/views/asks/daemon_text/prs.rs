@@ -30,7 +30,6 @@ const REPORTED_FAILURE: &str = " reported a failure";
 const NO_RERUN: &str = "its CI fails, and the checks could not be run again. ";
 const SAY_WHAT_TO_DO: &str = "\nSay what to do, or fix the PR yourself.";
 const ITS_CI: &str = "its CI fails";
-const REPORTED_A_FAILURE: &str = " reported a failure";
 const IT_CONFLICTS: &str = "it conflicts with ";
 const BROKEN: &str = "Its PR no longer passes with what was merged in";
 const MERGED_BROKEN: &str = "It is merged already, so the default branch fails too";
@@ -349,7 +348,7 @@ fn trouble(what: &str) -> (&'static str, String) {
         return (
             t!("检查报了问题", "Check reported a problem"),
             tf!(
-                "{who} 在它的 PR 上报了一个失败",
+                "{who} 说它的 PR 没通过检查",
                 "{who} reported a failure on its PR"
             ),
         );
@@ -389,14 +388,6 @@ fn changed_nothing(what: &str, said: &str) -> Option<Said> {
             "再跑一次检查，还是让 agent 去改？",
             "Run the checks again, or have the agent change something?"
         )
-    } else if let Some(who) = what.strip_suffix(REPORTED_A_FAILURE) {
-        (
-            t!("检查没过", "Check failed"),
-            tf!(
-                "{who} 说它的 PR 没通过检查",
-                "{who} reported a failure on its PR"
-            ),
-        )
     } else {
         agent_or_you()
     };
@@ -420,7 +411,7 @@ fn changed_nothing(what: &str, said: &str) -> Option<Said> {
     some(label, format!("{told}{why}\n\n{url}"), Next::Mend)
 }
 
-/// The person had the checks run again, and GitHub would not (`git/ship/pr_card.rs`).
+/// The person had the checks run again, and GitHub would not (`git/ship/mend_card.rs`).
 fn not_run_again(rest: &str) -> Option<Said> {
     let (why, end) = rest.split_once(NO_RERUN)?.1.split_once(SAY_WHAT_TO_DO)?;
     let (label, what) = trouble(ITS_CI);
@@ -605,7 +596,7 @@ mod tests {
             ),
             ("git/ship/unanswered.rs", &[NOTHING, SAID]),
             (
-                "git/ship/pr_card.rs",
+                "git/ship/mend_card.rs",
                 &[
                     RERUN,
                     FIX,
@@ -666,7 +657,7 @@ mod tests {
         );
         let report = nothing(&format!("@checks{REPORTED_FAILURE}{NOTHING}"));
         assert!(
-            report.contains("@checks 在它的 PR 上报了一个失败。"),
+            report.contains("@checks 说它的 PR 没通过检查。"),
             "{report}"
         );
 

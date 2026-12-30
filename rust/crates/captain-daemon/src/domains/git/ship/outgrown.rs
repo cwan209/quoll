@@ -12,8 +12,8 @@ use captain_protocol::{AskReason, CaptainError, ErrorCode};
 use serde_json::Value;
 
 use super::landing::STOP_WAIT;
+use super::mend_card::{from_person, options};
 use super::other_branch::{on_branch, task_of_news};
-use super::pr_card::{from_person, options};
 use super::recheck::UNCHECKED;
 use super::{ShipTrees, auto_pr, is_offline};
 use crate::config::DaemonConfig;

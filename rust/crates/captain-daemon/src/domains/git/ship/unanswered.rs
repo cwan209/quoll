@@ -11,8 +11,8 @@ use captain_core::Task;
 use captain_protocol::{AskReason, CaptainError};
 
 use super::ShipTrees;
+use super::mend_card::options;
 use super::outgrown::{AT_BASE, BACK_NOTE, FROM, NEEDS_YOU, Trouble};
-use super::pr_card::options;
 use crate::domains::git::cmd::git_ok;
 use crate::domains::git::send_back::logged;
 use crate::domains::sources::pace::PrMoved;
