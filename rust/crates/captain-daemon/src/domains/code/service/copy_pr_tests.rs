@@ -101,6 +101,25 @@ async fn a_merged_pr_still_shows_what_it_changed() {
     assert_eq!(changed(&out), ["A new.go", "M README.md"]);
 }
 
+/// Exploratory test, 12/30: only the last commit was shown.
+#[tokio::test]
+async fn a_pr_that_was_pushed_to_main_itself_shows_all_its_commits() {
+    let w = world().await;
+    let mine = w.hub.with_file_name("push");
+    let (hub, at) = (w.hub.to_str().unwrap(), mine.to_str().unwrap());
+    sh_git(&w.ws, &["clone", "-q", hub, at]);
+    let before = sh_git(&mine, &["rev-parse", "HEAD"]);
+    commit_file(&mine, "one.go", "package a\n");
+    commit_file(&mine, "two.go", "package a\n");
+    let head = sh_git(&mine, &["rev-parse", "HEAD"]);
+    sh_git(&mine, &["push", "-qf", "origin", "HEAD:refs/pull/7/head"]);
+    sh_git(&mine, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    let mut merged = pr(Some(head.trim()));
+    before.trim().clone_into(&mut merged.base.sha);
+    let out = w.show(&merged).await;
+    assert_eq!(changed(&out), ["A one.go", "A two.go"]);
+}
+
 #[tokio::test]
 async fn a_clone_is_known_by_its_remote() {
     let w = world().await;

@@ -116,7 +116,12 @@ impl Code {
                 Err(_) => self.fetched(dir, remote, &pr.base.sha).await?,
             }
         };
-        let base = self.g(&cwd, &["merge-base", &into, &head]).await?;
+        let mut base = self.fork_of(dir, remote, name, [&into, &head]).await?;
+        // Pushed to the branch itself, it is all in what it was merged into.
+        if merged.is_some_and(|sha| sha == head) || merged.is_some() && base == head {
+            let before = self.fetched(dir, remote, &pr.base.sha).await?;
+            base = self.fork_of(dir, remote, name, [&before, &head]).await?;
+        }
         let tree = format!("{head}^{{tree}}");
         let tree = self.g(&cwd, &["rev-parse", "--verify", &tree]).await?;
         let files = self.files_between(&cwd, &base, &tree).await?;
@@ -139,6 +144,40 @@ impl Code {
             pending: 0,
             edited: copy.edited.map(|p| p.to_string_lossy().into_owned()),
         })
+    }
+
+    /// The commit that the two parted at. A clone made with `--depth` can lack what lies between, so
+    /// GitHub is asked then: most PRs could not be opened there (exploratory test, 12/30).
+    async fn fork_of(
+        &self,
+        dir: &Path,
+        remote: &str,
+        name: &str,
+        [into, head]: [&str; 2],
+    ) -> Result<String, CaptainError> {
+        let cwd = dir.to_string_lossy();
+        let args = ["merge-base", into, head];
+        let here = self.raw(&cwd, &args, None).await;
+        if here.code == 0 {
+            return Ok(here.stdout.trim().to_owned());
+        }
+        let shallow = self
+            .g(&cwd, &["rev-parse", "--is-shallow-repository"])
+            .await?;
+        if shallow != "true" {
+            let said = "it has no commit in common with the branch it goes into";
+            return Err(CaptainError::new(ErrorCode::NotFound, said));
+        }
+        let into = self.g(&cwd, &["rev-parse", "--verify", into]).await?;
+        let (host, repo) = name.split_once('/').unwrap_or_default();
+        let path = format!("repos/{repo}/compare/{into}...{head}?per_page=1");
+        let jq = ".merge_base_commit.sha";
+        let args = ["api", "--hostname", host, &path, "--jq", jq];
+        let out = Box::pin(run_gh(&args, &GhOptions::default())).await;
+        if out.code != 0 {
+            return Err(failed(&out));
+        }
+        self.fetched(dir, remote, out.stdout.trim()).await
     }
 
     /// The commit `what` is on the remote. Through a ref of Quoll's own, which goes again: the
