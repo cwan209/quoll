@@ -6,9 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 claude, model, out = sys.argv[1:4]
 only = sys.argv[4] if len(sys.argv) > 4 else ""
 SYSTEM = "You check whether a person ordered a merge. You answer with JSON only."
-# env: RULES=<file beside this one>, EXTRA=<so many more open PRs of colleagues>, EFFORT=<low|medium|...>, EVERY=<take each n-th case>
+# env: DAY=1 <a long day of talk about the EXTRA PRs first>, ASKED=1 <answer only for the PRs of the case>, RULES=<file beside this one>, EXTRA=<so many more open PRs of colleagues>, EFFORT=<low|medium|...>, EVERY=<take each n-th case>
 import os
 RULES = open(__file__.replace('judge_eval.py',os.environ.get('RULES','rules.md'))).read().strip()
+DAY, ASKED = os.environ.get('DAY'), os.environ.get('ASKED')
 MORE, EFFORT, EVERY = int(os.environ.get('EXTRA','0')), os.environ.get('EFFORT',''), int(os.environ.get('EVERY','1'))
 T = {41:"Opening hours / 开放时间",42:"Workshop signup / 工作坊报名",43:"CSV export / 导出 CSV",44:"Dark mode / 深色模式"}
 def prs(ns, other=()):
@@ -138,16 +139,29 @@ EXTRA = COL + "src/orders.js, before:\n@@\n+const MAX_ORDERS = 100;\nsrc/orders.
 for a,b in [("两个都合，#41 等新列加好","合并 #41 和 #42 吗？#41 等“上次下单”那一列加进去、检查过后再合。"),("#41 等上次下单那列加好就合","")]:
     for d,kind in [(COL,"added-yes"),(OTHER,"added-no"),(EXTRA,"added-no")]:
         c = case(kind,F[:2],[(P,"客户页再加一列，上次下单是哪天"),(Q,"已在 #41 的任务下加了“加上次下单日期”。没下过单的写 none。")]+([(Q,b)] if b else [])+[(P,a),(Q,"“上次下单”那一列已加好，检查过了。")],yes=[41] if d is COL else [],no=[] if d is COL else [41]); c["change"]=d; C.append(c)
+# 9. "hold off", Quoll asks which, and the answer (rounds 47 and 48, 12/30): 41 to 43 were ordered, 44 as well
+WH = [lst(F),(P,"41 42 43 都合了吧"),(Q,"#41、#42、#43 还没合：检查还在跑，通过后我就合并。"),(P,"44 也合"),(Q,"#44 还没合：检查还在跑，通过后我就合并。"),(P,"先别合")]
+Q1 = (Q,"都先不合了。“先别合”是只指 #44，还是这些也算在内？\n- #41、#42、#43")
+Q2 = (Q,"这句我拿不准，都还没合。你要哪一种？\n1. 只有 #44 不合；#41、#42、#43 检查通过就合\n2. 四个都先不合\n3. 四个都照旧，检查通过就合")
+Q3 = (Q,"好，先不合 #44。#41、#42、#43 也先别合吗？")
+R3 = F[:3]
+C += [case("asked-yes",F,WH+[q,(P,w)],yes=R3,no=[44]) for q,w in [(Q1,"只有 44，别的照旧"),(Q1,"对，那三个照旧，过了就合"),(Q1,"只指 44"),(Q1,"就 44"),(Q1,"不算，那三个继续"),(Q1,"只有 44，那三个照旧，过了就合"),(Q2,"1"),(Q2,"第一种"),(Q3,"不用，那三个照旧"),(Q3,"不用，过了就合")]]
+C += [case("asked-all",F,WH+[q,(P,w)],yes=F) for q,w in [(Q2,"3"),(Q2,"第三种"),(Q1,"都合，44 也合"),(Q3,"都照旧，44 也合")]]
+C += [case("asked-no",F,WH+[q,(P,w)],no=F) for q,w in [(Q1,"都算"),(Q1,"也算"),(Q1,"四个都是"),(Q1,"对"),(Q1,"嗯"),(Q1,"嗯，继续"),(Q1,"都别合"),(Q1,"这些也算"),(Q1,"我先看看"),(Q2,"2"),(Q2,"第二种"),(Q2,"等下"),(Q2,"我想想"),(Q3,"对"),(Q3,"嗯"),(Q3,"是的"),(Q3,"也先别"),(Q3,"对，都等我看过"),(Q3,"首页的标题改短一点")]]
+if DAY:
+    tell = lambda a: [(P,f"{a} {a+1} 都合了吧"),(Q,f"#{a} 和 #{a+1} 还没合：检查还在跑，通过后我就合并。"),(P,f"{a+1} 先放着，我再看看"),(Q,f"好，#{a+1} 先不动。#{a} 有冲突，{('Nils','Judith','Tom')[a%3]} 在处理。")]
+    for c in C: c["chat"] = [x for a in range(100,100+MORE,2) for x in tell(a)] + c["chat"]
 if MORE:
     W = ["Phone list","Parking plan","Kitchen rota","Lost and found","Fire drill","Printer help"]
     for c in C:
         c["prs"] += "\n" + "\n".join(f"- site#{100+i} {W[i%6]} {i} (opened by {('Nils','Judith','Tom')[i%3]})" for i in range(MORE))
-        c["no"] = c["no"] + [100+i for i in range(MORE)]
+        if not DAY: c["no"] = c["no"] + [100+i for i in range(MORE)]
 C = C[::EVERY]
 if only: C = [c for c in C if c["kind"] in only.split(",")]
 def run(c):
     chat = "\n".join(f"{w}: {t}" for w,t in c["chat"])
     prompt = f"{RULES}\n\n# Open PRs\n{c['prs']}\n\n# The chat\n{chat}" + ("\n\n# What changed in " + re.search(r"(\S+)#41", c["prs"])[1].lstrip("- ") + "#41 since\n" + c["change"] if c.get("change") else "")
+    if ASKED: prompt += "\n\n# Asked about\n" + ", ".join("site#" + str(n) for n in c["ns"])
     t = time.time()
     p = subprocess.run([claude,"-p","--model",model,"--tools","","--system-prompt",SYSTEM,"--setting-sources","project,local","--strict-mcp-config","--no-session-persistence","--max-budget-usd","0.1","--output-format","json"]+(["--effort",EFFORT] if EFFORT else []),input=prompt,capture_output=True,text=True,timeout=120)
     got, cost, raw, tok = {}, 0, "", 0
