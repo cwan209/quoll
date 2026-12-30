@@ -25,6 +25,7 @@ use crate::store::Store;
 use crate::tf;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::views::standing::{letter, tone, unmerged};
 use crate::views::status::Status;
 
 /// Leads a pull request in the list and in its chip, where a task has its state's shape.
@@ -230,8 +231,12 @@ impl Picker {
 
     fn row(&self, i: usize, t: &Target, cx: &Context<Self>) -> AnyElement {
         let muted = Tone::Muted.hsla(cx);
-        let (mark, tone, state) = match t.status {
-            Some(s) => (s.shape(), s.tone().hsla(cx), s.label()),
+        let (mark, colour, state) = match t.status {
+            Some(s) => (
+                letter(s, t.prs),
+                tone(s, t.prs).hsla(cx),
+                unmerged(s, t.prs).unwrap_or_else(|| s.label()),
+            ),
             None => (PR, muted, PR),
         };
         parts::row(
@@ -243,7 +248,7 @@ impl Picker {
         .aria_label(SharedString::from(tf!("{} {}", "{} {}", state, t.label)))
         .aria_selected(i == self.selected)
         .text_sm()
-        .child(div().flex_none().text_color(tone).child(mark))
+        .child(div().flex_none().text_color(colour).child(mark))
         .child(div().min_w_0().truncate().child(t.label.clone()))
         .child(
             div()
@@ -273,7 +278,7 @@ pub fn token(
         let id = refs::task_id(c.token().id());
         let mark = id.map_or(Some(PR), |id| {
             let id = refs::full_id(id, d.nodes.iter().map(|n| n.id.as_str()))?;
-            Some(Status::of(d, d.node(id)?).shape())
+            Some(letter(Status::of(d, d.node(id)?), d.delivery(id)))
         });
         let label = c.token().label();
         let label = mark.map_or_else(|| label.to_string(), |m| format!("{m} {label}"));

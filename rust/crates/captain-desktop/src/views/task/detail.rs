@@ -340,7 +340,7 @@ pub fn detail(d: &Data, n: &Node) -> Detail {
         title: n.title.clone(),
         status,
         standing: standing(d, n, status, below.doing(n, status), None)
-            .or_else(|| unmerged(d, n, status).map(str::to_owned))
+            .or_else(|| unmerged(status, d.delivery(&n.id)).map(str::to_owned))
             .filter(|_| !said),
         delivery: d.delivery(&n.id),
         meta: meta(d, n),

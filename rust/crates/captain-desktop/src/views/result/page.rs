@@ -555,6 +555,20 @@ fn subtask(s: &Sub, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
+/// What the page says first; `not_in`: the work is done and its PR is not merged.
+fn title(head: &model::Headline, not_in: bool) -> (SharedString, Tone) {
+    let said = &head.text;
+    let text = match head.tone {
+        Tone::Success if not_in => {
+            t!("做完了，PR 还没合并", "Done, its PR is not merged yet").to_owned()
+        }
+        // Nobody checked it: that stays said, and the PR with it (HS291).
+        Tone::Text if not_in => tf!("{said}，PR 还没合并", "{said}. Its PR is not merged yet"),
+        _ => return (said.clone().into(), head.tone),
+    };
+    (text.into(), Tone::Text)
+}
+
 impl Render for ResultTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = v_flex().id("result-tab");
@@ -582,15 +596,8 @@ impl Render for ResultTab {
         let folded = head.tone == Tone::Success && !checks.is_empty();
         let judge = head.by.clone().filter(|_| !folded);
         // As its tick in the list of tasks, which is grey until then.
-        let not_in = head.tone == Tone::Success
-            && n.display_state == "done"
-            && self.made.read(cx).not_in(cx);
-        let (title, tone) = if not_in {
-            let text = t!("做完了，PR 还没合并", "Done, its PR is not merged yet");
-            (SharedString::from(text), Tone::Text)
-        } else {
-            (SharedString::from(head.text.clone()), head.tone)
-        };
+        let not_in = n.display_state == "done" && self.made.read(cx).not_in(cx);
+        let (title, tone) = title(&head, not_in);
         let answer = self.answer(&n.display_state, cx);
         // What did not pass is what the person has to act on: it may not wait under a long answer.
         let wrong = checks

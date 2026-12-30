@@ -8,7 +8,7 @@ use gpui_kit::prelude::*;
 use super::super::rollup::Rollup;
 use super::tasks::{GAP, MAIN_MARK, MARK, UNDER, small};
 use super::{Sidebar, sized};
-use crate::store::model::{Data, Node};
+use crate::store::model::{Data, Delivery, Node};
 use crate::t;
 use crate::ui::tone::Tone;
 use crate::views::standing::{held_by, in_line, standing, tone};
@@ -48,7 +48,7 @@ impl Under {
         let tone = if status == Status::Done {
             Tone::Muted
         } else {
-            tone(status)
+            tone(status, Delivery::Over)
         };
         let line = |name: String, text: &str| {
             small(name, text.to_owned().into(), tone, cx)

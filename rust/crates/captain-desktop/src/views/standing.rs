@@ -148,12 +148,29 @@ fn handed_in(d: &Data, n: &Node) -> bool {
     all.any(|a| a.kind == "plan_review" && a.task_id.as_deref() == Some(n.id.as_str()))
 }
 
-/// The colour of a state's words. Those of a task that does not move are as quiet as its mark.
+/// The colour of a state's words. Those of a task that does not move are as quiet as its mark, and
+/// so are those of finished work whose PR is not in: "PR needs fixing" was green (exploratory HS288).
 #[must_use]
-pub fn tone(status: Status) -> Tone {
+pub fn tone(status: Status, prs: Delivery) -> Tone {
+    match (status, prs) {
+        (Status::Done, Delivery::Open) => return Tone::Muted,
+        (Status::Done, Delivery::Stuck) => return Tone::Failed,
+        _ => {}
+    }
     match status.tone() {
         Tone::Text => Tone::Muted,
         tone => tone,
+    }
+}
+
+/// The mark as a letter ([`Status::shape`]), for running text: no tick either while the PR of
+/// finished work is not in.
+#[must_use]
+pub fn letter(status: Status, prs: Delivery) -> &'static str {
+    match (status, prs) {
+        (Status::Done, Delivery::Open) => "◷",
+        (Status::Done, Delivery::Stuck) => "!",
+        _ => status.shape(),
     }
 }
 
@@ -233,14 +250,14 @@ pub fn word(d: &Data, n: &Node, status: Status) -> &'static str {
     } else if status == Status::Idle && goes_on_below(d, n) {
         t!("等着开始", "About to start")
     } else {
-        unmerged(d, n, status).unwrap_or_else(|| status.label())
+        unmerged(status, d.delivery(&n.id)).unwrap_or_else(|| status.label())
     }
 }
 
 /// What is left of finished work: its PR.
 #[must_use]
-pub fn unmerged(d: &Data, n: &Node, status: Status) -> Option<&'static str> {
-    match d.delivery(&n.id) {
+pub fn unmerged(status: Status, prs: Delivery) -> Option<&'static str> {
+    match prs {
         Delivery::Open if status == Status::Done => Some(t!("PR 还没合并", "PR not merged yet")),
         Delivery::Stuck if status == Status::Done => Some(t!("PR 没人修", "PR needs fixing")),
         _ => None,

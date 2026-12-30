@@ -26,6 +26,7 @@ use super::model::{Report, Run};
 use super::summary::{Go, hints};
 use super::tips::{how_to_read, tip};
 use crate::store::Store;
+use crate::store::model::Delivery;
 use crate::ui::tone::Tone;
 use crate::ui::{motion, parts, scroll};
 use crate::views::improve::block::Improve;
@@ -359,6 +360,8 @@ impl ReportTab {
         let data = self.store.read(cx).data();
         let task = run.task_id.as_deref().and_then(|id| data.node(id));
         let task = task.map(|n| Status::of(data, n));
+        // What a run did is over; its task's row ticks only what is in, as everywhere (HS289).
+        let mut prs = Delivery::Over;
         let status = if item.live {
             // The verifier never asks: its task's open card is another run's.
             let asked = task == Some(Status::NeedsYou) && run.role != "verifier";
@@ -370,10 +373,11 @@ impl ReportTab {
                 Status::Failed
             }
         } else {
+            prs = data.delivery(run.task_id.as_deref()?);
             task.filter(|s| !matches!(s, Status::Running | Status::Idle | Status::Verifying))?
         };
         let id = gpui_kit::SharedString::from(format!("report-mark-{}", run.run_id));
-        Some(StatusMark::new(id, status))
+        Some(StatusMark::until_merged(id, status, prs))
     }
 
     /// What a check that is over said. One of an eval's versions is the eval's page's to tell: its

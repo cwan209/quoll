@@ -491,7 +491,14 @@ fn the_site_it_built_is_seen_before_anything_is_read(cx: &mut TestAppContext) {
 /// over a PR with conflicts.
 #[gpui_kit::test]
 fn a_task_whose_pr_is_open_does_not_read_as_over(cx: &mut TestAppContext) {
-    for (state, head) in [("OPEN", "做完了，PR 还没合并"), ("MERGED", "做完了")] {
+    let unchecked = "做完了，没有验收记录";
+    let open_too = format!("{unchecked}，PR 还没合并");
+    for (state, checked, head) in [
+        ("OPEN", true, "做完了，PR 还没合并"),
+        ("MERGED", true, "做完了"),
+        ("OPEN", false, open_too.as_str()),
+        ("MERGED", false, unchecked),
+    ] {
         let app = open(cx, json!({"reply": null, "subtasks": []}));
         cx.update(|cx| {
             app.store.update(cx, |s, _| {
@@ -510,6 +517,8 @@ fn a_task_whose_pr_is_open_does_not_read_as_over(cx: &mut TestAppContext) {
         app.go(cx, Route::Home);
         let mut d = app.store.read_with(cx, |s, _| s.data().clone());
         d.bumps.insert("source.updated".into(), 7);
+        let root = d.nodes.iter_mut().find(|n| n.id == "t_root").unwrap();
+        root.verdict = root.verdict.take().filter(|_| checked);
         app.set_data(cx, d);
         app.go(cx, at("t_root"));
         cx.run_until_parked();

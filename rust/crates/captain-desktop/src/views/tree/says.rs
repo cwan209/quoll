@@ -25,7 +25,7 @@ pub fn says(
         Status::Todo => queued(d, n).map(|_| word(d, n, status).to_owned()),
         _ => None,
     };
-    let inside = inside.or_else(|| unmerged(d, n, status).map(str::to_owned));
+    let inside = inside.or_else(|| unmerged(status, d.delivery(&n.id)).map(str::to_owned));
     inside.or_else(|| standing(d, n, status, rollup.doing(n, status), None))
 }
 
