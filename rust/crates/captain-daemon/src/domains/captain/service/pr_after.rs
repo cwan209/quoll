@@ -1,6 +1,7 @@
 //! An order to merge a PR once its checks have passed, carried out when they have.
 
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use captain_core::{Ask, AskListParams, AskState, CaptainMessage, CaptainMessageKind};
 use captain_protocol::CaptainError;
@@ -17,6 +18,10 @@ use crate::domains::captain::pr_words::{
 };
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::sources::pr_status::pr_key_of;
+
+/// How long to wait for a source's first look at a PR.
+const LOOKS: usize = 20;
+const BETWEEN: Duration = Duration::from_millis(400);
 
 /// An order as it reads once the checks have passed.
 pub(super) struct After {
@@ -209,13 +214,14 @@ pub(super) fn after_checks(
 }
 
 impl Captain {
-    /// Has `given` wait for the checks when Quoll has seen that they still run, unless it says to merge now: after
+    /// Has `given` wait for the checks when they still run, unless it says to merge now: after
     /// a plain "都合了吧" two PRs were merged 32 and 15 s before their checks were through (real Claude, 12/29).
     /// Checks that had failed before the order hold up only a yes to a question about them.
     pub(super) async fn wait_as_asked(
         &self,
         p: &PrOrder,
         given: &mut Given,
+        seen: &Seen,
     ) -> Result<(), CaptainError> {
         let url = p.url.as_str();
         if given.condition.is_some() || given.as_told.is_some() {
@@ -223,7 +229,10 @@ impl Captain {
         }
         let key = pr_key_of(url).unwrap_or_default();
         let checks = self.store.query(|c| last_seen(c, &key))?;
-        let checks = checks.and_then(|s| s.checks);
+        // No source had read a PR opened 8 s before the order yet, and it was merged while its checks ran (real
+        // Claude, 12/30).
+        let now = seen.checks().map(str::to_owned);
+        let checks = now.or_else(|| checks.and_then(|s| s.checks));
         let Some(checks) = checks.filter(|c| c != "SUCCESS") else {
             return Ok(());
         };
@@ -251,6 +260,19 @@ impl Captain {
         let waits = !failed || self.merge_green.waits(url, &given.source);
         if given.condition.is_none() && waits && !says_now(&items, &cards, &given.source) {
             given.condition = Some(p.words.clone());
+        }
+        Ok(())
+    }
+
+    /// Waits a little for the first look of a source at the new PR at `url`, which is on its way: only one that
+    /// is read brings the news that its checks have passed.
+    pub(super) async fn first_read(&self, url: &str) -> Result<(), CaptainError> {
+        let key = pr_key_of(url).unwrap_or_default();
+        for _ in 0..LOOKS {
+            if self.store.query(|c| last_seen(c, &key))?.is_some() {
+                break;
+            }
+            tokio::time::sleep(BETWEEN).await;
         }
         Ok(())
     }

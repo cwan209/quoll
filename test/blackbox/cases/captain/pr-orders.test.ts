@@ -309,6 +309,22 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     expect(await merge('#41 合了吧')).toContain('已合并');
   });
 
+  // Real Claude, 12/30: the first PR of each of three orders was merged while its checks ran, as Quoll had not
+  // read it yet. One of them then failed, in main.
+  test('a plain order waits for the checks of a PR that Quoll has not read yet', async () => {
+    const w = await start();
+    await w.capJson`source add gh-mine --kind github-pr`;
+    const pr = { repo: 'acme/app', number: 41, title: 'Spacing' };
+    w.github?.set([{ ...pr, checks: 'PENDING' }]);
+    await say(w, `${PR} 合了吧`);
+    const merge = () => order(w, `merge ${PR} --words '合了吧'`);
+    expect(await merge()).toContain('they have not yet');
+    expect(writes(w)).toEqual([]);
+    w.github?.set([{ ...pr, checks: 'SUCCESS' }]);
+    await w.capJson`source poll gh-mine`;
+    expect(await merge()).toContain('已合并');
+  });
+
   test.each(['#41 现在就合', '#41 马上合'])('does not wait: %s', async (words) => {
     const w = await start();
     await w.capJson`source add gh-mine --kind github-pr`;
