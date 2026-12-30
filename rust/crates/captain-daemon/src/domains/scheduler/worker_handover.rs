@@ -82,6 +82,27 @@ fn is_card(ask: &Ask, reason: AskReason) -> bool {
         || (ask.reason.is_none() && ask.author == "system" && ask.body.contains(said))
 }
 
+/// The task is being checked after all: nothing is left to decide on the card of a worker that
+/// stopped. After "I accept that, close it" it went on asking (real Claude, 12/30).
+pub fn close_cards(store: &Store, task_id: &str) -> Result<(), CaptainError> {
+    let open = store.query(|c| {
+        c.ask_all(&AskListParams {
+            task_id: Some(task_id.to_owned()),
+            state: Some(AskState::Open),
+            ..AskListParams::default()
+        })
+    })?;
+    let over = |a: &Ask| is_card(a, AskReason::WorkerBlocked) || is_card(a, AskReason::WorkerQuiet);
+    for a in open.into_iter().filter(over) {
+        let p = DismissParams {
+            id: a.id,
+            reason: Some("its task is being checked".into()),
+        };
+        store.command_as("system", |c, ctx| c.ask_dismiss(ctx, &p))?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Default)]
 pub(super) struct State {
     /// Reminded or reported by this daemon, should the run directory not take it.

@@ -54,6 +54,38 @@ async fn a_handover_the_last_daemon_never_got_to_is_verified_after_a_restart() {
     assert_eq!(verifiers(&h), 1);
 }
 
+/// "I accept that, close it" about a task its worker had set blocked (real Claude, 12/30).
+#[tokio::test]
+async fn what_quoll_hands_over_in_the_chat_is_verified_and_its_card_goes() {
+    let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
+    let id = task(&h).await;
+    let worker = h.agent(RunRole::Worker, Some(&id));
+    let run = worker.run.clone().unwrap().id;
+    let v = h.ok("task.get", json!({"id": id})).await["task"]["version"].clone();
+    let p = json!({"id": id, "expectVersion": v, "patch": {"intent": "blocked"}});
+    let opts = CallOptions::default();
+    h.call_as(&worker, "task.update", p, opts).await.unwrap();
+    let turn = h
+        .domains
+        .worker_handover
+        .on_turn_ended(&run, "Not seen on a real phone.");
+    turn.await.unwrap();
+    let cards = || {
+        let p = captain_core::AskListParams {
+            task_id: Some(id.clone()),
+            state: Some(captain_core::AskState::Open),
+            ..captain_core::AskListParams::default()
+        };
+        h.store.query(|c| c.ask_all(&p)).unwrap().len()
+    };
+    assert_eq!(cards(), 1);
+
+    let quoll = h.agent(RunRole::Captain, None);
+    handed_over(&h, &id, Some(&quoll)).await;
+    until(|| verifiers(&h) == 1).await;
+    assert_eq!(cards(), 0);
+}
+
 #[tokio::test]
 async fn one_that_was_judged_or_asked_about_is_left_alone() {
     let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;

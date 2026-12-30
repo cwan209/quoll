@@ -111,7 +111,9 @@ impl Verify {
         match intent {
             // An agent handing its task over starts a verification; a person setting verify does
             // not (they may be about to judge it themselves, or will run `capi task verify`).
-            Some("verify") if self.auto && actor.starts_with("run:") => {
+            // Quoll in the chat is an agent too: "I accept that, close it" left a task in verify
+            // for good, unchecked and unsaid (real Claude, 12/30).
+            Some("verify") if self.auto && (actor.starts_with("run:") || actor == "captain") => {
                 let seq = i64::try_from(seq).unwrap_or(i64::MAX);
                 Some(Seen::HandedOver(task.to_owned(), seq))
             }

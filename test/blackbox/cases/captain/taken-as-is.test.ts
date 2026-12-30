@@ -64,4 +64,27 @@ describe.skipIf(!realDaemonAvailable())('taken as it is in the chat', { timeout:
     );
     expect(created()).toEqual([]);
   });
+
+  // Its worker had set it blocked. Quoll set it to verify and said "I check it now", nothing ever did, and the card
+  // of the worker went on asking (real Claude, 12/30).
+  test('what its worker left blocked is checked, and its card goes', async () => {
+    const w = await world({
+      agents: { captain: 'captain-exec', worker: 'blocks-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_WORKER_HANDOVER: '1' },
+    });
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Fees on a tablet'} --phase approved --brief hi --acceptance ${'1. a\n2. b'}`;
+    await w.capJson`run start ${task.id}`;
+    const open = async () => (await asks(w, task.id)).filter((a) => a.state === 'open');
+    await until('the card', async () => (await open()).some((a) => a.kind === 'stuck'));
+    const version = String((await now(w, task.id)).version);
+    const script = join(w.home, 'order.sh');
+    writeFileSync(script, `capi task set ${task.id} --intent verify --expect-version ${version}\n`);
+    await w.capJson`captain send ${`I accept the fees page, close it\n> RUN sh ${script}`}`;
+    await until('the check', async () => (await now(w, task.id)).intent === 'done');
+    const card = (await asks(w, task.id)).find((a) => a.kind === 'stuck');
+    expect(card?.closeReason).toBe('its task is being checked');
+    expect(await open()).toEqual([]);
+  });
 });
