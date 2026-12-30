@@ -24,7 +24,48 @@ pub(super) struct Seen {
     pub(super) head_repository: Option<Named>,
     #[serde(default)]
     pub(super) head_repository_owner: Option<Login>,
+    #[serde(default)]
+    status_check_rollup: Option<Vec<Check>>,
 }
+
+/// GitHub's word on one check: of its own kind, or a commit status.
+#[derive(Debug, Deserialize)]
+struct Check {
+    conclusion: Option<String>,
+    state: Option<String>,
+}
+
+impl Seen {
+    /// How the checks stand right now, in the words a source has for it; `None` without any.
+    pub(super) fn checks(&self) -> Option<&'static str> {
+        let all = self.status_check_rollup.as_deref().unwrap_or_default();
+        let any = |words: &[&str]| {
+            all.iter().any(|c| {
+                let said = c.conclusion.as_deref().filter(|w| !w.is_empty());
+                words.contains(&said.or(c.state.as_deref()).unwrap_or_default())
+            })
+        };
+        let runs = ["", "PENDING", "EXPECTED"];
+        if all.is_empty() {
+            None
+        } else if any(&FAILED) {
+            Some("FAILURE")
+        } else if any(&runs) {
+            Some("PENDING")
+        } else {
+            Some("SUCCESS")
+        }
+    }
+}
+
+const FAILED: [&str; 6] = [
+    "FAILURE",
+    "ERROR",
+    "TIMED_OUT",
+    "CANCELLED",
+    "ACTION_REQUIRED",
+    "STARTUP_FAILURE",
+];
 
 #[derive(Debug, Deserialize)]
 pub(super) struct Named {
@@ -65,8 +106,7 @@ pub(super) async fn gh(args: &[&str]) -> Result<Output, CaptainError> {
 }
 
 pub(super) async fn look(url: &str) -> Result<Seen, CaptainError> {
-    let fields =
-        "state,title,isDraft,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner";
+    let fields = "state,title,isDraft,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,statusCheckRollup";
     let out = gh(&["pr", "view", url, "--json", fields]).await?;
     serde_json::from_str(&out.stdout)
         .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))
@@ -140,4 +180,30 @@ pub(super) async fn merge(url: &str, seen: &Seen, own: bool) -> Result<bool, Cap
         done?;
     }
     Ok(merged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_the_checks_stand_right_now() {
+        let checks = |rollup: &str| {
+            let seen = format!(
+                r#"{{"state":"OPEN","title":"","isDraft":false,"headRefOid":"a","baseRefName":"main","statusCheckRollup":{rollup}}}"#
+            );
+            serde_json::from_str::<Seen>(&seen).unwrap().checks()
+        };
+        let (good, runs) = (
+            r#"{"conclusion":"SUCCESS"}"#,
+            r#"{"conclusion":"","status":"QUEUED"}"#,
+        );
+        assert_eq!(checks("null"), None);
+        assert_eq!(checks("[]"), None);
+        assert_eq!(checks(&format!("[{good}]")), Some("SUCCESS"));
+        assert_eq!(checks(&format!("[{good},{runs}]")), Some("PENDING"));
+        assert_eq!(checks(r#"[{"state":"PENDING"}]"#), Some("PENDING"));
+        let failed = format!(r#"[{runs},{{"conclusion":"TIMED_OUT"}}]"#);
+        assert_eq!(checks(&failed), Some("FAILURE"));
+    }
 }

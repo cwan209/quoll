@@ -133,9 +133,9 @@ describe.skipIf(!realDaemonAvailable())(
       expect(refused).toContain('no card');
       expect(await push()).toMatch(/true/);
       pushed('PENDING');
-      expect(await asQuoll(w, MERGE)).toContain('not merged yet');
+      expect(await asQuoll(w, MERGE)).toContain('they have not yet');
       await done();
-      expect(await asQuoll(w, MERGE)).toContain('its checks still run');
+      expect(await asQuoll(w, MERGE)).toContain('they have not yet');
       pushed('SUCCESS');
       expect(await asQuoll(w, MERGE)).toContain('已合并');
       const cards = await w.capJson<{ items: Ask[] }>`ask list --state open`;

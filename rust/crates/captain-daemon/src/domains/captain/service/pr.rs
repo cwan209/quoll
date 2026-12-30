@@ -183,13 +183,13 @@ impl Captain {
         let heard = self.newest_said()?;
         // An order given now goes first: those words are newer.
         let (mut given, standing) = self.any_order(p, anew).await?;
+        let seen = look(&p.url).await?;
         if p.action == Action::Merge && standing.is_none() {
-            self.wait_as_asked(p, &mut given).await?;
+            self.wait_as_asked(p, &mut given, &seen).await?;
         }
         let own = self.opened(&p.url)?;
         given.unsaid = self.still_unsaid(p, &given)?;
         let source = given.source.as_str();
-        let seen = look(&p.url).await?;
         let (action, url) = (p.action.name(), p.url.as_str());
         let row = format!("{DONE}{action} {url} {source}");
         let done = match begun.at(&row) {
@@ -209,11 +209,10 @@ impl Captain {
         if let Some(said) = given.condition.as_ref().filter(|_| !done) {
             // A run of the checks that began since the last look went unseen for minutes, and so did
             // its end (real Claude, 12/26).
-            if self
-                .merge_green
-                .keep(url, &given, &format!("{said} {}", p.words))
-            {
+            let words = format!("{said} {}", p.words);
+            if self.merge_green.keep(url, &given, &words) {
                 self.rt.bus.emit(&PrMoved);
+                self.first_read(url).await?;
             }
             self.passed_as_asked(url, &seen)?;
         }
