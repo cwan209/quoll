@@ -175,6 +175,11 @@ pub struct Row {
     pub doing: Option<Words>,
     /// Who is on what has to be fixed, for the line in the list of tasks.
     pub brief: Option<&'static str>,
+    /// What GitHub's colours say of it (Luke, 12/30): grey a draft, green open, purple merged; that
+    /// of its trouble where there is some.
+    pub colour: Tone,
+    /// The colour says all there is to say.
+    pub plain: bool,
     /// Why GitHub could not be read and what to do; as long as it needs to be.
     pub note: Option<Words>,
     /// An agent is at it, or it is being read, right now.
@@ -313,7 +318,7 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         (true, true) => p.url.clone(),
     };
     let (state, rank) = match p.status.as_ref().map(|s| s.state.as_str()) {
-        Some("MERGED") => ((t!("已合并", "Merged"), Tone::Success), ENDED),
+        Some("MERGED") => ((t!("已合并", "Merged"), Tone::Merged), ENDED),
         Some("CLOSED") => ((t!("已关闭", "Closed"), Tone::Muted), ENDED),
         Some(_) => {
             let rank = match p.doing.state.as_str() {
@@ -338,12 +343,22 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         let note = why.map(|e| (unread::explain(e), Tone::Caution));
         ((state.0.to_owned(), state.1), note)
     };
-    let (state, facts, on_it, brief) = match open {
-        Some(s) => {
-            let s = standing::standing(p, s, now_s);
-            (s.state, s.facts, s.doing, s.brief)
+    let (state, facts, on_it, brief, plain) = if let Some(s) = open {
+        let s = standing::standing(p, s, now_s);
+        (s.state, s.facts, s.doing, s.brief, s.plain)
+    } else {
+        let merged = state.1 == Tone::Merged;
+        (state, Vec::new(), None, None, merged)
+    };
+    let colour = match open {
+        Some(s) if plain || state.1 == Tone::Muted => {
+            if s.draft {
+                Tone::Muted
+            } else {
+                Tone::Success
+            }
         }
-        None => (state, Vec::new(), None, None),
+        _ => state.1,
     };
     Row {
         rank,
@@ -358,6 +373,8 @@ fn row(p: &Pr, page: &str, title: &dyn Fn(&str) -> Option<String>, look: &Look, 
         facts,
         doing: on_it,
         brief,
+        colour,
+        plain,
         busy: (open.is_some() && p.doing.state == "working")
             || ((unread || note.is_some()) && look.busy),
         act: Act::Open(p.url.clone()),
@@ -384,6 +401,8 @@ fn failed_row(f: &Failed, page: &str, title: &dyn Fn(&str) -> Option<String>) ->
         facts: vec![(why_failed(&f.reason), Tone::Muted)],
         doing: Some((t!("等你处理", "waiting for you").to_owned(), Tone::Waiting)),
         brief: None,
+        colour: Tone::Failed,
+        plain: false,
         note: None,
         busy: false,
         act: Act::Handle(

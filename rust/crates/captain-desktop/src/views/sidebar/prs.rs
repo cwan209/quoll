@@ -12,23 +12,21 @@ use crate::ui::tone::Tone;
 use crate::views::task::prs::{self, Act, Look, Prs, Row, Words};
 use crate::{t, tf};
 
-/// `5 PRs · 1 failed`, or `#88 · Checks running` for a single one.
+/// An icon for each PR in the colour of where it stands, `5 PRs`, and in words only what is wrong:
+/// `#88` alone is one that goes well.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The most pressing first, [`MARKS`] at most.
+    pub marks: Vec<Tone>,
     /// None for finished work that got no PR, which the words say.
-    pub which: Option<String>,
-    pub said: Words,
+    pub which: Option<Words>,
+    pub said: Option<Words>,
+    /// All of it in words, for the pointer and for screen readers.
+    pub text: String,
 }
 
-impl Line {
-    #[must_use]
-    pub fn text(&self) -> String {
-        match &self.which {
-            Some(which) => format!("{which} · {}", self.said.0),
-            None => self.said.0.clone(),
-        }
-    }
-}
+/// More icons than this would push the words out of a narrow sidebar.
+const MARKS: usize = 5;
 
 /// `task.allPrs`, by main task.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -85,24 +83,28 @@ impl Known {
 const URGENT: [Tone; 4] = [Tone::Failed, Tone::Waiting, Tone::Caution, Tone::Running];
 
 fn line(rows: &[Row]) -> Option<Line> {
-    let quiet = |r: &Row| (r.state.0.clone(), Tone::Muted);
+    let marks = rows.iter().take(MARKS).map(|r| r.colour).collect();
+    let whole = |which: Option<&String>, words: &str| match which {
+        Some(which) => format!("{which} · {words}"),
+        None => words.to_owned(),
+    };
     if let [one] = rows {
         let number = one.number.as_ref().map_or("PR".into(), |n| format!("#{n}"));
         let which = matches!(one.act, Act::Open(_)).then_some(number);
-        let said = if one.ended() {
-            quiet(one)
-        } else {
-            let (state, tone) = &one.state;
-            let on_it = one.brief.map(|who| format!(" · {who}"));
-            (format!("{state}{}", on_it.unwrap_or_default()), *tone)
-        };
-        return Some(Line { which, said });
+        let (state, tone) = &one.state;
+        let on_it = one.brief.map(|who| format!(" · {who}"));
+        let words = format!("{state}{}", on_it.unwrap_or_default());
+        return Some(Line {
+            marks,
+            text: whole(which.as_ref(), &words),
+            which: which.map(|w| (w, one.colour)),
+            said: (!one.plain).then_some((words, *tone)),
+        });
     }
     let open: Vec<&Row> = rows.iter().filter(|r| !r.ended()).collect();
-    let said = if open.is_empty() {
-        let merged = rows.first()?.state.0.clone();
-        let same = rows.iter().all(|r| r.state.0 == merged);
-        let text = if same && rows[0].state.1 == Tone::Success {
+    let (words, tone) = if open.is_empty() {
+        let merged = rows.first()?.colour == Tone::Merged;
+        let text = if merged && rows.iter().all(|r| r.colour == Tone::Merged) {
             t!("都合并了", "all merged")
         } else {
             t!("都合并或关闭了", "all merged or closed")
@@ -111,8 +113,18 @@ fn line(rows: &[Row]) -> Option<Line> {
     } else {
         most_pressing(&open)
     };
-    let which = Some(tf!("{} 个 PR", "{} PRs", rows.len()));
-    Some(Line { which, said })
+    let which = tf!("{} 个 PR", "{} PRs", rows.len());
+    // Those that went well say so by their colour; one closed without a merge does not.
+    let told = match tone {
+        Tone::Muted => open.is_empty() && rows.iter().any(|r| !r.plain),
+        tone => open.iter().any(|r| !r.plain && r.state.1 == tone),
+    };
+    Some(Line {
+        marks,
+        text: whole(Some(&which), &words),
+        which: Some((which, Tone::Muted)),
+        said: told.then_some((words, tone)),
+    })
 }
 
 fn most_pressing(open: &[&Row]) -> Words {
@@ -161,25 +173,57 @@ mod tests {
             "doing": {"state": "none"}})
     }
 
-    fn said(items: &Value) -> Option<(String, Tone)> {
+    fn drawn(items: &Value) -> Option<Line> {
         let known = Known::read(&json!({"trees": [{"rootId": "t_1", "items": items,
             "failed": []}]}));
-        let line = known.line(&Data::default(), "t_1")?;
-        Some((line.text(), line.said.1))
+        known.line(&Data::default(), "t_1")
+    }
+
+    /// All of it in words, and the colour of those that show.
+    fn said(items: &Value) -> Option<(String, Option<Tone>)> {
+        let line = drawn(items)?;
+        Some((line.text, line.said.map(|s| s.1)))
+    }
+
+    #[test]
+    fn a_colour_says_where_a_pr_stands_and_words_only_what_is_wrong() {
+        for (state, about, colour, words) in [
+            ("OPEN", json!({"draft": true}), Tone::Muted, None),
+            ("OPEN", json!({"checks": "PENDING"}), Tone::Success, None),
+            ("OPEN", json!({"review": "APPROVED"}), Tone::Success, None),
+            ("MERGED", json!({}), Tone::Merged, None),
+            ("CLOSED", json!({}), Tone::Muted, Some("已关闭")),
+            (
+                "OPEN",
+                json!({"draft": true, "mergeable": "CONFLICTING"}),
+                Tone::Failed,
+                Some("有冲突"),
+            ),
+        ] {
+            let line = drawn(&json!([pr(88, state, &about)])).unwrap();
+            assert_eq!(line.marks, [colour]);
+            assert_eq!(line.which, Some(("#88".into(), colour)));
+            assert_eq!(line.said.as_ref().map(|s| s.0.as_str()), words);
+        }
+        let (open, merged) = (pr(1, "OPEN", &json!({})), pr(2, "MERGED", &json!({})));
+        let failed = pr(3, "OPEN", &json!({"checks": "FAILURE"}));
+        let line = drawn(&json!([open, merged])).unwrap();
+        assert_eq!(line.marks, [Tone::Success, Tone::Merged]);
+        assert_eq!(line.said, None);
+        let line = drawn(&json!([open, merged, failed, merged, merged, merged])).unwrap();
+        assert_eq!(line.marks.len(), MARKS);
+        assert_eq!(line.said, Some(("1 个失败".into(), Tone::Failed)));
     }
 
     #[test]
     fn one_pr_says_its_number_and_where_it_stands() {
         let one = |state, about| said(&json!([pr(88, state, &about)])).unwrap();
         let running = one("OPEN", json!({"checks": "PENDING"}));
-        assert_eq!(running, ("#88 · CI 在跑".into(), Tone::Running));
+        assert_eq!(running, ("#88 · CI 在跑".into(), None));
         let ready = one("OPEN", json!({"review": "APPROVED"}));
         assert_eq!(ready.0, "#88 · 已批准");
         // Over: nothing here asks to be looked at.
-        assert_eq!(
-            one("MERGED", json!({})),
-            ("#88 · 已合并".into(), Tone::Muted)
-        );
+        assert_eq!(one("MERGED", json!({})), ("#88 · 已合并".into(), None));
     }
 
     #[test]
@@ -192,7 +236,7 @@ mod tests {
         ] {
             let mut p = pr(88, "OPEN", &json!({"checks": "FAILURE"}));
             p["doing"] = json!({"state": doing, "about": "ci"});
-            assert_eq!(said(&json!([p])), Some((words.into(), tone)));
+            assert_eq!(said(&json!([p])), Some((words.into(), Some(tone))));
         }
     }
 
@@ -207,23 +251,15 @@ mod tests {
             (
                 json!([merged, running, failed]),
                 "3 个 PR · 1 个失败",
-                Tone::Failed,
+                Some(Tone::Failed),
             ),
-            (
-                json!([merged, running, review]),
-                "3 个 PR · 1 个在跑",
-                Tone::Running,
-            ),
-            (
-                json!([merged, review]),
-                "2 个 PR · 1 个等 review",
-                Tone::Muted,
-            ),
-            (json!([merged, merged]), "2 个 PR · 都合并了", Tone::Muted),
+            (json!([merged, running, review]), "3 个 PR · 1 个在跑", None),
+            (json!([merged, review]), "2 个 PR · 1 个等 review", None),
+            (json!([merged, merged]), "2 个 PR · 都合并了", None),
             (
                 json!([merged, closed]),
                 "2 个 PR · 都合并或关闭了",
-                Tone::Muted,
+                Some(Tone::Muted),
             ),
         ] {
             assert_eq!(said(&items), Some((text.to_owned(), tone)));
@@ -257,7 +293,7 @@ mod tests {
         let none = known(json!([]), none);
         assert!(none.is_open("t_1"));
         let line = none.line(&Data::default(), "t_1").unwrap();
-        assert_eq!(line.text(), "PR 没开成");
+        assert_eq!(line.text, "PR 没开成");
     }
 
     #[test]

@@ -69,6 +69,8 @@ pub(super) struct Standing {
     pub doing: Option<Words>,
     /// The same in two or three words, about what has to be fixed.
     pub brief: Option<&'static str>,
+    /// Nothing is wrong and nobody is needed: its colour says enough in the list of tasks.
+    pub plain: bool,
 }
 
 pub(super) fn standing(p: &Pr, s: &PrStatus, now_s: i64) -> Standing {
@@ -104,6 +106,7 @@ pub(super) fn standing(p: &Pr, s: &PrStatus, now_s: i64) -> Standing {
         state: (word.to_owned(), tone),
         facts,
         doing: on_it(p, lead, now_s),
+        plain: lead.is_none() && !matches!(doing, "working" | "you"),
         brief: lead.and_then(|_| brief(doing, about)),
     }
 }

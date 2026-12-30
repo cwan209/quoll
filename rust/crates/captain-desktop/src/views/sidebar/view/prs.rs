@@ -13,6 +13,7 @@ use super::super::prs::{Known, Line};
 use super::{Sidebar, sized};
 use crate::store::model::{Data, Node};
 use crate::ui::glyph::Glyph;
+use crate::ui::parts::whole;
 use crate::ui::tone::Tone;
 
 /// How tall the line is, and its words.
@@ -82,34 +83,46 @@ pub(super) fn draw(
     left: f32,
     cx: &App,
 ) -> impl StatefulInteractiveElement + Styled + IntoElement + use<> {
-    let muted = Tone::Muted.hsla(cx);
-    let label = SharedString::from(line.text());
-    let (said, tone) = line.said;
+    let label = SharedString::from(line.text.clone());
+    let colours_only = line.said.is_none();
+    let marks = line.marks.into_iter().map(|tone| {
+        Glyph::PullRequest
+            .icon()
+            .flex_none()
+            .size(sized(WORDS + 1.))
+            .text_color(tone.hsla(cx))
+    });
+    let dot = (line.said.is_some() && line.which.is_some()).then(|| {
+        let muted = Tone::Muted.hsla(cx);
+        div().flex_none().ml(sized(4.)).text_color(muted).child("·")
+    });
+    let which = line.which.map(|(which, tone)| {
+        div()
+            .flex_none()
+            .ml(sized(5.))
+            .text_color(tone.hsla(cx))
+            .child(which)
+    });
+    let said = line.said.map(|(said, tone)| {
+        div()
+            .min_w_0()
+            .ml(sized(4.))
+            .truncate()
+            .text_color(tone.hsla(cx))
+            .child(said)
+    });
     h_flex()
         .id(SharedString::from(format!("task-prs-{id}")))
         .test_support()
         .aria_label(label)
+        // What the colours mean, for who does not know them.
+        .when(colours_only, |l| l.tooltip(whole(line.text)))
         .h(sized(HIGH))
         .pl(sized(left))
         .text_size(sized(WORDS))
         .line_height(sized(HIGH))
-        .text_color(muted)
-        .child(
-            Glyph::PullRequest
-                .icon()
-                .flex_none()
-                .size(sized(WORDS + 1.)),
-        )
-        .children(
-            line.which
-                .map(|which| div().flex_none().ml(sized(5.)).child(format!("{which} ·"))),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .ml(sized(4.))
-                .truncate()
-                .text_color(tone.hsla(cx))
-                .child(said),
-        )
+        .child(h_flex().flex_none().gap(sized(2.)).children(marks))
+        .children(which)
+        .children(dot)
+        .children(said)
 }

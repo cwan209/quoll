@@ -312,7 +312,11 @@ impl PrStrip {
         let trouble = r.facts.iter().filter(|(_, tone)| *tone != Tone::Muted);
         let why = r.ask.as_ref().and(r.facts.first());
         let key = r.key.clone().map(|key| (key, Tone::Muted));
-        let under = (key.iter().chain([&r.state]).chain(why))
+        let state = match r.state.1 {
+            Tone::Muted if r.plain => (r.state.0.clone(), r.colour),
+            _ => r.state.clone(),
+        };
+        let under = (key.iter().chain([&state]).chain(why))
             .chain(trouble)
             .chain(&r.doing);
         // A dot stays with the words before it, also where the next ones have a line of their own.
@@ -406,7 +410,7 @@ pub(super) fn mark(r: &Row) -> Ring {
         _ if r.busy => Ring::Running,
         Tone::Failed => Ring::Failed,
         Tone::Waiting => Ring::NeedsYou,
-        Tone::Success => Ring::Done,
+        Tone::Success | Tone::Merged => Ring::Done,
         Tone::Running => Ring::Running,
         _ => Ring::Todo,
     }
