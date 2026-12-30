@@ -197,7 +197,7 @@ impl Worktrees {
     /// What is `open` with the default branch in place of the units merged there. A squash merge
     /// has their work as one new commit, so an open branch that took it in conflicts with their old
     /// commits: the next subtask could not start, and the person got a card (real Claude, 12/23).
-    async fn on_default(
+    pub(super) async fn on_default(
         &self,
         repo: &Path,
         mut open: Vec<(String, String)>,
@@ -215,7 +215,7 @@ impl Worktrees {
 
     /// One commit with all of `tips` (a branch's name and commit), or the first that does not merge
     /// and its files.
-    async fn joined(
+    pub(super) async fn joined(
         &self,
         repo: &Path,
         tips: &[(String, String)],
