@@ -16,8 +16,8 @@ use super::pr_list::LOOK_BACK;
 use super::pr_when_done::answered;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, holds_up, is_named, is_of_others, undoes_green, unlike_items, urls, with_sharp,
-    without_others,
+    Action, holds_up, is_named, is_of_others, is_plain_hold, names, undoes_green, unlike_items,
+    urls, with_sharp, without_others,
 };
 use crate::domains::sources::pr_checks::all_open;
 use crate::domains::text::clip;
@@ -67,6 +67,15 @@ impl Kept {
     }
 }
 
+/// An order kept for when the checks have passed, once they ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Due {
+    /// The message or card it was given in.
+    pub source: String,
+    /// What they wrote since that holds something up, without a word that it is this PR.
+    pub doubt: Option<String>,
+}
+
 /// By the address of the PR.
 #[derive(Debug)]
 pub(super) struct Green(InFlightFile<Kept>);
@@ -102,15 +111,28 @@ impl Green {
 
     /// Where the person gave the order kept for the PR `key` (`owner/repo#7`), unless they held it up
     /// since: "its checks have passed, do what they asked for" came after "#2 先别合" (real Claude,
-    /// 12/28).
-    pub(super) fn source_of(&self, c: &Core, key: &str) -> Result<Option<String>, CaptainError> {
+    /// 12/28). "改一下再合" about another PR held three up for good, and nobody heard of it: 12/30.
+    pub(super) fn due(&self, c: &Core, key: &str) -> Result<Option<Due>, CaptainError> {
         let Some(url) = address_of(key) else {
             return Ok(None);
         };
         let Some(kept) = self.0.get(&url) else {
             return Ok(None);
         };
-        Ok(unopposed(c, &kept, &url)?.then_some(kept.source))
+        let (items, cards) = since(c)?;
+        if !stands(&kept, &items, &cards) {
+            return Ok(None);
+        }
+        let seen = all_open(c)?;
+        let all = all_against(&kept, &url, (&items, &cards), &seen);
+        let known = seen.into_iter().chain([url.clone()]).collect();
+        let clear = |b: &Against| {
+            b.clicked || is_plain_hold(&b.words, &url) || names(&b.words, &url, &known)
+        };
+        Ok((!all.iter().any(clear)).then(|| Due {
+            source: kept.source,
+            doubt: all.into_iter().next_back().map(|b| b.words),
+        }))
     }
 
     pub(super) fn source_of_url(&self, url: &str, now_ms: i64) -> Option<String> {
@@ -148,17 +170,25 @@ fn address_of(key: &str) -> Option<String> {
     Some(format!("https://github.com/{repo}/pull/{number}"))
 }
 
+/// What they said that is against an order, or may be.
+struct Against {
+    words: String,
+    /// On a card.
+    clicked: bool,
+}
+
 /// What the person wrote since that takes the order for the PR at `url` back, or may do so. `seen`: the PRs that
 /// the sources have. One of the person's own that the chat had no link of was none, and "珠子店的 106 等我看过再合"
 /// held up #105 (three of three, real Claude, 12/29).
-fn against(
+fn all_against(
     kept: &Kept,
     url: &str,
     (items, cards): (&[CaptainMessage], &[Ask]),
     seen: &[String],
-) -> Option<String> {
+) -> Vec<Against> {
     let since = |at: &str| ms_from_iso(at).is_none_or(|t| t > kept.at_ms);
     let mut next = true;
+    let mut found = Vec::new();
     let all = || items.iter().map(|m| m.body.as_str());
     let known = unlike_items(all().flat_map(urls).chain(seen.iter().cloned()), all());
     let typed = items
@@ -167,33 +197,49 @@ fn against(
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
     for m in typed {
         let of_this = without_others(&m.body, url, &known);
-        if known.contains(url) && holds_by_bare_number(&m.body, url) {
-            return Some(m.body.clone());
-        }
-        if answers_about_others(items, m, url) {
-            if holds_more_than_asked(&m.body) {
-                return Some(m.body.clone());
-            }
+        let of_others = answers_about_others(items, m, url);
+        if of_others && !holds_more_than_asked(&m.body) {
             next = false;
             continue;
         }
-        if undoes_green(&with_sharp(&of_this, &known), url, next) {
-            return Some(m.body.clone());
+        if of_others
+            || known.contains(url) && holds_by_bare_number(&m.body, url)
+            || undoes_green(&with_sharp(&of_this, &known), url, next)
+        {
+            found.push(Against {
+                words: m.body.clone(),
+                clicked: false,
+            });
         }
         next = false;
     }
-    let mut later = cards
+    let later = cards
         .iter()
         .filter(|a| a.id != kept.source && a.answered_at.as_deref().is_some_and(since));
-    later.find_map(|a| {
+    found.extend(later.filter_map(|a| {
         let answer = a.answer.as_deref()?;
         let undone = if is_named(&a.body, url) {
             undoes_green(answer, url, false) || holds_up(answer)
         } else {
             !is_of_others(&a.body, url) && holds_up(answer)
         };
-        undone.then(|| answer.to_owned())
-    })
+        undone.then(|| Against {
+            words: answer.to_owned(),
+            clicked: true,
+        })
+    }));
+    found
+}
+
+/// The first of them.
+fn against(
+    kept: &Kept,
+    url: &str,
+    said: (&[CaptainMessage], &[Ask]),
+    seen: &[String],
+) -> Option<String> {
+    let first = all_against(kept, url, said, seen).into_iter().next();
+    first.map(|b| b.words)
 }
 
 /// What the person wrote after `kept`: their messages, and their answers to cards.
