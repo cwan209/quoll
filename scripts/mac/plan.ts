@@ -23,6 +23,12 @@ const DESKTOP = 'captain-desktop';
 /** The step of a check with which its desktop half begins. */
 export const DESKTOP_FIRST = 'desktop-clippy';
 
+/** The speech model's engine is C++ behind a feature that only the app's own build turns on. */
+const VOICE = [
+  'sh ../scripts/cmake.sh cargo clippy -p captain-voice --features engine --all-targets --locked',
+  '-- -D warnings',
+].join(' ');
+
 /** From rust-scope.py's answer: `all`, or `-p <crate> -p <crate>`. */
 export function scopeOf(answer: string): Scope {
   if (answer === 'all')
@@ -72,6 +78,13 @@ export function cargoSteps(
         env: base,
       },
     );
+  if (scope.others.includes('--workspace') || scope.others.includes('captain-voice'))
+    steps.push({
+      name: 'voice',
+      // Not on a branch from before the script.
+      cmd: ['sh', '-c', `[ ! -f ../scripts/cmake.sh ] || exec ${VOICE}`],
+      env: base,
+    });
   if (scope.desktop)
     steps.push(
       { name: DESKTOP_FIRST, cmd: ['cargo', 'clippy', ...desktop, ...lint], env: base },
