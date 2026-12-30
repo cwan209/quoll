@@ -701,7 +701,7 @@ mod tests {
             summary: String::new(),
             ok: Some(true),
             refs: None,
-            opened_pr: None,
+            opened_prs: Vec::new(),
         });
         assert_eq!(a[0].turn_id, b[0].turn_id);
         assert_eq!(b[0].body, "Bash");

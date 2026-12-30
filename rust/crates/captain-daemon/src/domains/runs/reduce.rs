@@ -78,7 +78,7 @@ mod tests {
             summary: "Bash: npm test".into(),
             ok: None,
             refs: None,
-            opened_pr: None,
+            opened_prs: Vec::new(),
             answers: None,
         };
         assert!(is_late(RunState::Idle, &tool));

@@ -18,6 +18,8 @@ use crate::domains::git::worktrees::after_prefix;
 use crate::run_control::short_id;
 use crate::store::Store;
 
+mod below;
+
 /// Ends the first line of the card about a PR that was closed.
 const CLOSED: &str = " was closed without merging; the task is blocked.";
 
@@ -304,6 +306,10 @@ impl PrLinks {
             return Ok(());
         }
         let merged = kind == "pr.merged";
+        // The lower one of two is merged first, and the task's work is not in with it.
+        if merged && self.has_open_pr(&task.id)? {
+            return Ok(());
+        }
         let intent = if merged {
             TaskIntent::Verify
         } else {
