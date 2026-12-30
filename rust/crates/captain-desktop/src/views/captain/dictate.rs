@@ -51,8 +51,21 @@ pub fn install(captain_home: &Path, cx: &mut App) {
     cx.set_global(Ears {
         model: captain_voice::model::MODEL,
         dir: captain_home.join("voice"),
-        open: Rc::new(captain_voice::hear),
+        open: Rc::new(open),
     });
+}
+
+#[cfg(all(target_os = "macos", feature = "voice", not(feature = "driver")))]
+use captain_voice::hear as open;
+
+/// An app that a script drives takes the recordings in `CAPTAIN_VOICE_TAPES` (a list like `PATH`) for
+/// the microphone: a check on someone's Mac must not listen to them.
+#[cfg(all(target_os = "macos", feature = "voice", feature = "driver"))]
+fn open(model: PathBuf) -> Voice {
+    match std::env::var_os("CAPTAIN_VOICE_TAPES") {
+        Some(tapes) => captain_voice::hear_tapes(std::env::split_paths(&tapes).collect(), model),
+        None => captain_voice::hear(model),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
