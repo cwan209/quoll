@@ -38,7 +38,7 @@ const MADE_AGAIN: &[&str] = &[
 const IDENTITY: &str = "Refused: you speak to Quoll as yourself. Leave its CAPTAIN_* variables and \
 its key file alone.";
 
-const LOSING_GIT: &[&str] = &["clean", "reset", "restore", "rm"];
+const LOSING_GIT: &[&str] = &["clean", "restore", "rm"];
 /// Flags of git that take the next word.
 const GIT_TAKES_WORD: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
@@ -163,6 +163,8 @@ fn git(args: &[&str]) -> Option<&'static str> {
         || match sub {
             // `git checkout a.js` puts the file back, and only git knows a file from a branch.
             "checkout" => !has(&["-b", "--track", "--detach"]) || has(&["-f", "--force"]),
+            // The files and what is staged stay as they are.
+            "reset" => !has(&["--soft"]) || has(&["--hard", "--merge", "--keep"]),
             "apply" => has(&["-R", "--reverse"]),
             "switch" => has(&["-f", "--force", "--discard-changes", "-C"]),
             "branch" => has(&["-D", "-f", "--force", "-M"]),
@@ -200,7 +202,7 @@ mod tests {
     fn what_the_person_wants_done_on_their_computer_runs() {
         for cmd in [
             // The command of 12/29, word for word but for the names.
-            "cd /Users/l/repos/app && git fetch origin feat/ABC-1-log && git worktree add /Users/l/repos/app-9807 FETCH_HEAD && open -a GoLand /Users/l/repos/app-9807",
+            "cd /Users/l/repos/app && git fetch origin feat/ABC-1-log && git worktree add /Users/l/repos/app-12 FETCH_HEAD && open -a GoLand /Users/l/repos/app-12",
             "git -C /r fetch origin",
             "git pull --ff-only",
             "git switch main",
@@ -208,8 +210,9 @@ mod tests {
             "rm -rf ./node_modules /tmp/x/a.log",
             "bash -c 'make test && git status'",
             "timeout 60 git fetch origin",
-            "git worktree remove /r/app-9807",
+            "git worktree remove /r/app-12",
             "git stash list",
+            "git -C /r/app-12 reset --soft 613bce2a",
             "git commit -am 'fix a typo'",
             "git merge main",
             "gh run rerun 12",

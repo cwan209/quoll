@@ -1,6 +1,7 @@
 //! `capi task open <task> [--file <path>] [--line <n>] [--folder] [--print]`: a task's code in the
 //! person's editor or IDE (Luke 12/21): a copy with its whole change uncommitted (`code.copy`, Luke
-//! 12/30), or with `--folder` the folder it works in (`code.dir`). The editor is chosen
+//! 12/30), or with `--folder` the folder it works in (`code.dir`). A pull request's URL in place of
+//! the task opens such a copy of any PR. The editor is chosen
 //! here (`captain_client::editor`: `CAPTAIN_EDITOR`, config.json `editor`, auto-detect, `open`).
 //! `--print` only prints the directory and the command, e.g. for an agent or a script; `--json`
 //! says the same as one object.
@@ -16,8 +17,7 @@ use serde_json::json;
 use crate::app::{Ctx, connect};
 use crate::args::{GlobalOpts, usage};
 
-pub const USAGE: &str =
-    "capi task open <task> [--file <path>] [--line <n>] [--folder] [--print] [--json]";
+pub const USAGE: &str = "capi task open <task|PR URL> [--file <path>] [--line <n>] [--folder | --repo <clone of the PR's repository>] [--print] [--json]";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Opts {
@@ -25,6 +25,8 @@ struct Opts {
     file: Option<String>,
     line: Option<u32>,
     folder: bool,
+    /// Where the PR's repository is, when it is not in the workspace.
+    repo: Option<String>,
     print: bool,
 }
 
@@ -45,6 +47,13 @@ fn parse(args: &[String]) -> Result<Opts, CaptainError> {
         match flag {
             "--print" => o.print = true,
             "--folder" => o.folder = true,
+            "--repo" => {
+                let dir = value("--repo")?;
+                // The daemon stands in another folder.
+                let whole =
+                    std::path::absolute(&dir).map_err(|e| usage(format!("--repo {dir}: {e}")))?;
+                o.repo = Some(whole.to_string_lossy().into_owned());
+            }
             "--file" => o.file = Some(value("--file")?),
             "--line" => {
                 let v = value("--line")?;
@@ -66,9 +75,17 @@ fn parse(args: &[String]) -> Result<Opts, CaptainError> {
         return Err(usage(format!("which task?\nusage: {USAGE}")));
     }
     // The daemon only says "invalid code.dir params" (Mac mini 12/21): name the mistake here.
-    if !is_task_ref(&o.task) {
+    if o.is_pr() {
+        if o.folder {
+            return Err(usage(
+                "--folder goes with a task: a PR has no folder of its own",
+            ));
+        }
+    } else if o.repo.is_some() {
+        return Err(usage("--repo goes with a PR's URL"));
+    } else if !is_task_ref(&o.task) {
         return Err(usage(format!(
-            "\"{}\" is not a task id: they look like t_1a2b3c4d (capi task list shows them)",
+            "\"{}\" is not a task id or a PR's URL: ids look like t_1a2b3c4d (capi task list shows them)",
             o.task
         )));
     }
@@ -89,6 +106,12 @@ fn parse(args: &[String]) -> Result<Opts, CaptainError> {
         }
     }
     Ok(o)
+}
+
+impl Opts {
+    fn is_pr(&self) -> bool {
+        self.task.starts_with("https://") && self.task.contains("/pull/")
+    }
 }
 
 /// `t_` and 4 to 32 hex digits: a full id, or the prefix or tail the daemon resolves.
@@ -115,6 +138,14 @@ struct Dir {
 pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, CaptainError> {
     let o = parse(args)?;
     let conn = connect(&ctx.env)?;
+    if o.is_pr() {
+        let mut params = json!({"pr": o.task});
+        if let Some(repo) = &o.repo {
+            params["repo"] = json!(repo);
+        }
+        let got = conn.call("code.copy", &params, &CallOptions::default())?;
+        return show(ctx, g, &o, got);
+    }
     let ask = |method| conn.call(method, &json!({"taskId": o.task}), &CallOptions::default());
     // Finder, or no editor at all, marks no change: the folder itself then.
     let marks = editor::for_env(&ctx.env).is_some_and(|e| e.goto != Goto::Open);
@@ -125,6 +156,15 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, Ca
         Some(Ok(copy)) => copy,
         _ => ask("code.dir")?,
     };
+    show(ctx, g, &o, got)
+}
+
+fn show(
+    ctx: &mut Ctx<'_>,
+    g: &GlobalOpts,
+    o: &Opts,
+    got: serde_json::Value,
+) -> Result<i32, CaptainError> {
     let dir: Dir = serde_json::from_value(got)
         .map_err(|e| CaptainError::new(ErrorCode::Internal, format!("code.dir: {e}")))?;
     let target = Target {
@@ -146,7 +186,13 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32, Ca
 /// Opens (unless `print`) and says what happened, one fact per line.
 fn report(env: &Env, dir: &Dir, t: &Target, print: bool) -> Result<String, CaptainError> {
     let mut out = format!("{}\n", dir.path);
-    if dir.kind == "copy" {
+    if dir.kind == "copy" && dir.task_id.is_none() {
+        let _ = writeln!(
+            out,
+            "a copy with the PR's change uncommitted ({} files); edits there don't reach the PR",
+            dir.files
+        );
+    } else if dir.kind == "copy" {
         let _ = writeln!(
             out,
             "a copy with the task's change uncommitted ({} files); edits there don't reach the task (--folder opens its own folder)",
@@ -254,6 +300,7 @@ mod tests {
                 file: Some("src/a.rs".into()),
                 line: Some(12),
                 folder: false,
+                repo: None,
                 print: true,
             }
         );
@@ -267,6 +314,8 @@ mod tests {
             "t_1234 --line 3",
             "t_1234 --file a --line 0",
             "t_1234 --x",
+            "t_1234 --repo /r",
+            "https://github.com/a/b/pull/1 --folder",
             "t_1234 --file ../../etc/passwd",
             "t_1234 --file /etc/passwd",
         ] {
@@ -277,6 +326,13 @@ mod tests {
                 .collect();
             assert_eq!(parse(&args).unwrap_err().code(), ErrorCode::Usage, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pr_goes_in_the_place_of_a_task() {
+        let o = parse(&w("https://github.com/a/b/pull/1 --repo /r/b")).unwrap();
+        assert!(o.is_pr());
+        assert_eq!(o.repo.as_deref(), Some("/r/b"));
     }
 
     #[test]
