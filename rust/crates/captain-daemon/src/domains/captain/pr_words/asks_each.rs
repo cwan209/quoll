@@ -17,6 +17,15 @@ static YES: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 /// "通过后就合吗". "合适" is none.
 static MERGE: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"合(?:吗|吧|了|掉|进|并|[？?])"));
+/// "不用改，就这样合吧" to "要我这样改 #1、#2 的说明，通过后合并吗？" is a yes to the merge that begins with a no.
+static SAYS_MERGE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"(?i)合(?:吧|了|掉|进|并|$|[，。,.!！])|\bmerge\b"));
+/// Of some of them, or it may be. A number is one too.
+static OF_SOME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(?i)[0-9第前后最只仅除另的]|其[他余它]|别的|[这那一]个|\b(?:one|only|first|last|rest|others?|except|but)\b",
+    )
+});
 /// How many they speak of.
 static HOW_MANY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)([两俩二三四五六七八九2-9])\s*(?:个|篇|条|pr)|\b(both|two|three|four|five|six)\b")
@@ -37,9 +46,10 @@ fn how_many(text: &str) -> Option<usize> {
     })
 }
 
-/// Whether `answer` is for each PR that `question`, a text of Quoll's in the chat, asks at its end whether to merge,
-/// and the one at `url` is of them. Only the paragraph with the question counts: above it stand others, and
-/// a list of what is open is no question.
+/// Whether `answer` is for each PR that `question`, a text of Quoll's in the chat, asks about whether to merge,
+/// and the one at `url` is of them. It says which PRs are meant and no more: whether the answer is an order
+/// is for the model, as the question may be put the other way round ("也先别合吗？", "不用，那三个照旧"). Only the
+/// paragraph with the last question counts: above it stand others, and a list of what is open is none.
 #[must_use]
 pub fn is_for_each_asked(
     question: &str,
@@ -47,15 +57,18 @@ pub fn is_for_each_asked(
     url: &str,
     known: &BTreeSet<String>,
 ) -> bool {
-    let Some(last) = question.trim().rsplit("\n\n").next() else {
+    let mut parts = question.trim().rsplit("\n\n");
+    let Some(last) = parts.find(|p| p.contains(['?', '？'])) else {
         return false;
     };
-    let asks = last.trim_end().ends_with(['?', '？'])
-        && (speaks_of_merging(last) || matches(&MERGE, last));
+    let asks = speaks_of_merging(last) || matches(&MERGE, last);
     let named = known.iter().filter(|u| names(last, u, known)).count();
     let agrees = match how_many(answer) {
         Some(n) => n == named,
-        None => matches(&YES, answer),
+        None => {
+            matches(&YES, answer)
+                || matches(&SAYS_MERGE, answer) && !matches(&OF_SOME, &answer.replace("说的", ""))
+        }
     };
     asks && agrees && names(last, url, known)
 }
@@ -93,6 +106,38 @@ mod tests {
         }
         for no in ["对，那两个照旧，过了就合", "#42 可以合", "先等等"] {
             assert!(!is(&three, no, 41), "{no}");
+        }
+        // Real Claude, 12/30: both cost a card, three PRs each.
+        let other_way = format!(
+            "{above}\n\n珠子店的 {}、{}、{} 也先别合吗？你回我之前，这三个我也不动。",
+            link(41),
+            link(42),
+            link(43)
+        );
+        let change = format!(
+            "{above}\n\n要我这样改 {}、{}、{} 的说明，推到这三个 PR 上，通过后合并吗？",
+            link(41),
+            link(42),
+            link(43)
+        );
+        assert!(is(&other_way, "不用，那三个照旧，过了就合", 41));
+        assert!(!is(&other_way, "不用，那三个照旧，过了就合", 40));
+        for yes in [
+            "不用改，就这样合吧",
+            "不改了，按你说的合并",
+            "no, just merge",
+        ] {
+            assert!(is(&change, yes, 41) && is(&change, yes, 43), "{yes}");
+            assert!(!is(&change, yes, 40), "{yes}");
+        }
+        for some in [
+            "不用改，第一个合吧",
+            "不用改，42 合了吧",
+            "不用改，夜校的合吧",
+            "no, merge only the first",
+            "不用改",
+        ] {
+            assert!(!is(&change, some, 41), "{some}");
         }
         let list = format!("还开着：\n- {}\n- {}", link(41), link(42));
         assert!(!is(&list, "好，合吧", 41));

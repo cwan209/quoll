@@ -315,7 +315,10 @@ fn stands<'a>(
     let (at, line) = quoted(chat, &v.quote)?;
     let asked = at.checked_sub(1).and_then(|i| chat.get(i));
     let asked = asked.filter(|q| q.source.is_none());
-    let each = asked.filter(|q| is_for_each_asked(&q.text, &line.text, url, known));
+    // Asked with `capi captain say`, the turn may end with a line of its own below the question.
+    let mut told = chat[..at].iter().rev().take_while(|l| l.source.is_none());
+    let each = told.find(|l| l.text.contains(['?', '？']));
+    let each = each.filter(|q| is_for_each_asked(&q.text, &line.text, url, known));
     let asked = asked.filter(|q| is_named(&q.text, url));
     // A card names each of its PRs. A list of what is open names none: "都合了吧" under one is no word
     // about a colleague's.
