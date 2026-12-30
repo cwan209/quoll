@@ -56,7 +56,7 @@ impl Live {
         let tail = text(&sound).ok()?;
         // The model ends every piece as a sentence; this one goes on.
         let tail = spoken::unfinished(tail.trim_end_matches(['.', '。', ',', '，', '…']));
-        let all = spoken::join(&self.settled, tail);
+        let all = spoken::join(&self.settled, &tail);
         // As long as it worked: the end of the recording may come and must not wait behind this.
         self.rests = Some(Instant::now() + began.elapsed().min(Duration::from_secs(1)));
         if all.is_empty() || all == self.told {

@@ -152,20 +152,35 @@ fn spell_names(text: &str, names: &[String]) -> String {
     out
 }
 
-/// `text` without a number at its end that may go on: "PR 27" becomes PR 2715 with the next words,
-/// and a number that stood there for a moment is read as the one meant.
+/// `text` with "…" for a PR number at its end that may go on: "PR 27" becomes PR 2715 with the next
+/// words, and a number that stood there for a moment is read as the one meant.
 #[must_use]
-pub fn unfinished(text: &str) -> &str {
-    const TENS: &str = "零一二三四五六七八九十百千两";
-    let cut = text.trim_end_matches(|c: char| c.is_ascii_digit() || TENS.contains(c));
-    let cut = cut.trim_end();
-    let pr = cut
-        .len()
-        .checked_sub(2)
-        .and_then(|at| cut.split_at_checked(at));
-    match pr {
-        Some((before, pr)) if pr.eq_ignore_ascii_case("pr") => before.trim_end(),
-        _ => text,
+pub fn unfinished(text: &str) -> String {
+    /// "To" is how the model hears the "two" of "twenty-seven" or "two thousand" that is to come.
+    const SAID: &[&str] = &[
+        "to", "too", "two", "one", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "zero", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "eleven", "twelve", "and",
+    ];
+    let low = text.to_ascii_lowercase();
+    let Some(at) = low.rfind("pr") else {
+        return text.to_owned();
+    };
+    let ends_word = |c: char| !c.is_ascii_alphanumeric();
+    let number = |w: &str| {
+        SAID.contains(&w)
+            || w.chars()
+                .all(|c| c.is_ascii_digit() || "零一二三四五六七八九十百千两".contains(c))
+    };
+    let after = low.get(at + 2..).unwrap_or_default();
+    let mut words = after.split([' ', '-']).filter(|w| !w.is_empty()).peekable();
+    let alone = low
+        .get(..at)
+        .is_none_or(|b| b.is_empty() || b.ends_with(ends_word));
+    if alone && words.peek().is_some() && words.all(number) {
+        format!("{} …", text.get(..at + 2).unwrap_or_default())
+    } else {
+        text.to_owned()
     }
 }
 
@@ -289,12 +304,20 @@ mod tests {
 
     #[test]
     fn a_pr_number_waits_until_it_is_said() {
-        assert_eq!(unfinished("Do not merge PR 27"), "Do not merge");
-        assert_eq!(unfinished("先看PR两千七"), "先看");
-        assert_eq!(unfinished("merge the PR"), "merge the");
-        assert_eq!(unfinished("PR 2715 is red"), "PR 2715 is red");
-        assert_eq!(unfinished("等 30"), "等 30");
-        assert_eq!(unfinished("一"), "一");
+        assert_eq!(unfinished("Do not merge PR 27"), "Do not merge PR …");
+        assert_eq!(unfinished("Merge PR twenty-seven"), "Merge PR …");
+        assert_eq!(unfinished("Merge PR to"), "Merge PR …");
+        assert_eq!(unfinished("先看PR两千七"), "先看PR …");
+        for whole in [
+            "merge the PR",
+            "PR 2715 is red",
+            "PR 2715 merge",
+            "等 30",
+            "一",
+            "spr 12",
+        ] {
+            assert_eq!(unfinished(whole), whole);
+        }
     }
 
     #[test]
