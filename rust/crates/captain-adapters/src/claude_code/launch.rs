@@ -303,6 +303,7 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
         McpHook {
             gate: (p.gate_user_mcp == Some(true)).then_some(own.as_slice()),
             reads: p.allow_reads == Some(true),
+            asks: p.mcp_asks == Some(true),
         },
         match (&p.writes_only_in, &sandbox) {
             (Some(dir), _) => Writes::OnlyIn(dir),

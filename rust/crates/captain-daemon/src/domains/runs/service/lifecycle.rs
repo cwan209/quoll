@@ -41,6 +41,12 @@ impl Runs {
         })
     }
 
+    fn forget_calls(&self, run_id: &str) {
+        lock(&self.activities).remove(run_id);
+        lock(&self.waits).remove(run_id);
+        lock(&self.st).outside.remove(run_id);
+    }
+
     pub fn on_exited(&self, run_id: &str, info: ExitInfo) {
         // Died before start_run recorded the spawn: queued → exited is not a legal step.
         let row = self.get(run_id).ok();
@@ -77,8 +83,7 @@ impl Runs {
                 st.finishing.remove(run_id),
             )
         };
-        lock(&self.activities).remove(run_id);
-        lock(&self.waits).remove(run_id);
+        self.forget_calls(run_id);
         if let Ok(run) = self.get(run_id)
             && let Ok(a) = self.adapter(&run.adapter)
         {

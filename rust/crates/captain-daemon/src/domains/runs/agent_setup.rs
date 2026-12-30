@@ -354,6 +354,10 @@ pub fn apply(
     if user_mcp && unattended {
         policy.gate_user_mcp = Some(true);
     }
+    // A verifier has nobody to ask, and the chat agent asks where it does small things itself.
+    if user_mcp && role != RunRole::Verifier && (role != RunRole::Captain || cfg.frees_checks()) {
+        policy.mcp_asks = Some(true);
+    }
     // Reads need nobody's yes, in any mode (Luke 12/22: "All the read access should be allowed").
     policy.allow_reads = Some(true);
     // Captain is left out: it hands looking things up to a task (Luke 12/22).
@@ -547,6 +551,7 @@ mod tests {
             Some(true),
             "auto keeps the MCP write guard"
         );
+        assert_eq!(p.mcp_asks, Some(true), "and the person may allow a call");
 
         // Auto mode's classifier judges a worker's MCP calls: no blanket allow.
         let p = apply(
@@ -576,6 +581,7 @@ mod tests {
             p.allowed_tools.unwrap(),
             ["Bash", "Skill", "ToolSearch", "WebFetch", "WebSearch"]
         );
+        assert_eq!(p.mcp_asks, None, "it has nobody to ask");
 
         // A trial variant keeps the skills but not the tools that reach outside.
         let p = apply(
@@ -590,6 +596,7 @@ mod tests {
         assert_eq!(p.no_user_mcp, Some(true));
         assert_eq!(p.claude_ai_connectors, Some(false));
         assert_eq!(p.gate_user_mcp, None);
+        assert_eq!(p.mcp_asks, None);
 
         std::fs::write(
             home.path().join("config.json"),

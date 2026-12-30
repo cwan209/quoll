@@ -1,0 +1,10 @@
+# Files a ticket through an MCP tool of the person's; auto mode refuses, so it tries once more.
+- mcp_write:
+    tool: mcp__claude_ai_Tickets__createIssue
+    input: { project: DEMO, summary: Add retries, description: "Why\nWhat" }
+    auto_mode: refuses
+- mcp_write:
+    tool: mcp__claude_ai_Tickets__createIssue
+    input: { project: DEMO, summary: Add retries, description: "Why\nWhat" }
+    auto_mode: refuses
+- stop: 'Done with the ticket.'

@@ -139,6 +139,13 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
                 return Ok(0);
             }
         }
+        // Without an answer the role's own rule below decides.
+        if super::hook_mcp::may_ask(args, &payload)
+            && let Some(reply) = asks_for_it(&env, &run_id, &token, &payload, &at)
+        {
+            let _ = ctx.out.write_all(reply.as_bytes());
+            return Ok(0);
+        }
         if args.get(1).is_some_and(|a| a == "--refuse") {
             let file = args.get(2).map_or("", String::as_str);
             if let Some(no) = super::hook_refuse::output(&payload, file) {
@@ -175,6 +182,28 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
         _ => {}
     }
     Ok(0)
+}
+
+/// The daemon's word on a call that changes something outside; the person may take long over it.
+fn asks_for_it(
+    env: &HookEnv,
+    run_id: &str,
+    token: &str,
+    payload: &Value,
+    at: &str,
+) -> Option<String> {
+    match deliver_signal(
+        env,
+        run_id.to_owned(),
+        token.to_owned(),
+        "PreToolUse",
+        payload,
+        at,
+        APPROVAL_BUDGET,
+    ) {
+        Delivery::Delivered(reply) => reply,
+        Delivery::Refused | Delivery::Unreachable => None,
+    }
 }
 
 /// Keeps a signal for the daemon's next start.

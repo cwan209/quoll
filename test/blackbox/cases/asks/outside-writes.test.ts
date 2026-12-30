@@ -1,0 +1,76 @@
+// An agent files a ticket with an MCP tool of the person's. Refused by auto mode, it asked the person
+// to do it by hand (Luke 12/30): now one card asks for the call, and the agent makes it.
+import type { Ask, Run, Task } from '@captain/protocol';
+import { afterEach, describe, expect, test } from 'vitest';
+import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import { until } from '../m3/live-tree.ts';
+
+afterEach(closeAllWorlds);
+
+const calls = (w: World) => w.agentLog().filter((e) => e.t === 'mcp_write');
+const asks = async (w: World) =>
+  (await w.capJson<{ items: Ask[] }>`ask list`).items.filter((a) => a.kind === 'permission');
+
+async function theCard(w: World): Promise<Ask> {
+  let open: Ask | undefined;
+  await until(
+    'a card',
+    async () => (open = (await asks(w)).find((a) => a.state === 'open')) !== undefined,
+    30_000,
+  );
+  if (open === undefined) throw new Error('no card');
+  return open;
+}
+
+async function worker(script: string): Promise<{ w: World; run: Run }> {
+  const w = await world({ agents: { worker: script } });
+  const { task } = await w.capJson<{ task: Task }>`task new ${'File the ticket'}`;
+  const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+  return { w, run };
+}
+
+describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout: 60_000 }, () => {
+  test('refused by auto mode, it takes one yes', async () => {
+    const { w, run } = await worker('creates-ticket');
+    const card = await theCard(w);
+    expect(card.body).toContain('Tickets: create issue\n\n');
+    expect(card.body).toContain('summary: Add retries');
+    expect(card.body).toContain('Why\nWhat');
+    await w.capJson`ask decide ${card.id} --decision allow`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    expect(calls(w)).toMatchObject([
+      { ran: false, asked: null, retry: true },
+      { ran: true, asked: 'allow' },
+    ]);
+    expect(await asks(w)).toHaveLength(1);
+  });
+
+  test('the person says no', async () => {
+    const { w, run } = await worker('creates-ticket');
+    const card = await theCard(w);
+    await w.capJson`ask decide ${card.id} --decision deny --message ${'wrong project'}`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    expect(calls(w)[1]).toMatchObject({ ran: false, asked: 'deny', why: 'wrong project' });
+  });
+
+  test('what auto mode allows needs no card', async () => {
+    const { w, run } = await worker('creates-tickets-freely');
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    expect(calls(w)).toMatchObject([{ ran: true, asked: null }]);
+    expect(await asks(w)).toEqual([]);
+  });
+
+  test('the chat asks each time, and hears what the person writes meanwhile', async () => {
+    const w = await world({ agents: { captain: 'creates-ticket' } });
+    await w.capJson`captain send ${'file a ticket for the retries'}`;
+    await theCard(w);
+    await w.capJson`captain send ${'wait, other project'}`;
+    await until('the first answer', () => Promise.resolve(calls(w).length === 1), 30_000);
+    expect(calls(w)[0]).toMatchObject({ ran: false, asked: 'deny' });
+    expect(String(calls(w)[0]?.['why'])).toContain('wrote you a message');
+    const again = await theCard(w);
+    await w.capJson`ask decide ${again.id} --decision allow`;
+    await until('the second answer', () => Promise.resolve(calls(w).length === 2), 30_000);
+    expect(calls(w)[1]).toMatchObject({ ran: true, asked: 'allow' });
+  });
+});

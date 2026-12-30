@@ -173,6 +173,22 @@ impl Adapter for FakeAgent {
     fn refusal_reply(&self, why: &str) -> Option<String> {
         self.inner.refusal_reply(why)
     }
+    fn outside_write(
+        &self,
+        signal: &str,
+        payload: &serde_json::Value,
+    ) -> Option<captain_adapters::outside_writes::OutsideWrite> {
+        self.inner.outside_write(signal, payload)
+    }
+
+    fn outside_write_reply(
+        &self,
+        stage: captain_adapters::outside_writes::WriteStage,
+        decision: &ApprovalDecision,
+    ) -> Option<String> {
+        self.inner.outside_write_reply(stage, decision)
+    }
+
     fn runs_own_code(
         &self,
         signal: &str,

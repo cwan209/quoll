@@ -33,6 +33,13 @@ export type Step =
   | { branch: { cases: { contains: string; steps: Step[] }[]; default?: Step[] | undefined } }
   | { repeat: { times?: number | undefined; steps: Step[] } }
   | { permission: { tool: string; input?: Record<string, unknown> | undefined } }
+  | {
+      mcp_write: {
+        tool: string;
+        input?: Record<string, unknown> | undefined;
+        auto_mode: 'allows' | 'refuses';
+      };
+    }
   | { trust_dialog: Record<string, never> | null }
   | { lsp_dialog: Record<string, never> | null }
   | { spawn_detached: string }
@@ -75,6 +82,13 @@ const StepSchema: z.ZodType<Step> = z.lazy(() =>
     }),
     z.strictObject({
       permission: z.strictObject({ tool: z.string(), input: Payload.optional() }),
+    }),
+    z.strictObject({
+      mcp_write: z.strictObject({
+        tool: z.string(),
+        input: Payload.optional(),
+        auto_mode: z.enum(['allows', 'refuses']),
+      }),
     }),
     z.strictObject({ trust_dialog: z.union([z.strictObject({}), z.null()]) }),
     z.strictObject({ lsp_dialog: z.union([z.strictObject({}), z.null()]) }),

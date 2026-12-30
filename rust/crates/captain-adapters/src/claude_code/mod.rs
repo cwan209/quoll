@@ -16,6 +16,7 @@ mod home_keys;
 pub(crate) mod input;
 mod jq_read;
 pub mod launch;
+mod mcp_write;
 pub mod models;
 mod own_wait;
 mod question;
@@ -347,6 +348,22 @@ impl Adapter for ClaudeCode {
 
     fn refusal_reply(&self, why: &str) -> Option<String> {
         Some(refusal_reply(why))
+    }
+
+    fn outside_write(
+        &self,
+        signal: &str,
+        payload: &serde_json::Value,
+    ) -> Option<crate::outside_writes::OutsideWrite> {
+        mcp_write::seen(signal, payload)
+    }
+
+    fn outside_write_reply(
+        &self,
+        stage: crate::outside_writes::WriteStage,
+        decision: &ApprovalDecision,
+    ) -> Option<String> {
+        Some(mcp_write::reply(stage, decision))
     }
 
     fn runs_own_code(

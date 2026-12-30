@@ -400,6 +400,9 @@ impl RunsDomain {
         if let Some(reply) = self.runs.hold_post(&run.id, &p.event, &p.payload).await {
             return Ok(json!({ "reply": reply }));
         }
+        if let Some(reply) = self.runs.outside_write(&run.id, &p, &call.cancel).await {
+            return Ok(reply.map_or_else(|| json!({}), |r| json!({ "reply": r })));
+        }
         let exact = self.runs.exact_call(&run.id, &p.event, &p.payload);
         let events = self
             .runs
