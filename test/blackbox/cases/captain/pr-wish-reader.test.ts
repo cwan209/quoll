@@ -152,7 +152,7 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     const shop = { repo: 'acme/shop', number: 41, title: 'Beads', checks: 'SUCCESS' };
     const mine = { repo: 'acme/app', number: 41, title: 'Past evenings', headRef: 'over' };
     await w.capJson`source add gh-mine --kind github-pr`;
-    for (const state of ['OPEN', 'MERGED']) {
+    for (const state of ['OPEN', 'MERGED'] as const) {
       w.github?.set([
         { ...mine, checks: 'FAILURE' },
         { ...shop, state },
