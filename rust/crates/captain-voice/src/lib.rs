@@ -5,6 +5,7 @@
 
 #[cfg(all(target_os = "macos", feature = "engine"))]
 mod engine;
+mod live;
 #[cfg(all(target_os = "macos", feature = "engine"))]
 mod mic;
 pub mod model;

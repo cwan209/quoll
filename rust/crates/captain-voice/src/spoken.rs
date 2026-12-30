@@ -152,6 +152,32 @@ fn spell_names(text: &str, names: &[String]) -> String {
     out
 }
 
+/// `text` without a number at its end that may go on: "PR 27" becomes PR 2715 with the next words,
+/// and a number that stood there for a moment is read as the one meant.
+#[must_use]
+pub fn unfinished(text: &str) -> &str {
+    const TENS: &str = "零一二三四五六七八九十百千两";
+    let cut = text.trim_end_matches(|c: char| c.is_ascii_digit() || TENS.contains(c));
+    let cut = cut.trim_end();
+    let pr = cut
+        .len()
+        .checked_sub(2)
+        .and_then(|at| cut.split_at_checked(at));
+    match pr {
+        Some((before, pr)) if pr.eq_ignore_ascii_case("pr") => before.trim_end(),
+        _ => text,
+    }
+}
+
+/// Two pieces of one speech. Chinese ones need nothing between them.
+#[must_use]
+pub fn join(before: &str, after: &str) -> String {
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let space = before.ends_with(|c: char| c.is_ascii() && !"([/".contains(c))
+        && after.starts_with(|c: char| c.is_ascii_alphanumeric());
+    format!("{before}{}{after}", if space { " " } else { "" })
+}
+
 fn spell(text: &str, name: &str, said: &str) -> String {
     // ASCII only, so the lower-case copy has the same places.
     let low = text.to_ascii_lowercase();
@@ -259,6 +285,24 @@ mod tests {
         check("Repo Watcher里面那个panel", "repo-watcher里面那个panel");
         check("MyRepo Watcher", "MyRepo Watcher");
         check("跑一遍 Blackbox test", "跑一遍 Blackbox test");
+    }
+
+    #[test]
+    fn a_pr_number_waits_until_it_is_said() {
+        assert_eq!(unfinished("Do not merge PR 27"), "Do not merge");
+        assert_eq!(unfinished("先看PR两千七"), "先看");
+        assert_eq!(unfinished("merge the PR"), "merge the");
+        assert_eq!(unfinished("PR 2715 is red"), "PR 2715 is red");
+        assert_eq!(unfinished("等 30"), "等 30");
+        assert_eq!(unfinished("一"), "一");
+    }
+
+    #[test]
+    fn pieces_are_joined_as_they_would_be_written() {
+        assert_eq!(join("Do this.", " Then that"), "Do this. Then that");
+        assert_eq!(join("先看这个。", "PR 12"), "先看这个。PR 12");
+        assert_eq!(join("", "Go"), "Go");
+        assert_eq!(join("改 daemon", "的 log"), "改 daemon的 log");
     }
 
     #[test]

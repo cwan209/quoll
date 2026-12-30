@@ -55,6 +55,15 @@ impl Recording for Open {
             .any(|s| *s != 0.)
     }
 
+    fn since(&self, from: usize) -> Vec<f32> {
+        let first = sound::at_rate(from, self.rate) * self.channels;
+        let heard = {
+            let all = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+            all.get(first..).unwrap_or_default().to_vec()
+        };
+        sound::at_model_rate(&sound::mono(&heard, self.channels), self.rate)
+    }
+
     fn finish(self: Box<Self>) -> Vec<f32> {
         drop(self.stream);
         let heard = std::mem::take(&mut *self.heard.lock().unwrap_or_else(PoisonError::into_inner));

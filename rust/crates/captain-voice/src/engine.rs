@@ -53,14 +53,26 @@ mod tests {
         for path in std::env::var("CAPTAIN_VOICE_WAVS").unwrap().split(':') {
             let mut voice = crate::hear_tapes(vec![path.into()], model.clone());
             let said = voice.said().unwrap();
-            voice.start();
-            voice.stop(names.clone());
-            let next = || said.recv_timeout(Duration::from_mins(2)).unwrap();
-            assert_eq!(next(), Said::Listening);
-            let Said::Text(text) = next() else {
-                panic!("{path}");
+            voice.start(names.clone());
+            // `CAPTAIN_VOICE_LIVE=1`: the tape plays to its end, and every step is printed.
+            let began = std::time::Instant::now();
+            if std::env::var_os("CAPTAIN_VOICE_LIVE").is_some() {
+                let long = std::fs::metadata(path).unwrap().len() / 32;
+                let end = began + Duration::from_millis(long);
+                while let Ok(s) = said.recv_timeout(end - std::time::Instant::now().min(end)) {
+                    println!("  {:?} {s:?}", began.elapsed());
+                }
+            }
+            voice.stop();
+            let let_go = std::time::Instant::now();
+            let text = loop {
+                match said.recv_timeout(Duration::from_mins(2)).unwrap() {
+                    Said::SoFar(_) | Said::Listening | Said::Preparing | Said::Ready => {}
+                    Said::Text(text) => break text,
+                    other => panic!("{path}: {other:?}"),
+                }
             };
-            println!("{path}\t{text}");
+            println!("{path}\t{text}\t{:?} after the end", let_go.elapsed());
             assert!(!text.is_empty());
         }
     }

@@ -22,6 +22,9 @@ impl Recording for Tape {
     fn started(&self) -> bool {
         true
     }
+    fn since(&self, from: usize) -> Vec<f32> {
+        vec![0.1; 16_000 - from.min(16_000)]
+    }
     fn finish(self: Box<Self>) -> Vec<f32> {
         vec![0.1; 16_000]
     }

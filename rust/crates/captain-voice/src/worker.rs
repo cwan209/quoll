@@ -3,6 +3,7 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use crate::live::Live;
 use crate::sound::{self, Worth};
 use crate::spoken;
 
@@ -31,6 +32,11 @@ pub enum Said {
     Listening,
     /// The recording ended by itself, at its longest.
     Full,
+    /// The model is not in the memory yet: words come late.
+    Preparing,
+    Ready,
+    /// What was said until now, while the recording goes on; each one replaces the last.
+    SoFar(String),
     /// The recording as text; empty when there was no speech in it.
     Text(String),
     Failed(Failure),
@@ -40,6 +46,8 @@ pub enum Said {
 pub trait Recording {
     /// Sound has begun to come in. Only zeros, as from a microphone that is kept shut, are none.
     fn started(&self) -> bool;
+    /// What it heard from this sample on until now, at [`sound::RATE`].
+    fn since(&self, from: usize) -> Vec<f32>;
     /// Shuts the microphone: all it heard, at [`sound::RATE`].
     fn finish(self: Box<Self>) -> Vec<f32>;
 }
@@ -52,8 +60,8 @@ pub type Open = Box<dyn FnMut() -> Result<Box<dyn Recording>, Failure> + Send>;
 pub type Load = Box<dyn FnMut() -> Result<Box<dyn Recogniser>, Failure> + Send>;
 
 enum Do {
-    Start,
-    Stop(Vec<String>),
+    Start(Vec<String>),
+    Stop,
     Cancel,
 }
 
@@ -104,14 +112,14 @@ impl Voice {
         self.said.take()
     }
 
-    /// Opens the microphone.
-    pub fn start(&self) {
-        self.ask(Do::Start);
+    /// Opens the microphone. `names` may be said.
+    pub fn start(&self, names: Vec<String>) {
+        self.ask(Do::Start(names));
     }
 
-    /// Ends the recording and has it written down. `names` may have been said.
-    pub fn stop(&self, names: Vec<String>) {
-        self.ask(Do::Stop(names));
+    /// Ends the recording and has all of it written down.
+    pub fn stop(&self) {
+        self.ask(Do::Stop);
     }
 
     /// Ends the recording and forgets it.
@@ -135,7 +143,7 @@ struct Thread {
 
 /// How a recording came to its end.
 enum End {
-    Stop(Vec<String>),
+    Stop(Live),
     Cancel,
     Gone,
 }
@@ -144,13 +152,13 @@ impl Thread {
     fn run(mut self, asked: &Receiver<Do>) {
         loop {
             match asked.recv_timeout(KEEP) {
-                Ok(Do::Start) => {
-                    if !self.record(asked) {
+                Ok(Do::Start(names)) => {
+                    if !self.record(asked, &names) {
                         return;
                     }
                 }
                 // Of a recording that failed to begin.
-                Ok(Do::Stop(_) | Do::Cancel) => {}
+                Ok(Do::Stop | Do::Cancel) => {}
                 Err(RecvTimeoutError::Timeout) => self.model = None,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -158,13 +166,13 @@ impl Thread {
     }
 
     /// One recording, from the key down to its text. False when nobody listens any more.
-    fn record(&mut self, asked: &Receiver<Do>) -> bool {
+    fn record(&mut self, asked: &Receiver<Do>, names: &[String]) -> bool {
         let recording = match (self.open)() {
             Ok(r) => r,
             Err(e) => return self.say(Said::Failed(e)),
         };
-        let names = match self.wait(recording.as_ref(), asked) {
-            End::Stop(names) => names,
+        let live = match self.wait(recording.as_ref(), asked, names) {
+            End::Stop(live) => live,
             End::Cancel => return true,
             End::Gone => return false,
         };
@@ -172,16 +180,17 @@ impl Thread {
         let said = match sound::worth(&sound) {
             Worth::TooShort => Said::Text(String::new()),
             Worth::Muted => Said::Failed(Failure::NotAllowed),
-            Worth::Speech => match self.recognise(&sound, &names) {
-                Ok(text) => Said::Text(spoken::tidy(&text, &names)),
+            Worth::Speech => match live.end(&sound, |s| self.recognise(s, names)) {
+                Ok(text) => Said::Text(text),
                 Err(e) => Said::Failed(e),
             },
         };
         self.say(said)
     }
 
-    fn wait(&mut self, recording: &dyn Recording, asked: &Receiver<Do>) -> End {
+    fn wait(&mut self, recording: &dyn Recording, asked: &Receiver<Do>, names: &[String]) -> End {
         let since = Instant::now();
+        let mut live = Live::default();
         let (mut listening, mut full) = (false, false);
         loop {
             if !listening && recording.started() {
@@ -189,17 +198,27 @@ impl Thread {
                 self.say(Said::Listening);
                 // While the person speaks, so that they do not wait for it afterwards. If it fails,
                 // it fails again when there is something to write down.
-                let _ = self.loaded();
+                if self.model.is_none() {
+                    self.say(Said::Preparing);
+                    let _ = self.loaded();
+                    self.say(Said::Ready);
+                }
             }
             if !full && since.elapsed() > LONGEST {
                 full = true;
                 self.say(Said::Full);
             }
             match asked.recv_timeout(LOOK) {
-                Ok(Do::Stop(names)) => return End::Stop(names),
+                Ok(Do::Stop) => return End::Stop(live),
                 Ok(Do::Cancel) => return End::Cancel,
-                Ok(Do::Start) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Do::Start(_)) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return End::Gone,
+            }
+            if listening
+                && !full
+                && let Some(text) = live.look(recording, |s| self.recognise(s, names))
+            {
+                self.say(Said::SoFar(text));
             }
         }
     }
@@ -213,7 +232,8 @@ impl Thread {
     }
 
     fn recognise(&mut self, sound: &[f32], names: &[String]) -> Result<String, Failure> {
-        self.loaded()?.text(sound, names)
+        let text = self.loaded()?.text(sound, names)?;
+        Ok(spoken::tidy(&text, names))
     }
 
     fn say(&self, said: Said) -> bool {
@@ -232,6 +252,9 @@ mod tests {
     impl Recording for Tape {
         fn started(&self) -> bool {
             true
+        }
+        fn since(&self, _: usize) -> Vec<f32> {
+            Vec::new()
         }
         fn finish(self: Box<Self>) -> Vec<f32> {
             self.0
@@ -261,19 +284,50 @@ mod tests {
     }
 
     fn next(said: &Receiver<Said>) -> Said {
-        said.recv_timeout(Duration::from_secs(5)).unwrap()
+        loop {
+            match said.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Said::Preparing | Said::Ready => {}
+                other => return other,
+            }
+        }
     }
 
     #[test]
     fn speech_becomes_tidy_text_and_the_model_is_loaded_once() {
         let (v, said, loads) = voice(0.1, "先别合并PR二七三一");
         for _ in 0..2 {
-            v.start();
+            v.start(Vec::new());
             assert_eq!(next(&said), Said::Listening);
-            v.stop(Vec::new());
+            v.stop();
             assert_eq!(next(&said), Said::Text("先别合并PR 2731".into()));
         }
         assert_eq!(loads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_words_come_while_they_are_said() {
+        struct Runs(Vec<f32>);
+        impl Recording for Runs {
+            fn started(&self) -> bool {
+                true
+            }
+            fn since(&self, from: usize) -> Vec<f32> {
+                self.0[from..].to_vec()
+            }
+            fn finish(self: Box<Self>) -> Vec<f32> {
+                self.0
+            }
+        }
+        let mut v = Voice::new(
+            Box::new(|| Ok(Box::new(Runs(vec![0.1; 16_000])))),
+            Box::new(|| Ok(Box::new(Writes("看PR二七三一的。")))),
+        );
+        let said = v.said().unwrap();
+        v.start(Vec::new());
+        assert_eq!(next(&said), Said::Listening);
+        assert_eq!(next(&said), Said::SoFar("看PR 2731的".into()));
+        v.stop();
+        assert_eq!(next(&said), Said::Text("看PR 2731的。".into()));
     }
 
     #[test]
@@ -297,8 +351,8 @@ mod tests {
             Box::new(move || Ok(Box::new(Held(Arc::clone(&count))))),
         );
         let said = v.said().unwrap();
-        v.start();
-        v.stop(Vec::new());
+        v.start(Vec::new());
+        v.stop();
         assert_eq!(next(&said), Said::Listening);
         assert_eq!(next(&said), Said::Text("x".into()));
         drop(v);
@@ -308,10 +362,10 @@ mod tests {
     #[test]
     fn a_cancelled_recording_says_nothing() {
         let (v, said, _) = voice(0.1, "x");
-        v.start();
+        v.start(Vec::new());
         assert_eq!(next(&said), Said::Listening);
         v.cancel();
-        v.start();
+        v.start(Vec::new());
         assert_eq!(
             next(&said),
             Said::Listening,
@@ -322,8 +376,8 @@ mod tests {
     #[test]
     fn a_microphone_that_macos_keeps_shut_is_named() {
         let (v, said, _) = voice(0., "x");
-        v.start();
-        v.stop(Vec::new());
+        v.start(Vec::new());
+        v.stop();
         assert_eq!(next(&said), Said::Listening);
         assert_eq!(next(&said), Said::Failed(Failure::NotAllowed));
     }
@@ -342,11 +396,11 @@ mod tests {
             Box::new(|| Ok(Box::new(Writes("好")))),
         );
         let said = v.said().unwrap();
-        v.start();
-        v.stop(Vec::new());
+        v.start(Vec::new());
+        v.stop();
         assert_eq!(next(&said), Said::Failed(Failure::NoMicrophone));
-        v.start();
-        v.stop(Vec::new());
+        v.start(Vec::new());
+        v.stop();
         assert_eq!(next(&said), Said::Listening);
         assert_eq!(next(&said), Said::Text("好".into()));
     }

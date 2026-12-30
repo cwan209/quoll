@@ -2,24 +2,39 @@
 //! microphone is nobody's business.
 
 use std::path::Path;
+use std::time::Instant;
 
+use crate::sound;
 use crate::worker::{Failure, Recording};
 
-struct Tape(Vec<f32>);
+struct Tape {
+    sound: Vec<f32>,
+    since: Instant,
+}
 
 impl Recording for Tape {
     fn started(&self) -> bool {
         true
     }
+    /// It plays as fast as it was spoken.
+    fn since(&self, from: usize) -> Vec<f32> {
+        let ms = usize::try_from(self.since.elapsed().as_millis()).unwrap_or(usize::MAX);
+        let played = ms.saturating_mul(sound::RATE as usize / 1000);
+        let upto = played.min(self.sound.len());
+        self.sound.get(from..upto).unwrap_or_default().to_vec()
+    }
     fn finish(self: Box<Self>) -> Vec<f32> {
-        self.0
+        self.sound
     }
 }
 
 /// A file as macOS's `say --data-format=LEI16@16000` writes it: 16 bit, one channel, 16 kHz.
 pub fn open(wav: &Path) -> Result<Box<dyn Recording>, Failure> {
     let bytes = std::fs::read(wav).map_err(|e| Failure::Other(e.to_string()))?;
-    Ok(Box::new(Tape(samples(&bytes))))
+    Ok(Box::new(Tape {
+        sound: samples(&bytes),
+        since: Instant::now(),
+    }))
 }
 
 fn samples(wav: &[u8]) -> Vec<f32> {
