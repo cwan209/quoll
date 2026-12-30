@@ -65,12 +65,36 @@ fn pick(config: &str) -> Remote {
     }
 }
 
+/// The remote that work goes to by these settings, as `git config --list` names them.
+pub(super) fn remote_in(all: &[(String, String)]) -> Option<String> {
+    let lines: Vec<String> = all
+        .iter()
+        .filter(|(k, _)| k == "remote.pushdefault" || k.ends_with("url"))
+        .map(|(k, v)| format!("{k} {v}"))
+        .collect();
+    match pick(&lines.join("\n")) {
+        Remote::Is { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+const KEYS: &str = r"^remote\.(pushdefault|.*\.(url|pushurl))$";
+
 impl Worktrees {
+    /// The same for a submodule's repository.
+    pub(super) async fn remote_of_submodule(&self, sub: &Path) -> String {
+        let opts = self.submodule_options(sub);
+        let r = Box::pin(git(sub, &["config", "--get-regexp", KEYS], &opts)).await;
+        match pick(&r.stdout) {
+            Remote::Is { name, .. } => name,
+            _ => ORIGIN.to_owned(),
+        }
+    }
+
     /// An error when git could not say: taken for "none", finished work would land on main where
     /// the person expects a PR.
     pub async fn remote(&self, repo: &Path) -> Result<Remote, CaptainError> {
-        let keys = r"^remote\.(pushdefault|.*\.(url|pushurl))$";
-        let r = self.raw(repo, &["config", "--get-regexp", keys]).await;
+        let r = self.raw(repo, &["config", "--get-regexp", KEYS]).await;
         // 1: no such key.
         if !matches!(r.code, 0 | 1) {
             let why = r.stderr.trim();

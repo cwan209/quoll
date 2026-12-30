@@ -122,3 +122,17 @@ async fn a_cache_a_test_run_leaves_in_a_submodule_is_no_change() {
     std::fs::write(s.lib.join("new.txt"), "x").unwrap();
     assert_ne!(s.f.wt.state(w).await, before);
 }
+
+/// The card gives the person the command, and `git push origin` failed there.
+#[tokio::test]
+async fn a_commit_to_push_comes_with_what_its_remote_is_called() {
+    let s = sub().await;
+    s.commit_in_lib();
+    let remotes = async || {
+        let links = s.f.wt.unpushed_links(&s.task.id).await.unwrap();
+        links.into_iter().map(|l| l.remote).collect::<Vec<_>>()
+    };
+    assert_eq!(remotes().await, ["origin"]);
+    sh_git(&s.lib, &["remote", "rename", "origin", "company"]);
+    assert_eq!(remotes().await, ["company"]);
+}

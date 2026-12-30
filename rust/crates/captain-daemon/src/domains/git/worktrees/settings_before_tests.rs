@@ -107,6 +107,18 @@ async fn origin_comes_back_with_what_pulled_from_it() {
     assert_eq!((s.local(), refs()), before);
 }
 
+/// `git clone -o github`.
+#[tokio::test]
+async fn so_does_a_remote_of_another_name() {
+    let s = shared(&[&["remote", "rename", "origin", "company"]]).await;
+    let refs = || sh_git(&s.repo, &["for-each-ref", "refs/remotes"]);
+    let before = (s.local(), refs());
+    assert!(before.1.contains("refs/remotes/company/HEAD"));
+    sh_git(&s.worktree, &["remote", "remove", "company"]);
+    s.hand_over().await;
+    assert_eq!((s.local(), refs()), before);
+}
+
 #[tokio::test]
 async fn a_task_that_is_thrown_away_leaves_nothing_either() {
     let s = shared(&[]).await;
