@@ -547,8 +547,7 @@ impl Captain {
             // Those the person asked for are told as that, not once more with the list.
             let mut rest = passed.clone();
             for (key, at) in &passed {
-                if let Some(text) =
-                    asked_for(c, key, *at, self.merge_green.source_of(c, key)?.as_deref())?
+                if let Some(text) = asked_for(c, key, *at, self.merge_green.due(c, key)?.as_ref())?
                 {
                     rest.remove(key);
                     asked.push(text);
