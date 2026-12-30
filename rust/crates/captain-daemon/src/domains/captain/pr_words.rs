@@ -10,16 +10,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
-use all_told::is_told_of;
-use beside::{asks_without_kept_back, without_kept_back};
-use either_or::chosen;
+use beside::without_kept_back;
+use card::around_text;
+pub use card::{card_refusal, is_card_of, is_the_yes};
 use except::without_left_out;
-use given::is_given_to;
-use held::is_held;
-use in_order::is_of_the_asked;
-use several::{
-    HowMany, answered, is_among, is_list, is_of_the_rest, names_only_this_or_its, several,
-};
+use several::several;
 
 pub use after_checks::{asks_about_checks, asks_for_later, once_passed, speaks_of_checks};
 pub use agreed::{about, agrees_to, only_merges};
@@ -47,16 +42,14 @@ pub use solve::{
     speaks_of_conflicts, wants_a_say,
 };
 pub use theirs::NOT_YOURS;
-use these::{asks_for_these, without_their_yes};
 pub use to_close::{is_a_choice_to_close, is_the_yes_to_close};
 pub use to_mend::{ToMend, to_mend};
 pub use to_solve::is_the_yes_to_solve;
-use told_of_one::named_in_turn;
 pub use twin::{is_of_a_twin, is_placed_here};
 use usual::in_known_words;
-use waits_for::without_the_wait;
 pub use waits_for::{click_waits, counts_right, sets_a_wait, since_agreed, still_waits};
 pub use when_done::{WANTS_FIRST, holds_up, names_no_task, no_leave, speaks_of_merging};
+use which::{numbers, which};
 
 mod after_checks;
 mod agreed;
@@ -68,6 +61,7 @@ mod bare_topic;
 mod beside;
 mod both;
 mod by_title;
+mod card;
 mod corrected;
 mod either_or;
 mod everyday;
@@ -96,6 +90,7 @@ mod twin;
 mod usual;
 mod waits_for;
 mod when_done;
+mod which;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -514,262 +509,6 @@ pub fn refusal(said: &Said<'_>, action: Action, url: &str, text: Option<&str>) -
         return None;
     }
     which(said, &words, (repo_named, how_many), action, url)
-}
-
-/// What closing means anyway, beside no PR of its own: "不合并 #21" and "关闭 #20，#21 先不合并" are about
-/// that one (exploratory TQ157, 12/28).
-static UNMERGED: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    regex(
-        r"(?i)(?:(?:^|[，,、（(])\s*而?(?:都|先)?不(?:要|再|用)?合(?:并|进去)?|[,(]?\s*\bwithout merging(?: (?:it|them))?)[）)]?\s*([？?。，,\n]|吗|$)",
-    )
-});
-
-const UNCLEAR: &str = "their answer to the card does not plainly say so";
-
-/// Why the person's `answer` to the card `question` is no order to do `action` on the PR at `url`.
-#[must_use]
-pub fn card_refusal(
-    question: &str,
-    answer: &str,
-    action: Action,
-    url: &str,
-    text: Option<&str>,
-) -> Option<String> {
-    // "关闭 #20 和 #21，不合并？" asks for no merge (real Claude, 12/28).
-    let plainly = |t: &str| match action {
-        Action::Close => replaced(&UNMERGED, t, " $1"),
-        _ => t.to_owned(),
-    };
-    let (question, answer) = (&*plainly(question), &*plainly(answer));
-    let about = match text {
-        Some(text) => match around_text(question, text) {
-            Some(about) => about,
-            None => return Some("the card they answered does not show this text".to_owned()),
-        },
-        None => question.to_owned(),
-    };
-    // "Marco 点头后合并 #1 和 #2": that Marco agreed is looked at beside this (`click_waits`).
-    let waited =
-        (text.is_none() && action == Action::Merge).then(|| without_the_wait(question, answer));
-    let waited = waited.flatten();
-    let (question, answer) = match &waited {
-        Some((question, answer)) => (question.as_str(), answer.as_str()),
-        None => (question, answer),
-    };
-    let one_of_two = text.is_none().then(|| chosen(question, answer, action));
-    let one_of_two = one_of_two.flatten();
-    let question = one_of_two.as_deref().unwrap_or(question);
-    let merges = text.is_none() && action == Action::Merge;
-    let told = merges
-        .then(|| without_their_yes(question, answer))
-        .flatten();
-    let who = told.as_ref().map(|(who, _)| who.as_str());
-    let answer = told.as_ref().map_or(answer, |(_, rest)| rest.as_str());
-    let one_kept = text
-        .is_none()
-        .then(|| asks_without_kept_back(question, action, url));
-    let one_kept = one_kept.flatten();
-    let question = one_kept.as_deref().unwrap_or(question);
-    let of_it = is_card_of(&about, url)
-        || (text.is_none() && is_named(question, url) && is_list(question, action))
-        || (merges && asks_for_these(question, answer, who, url));
-    if !of_it {
-        return Some(
-            "the card they answered names other PRs, and does not say how many it is for"
-                .to_owned(),
-        );
-    }
-    let answer = &in_full(answer, &urls(question));
-    let Some(answer) = &without_left_out(answer, url) else {
-        return Some("their answer to the card leaves this PR out, or may do so".to_owned());
-    };
-    let answer = without_kept_back(&without_solving(answer, action), action, url);
-    let Some(answer) = answered(question, &answer) else {
-        return Some(UNCLEAR.to_owned());
-    };
-    // Quoll's own button: "Ines 已同意，合并 #1" (real Claude, 12/25).
-    let answer = match their_yes(&answer) {
-        Some((_, rest)) if action == Action::Merge => rest,
-        _ => answer,
-    };
-    let plain = action.asked_for(&answer) && is_plain(&answer, action);
-    let this = names_only_this_or_its(question, &answer, url) && is_given_to(&answer, action, url);
-    (!plain || !this).then(|| UNCLEAR.to_owned())
-}
-
-/// What the card `question` says around `text`; `None` when it does not show it word for word. What
-/// a comment itself names is not what the card is about.
-fn around_text(question: &str, text: &str) -> Option<String> {
-    let found = |card: &String| Some(card.replacen(find_text(card, text)?, " ", 1));
-    shown(question).iter().find_map(found)
-}
-
-/// Whether the person clicked the one choice of the card `question` that posts `text` on the PR at
-/// `url`: it shows the text, and every other choice says no. Quoll words these buttons itself, and
-/// "就这样发" and "发表评论" were refused after the click (real Claude, 12/25): no list of words keeps
-/// up with that.
-#[must_use]
-pub fn is_the_yes(question: &str, options: &[String], answer: &str, url: &str, text: &str) -> bool {
-    let Some(about) = around_text(question, text).filter(|a| is_card_of(a, url)) else {
-        return false;
-    };
-    let answer = answer.trim();
-    let (no, yes): (Vec<&str>, Vec<&str>) =
-        (options.iter().map(|o| o.trim())).partition(|o| matches(&NOT, o));
-    let offers = |t: &str| Action::Comment.asked_for(&spaced(t));
-    !no.is_empty() && yes == [answer] && (offers(&about) || offers(answer))
-}
-
-/// Whether the card `question` is about the PR at `url` and no other.
-#[must_use]
-pub fn is_card_of(question: &str, url: &str) -> bool {
-    urls(question) == BTreeSet::from([url.to_owned()])
-}
-
-/// How `own` names PRs without a URL: `#41`, `PR 41`, `acme/site#41`, or a bare `41` when that is
-/// the number of a PR in the chat; failing that, any number.
-fn numbers(own: &str, in_chat: &BTreeSet<String>) -> Vec<(Option<String>, String)> {
-    let named: Vec<_> = all(&NUMBER)
-        .into_iter()
-        .flat_map(|r| r.captures_iter(own))
-        .map(|c| (c.get(1).map(|m| m.as_str().to_owned()), c[2].to_owned()))
-        .collect();
-    if !named.is_empty() {
-        return named;
-    }
-    let bare: Vec<String> = all(&BARE)
-        .into_iter()
-        .flat_map(|r| r.find_iter(own))
-        .map(|m| m.as_str().to_owned())
-        .collect();
-    let of_pr = |n: &&String| in_chat.iter().any(|u| u.ends_with(&format!("/{n}")));
-    let known: Vec<String> = bare.iter().filter(of_pr).cloned().collect();
-    let found = if known.is_empty() { bare } else { known };
-    found.into_iter().map(|n| (None, n)).collect()
-}
-
-/// What is open there says which PR is meant only when they named the repository.
-fn open_there(said: &Said<'_>, repo_named: bool) -> BTreeSet<String> {
-    if repo_named {
-        said.open.clone()
-    } else {
-        BTreeSet::new()
-    }
-}
-
-/// Why it is not clear that `own`, the words of `said` without quotes and the text, is about the PR
-/// at `url`. `repo_named`: they named its repository, so the PRs of others are not in question.
-/// `how_many`: the order is for several.
-fn which(
-    said: &Said<'_>,
-    own: &str,
-    (repo_named, how_many): (bool, Option<HowMany>),
-    action: Action,
-    url: &str,
-) -> Option<String> {
-    const OTHER: &str = "the person named another PR";
-    let (repo, number) = all(&URL)
-        .and_then(|r| r.captures(url))
-        .map(|c| (c[1].to_owned(), c[2].to_owned()))?;
-    let mut own = spaced(own);
-    if action == Action::Approve {
-        own = without(&NO_MERGE, &own);
-    }
-    let mixed_up = || {
-        (!is_given_to(&own, action, url)).then(|| {
-            "they name several PRs or orders, and not plainly this one for this".to_owned()
-        })
-    };
-    let named = urls(&own);
-    if !named.is_empty() {
-        if !named.contains(url) {
-            return Some(OTHER.to_owned());
-        }
-        return mixed_up();
-    }
-    let in_repo = |prs: &mut BTreeSet<String>| {
-        prs.retain(|u| !repo_named || u.starts_with(&format!("https://{repo}/pull/")));
-    };
-    let in_question = |t: &str| {
-        let mut prs = urls(t);
-        in_repo(&mut prs);
-        prs
-    };
-    let open = open_there(said, repo_named);
-    if how_many.is_some_and(|how| is_held(how, said, url)) {
-        return Some("the person held this PR up before".to_owned());
-    }
-    if let Some(HowMany::Rest(count)) = how_many {
-        let named = said.before.iter().flat_map(|t| in_question(t)).collect();
-        let these = quoted(said.words).is_none() && is_of_the_rest(count, &named, said, url);
-        return (!these).then(|| {
-            "it is not clear which PRs are left: not every open one named in the chat is Quoll's own, or this is not one of them, or their number differs".to_owned()
-        });
-    }
-    if let Some(HowMany::Count(n)) = how_many
-        && action == Action::Merge
-        && let Some(these) = is_of_the_asked(n, said, url)
-    {
-        return (!these).then(|| OTHER.to_owned());
-    }
-    if let Some(how) = how_many {
-        let mut chat = match (quoted(said.words), how) {
-            (Some(q), _) => vec![urls(&q)],
-            (None, HowMany::All) => named_in_turn(said),
-            (None, _) => said.before.iter().rev().map(|t| urls(t)).collect(),
-        };
-        chat.iter_mut().for_each(in_repo);
-        let apart = theirs::apart_from(said, action, url);
-        let these = is_among(how, chat.into_iter(), &open, &apart, url)
-            || is_told_of(how, said, action, url);
-        return (!these).then(|| theirs::unclear(&apart).to_owned());
-    }
-    let in_chat: BTreeSet<String> = said.before.iter().flat_map(|t| in_question(t)).collect();
-    let numbers = numbers(&own, &in_chat);
-    let this = |(r, n): &(Option<String>, String)| {
-        *n == number && r.as_ref().is_none_or(|r| repo.ends_with(&format!("/{r}")))
-    };
-    if numbers.iter().any(this) {
-        let mut same = in_chat
-            .iter()
-            .filter(|u| u.ends_with(&format!("/{number}")));
-        if same.clone().any(|u| u != url) {
-            return Some("the chat has several PRs with this number".to_owned());
-        }
-        // Their own new PR, not named with its address yet: they give its number, and every
-        // PR here is of one repository. In a new chat Quoll has opened none, and what its sources see
-        // says so.
-        let here = format!("https://{repo}/pull/");
-        let only_repo = said.open.contains(url)
-            && self::numbers(said.words, &said.open).iter().any(this)
-            && (said.alone || !said.own.is_empty())
-            && (said.own.iter().chain(&in_chat)).all(|u| u.starts_with(&here));
-        let known = same.next().is_some() || open.contains(url) || only_repo;
-        if !known && action == Action::Merge {
-            return Some("the chat does not show which repository's PR this is".to_owned());
-        }
-        return mixed_up();
-    }
-    if !numbers.is_empty() {
-        return Some(OTHER.to_owned());
-    }
-    // "approve it": the PR in what they quote, else the one spoken of last, when it is one alone.
-    let last = quoted(said.words).map_or_else(
-        || {
-            let mut chat = said.before.iter().rev().map(|t| in_question(t));
-            chat.find(|u| !u.is_empty()).unwrap_or_default()
-        },
-        |q| in_question(&q),
-    );
-    let this = BTreeSet::from([url.to_owned()]);
-    (last != this && open != this).then(|| {
-        let why = "it is not clear which PR the person means";
-        if last.is_empty() {
-            format!("{why}: the chat named none before")
-        } else {
-            format!("{why}: the PRs named last in the chat are not this one alone")
-        }
-    })
 }
 
 #[cfg(test)]
