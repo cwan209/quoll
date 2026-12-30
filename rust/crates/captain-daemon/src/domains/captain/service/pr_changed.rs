@@ -2,7 +2,7 @@
 //! may go to #71 took one more click, twice in a day (real Claude, 12/27). The second message names no PR,
 //! and the first belongs to no task.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use captain_core::{CaptainMessage, Core};
@@ -14,9 +14,9 @@ use super::pr_green::since;
 use super::pr_mend_first::mend_first;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Said, ToMend, is_of_a_twin, names, says_number, speaks_of, to_mend, urls,
+    Said, ToMend, is_of_a_twin, is_twin, names, says_number, speaks_of, to_mend, urls,
 };
-use crate::domains::sources::pr_checks::sees_only;
+use crate::domains::sources::pr_checks::{is_over, sees_only};
 
 /// Somebody else is to change it.
 static NOT_US: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -29,15 +29,27 @@ static NOT_US: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 /// `items` without what the person said of a PR in another repository that has the number of the one at
-/// `url`.
-pub(super) fn of_this_one(items: Vec<CaptainMessage>, url: &str) -> Vec<CaptainMessage> {
+/// `url`. One that is merged or closed is not meant any more: "361 检查没过吧，改一下" was taken for the #361 of the
+/// other shop, merged long ago (real Claude, 12/30).
+pub(super) fn of_this_one(
+    c: &Core,
+    items: Vec<CaptainMessage>,
+    url: &str,
+) -> Result<Vec<CaptainMessage>, CaptainError> {
+    let mut over = BTreeSet::new();
+    let all: BTreeSet<String> = items.iter().flat_map(|m| urls(&m.body)).collect();
+    for twin in all.into_iter().filter(|u| is_twin(u, url)) {
+        if is_over(c, &twin)? {
+            over.insert(twin);
+        }
+    }
     let is_other = |(at, m): (usize, &CaptainMessage)| {
         let before = items.iter().take(at).rev().map(|m| m.body.as_str());
-        spoken(m, &items) && is_of_a_twin(&m.body, before, url)
+        spoken(m, &items) && is_of_a_twin(&m.body, before, url, &over)
     };
     let others: Vec<bool> = items.iter().enumerate().map(is_other).collect();
     let kept = items.into_iter().zip(others).filter(|(_, other)| !other);
-    kept.map(|(m, _)| m).collect()
+    Ok(kept.map(|(m, _)| m).collect())
 }
 
 /// The newest message in which the person wants the PR at `url` changed, when nothing they wrote since takes
@@ -114,7 +126,7 @@ pub(in crate::domains) fn named_since(
     url: &str,
     made: &str,
 ) -> Result<Option<Vec<String>>, CaptainError> {
-    let items = of_this_one(since(c)?.0, url);
+    let items = of_this_one(c, since(c)?.0, url)?;
     let known = [url.to_owned()].into();
     let mine: Vec<_> = items.iter().filter(|m| spoken(m, &items)).collect();
     let named = |m: &&CaptainMessage| {
@@ -159,7 +171,7 @@ pub(in crate::domains) fn wanted_since(
     url: &str,
     made: &str,
 ) -> Result<Option<Vec<String>>, CaptainError> {
-    let items = of_this_one(since(c)?.0, url);
+    let items = of_this_one(c, since(c)?.0, url)?;
     let (Some((wished, words)), Some(at)) = (
         named(&items, url, made)
             .or_else(|| standing(&items, url))

@@ -76,17 +76,19 @@ pub fn is_placed_here<'a>(text: &str, before: impl Iterator<Item = &'a str>, url
 }
 
 /// Whether `other` is a PR with the number of the one at `url`, in another repository.
-fn is_twin(other: &str, url: &str) -> bool {
+#[must_use]
+pub fn is_twin(other: &str, url: &str) -> bool {
     let number = |u: &str| u.rsplit('/').next().map(str::to_owned);
     other != url && number(other) == number(url)
 }
 
 /// Whether the number in `text` is the one of a PR in another repository: the newest of the texts `before`
-/// it, newest first, that names either one names that one alone.
+/// it, newest first, that names either one names that one alone. Those in `over` are merged or closed.
 pub fn is_of_a_twin<'a>(
     text: &str,
     before: impl Iterator<Item = &'a str> + Clone,
     url: &str,
+    over: &BTreeSet<String>,
 ) -> bool {
     if !says_number_only(text, url) {
         return false;
@@ -94,7 +96,8 @@ pub fn is_of_a_twin<'a>(
     if let Some(repo) = placed_in(text, before.clone(), url) {
         return !url.starts_with(&format!("{repo}/pull/"));
     }
-    let is_either = |prs: &BTreeSet<String>| prs.iter().any(|u| u == url || is_twin(u, url));
+    let open_twin = |u: &String| is_twin(u, url) && !over.contains(u);
+    let is_either = |prs: &BTreeSet<String>| prs.iter().any(|u| u == url || open_twin(u));
     (before.map(urls).find(is_either)).is_some_and(|prs| !prs.contains(url))
 }
 
@@ -175,13 +178,19 @@ mod tests {
     fn words_about_the_other_one_are_not_about_this_one() {
         let (asks, news) = (format!("{API} 也合并吗？"), format!("{SITE} 有冲突"));
         let of_api = |text: &str, before: &[&str], url: &str| {
-            is_of_a_twin(text, before.iter().rev().copied(), url)
+            is_of_a_twin(text, before.iter().rev().copied(), url, &[].into())
         };
         assert!(of_api("嗯，41 也合", &[&news, &asks], SITE));
         assert!(!of_api("嗯，41 也合", &[&news, &asks], API));
         assert!(!of_api("41 你解决吧", &[&asks, &news], SITE));
         assert!(!of_api("site 41 你解决吧", &[&news, &asks], SITE));
         assert!(!of_api("41 你解决吧", &[], SITE));
+        // The other one is merged.
+        let of = |over: &str| {
+            let before = [&*asks].into_iter();
+            is_of_a_twin("41 检查没过吧", before, SITE, &[over.to_owned()].into())
+        };
+        assert!(of(SITE) && !of(API));
     }
 
     /// The news of bead-shop's #90 quoted "65 合。夜校的 90 要等多久，需要我做什么？" (real Claude, 12/29).
@@ -191,7 +200,7 @@ mod tests {
             format!("- 夜校 [#41 退课按钮]({SITE})：能合\n- 珠子店 [#41 数钱箱]({API})：能合");
         let news = format!("{API} 已改好");
         let of_other = |text: &str, before: &[&str], url: &str| {
-            is_of_a_twin(text, before.iter().rev().copied(), url)
+            is_of_a_twin(text, before.iter().rev().copied(), url, &[].into())
         };
         for text in [
             "65 合。夜校的 41 要等多久",
@@ -233,7 +242,7 @@ mod tests {
         ] {
             assert_eq!(merged(words, &[&older, &asks]), [true, false], "{words}");
             let before = [&*asks, &*older].into_iter();
-            assert!(!is_of_a_twin(words, before, SITE), "{words}");
+            assert!(!is_of_a_twin(words, before, SITE, &[].into()), "{words}");
         }
         let called = format!("- 珠子店 {API}\n- 夜校 {SITE}");
         for (words, url) in [("合并夜校的 41 吧", SITE), ("合并珠子店 41 吧", API)] {
