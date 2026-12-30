@@ -169,3 +169,22 @@ fn a_folder_behind_a_symbolic_link_is_trusted_by_its_real_path_too() {
         assert!(trusted.contains(&entry), "{trusted}");
     }
 }
+
+/// Codex runs any tool of an MCP server for a role that never asks: a leader filed a ticket under
+/// the person's name, and nobody heard of it (12/30).
+#[test]
+fn a_role_that_never_asks_only_reads_through_the_persons_servers() {
+    let mut spec = worker_spec();
+    let gated = |spec: &SpawnSpec| {
+        let p = plan(spec).unwrap();
+        let hook = config(&p, "hooks.PreToolUse")
+            .unwrap_or_default()
+            .to_owned();
+        hook.contains(" --mcp-reads-only")
+    };
+    assert!(!gated(&spec));
+    spec.policy.gate_user_mcp = Some(true);
+    assert!(gated(&spec));
+    spec.policy.deny_rules = None;
+    assert!(gated(&spec), "without other rules too");
+}

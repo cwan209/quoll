@@ -44,9 +44,13 @@ impl Hook {
     }
 }
 
+/// Says that MCP tools may only read: for a role that never asks. Codex itself runs any of them for
+/// such a role, and a leader filed a ticket under the person's name that nobody heard of (12/30).
+const MCP_READS_ONLY: &str = "--mcp-reads-only";
+
 /// `asks`: a command that needs approval waits for the person's answer in Quoll. `deny_file`: the
-/// rules of the commands that are always refused.
-fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>) -> Vec<Hook> {
+/// rules of the commands that are always refused. `mcp_reads`: see [`MCP_READS_ONLY`].
+fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>, mcp_reads: bool) -> Vec<Hook> {
     let cap = shell_quote(cap_path);
     let tell = |event: &'static str, key: &'static str, timeout: u64| Hook {
         event,
@@ -65,17 +69,23 @@ fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>) -> Vec<Hook> {
         tell("SessionEnd", "session_end", LAST_WORDS_S),
     ];
     if asks {
-        out.push(tell(
-            "PermissionRequest",
-            "permission_request",
-            PERMISSION_HOOK_TIMEOUT_S,
-        ));
+        out.push(Hook {
+            event: "PermissionRequest",
+            key: "permission_request",
+            // Codex asks about reads too; Claude asks about one only where the person's rules say so.
+            command: format!("{cap} hook PermissionRequest --reads-free"),
+            timeout: PERMISSION_HOOK_TIMEOUT_S,
+        });
     }
     if let Some(file) = deny_file {
+        let mut command = format!("{cap} hook PreToolUse --refuse {}", shell_quote(file));
+        if mcp_reads {
+            command = format!("{command} {MCP_READS_ONLY}");
+        }
         out.push(Hook {
             event: "PreToolUse",
             key: "pre_tool_use",
-            command: format!("{cap} hook PreToolUse --refuse {}", shell_quote(file)),
+            command,
             timeout: HOOK_TIMEOUT_S,
         });
     }
@@ -84,8 +94,8 @@ fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>) -> Vec<Hook> {
 
 /// The `-c` values that add the hooks and trust them.
 #[must_use]
-pub fn config(cap_path: &str, asks: bool, deny_file: Option<&str>) -> Vec<String> {
-    let hooks = hooks(cap_path, asks, deny_file);
+pub fn config(cap_path: &str, asks: bool, deny_file: Option<&str>, mcp_reads: bool) -> Vec<String> {
+    let hooks = hooks(cap_path, asks, deny_file, mcp_reads);
     let mut out: Vec<String> = hooks
         .iter()
         .map(|h| {
@@ -129,7 +139,11 @@ mod tests {
 
     #[test]
     fn only_a_run_that_asks_the_person_waits_for_an_approval() {
-        let has = |asks, deny, what: &str| config("/q/capi", asks, deny).join("\n").contains(what);
+        let has = |asks, deny, what: &str| {
+            config("/q/capi", asks, deny, false)
+                .join("\n")
+                .contains(what)
+        };
         assert!(!has(false, None, "PermissionRequest"));
         assert!(has(true, None, "PermissionRequest"));
         assert!(!has(true, None, "PreToolUse"));

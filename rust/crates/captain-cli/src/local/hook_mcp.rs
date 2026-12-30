@@ -47,6 +47,29 @@ pub fn output(payload: &Value, rest: Rest<'_>) -> Option<String> {
     Some(says(decision, reason))
 }
 
+/// The refusal of a call that does more than read, for an agent whose hook can only refuse (Codex).
+#[must_use]
+pub fn refused(payload: &Value) -> Option<String> {
+    let name = payload.get("tool_name").and_then(Value::as_str)?;
+    name.strip_prefix("mcp__")?;
+    (!reads::only_reads(name, payload.get("tool_input"))).then(|| says("deny", REFUSED))
+}
+
+/// The yes to a request for approval of a call that only reads: Codex asks about every tool of an
+/// MCP server that does not call itself read-only, and each was a card.
+#[must_use]
+pub fn needs_no_card(payload: &Value) -> Option<String> {
+    let name = payload.get("tool_name").and_then(Value::as_str)?;
+    name.strip_prefix("mcp__")?;
+    reads::only_reads(name, payload.get("tool_input")).then(|| {
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": { "behavior": "allow" },
+        }})
+        .to_string()
+    })
+}
+
 /// The answer for a call the daemon would ask about, when it is not there.
 #[must_use]
 pub fn undecided() -> String {
@@ -94,6 +117,18 @@ mod tests {
     }
 
     const REFUSE: Rest<'_> = Rest::Refused { own: &["jira"] };
+
+    #[test]
+    fn codex_is_refused_changes_and_asks_nobody_about_reads() {
+        let no = |name: &str| refused(&json!({ "tool_name": name, "tool_input": {} })).is_some();
+        assert!(no("mcp__tickets__create_issue"));
+        assert!(!no("mcp__tickets__get_issue"));
+        assert!(!no("Bash"));
+        let yes = |name: &str| needs_no_card(&json!({ "tool_name": name })).is_some();
+        assert!(yes("mcp__tickets__get_issue"));
+        assert!(!yes("mcp__tickets__create_issue"));
+        assert!(!yes("Bash"));
+    }
 
     #[test]
     fn reads_run_in_every_role() {

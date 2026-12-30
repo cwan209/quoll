@@ -8,6 +8,7 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use captain_protocol::gemini_call::{Call, call};
+use captain_protocol::reads;
 use serde_json::{Value, json};
 
 use super::hook::{
@@ -121,7 +122,10 @@ fn verdict(call: &Call, rules: Option<&Rules>, own: Option<&str>) -> Verdict {
                 || only_tells_quoll(command)
         }
         "Write" | "Edit" => text("file_path").is_some_and(|f| may_write(f, rules, own)),
-        name => HARMLESS.contains(&name),
+        name => {
+            let mcp = name.starts_with("mcp__");
+            HARMLESS.contains(&name) || (mcp && reads::only_reads(name, Some(&call.input)))
+        }
     };
     if runs {
         Verdict::Runs
@@ -320,6 +324,10 @@ mod tests {
         let capi = json!({ "CommandLine": "capi whoami", "BypassSandbox": true });
         assert_eq!(of("run_command", &capi, &rules), Verdict::Runs);
         assert_eq!(of("jira_create_issue", &json!({}), &rules), Verdict::Beyond);
+        let mcp = |tool: &str| json!({ "ServerName": "jira", "ToolName": tool, "Arguments": {} });
+        let through = |tool: &str| of("call_mcp_tool", &mcp(tool), &rules);
+        assert_eq!(through("get_issue"), Verdict::Runs);
+        assert_eq!(through("create_issue"), Verdict::Beyond);
         for tool in ["run_workflow", "ask_question"] {
             let no = of(tool, &json!({}), &rules);
             assert!(matches!(no, Verdict::Refused(_)), "{tool}");

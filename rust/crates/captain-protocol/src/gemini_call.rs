@@ -54,6 +54,16 @@ const KNOWN: [Known; 6] = [
 pub fn call(raw: &Value) -> Option<Call> {
     let name = raw["name"].as_str()?;
     let args = raw["args"].as_object().cloned().unwrap_or_default();
+    if let ("call_mcp_tool", Some(server), Some(tool)) = (
+        name,
+        args.get("ServerName").and_then(Value::as_str),
+        args.get("ToolName").and_then(Value::as_str),
+    ) {
+        return Some(Call {
+            name: format!("mcp__{server}__{tool}"),
+            input: args.get("Arguments").cloned().unwrap_or_else(|| json!({})),
+        });
+    }
     let Some((_, claudes, renamed)) = KNOWN.iter().find(|(n, ..)| *n == name) else {
         return Some(Call {
             name: name.to_owned(),
@@ -86,6 +96,16 @@ pub fn call(raw: &Value) -> Option<Call> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_tool_of_an_mcp_server_goes_by_its_own_name() {
+        let raw = json!({ "name": "call_mcp_tool", "args": {
+            "ServerName": "tickets", "ToolName": "get_issue", "Arguments": { "key": "KAN-1" },
+        }});
+        let c = call(&raw).unwrap();
+        assert_eq!(c.name, "mcp__tickets__get_issue");
+        assert_eq!(c.input, json!({ "key": "KAN-1" }));
+    }
 
     #[test]
     fn a_call_reads_as_claudes() {
