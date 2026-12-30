@@ -4,14 +4,18 @@
 //!   mini 12/23). A zero-width space on the inner side makes it bold, and nothing else changes.
 //! - Links to files with a space in their name, which Markdown ends at the space:
 //!   `[周报](报告 v2/周报.md)` showed as written.
+//! - Links that name a line in their words only: `[server.go:474](file:///a/server.go)` opened the
+//!   file at its top (Luke 12/30).
 //! - A bare address with Chinese right after it, which Markdown reads as part of the address.
 //! - Code that starts on a list item's own line and goes on without its indent. Markdown ends the
 //!   code there, and the parser panics when the next line starts with `-`.
 //! - Hundreds of quotes or lists in one another, which overflow the parser's stack.
 
+use std::fmt::Write as _;
+
 use super::marks::code_spans;
 use super::nesting::Nesting;
-use super::paths::{percent_decode, reads_as_file};
+use super::paths::{percent_decode, reads_as_file, with_line};
 
 const NOTHING: char = '\u{200B}';
 
@@ -91,7 +95,8 @@ fn lacking(rest: &str, open: &str, item: usize) -> [usize; 2] {
     [0, 0]
 }
 
-/// `line` with the spaces in its links' file names written as Markdown takes them.
+/// `line` with the spaces in its links' file names written as Markdown takes them, and with the
+/// line a link's words name in its destination.
 fn link_line(line: &str) -> String {
     let code = code_spans(line);
     let mut code = code.iter().peekable();
@@ -107,6 +112,13 @@ fn link_line(line: &str) -> String {
             continue;
         };
         let name = dest.trim();
+        let words = line[..at].rfind('[').map_or("", |b| &line[b + 1..at]);
+        if let Some((file, n)) = with_line(words, name) {
+            out.push_str(&line[done..start]);
+            let _ = write!(out, "<{file}#L{n}>");
+            done = start + dest.len();
+            continue;
+        }
         if !name.contains(' ') || name.contains(['<', '"', '\'']) || !reads_as_file(name) {
             continue;
         }
@@ -276,6 +288,38 @@ mod tests {
         );
         // An unpaired one after a pair changes nothing.
         assert_eq!(shown("**甲：**乙 ** 丙"), "**甲：|**乙 ** 丙");
+    }
+
+    /// Luke 12/30: `bucketserver.go:474` in the chat opened the file, not at the line.
+    #[test]
+    fn a_line_only_the_words_of_a_link_name_is_in_its_destination() {
+        for (text, want) in [
+            (
+                "([b.go:474](file:///a/b.go)). [c](d.go)",
+                "([b.go:474](<file:///a/b.go#L474>)). [c](d.go)",
+            ),
+            (
+                "[`x/b.go:7-9`](/a/x/b.go)",
+                "[`x/b.go:7-9`](</a/x/b.go#L7>)",
+            ),
+            (
+                "[**b c.go:7**](</a/b c.go>)",
+                "[**b c.go:7**](</a/b c.go#L7>)",
+            ),
+            (
+                "[周 报.md:3](/a/周%20报.md)",
+                "[周 报.md:3](</a/周%20报.md#L3>)",
+            ),
+        ] {
+            assert_eq!(shown(text), want);
+        }
+        for same in [
+            "[b.go:4](/a/b.go:9) [b.go:4](/a/b.go#L9) [b.go](/a/b.go)",
+            "[b.go:4](/a/c.go) [the code](/a/b.go) [:4](/a/)",
+            "[b.go:4](https://a.b/b.go) `[b.go:4](/a/b.go)`",
+        ] {
+            assert_eq!(shown(same), same);
+        }
     }
 
     #[test]

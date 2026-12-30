@@ -277,6 +277,22 @@ pub fn reads_as_file(dest: &str) -> bool {
     !dest.contains("://") && is_extension(ext)
 }
 
+/// The file `dest` names and the line that only the link's `words` have: `server.go:474` for
+/// `/a/server.go`. None when they are about another file, or the destination has a line or part.
+#[must_use]
+pub fn with_line<'a>(words: &str, dest: &'a str) -> Option<(&'a str, u32)> {
+    let dest = dest
+        .strip_prefix('<')
+        .map_or(Some(dest), |d| d.strip_suffix('>'))?;
+    if dest.contains(['#', '<', '>', '"']) || split_line(dest).1.is_some() || openable(dest) {
+        return None;
+    }
+    let (said, line) = split_line(words.trim_matches(['`', '*', '_', ' ']));
+    let name = |p: &str| p.rsplit('/').next().map(str::to_owned);
+    let file = percent_decode(dest).unwrap_or_else(|| dest.to_owned());
+    (!said.is_empty() && name(said) == name(&file)).then_some((dest, line?))
+}
+
 fn is_extension(e: &str) -> bool {
     (1..=12).contains(&e.len())
         && e.starts_with(|c: char| c.is_ascii_alphabetic())
