@@ -494,3 +494,26 @@ fn an_order_counts_again_once_the_pr_is_mended() {
     assert!(goes(&said(&[]), "珠子店 41 也合了"));
     assert!(!goes(&said(&[("p", "先别合")]), "珠子店 41 也合了"));
 }
+
+#[test]
+fn the_model_may_put_the_place_in_front_of_their_words() {
+    // Real Claude, 12/30: nobody had written "珠子店", and a card asked.
+    let quote = "珠子店 41 也合了";
+    assert!(counts(&[("p", "41 也合了")], quote, false));
+    assert!(counts(&[("p", "好，41 也合了")], quote, false));
+    for no in ["先别让 41 也合了", "141 也合了", "42 也合了", "41 也合了吗"] {
+        assert!(!counts(&[("p", no)], quote, false), "{no}");
+    }
+    assert!(!counts(&[("p", "41 也合了")], "先别合 41 也合了", false));
+    assert!(!counts(
+        &[("p", "41 也合了"), ("p", "41 先别合")],
+        quote,
+        false
+    ));
+}
+
+#[test]
+fn one_order_for_two_repositories_counts_for_both() {
+    let order = "珠子店 41 42 夜校 396 397 都合了吧";
+    assert!(counts(&[("p", order)], order, false));
+}

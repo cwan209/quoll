@@ -243,6 +243,18 @@ fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
     whole.or_else(|| mine().find(|(_, l)| says_it(l)))
 }
 
+/// As [`quoted`], when the model put the place in front of what they wrote: "珠子店 365 也合了" for "365 也合了" (real
+/// Claude, 12/30). Only what stands by itself.
+fn quoted_with_place<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
+    let at = quote.find(|c: char| c.is_ascii_digit() || c == '#')?;
+    let (place, rest) = (quote.get(..at)?.trim(), bare(quote.get(at..)?));
+    let is_place = (2..=8).contains(&place.chars().count())
+        && (place.chars()).all(|c| !c.is_ascii() && !"别不未没先等合停勿".contains(c));
+    let mine = || (chat.iter().enumerate().rev()).filter(|(_, l)| l.source.is_some());
+    let found = mine().find(|(_, l)| l.text.split(CLAUSE_ENDS).any(|c| bare(c) == rest));
+    found.filter(|_| is_place)
+}
+
 /// Whether so short a `quote` names the PR at `url` by its bare number; `None` when it has no number.
 fn is_by_number(quote: &str, url: &str) -> Option<bool> {
     let this = url.rsplit('/').next().unwrap_or_default();
@@ -299,7 +311,9 @@ fn stands<'a>(
     if v.say == Say::No || by_number == Some(false) {
         return None;
     }
-    let (at, line) = quoted(chat, &v.quote).or_else(|| in_an_answer(chat, &v.quote))?;
+    let (at, line) = quoted(chat, &v.quote)
+        .or_else(|| in_an_answer(chat, &v.quote))
+        .or_else(|| quoted_with_place(chat, &v.quote))?;
     let by_sharp = unlike_items(
         known.iter().chain(seen).cloned(),
         chat.iter().map(|l| l.text.as_str()),

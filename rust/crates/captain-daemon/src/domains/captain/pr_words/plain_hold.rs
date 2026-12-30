@@ -84,6 +84,25 @@ pub fn says_number(text: &str, url: &str) -> bool {
     alone.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
 }
 
+/// "珠子店 366 367 夜校 396 都合了吧": where the next numbers are, between two of them.
+static NEXT_PLACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(
+        r"(\b\d{2,7})[\s，,、]+(?:还有|以及|和|跟|与)?\s*[\p{Han}&&[^合并进动等先别不没未要改看问可能行好过完了后前再也就都只是到成分秒天年月个张条件位]]{2,6}的?\s*(#?\d{2,7}\b)",
+    )
+});
+
+/// `line` without such places, when it ends with one word for all of its numbers.
+fn without_places(line: &str) -> String {
+    static ALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        regex(r"\d\s*(?:这[\p{Han}\d]{1,2}个)?\s*(?:也|就)?都(?:可以|能)?(?:合|进|并)[^\d]{0,4}$")
+    });
+    if super::matches(&ALL, line) {
+        replaced(&NEXT_PLACE, line, "$1 $2")
+    } else {
+        line.to_owned()
+    }
+}
+
 /// Whether `text` lets the PR at `url` go by its number without a `#`: "发货的人说 22 可以", "合 22 吧". Only words
 /// known to follow a PR count: "3 件事都好了，合吧" lifted the hold of "先别让 3 进" (exploratory TQ167, 12/29).
 #[must_use]
@@ -101,7 +120,7 @@ pub fn lets_number_go(text: &str, url: &str) -> bool {
         listed = listed
     ));
     let own = own_lines(text);
-    known.is_ok_and(|r| own.lines().any(|l| r.is_match(l.trim())))
+    known.is_ok_and(|r| (own.lines()).any(|l| r.is_match(&without_places(l.trim()))))
 }
 
 /// Whether `text` names the PR at `url`, with a `#` or without.
@@ -253,6 +272,28 @@ mod tests {
             "2 3 件事都好了，合吧",
         ] {
             assert!(!lets_number_go(t, &three), "{t}");
+        }
+    }
+
+    /// Real Claude, 12/30: a card for each PR of the first repository, 2 of 2.
+    #[test]
+    fn one_order_for_two_repositories_names_the_prs_of_both() {
+        let first = PR.replace("41", "367");
+        for t in [
+            "珠子店 366 367 368 夜校 396 397 都合了吧",
+            "珠子店 367，夜校 398 都合了吧",
+            "珠子店 367 还有夜校的 398 都合了吧",
+        ] {
+            assert!(lets_number_go(t, &first), "{t}");
+        }
+        for t in [
+            "珠子店 367 先别合 夜校 396 397 都合了吧",
+            "367 等我看过 夜校 396 都合了吧",
+            "珠子店 367 有问题，夜校 396 合了吧",
+            "珠子店 367 太丑 夜校 396 可以",
+            "等了 367 分钟 396 都合了吧",
+        ] {
+            assert!(!lets_number_go(t, &first), "{t}");
         }
     }
 
