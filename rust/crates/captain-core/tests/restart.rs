@@ -230,3 +230,36 @@ fn a_run_is_carried_on_over_several_restarts() {
         third.id
     );
 }
+
+#[test]
+fn a_new_agent_takes_over_the_open_questions_of_the_one_it_replaces() {
+    use captain_core::domains::asks::TakeOverParams;
+
+    let mut t = tree();
+    let first = run(&mut t.core, &t.child, RunRole::Worker, None);
+    let again = run(&mut t.core, &t.child, RunRole::Worker, Some(&first));
+    let fresh = run(&mut t.core, &t.child, RunRole::Worker, None);
+    let mut asked = |kind: AskKind| {
+        let p = CreateAskParams {
+            body: "which?".into(),
+            task_id: Some(t.child.clone()),
+            run_id: Some(first.id.clone()),
+            kind: Some(kind),
+            route_to: Some("user".into()),
+            ..CreateAskParams::default()
+        };
+        let by = Ctx::new(format!("run:{}", first.id), BEFORE);
+        t.core.ask_create(&by, &p).unwrap().result.ask.id
+    };
+    let (question, permission) = (asked(AskKind::Question), asked(AskKind::Permission));
+
+    let p = TakeOverParams {
+        from: again.id,
+        to: fresh.id.clone(),
+    };
+    let taken = t.core.ask_take_over(&Ctx::new("system", AFTER), &p);
+    assert_eq!(taken.unwrap().result.taken, 1);
+    let whose = |id: &str| t.core.ask_get(id).unwrap().ask.run_id;
+    assert_eq!(whose(&question), Some(fresh.id));
+    assert_eq!(whose(&permission), Some(first.id));
+}

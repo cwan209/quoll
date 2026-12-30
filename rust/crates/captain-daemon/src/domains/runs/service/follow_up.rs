@@ -300,6 +300,9 @@ impl Runs {
             note: Some(note.clone()),
         });
         req.words = Some((note, origin));
+        if !resumable {
+            req.brief = self.with_asked_before(prev, req.brief);
+        }
         let next = self.start_run_as(req, "system", None).await?;
         self.held_passed_on(&prev.id);
         tracing::info!(

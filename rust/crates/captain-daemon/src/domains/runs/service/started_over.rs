@@ -2,6 +2,7 @@
 //! One card names them all. After one restart that hit every agent there was a card for each, 11 in
 //! all (12/23).
 
+use std::collections::HashSet;
 use std::sync::PoisonError;
 
 use captain_core::domains::tasks::LogParams;
@@ -15,6 +16,8 @@ use crate::run_control::short_id;
 pub(super) struct StartedOver {
     lines: Vec<String>,
     card: Option<String>,
+    /// Of those, the runs that are not over.
+    at_work: HashSet<String>,
 }
 
 fn many(lines: &[String]) -> String {
@@ -46,8 +49,24 @@ impl Runs {
         }
     }
 
+    /// The card says what to look out for while the new agents work. It stood in Needs you after all
+    /// their tasks were done (exploratory test, 12/30).
+    pub(super) fn started_over_ended(&self, run_id: &str) {
+        let mut told = self
+            .started_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if told.at_work.remove(run_id)
+            && told.at_work.is_empty()
+            && let Some(card) = told.card.take()
+        {
+            self.dismiss(&card, "the new agents are done");
+        }
+    }
+
     /// Tells the person that `fresh` does not know what `run` was told.
     pub(super) fn tell_started_over(&self, run: &Run, fresh: &Run) {
+        self.note_new_agent(fresh);
         let title = run
             .task_id
             .as_ref()
@@ -69,8 +88,10 @@ impl Runs {
             .filter(|id| self.get_ask(id).is_some_and(|a| a.state == AskState::Open));
         if open.is_none() {
             told.lines.clear();
+            told.at_work.clear();
         }
         told.lines.push(line);
+        told.at_work.insert(fresh.id.clone());
         let one = told.lines.len() == 1;
         let p = CreateAskParams {
             body: if one {

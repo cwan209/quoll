@@ -389,6 +389,7 @@ impl Runs {
             "resumed run exited at once; starting a fresh session"
         );
         self.close_resume_notes(&run, "its session did not open");
+        let brief = self.with_asked_before(&run, brief);
         let (brief, knows) = self.with_earlier_talk(&run, &brief);
         let req = StartRunRequest {
             task_id: run.task_id.clone(),
@@ -412,16 +413,22 @@ impl Runs {
         let written_to = lock(&self.st).written_to.remove(&run.id);
         let nothing_said = lock(&self.st).nothing_said.remove(&run.id);
         let started = Box::pin(self.start_run(req, "system")).await;
-        match &started {
-            Ok(fresh) => {
-                for m in waiting {
-                    if let Err(e) = self.send_to_run(&fresh.id, &m.text, m.origin).await {
-                        tracing::warn!(run_id = fresh.id, error = %e, "the fresh run ended before a message reached it");
-                        self.hand_back(&fresh.id, vec![m]);
-                    }
+        if let Ok(fresh) = &started {
+            self.take_over_questions(&run, fresh);
+            if run.role == RunRole::Leader {
+                self.reroute_leader(&run.id, &fresh.id);
+            }
+            for m in waiting {
+                if let Err(e) = self.send_to_run(&fresh.id, &m.text, m.origin).await {
+                    tracing::warn!(run_id = fresh.id, error = %e, "the fresh run ended before a message reached it");
+                    self.hand_back(&fresh.id, vec![m]);
                 }
             }
-            Err(_) => self.hand_back(&run.id, waiting),
+        } else {
+            if run.role == RunRole::Leader {
+                self.reroute_from_leader(&run.id);
+            }
+            self.hand_back(&run.id, waiting);
         }
         match started {
             Ok(fresh) if written_to => {

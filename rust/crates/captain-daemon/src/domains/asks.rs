@@ -452,10 +452,12 @@ impl Asks {
             .iter()
             .filter(|e| {
                 e.entity == "ask"
-                    && matches!(
-                        e.json.get("type").and_then(|v| v.as_str()),
-                        Some("ask.created" | "ask.routed")
-                    )
+                    && match e.json.get("type").and_then(|v| v.as_str()) {
+                        Some("ask.created") => true,
+                        // Another asker (`taken_over.rs`) is no news to who answers.
+                        Some("ask.routed") => e.json.pointer("/payload/after/routeTo").is_some(),
+                        _ => false,
+                    }
             })
             .map(|e| e.entity_id.clone())
             .collect();

@@ -18,8 +18,10 @@ use crate::tx::{Ctx, Tx};
 use crate::{CommandOutput, Core, Result};
 
 mod again;
+mod taken_over;
 mod versions;
 
+pub use taken_over::{TakeOverParams, TakeOverResult};
 pub(crate) use versions::follow_pick;
 
 pub(crate) const COLUMNS: &[&str] = &[
