@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use super::bubbles::{self, OnLink, Shown, Thinking};
 use super::chat::{self, Line};
+use super::dictate::Dictation;
 use super::input_box;
 use super::links::{self, Links};
 use super::list::{List, Row};
@@ -68,6 +69,8 @@ pub struct CaptainPanel {
     draft: Draft,
     /// The list `@` opens above the box.
     picker: Entity<Picker>,
+    /// Speaking into the box.
+    dictation: Entity<Dictation>,
     /// The real terminal instead of the conversation.
     terminal: bool,
     /// The conversation, each line with its Markdown laid out.
@@ -192,11 +195,15 @@ impl CaptainPanel {
             let _ = me.update(cx, |_, cx| Self::open_link(url, cx));
         });
         let picker = cx.new(|cx| Picker::new(store.clone(), input.clone(), cx));
+        let dictation =
+            cx.new(|cx| Dictation::new(store.clone(), input.clone(), picker.clone(), window, cx));
         let quote = cx.new(|_| QuoteBar::default());
         subs.extend([
             cx.observe(&input, |this, _, cx| this.keep_draft(cx)),
             cx.observe(&tray, |this, _, cx| this.keep_draft(cx)),
             cx.observe(&quote, |this, _, cx| this.keep_draft(cx)),
+            // Its button is drawn here.
+            cx.observe(&dictation, |_, _, cx| cx.notify()),
         ]);
         let mut this = Self {
             store,
@@ -206,6 +213,7 @@ impl CaptainPanel {
             quote,
             draft: Draft::new(Writing::Chat),
             picker,
+            dictation,
             terminal: false,
             chat: Vec::new(),
             chat_at: None,
@@ -609,6 +617,7 @@ impl Render for CaptainPanel {
                     &self.tray,
                     &self.quote,
                     &self.picker,
+                    &self.dictation,
                     &self.store,
                     cx,
                 ))

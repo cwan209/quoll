@@ -29,6 +29,7 @@ glyphs! {
     Copy = "copy",
     Run = "play",
     AddImage = "image-plus",
+    Mic = "mic",
     Split = "square-split-horizontal",
     PanelHide = "panel-bottom-close",
     PanelShow = "panel-bottom-open",

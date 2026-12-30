@@ -112,8 +112,13 @@ impl Picker {
         }
     }
 
+    /// The numbers of the pull requests read so far.
+    pub(super) fn pr_numbers(&self) -> Vec<u32> {
+        self.prs.iter().filter_map(Target::pr_number).collect()
+    }
+
     /// Reads the pull requests when there is news about them since the last read.
-    fn read_prs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn read_prs(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
         let at = store.data().artifact_news();
         if self.prs_at == Some(at) {
