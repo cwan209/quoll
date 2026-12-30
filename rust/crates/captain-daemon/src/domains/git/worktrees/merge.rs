@@ -161,6 +161,7 @@ impl Worktrees {
         let parent_path = Path::new(&parent.path);
         let mut problems = Vec::new();
         let mut more = false;
+        let units = children.clone();
         for child in children {
             if !self.branch_exists(repo_p, &child.branch).await {
                 continue;
@@ -186,8 +187,15 @@ impl Worktrees {
                 // Cancelled or reopened while the ones before it were merged.
                 None if self.task(&child.task_id)?.intent != TaskIntent::Done => continue,
                 None => {
-                    self.merge_child(parent_id, parent_path, &child.branch)
-                        .await?
+                    let failed = self
+                        .merge_child(parent_id, parent_path, &child.branch)
+                        .await?;
+                    let conflict = failed.as_ref().is_some_and(|(files, _)| !files.is_empty());
+                    if conflict && self.over_landed(parent_id, &child, &units).await? {
+                        None
+                    } else {
+                        failed
+                    }
                 }
             };
             match failed {
