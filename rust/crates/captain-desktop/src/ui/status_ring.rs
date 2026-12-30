@@ -32,6 +32,8 @@ pub enum Ring {
     Done,
     /// Done, with a PR that is not merged yet: the tick, grey until it is.
     DoneNotIn,
+    /// Done, but its PR cannot go in as it is and no agent is on it: an exclamation mark.
+    DoneStuck,
     Failed,
     /// Paused by the person: two bars.
     Paused,
@@ -67,6 +69,9 @@ impl Ring {
                 r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M8 .5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM8 3.4a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM3.9 11.9h8.2c-.4-1.9-2-3-4.1-3s-3.7 1.1-4.1 3z"/>"##
             ),
             Self::Done | Self::DoneNotIn => shape!(r#"<path d="M2.8 8.6l3.4 3.5 7-8"/>"#),
+            Self::DoneStuck => shape!(
+                r##"<path d="M8 2.2v6.6"/><circle fill="#000" stroke="none" cx="8" cy="13" r="1.4"/>"##
+            ),
             Self::Failed => shape!(r#"<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>"#),
             Self::Paused => {
                 shape!(
@@ -87,7 +92,7 @@ impl Ring {
         match self {
             Self::NeedsYou => Tone::Waiting,
             Self::Done => Tone::Success,
-            Self::Failed => Tone::Failed,
+            Self::Failed | Self::DoneStuck => Tone::Failed,
             Self::Running => Tone::Running,
             _ => Tone::Muted,
         }
@@ -178,6 +183,7 @@ mod tests {
             Ring::NeedsYou,
             Ring::Done,
             Ring::DoneNotIn,
+            Ring::DoneStuck,
             Ring::Failed,
             Ring::Paused,
             Ring::Cancelled,
