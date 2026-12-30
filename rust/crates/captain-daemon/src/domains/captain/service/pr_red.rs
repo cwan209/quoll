@@ -116,7 +116,7 @@ pub(super) fn wants_it_as_it_is(items: &[CaptainMessage], source: &str, url: &st
 }
 
 /// Whether `text`, a word of Quoll's, says that the checks of the PR at `url` failed.
-fn tells_it_failed(text: &str, url: &str) -> bool {
+pub(super) fn tells_it_failed(text: &str, url: &str) -> bool {
     let none = BTreeSet::new();
     let named = names(text, url, &none);
     // "它的检查没通过，还要合吗？" below the line with its number.
