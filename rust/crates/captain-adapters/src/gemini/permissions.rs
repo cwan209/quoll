@@ -63,6 +63,7 @@ pub(super) fn rules(spec: &SpawnSpec, own_dir: &str) -> Rules {
         writes: all(writes),
         closed: all(closed),
         asks: spec.policy.sandbox_escape != Some(false),
+        mcp: spec.policy.no_user_mcp == Some(false),
     }
 }
 
