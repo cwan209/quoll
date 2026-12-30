@@ -182,6 +182,7 @@ mod tests {
             review: None,
             mergeable: mergeable.into(),
             head_sha: "a".into(),
+            head_ref: "b".into(),
             base_ref: "main".into(),
             merge_commit: None,
         };

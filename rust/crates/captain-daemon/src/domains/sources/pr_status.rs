@@ -37,7 +37,9 @@ pub struct PrStatus {
     pub review: Option<String>,
     pub mergeable: String,
     pub head_sha: String,
-    /// Not in the answer agents get: the protocol has no such field.
+    /// Not in the answer agents get, like the next ones: the protocol has no such field.
+    #[serde(skip)]
+    pub head_ref: String,
     #[serde(skip)]
     pub base_ref: String,
     #[serde(skip)]
@@ -63,6 +65,7 @@ pub fn pr_status_of(snapshot: &Value) -> Option<PrStatus> {
         review: s("reviewDecision"),
         mergeable: s("mergeable").unwrap_or_else(|| "UNKNOWN".into()),
         head_sha: s("headSha").unwrap_or_default(),
+        head_ref: s("headRef").unwrap_or_default(),
         base_ref: s("baseRef").unwrap_or_default(),
         merge_commit: s("mergeCommit"),
     })
