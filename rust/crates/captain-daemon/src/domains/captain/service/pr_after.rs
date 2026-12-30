@@ -33,6 +33,29 @@ static AT_ONCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?i)现在|马上|立刻|仍|还是|照样|\b(?:now|anyway|right away|all the same)\b").ok()
 });
 
+/// Whether they say outright not to wait for the checks. Not "直接合": that is "without asking me".
+static NO_WAIT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)(?:不用|不必|不要|别|不)\s*(?:再)?(?:等|管)(?:它|他|了|着)?\s*(?:们)?(?:的)?\s*(?:检查|测试|ci|跑完|绿|过)?|(?:没过|没跑完|红着?|挂了?).{0,4}也\s*(?:行|可以|合|没事)|先合(?:了|进去)?再(?:说|看)|跳过|",
+        r"\b(?:without waiting|(?:don['’]?t|do not|no need to) wait|immediately|skip|regardless|even if)\b",
+    ))
+    .ok()
+});
+
+/// Whether what they wrote at `source`, a message or one of `cards`, says to merge while the checks run.
+fn says_now(items: &[CaptainMessage], cards: &[Ask], source: &str) -> bool {
+    let card = cards.iter().find(|a| a.id == source);
+    let words = match card {
+        Some(a) => a.answer.as_deref(),
+        None => (items.iter().find(|m| m.id == source)).map(|m| m.body.as_str()),
+    };
+    // Whatever cannot be read here does not hold a merge up.
+    let has = |re: &LazyLock<Option<Regex>>| {
+        words.is_none_or(|w| re.as_ref().is_none_or(|re| re.is_match(w)))
+    };
+    has(&AT_ONCE) || has(&NO_WAIT)
+}
+
 /// The words of `card`, which the person answered with a plain yes, when it asks about a merge
 /// after the checks: "检查过了就合并 #2，好吗？".
 pub(super) fn waits_for_checks(card: &Ask) -> Option<String> {
@@ -186,8 +209,9 @@ pub(super) fn after_checks(
 }
 
 impl Captain {
-    /// Has `given` wait for the checks when it is their yes to a question about a merge after them, and
-    /// Quoll has seen that they have not passed.
+    /// Has `given` wait for the checks when Quoll has seen that they still run, unless it says to merge now: after
+    /// a plain "都合了吧" two PRs were merged 32 and 15 s before their checks were through (real Claude, 12/29).
+    /// Checks that had failed before the order hold up only a yes to a question about them.
     pub(super) async fn wait_as_asked(
         &self,
         p: &PrOrder,
@@ -223,6 +247,11 @@ impl Captain {
                 Err(e) => tracing::warn!(url, error = %e, "no model read whether a merge waits"),
             }
         }
+        // One that waited and then saw them fail is not merged after all.
+        let waits = !failed || self.merge_green.waits(url, &given.source);
+        if given.condition.is_none() && waits && !says_now(&items, &cards, &given.source) {
+            given.condition = Some(p.words.clone());
+        }
         Ok(())
     }
 
@@ -242,7 +271,7 @@ impl Captain {
         };
         // One that no source reads brings no news.
         let then = if is_read {
-            "You get a message as soon as they have: run this again then, with the same --words. Do not ask the person, and promise nothing more"
+            "You get a message as soon as they have: run this again then, with the same --words. Do not ask the person, and promise nothing more. When they did not speak of the checks, say in one line that these still run and that it is merged by itself once they have passed"
         } else {
             "Run this again when they have. Do not ask the person"
         };
@@ -268,6 +297,33 @@ mod tests {
             "createdAt": "2026-12-26T01:00:00Z", "answeredAt": "2026-12-26T01:01:00Z",
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn who_does_not_want_to_wait() {
+        let now = |words: &str| says_now(&[], &[card("合并 #2？", words)], "a_1");
+        for words in [
+            "现在就合",
+            "合了吧，不用等检查",
+            "别等了，合吧",
+            "不管检查，合",
+            "没过也合",
+            "merge it, don't wait for the checks",
+            "merge now",
+        ] {
+            assert!(now(words), "{words}");
+        }
+        for words in [
+            "合了吧",
+            "都合了吧",
+            "直接合",
+            "先合 #2，再合 #3",
+            "合了吧，不用再问我",
+            "merge it",
+        ] {
+            assert!(!now(words), "{words}");
+        }
+        assert!(says_now(&[], &[], "m_9"));
     }
 
     #[test]

@@ -144,7 +144,7 @@ describe.skipIf(!realDaemonAvailable())(
       await until('the news that says to merge it', news);
 
       await pushed({ checks: 'PENDING' });
-      expect(await merge()).toContain('its checks still run');
+      expect(await merge()).toContain('its checks have passed, and they have not yet');
       const before = merges(w);
       await pushed({ checks: 'SUCCESS' });
       expect(await merge()).toContain('已合并');
