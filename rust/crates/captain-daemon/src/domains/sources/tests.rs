@@ -77,7 +77,13 @@ impl FakeGh {
                 if !me.delay.is_zero() {
                     tokio::time::sleep(me.delay).await;
                 }
-                me.next.lock().unwrap().clone()
+                let mut out = me.next.lock().unwrap().clone();
+                if !input.contains("p0:") {
+                    let mut all: Value = serde_json::from_str(&out.stdout).unwrap_or_default();
+                    all["data"]["p0"] = Value::Null;
+                    out.stdout = all.to_string();
+                }
+                out
             })
         })
     }
@@ -458,6 +464,45 @@ async fn an_ended_pr_keeps_its_last_state_only_when_it_is_a_tasks() {
     let other = h.ok("source.pr", json!({"pr": "acme/app#13"})).await;
     assert_eq!(other["found"], false);
     assert_eq!(h.events("source.observed").len(), 2);
+}
+
+/// The PR of another login that was put on a task was closed and opened again: the task said closed
+/// for good, also when it was taken off and put there anew.
+#[tokio::test]
+async fn a_closed_pr_of_another_login_is_looked_at_again() {
+    use crate::domains::subscriptions::pr_links::record_pr;
+    let theirs = |state: &str| {
+        let one = pr(json!({"state": state, "author": {"login": "kim"}}));
+        let data = json!({"data": {
+            "viewer": {"login": "luke", "pullRequests": {"nodes": []}}, "p0": {"pullRequest": one}}});
+        GhOutput {
+            stdout: data.to_string(),
+            ..answer(vec![])
+        }
+    };
+    let gh = FakeGh::new(answer(vec![]));
+    let h = H::new(&gh);
+    let task = crate::testkit::create(&h.store, json!({"title": "Feature"}));
+    h.ok("source.add", json!({"name": "mine", "kind": "github-pr"}))
+        .await;
+    h.ok("source.poll", json!({"source": "mine"})).await;
+    record_pr(&h.store, &task.id, "https://github.com/acme/app/pull/12");
+    let polled = async |out: GhOutput| {
+        gh.set(out);
+        h.ok("source.poll", json!({"source": "mine"})).await;
+        let seen = h.ok("source.pr", json!({"pr": "acme/app#12"})).await;
+        seen["status"]["state"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(polled(theirs("OPEN")).await, "OPEN");
+    assert_eq!(polled(theirs("CLOSED")).await, "CLOSED");
+    // Not at each look: most stay closed.
+    assert_eq!(polled(theirs("OPEN")).await, "CLOSED");
+    h.rt.clock.advance(61 * 60_000);
+    let closings = h.events("source.observed").len();
+    assert_eq!(polled(theirs("CLOSED")).await, "CLOSED");
+    assert_eq!(h.events("source.observed").len(), closings, "no news twice");
+    h.rt.clock.advance(61 * 60_000);
+    assert_eq!(polled(theirs("OPEN")).await, "OPEN");
 }
 
 /// Real use, 12/23: Captain told the person to go and merge four PRs they had merged minutes ago.
