@@ -353,6 +353,7 @@ mod tests {
 
     fn line(who: Who, turn: &str, text: &str) -> Line {
         Line {
+            id: String::new(),
             who,
             text: text.into(),
             at: None,

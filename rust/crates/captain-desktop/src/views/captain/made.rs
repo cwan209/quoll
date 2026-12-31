@@ -158,6 +158,7 @@ mod tests {
 
     fn line(who: Who, turn: &str) -> Line {
         Line {
+            id: String::new(),
             who,
             text: "x".into(),
             at: None,

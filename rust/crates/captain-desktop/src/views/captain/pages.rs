@@ -50,6 +50,27 @@ fn rows(page: &mut Value) -> Vec<Value> {
 }
 
 impl Pages {
+    /// Rows known already, oldest first, and where those before them are.
+    #[must_use]
+    pub fn holding(rows: &[Value], older: Option<String>) -> Self {
+        Self {
+            joined: Rc::new(json!({ "items": rows })),
+            older,
+            want: ENOUGH,
+        }
+    }
+
+    #[must_use]
+    pub fn cursor(&self) -> Option<String> {
+        self.older.clone()
+    }
+
+    #[must_use]
+    pub fn has(&self, id: &str) -> bool {
+        let rows = self.joined["items"].as_array();
+        rows.is_some_and(|rows| rows.iter().any(|r| r["id"] == id))
+    }
+
     #[must_use]
     pub fn joined(&self) -> Rc<Value> {
         Rc::clone(&self.joined)

@@ -183,6 +183,7 @@ impl CaptainPanel {
         self.sent_at = Some(Instant::now());
         self.desk.sent();
         let line = Line {
+            id: String::new(),
             who: Who::You,
             text: text.clone(),
             at: None,

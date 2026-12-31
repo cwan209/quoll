@@ -28,6 +28,8 @@ impl Who {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The message's in the history; empty while the person's own is on its way there.
+    pub id: String,
     pub who: Who,
     pub text: String,
     /// When it was written, seconds since 1970; none while the person's own message is on its
@@ -199,6 +201,7 @@ pub fn lines(history: &Value) -> Vec<Line> {
                 Sent::Plain
             };
             (!shown.is_empty()).then_some(Line {
+                id: i.id,
                 who,
                 text: shown,
                 at: crate::store::model::unix_seconds(&i.created_at),
