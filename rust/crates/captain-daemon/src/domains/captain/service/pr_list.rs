@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::Captain;
 use super::done_news::CHECKS_BEGIN_MS;
+use super::pr::spoken;
 use super::pr_awaited::{asked_for, is_awaited};
 use super::pr_list_spare::{Worth, first_check_to_come, worth};
 use crate::clock::ms_from_iso;
@@ -25,6 +26,7 @@ use crate::domains::sources::service::Sources;
 use crate::domains::subscriptions::answered::waiting_on;
 use crate::domains::subscriptions::pr_links::prs_in;
 use crate::domains::subscriptions::service::{Observed, fence};
+use crate::domains::text::clip;
 use crate::domains::verify::in_flight::InFlightFile;
 use crate::own_lock;
 
@@ -73,6 +75,46 @@ pub(super) fn last_list(c: &Core) -> Result<Option<CaptainMessage>, CaptainError
         cursor: None,
     })?;
     Ok(standing(&page.items).cloned())
+}
+
+/// How the lists began that the person has not answered, the oldest first: they may not have read them. Back after
+/// 20 minutes they read that #800 was new, and not that #882 had come 9 minutes before (real Claude, 12/31).
+fn unanswered(items: &[CaptainMessage]) -> Vec<String> {
+    let said = items.iter().rposition(|m| spoken(m, items));
+    let since = said.map_or(0, |at| at + 1);
+    // They wait for the answer to what they wrote.
+    let answers = |m: &CaptainMessage| said.is_some_and(|at| items[at].turn_id == m.turn_id);
+    let lists: BTreeSet<&str> = items[since..]
+        .iter()
+        .filter(|m| m.kind == CaptainMessageKind::Event)
+        .filter_map(|m| m.body.strip_prefix(PR_LIST)?.split(' ').next())
+        .collect();
+    let first = |m: &CaptainMessage| {
+        let line = m.body.lines().find(|l| !l.trim().is_empty())?;
+        Some(format!("- {}", clip(line.trim(), 200)))
+    };
+    let told = (items[since..].iter()).filter(|m| lists.contains(&*m.id) && !answers(m));
+    let mut told: Vec<String> = told.filter_map(first).collect();
+    told.drain(..told.len().saturating_sub(5));
+    told
+}
+
+/// What the first line of the next list is about.
+fn new_for_them(c: &Core) -> Result<String, CaptainError> {
+    let page = c.captain_history(&CaptainHistoryParams {
+        limit: Some(LOOK_BACK),
+        cursor: None,
+    })?;
+    let told = unanswered(&page.items);
+    let what = "(which one can be merged now, or no longer), by what it does and its number";
+    Ok(if told.is_empty() {
+        format!("The person knows the last one: the first line says what is new since {what}.")
+    } else {
+        format!(
+            "The person has not written since these lists of yours, and may have read none of them:\n{}\nThe new one takes their place, so its first line says all that is new since the person last wrote {what}: what those lines say too, where it still holds.",
+            told.join("\n")
+        )
+    })
 }
 
 /// Whether a list names the PR `key` (`owner/repo#7`): by its address, or by its number. Next to an
@@ -334,8 +376,9 @@ fn moved_on(
         "Would the person now read or do something else than after your last list? If it says the same, or they have put off or refused what is possible now, or a question of yours still waits for their answer, write nothing at all: no list and no line. Otherwise bring"
     };
     Ok(Some(format!(
-        "{}\n{left}\n{quiet} the list up to date now (`capi captain say --pr-list`), with what holds now and without what is merged or closed. The person knows the last one: the first line says what is new since (which one can be merged now, or no longer), by what it does and its number. No other step.",
-        news.join("\n")
+        "{}\n{left}\n{quiet} the list up to date now (`capi captain say --pr-list`), with what holds now and without what is merged or closed. {} No other step.",
+        news.join("\n"),
+        new_for_them(c)?
     )))
 }
 
@@ -644,6 +687,45 @@ mod tests {
             assert!(speaks_of(list, "tomreyes"), "{list}");
         }
         assert!(!speaks_of("两个现在都可以合 to merge", "tomreyes"));
+    }
+
+    #[test]
+    fn a_list_they_did_not_answer_counts_as_unread() {
+        let row = |id: &str, kind: &str, origin: &str, body: &str| -> CaptainMessage {
+            let turn = if ["m_2", "m_9"].contains(&id) {
+                "t_2"
+            } else {
+                "t_1"
+            };
+            serde_json::from_value(json!({
+                "id": id, "runId": "r_1", "turnId": turn, "kind": kind, "origin": origin,
+                "body": body, "ok": null, "createdAt": "2026-12-31T12:00:00.000Z",
+            }))
+            .unwrap()
+        };
+        let list = |id: &str, body: &str| {
+            [
+                row(id, "assistant_text", "captain_say", body),
+                row(
+                    &format!("e_{id}"),
+                    "event",
+                    "captain_say",
+                    &format!("{PR_LIST}{id} -"),
+                ),
+            ]
+        };
+        let mut rows = list("m_1", "新：#7 能合").to_vec();
+        assert_eq!(unanswered(&rows), ["- 新：#7 能合"]);
+        rows.push(row("m_2", "user_text", "user", "知道了"));
+        rows.extend(list("m_9", "能合的有一个"));
+        assert!(unanswered(&rows).is_empty(), "their answer");
+        rows.extend(list("m_3", "\n**新**：#882 能合\n- 1"));
+        rows.push(row("m_4", "assistant_text", "captain_say", "做完了"));
+        rows.extend(list("m_5", "新：#800 能合"));
+        assert_eq!(
+            unanswered(&rows),
+            ["- **新**：#882 能合", "- 新：#800 能合"]
+        );
     }
 
     #[test]
