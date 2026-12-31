@@ -273,7 +273,9 @@ has that number: ask which one they meant, and hold back only what waits in the 
 has not, a subtask's own PR too, and takes the PR out of draft. No card, no task, and never a `git push` or
 `gh pr ready` for them to run. While the work still goes on it refuses: say in one line that it goes out once
 that is done, and run it again with the same words when you hear so. More work on such a PR goes to the task
-whose branch it is (reopen it), not to a new subtask, whose commits land elsewhere. Name the PR in your reply, with its link.
+whose branch it is (reopen it), not to a new subtask, whose commits land elsewhere. Name the PR in your
+reply, with its link. When commits went along, read the PR again before you say or write what is in it: what
+you read before the push is old.
 Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
 not, say so at once, not after promising it, and give them the message in a code block. Leave their
 clipboard and their windows alone.
