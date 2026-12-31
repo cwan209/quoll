@@ -270,7 +270,16 @@ fn sentences(text: &str) -> Vec<(usize, usize)> {
             }
             _ => false,
         };
-        if stop {
+        if stop && end > start {
+            // The stars that close `**Which one?**` are the sentence's: without them the pair was
+            // broken, and the question stayed in the text.
+            let bold = text[start..end].matches("**").count() % 2 == 1;
+            let end = end
+                + if bold && text[end..].starts_with("**") {
+                    2
+                } else {
+                    0
+                };
             push(start, end);
             start = end;
         }
@@ -439,6 +448,16 @@ mod tests {
 
     fn of(all: &[(char, &str)]) -> Vec<(char, String)> {
         all.iter().map(|(c, s)| (*c, (*s).to_owned())).collect()
+    }
+
+    #[test]
+    fn a_question_in_bold_is_one() {
+        let asked =
+            read("Two tests fail.\n\n**Change `a.md`, or the tests?**\nBoth work.").unwrap();
+        assert_eq!(asked.question, "**Change `a.md`, or the tests?**");
+        assert_eq!(asked.notes, "Both work.");
+        let asked = read("**两个测试没过。** 改哪边？**我建议改文档。**").unwrap(); // lang: as-is
+        assert_eq!(asked.question, "改哪边？"); // lang: as-is
     }
 
     #[test]

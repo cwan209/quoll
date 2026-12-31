@@ -8,6 +8,7 @@ use super::routes::{Route, TaskTab};
 use crate::store::model::{Ask, Data};
 use crate::store::picks;
 use crate::views::asks::card::card;
+use crate::views::asks::quiet::plain;
 use crate::{t, tf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,7 +114,11 @@ pub fn told_while_closed(d: &Data) -> Vec<String> {
 /// by their ids (exploratory test 12/23).
 fn words(d: &Data, ask: &Ask) -> String {
     let card = card(d, ask);
-    let mut line = first_line(&card.body.join("\n"));
+    // The question itself, where the text begins with what it rests on. A notification shows stars
+    // and backticks as they are.
+    let asked = card.asked.as_ref().map(|a| a.question.clone());
+    let said = asked.unwrap_or_else(|| card.body.join("\n"));
+    let mut line = first_line(&plain(&said));
     if line.is_empty() {
         line = first_line(&card.command);
     }
@@ -240,6 +245,16 @@ mod tests {
         let said = changes(&a, &b).remove(0).body;
         assert!(said.starts_with("消息没送到："), "{said}");
         assert!(!said.contains("delivered"), "{said}");
+    }
+
+    #[test]
+    fn a_note_says_the_question_and_no_marks() {
+        let a = data(&[], "running");
+        let mut b = data(&["a1"], "running");
+        b.loose_asks[0].kind = "question".into();
+        b.loose_asks[0].body = "两个测试没过。\n\n**改 `docs/a.md` 还是改测试？**".into();
+        let said = changes(&a, &b).remove(0).body;
+        assert!(said.ends_with("：改 docs/a.md 还是改测试？"), "{said}");
     }
 
     #[test]
