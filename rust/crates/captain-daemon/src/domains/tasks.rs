@@ -204,7 +204,7 @@ impl Tasks {
         call: &Call,
     ) -> Result<Value, CaptainError> {
         input::new_task(&mut p, call.caller.kind)?;
-        self.to_its_step(&mut p, call)?;
+        self.to_its_step(&mut p, call).await?;
         // A repository that is not there fails now, not when the first worker starts.
         if let Some(repo) = &p.repo {
             self.guard_repo(call, None, repo).await?;

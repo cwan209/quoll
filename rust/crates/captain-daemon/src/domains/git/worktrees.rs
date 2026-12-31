@@ -607,6 +607,7 @@ mod left_half;
 mod left_out;
 mod links;
 mod looked;
+mod made_by;
 mod made_by_checks;
 mod made_here;
 mod making;
