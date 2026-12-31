@@ -3,6 +3,8 @@
 //! to write. Re-read on each visit and on “Reload”: the daemon reads the file at each use, so what
 //! is shown is what applies.
 
+use std::path::{Path, PathBuf};
+
 use captain_client::Env;
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -21,6 +23,7 @@ use crate::app::shell::{DarkMode, LargerText, LightMode, NormalText, SmallerText
 use crate::ui::appearance::{self, Appearance};
 use crate::ui::glyph::Glyph;
 use crate::ui::launch::{Job, launcher};
+use crate::ui::lively;
 use crate::ui::mono;
 use crate::ui::parts;
 use crate::ui::scroll;
@@ -64,12 +67,14 @@ pub struct SettingsPage {
     over: Option<&'static str>,
     kept: Option<&'static str>,
     agents: Option<Entity<AgentsBox>>,
+    lively: bool,
 }
 
 impl SettingsPage {
     #[must_use]
     pub fn new(settings: Settings) -> Self {
         Self {
+            lively: lively::load(&lively_file(&settings)),
             settings,
             notice: None,
             scroll: ScrollHandle::new(),
@@ -125,6 +130,7 @@ impl SettingsPage {
 
     fn read_file(&mut self, cx: &mut Context<Self>) {
         self.settings = Settings::load(&self.settings.path).with_editor_env(&Env::from_process());
+        self.lively = lively::load(&lively_file(&self.settings));
         cx.notify();
     }
 
@@ -157,6 +163,45 @@ impl SettingsPage {
             )
         });
         cx.notify();
+    }
+
+    /// How Quoll writes in the chat: a file of the app's own, which the daemon reads with each
+    /// message.
+    fn chat_group(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let all = [
+            (false, t!("关", "Off"), "lively-off"),
+            (true, t!("开", "On"), "lively-on"),
+        ];
+        let says = t!(
+            "Quoll 聊天时多用 emoji，语气更轻松。下一条消息就生效。",
+            "Quoll chats with more emoji and in a lighter tone, from your next message on."
+        );
+        v_flex()
+            .child(heading(t!("和 Quoll 聊天", "Chat with Quoll"), cx))
+            .child(
+                h_flex()
+                    .px_3()
+                    .py_2()
+                    .gap_3()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(t!("活泼模式", "Lively mode"))
+                            .child(div().text_sm().text_color(Tone::Muted.hsla(cx)).child(says)),
+                    )
+                    .child(h_flex().gap_1().children(all.map(|(on, label, id)| {
+                        parts::choice(id, label, on == self.lively, cx).on_click(cx.listener(
+                            move |page, _, _, cx| {
+                                let file = lively_file(&page.settings);
+                                lively::save(&file, on);
+                                // Not `on`: a home that cannot be written keeps the old one.
+                                page.lively = lively::load(&file);
+                                cx.notify();
+                            },
+                        ))
+                    }))),
+            )
     }
 
     /// What belongs to this window and is kept apart from the file.
@@ -519,6 +564,10 @@ impl SettingsPage {
     }
 }
 
+fn lively_file(settings: &Settings) -> PathBuf {
+    lively::path(settings.path.parent().unwrap_or(Path::new("")))
+}
+
 pub(super) fn heading(text: &'static str, cx: &App) -> impl IntoElement + use<> {
     div()
         .pb_1()
@@ -543,6 +592,7 @@ impl Render for SettingsPage {
                     .child(t!("设置", "Settings")),
             )
             .children(self.agents.clone())
+            .child(self.chat_group(cx))
             .child(Self::window_group(cx))
             .child(self.filter(cx))
             .child(
