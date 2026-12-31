@@ -10,6 +10,7 @@ use std::sync::Arc;
 use captain_client::editor::{self, Target as Code};
 use captain_client::{CallOptions, Env};
 use captain_web::folder::is_page;
+use captain_web::video::is_named;
 use gpui_kit::{App, AppContext as _, Global, Task};
 use serde_json::json;
 
@@ -151,6 +152,9 @@ fn open_as(
             None
         }
         Ok(There::Document(file)) => {
+            if is_named(&file) && cx.update(|cx| beside::show_video(file.clone(), cx)) {
+                return None;
+            }
             cx.background_spawn(async move { in_its_app(&file, &system) })
                 .await
         }
