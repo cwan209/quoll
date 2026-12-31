@@ -6,11 +6,16 @@
 //! git's arguments and input.
 
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use sha2::{Digest as _, Sha256};
+use tokio::sync::watch;
+
+use super::setup_left::{end_noted, forget_note, noted};
 use super::{Locks, Worktrees, lock_for};
 use crate::domains::git::ship::is_lfs_hook;
 use crate::domains::proc::{self, Output, Spec};
@@ -129,6 +134,16 @@ impl Worktrees {
             .unwrap_or_else(|| repo.to_owned())
     }
 
+    /// Notes the process of the hook at work in `dir`.
+    fn hook_file(&self, dir: &Path) -> PathBuf {
+        let sum = Sha256::digest(dir.to_string_lossy().as_bytes());
+        let name = sum.iter().take(8).fold(String::new(), |mut name, b| {
+            let _ = write!(name, "{b:02x}");
+            name
+        });
+        self.in_progress_dir().join(format!("hook-{name}"))
+    }
+
     /// What the hook has against the push, as git would report it; `None`: nothing, or there is no
     /// hook. `own` is the branch whose folder it runs in.
     pub(super) async fn hook_refuses(
@@ -161,8 +176,13 @@ impl Worktrees {
         let env: BTreeMap<_, _> = env.collect();
         let file = hook.to_string_lossy();
         let to = [p.remote, p.url];
-        let run = |program, args: &[&str]| {
-            Box::pin(proc::run(Spec {
+        // The hook of a daemon that was killed is still at work: beside it, tests that share a port
+        // or a database failed, and the agent was sent back for that (exploratory test, 12/31).
+        let note = self.hook_file(&dir);
+        end_noted(&note).await;
+        let run = async |program: &str, args: &[&str]| {
+            let (tell, pid) = watch::channel(0);
+            let hook = proc::run(Spec {
                 program,
                 args: args.iter().map(|a| (*a).to_owned()).collect(),
                 cwd: Some(&dir),
@@ -171,13 +191,16 @@ impl Worktrees {
                 timeout: TIMEOUT,
                 grace: Some(GRACE),
                 linger: Some(GRACE),
+                pid: Some(&tell),
                 ..Spec::default()
-            }))
+            });
+            Box::pin(noted(&note, pid, hook)).await
         };
         let mut out = run(&file, &to).await;
         if out.code == proc::NOT_STARTED && out.stderr.contains(NO_FORMAT) {
             out = run("sh", &[&file, p.remote, p.url]).await;
         }
+        forget_note(&note);
         if out.code == 0 {
             seen().insert(key);
             return None;
