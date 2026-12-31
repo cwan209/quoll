@@ -56,6 +56,12 @@ pub fn find(cx: &mut App) {
     nav::unless_asking(cx, |cx| cx.set_global(Wanted(Some(Switch::Find(None)))));
 }
 
+/// Goes Home and looks for `words` in the chat there.
+pub fn find_words(words: String, cx: &mut App) {
+    nav::go(Route::Home, cx);
+    cx.set_global(Wanted(Some(Switch::Find(Some(words)))));
+}
+
 /// Taken once. Reads before it writes: writing notifies the panel that calls this.
 pub fn take(cx: &mut App) -> Option<Switch> {
     let wanted = cx.try_global::<Wanted>()?.0.clone()?;

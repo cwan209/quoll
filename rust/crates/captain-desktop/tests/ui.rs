@@ -28,6 +28,8 @@ mod beside_ui;
 mod captain_avatar_ui;
 #[path = "captain_days_ui.rs"]
 mod captain_days_ui;
+#[path = "captain_find_ui.rs"]
+mod captain_find_ui;
 #[path = "captain_focus_ui.rs"]
 mod captain_focus_ui;
 #[path = "captain_images_ui.rs"]
