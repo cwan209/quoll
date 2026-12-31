@@ -172,6 +172,35 @@ export const taskMethods = defineMethods('task', {
     },
   }),
 
+  /** 1.110. */
+  attachPr: method({
+    summary:
+      "Show a PR that is there already with a task, such as one the person opened or pushed themselves. Quoll follows it from then on; it does not count as the task's own work and starts no agent. --off takes it off again.",
+    params: z.object({
+      id: IdRefSchema,
+      /** A PR's URL, or its number in the task's repository. */
+      pr: z.string().min(1).max(500),
+      off: z.boolean().optional().describe('Take it off the task; the PR itself stays as it is'),
+    }),
+    result: z.object({
+      taskId: TaskIdSchema,
+      url: z.string(),
+      title: z.string().nullable(),
+      /** false: it was as asked already. */
+      changed: z.boolean(),
+    }),
+    mutates: true,
+    perm: { user: 'any', captain: 'any' },
+    cli: {
+      path: ['task', 'attach-pr'],
+      positional: ['id', 'pr'],
+      examples: [
+        'capi task attach-pr t_9c1d 9811',
+        'capi task attach-pr t_9c1d https://github.com/acme/app/pull/9811 --off',
+      ],
+    },
+  }),
+
   /** 1.93. */
   handOn: method({
     summary:

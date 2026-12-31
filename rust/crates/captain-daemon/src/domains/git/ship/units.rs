@@ -13,6 +13,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::ShipTrees;
 use crate::domains::git::land::{NOTHING_NOTE, git_in, has_no_origin};
 use crate::domains::git::worktrees::{NO_DEFAULT, OnBranch, describe_left_out};
+use crate::domains::subscriptions::pr_links::is_put_there;
 use crate::domains::workspace_config::PullRequestMode;
 
 pub(super) const PARENT_NOTE: &str =
@@ -233,14 +234,16 @@ impl ShipTrees {
         }
     }
 
-    /// The PRs on record for a task and everything below it.
+    /// The PRs with the work of a task and everything below it.
     pub(super) fn prs_under(&self, id: &str) -> Result<Vec<Artifact>, CaptainError> {
         let p = ArtifactListParams {
             root_id: Some(id.to_owned()),
             kind: Some("pr".into()),
             ..ArtifactListParams::default()
         };
-        self.store.query(|c| c.artifact_list(&p))
+        let mut prs = self.store.query(|c| c.artifact_list(&p))?;
+        prs.retain(|a| !is_put_there(a));
+        Ok(prs)
     }
 
     /// The top-level task's subtasks went out as PRs, so it opens none. Not so where there is no
