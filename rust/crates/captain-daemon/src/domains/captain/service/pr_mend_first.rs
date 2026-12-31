@@ -36,12 +36,22 @@ fn says_to_mend(text: &str) -> bool {
     is_mend(text) || is_mend(first) && !may_hold(rest)
 }
 
+/// "珠子店 553 改一下，改完直接推" cost a card, as the place stood before the number (real Claude, 12/31). Not "按照 41 改一下".
+static PLACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"^[\p{Han}&&[^不别没勿照按像跟学参仿同和与比先等停改修弄推合完好我他她你谁]]{2,6}的?\s*",
+    )
+    .ok()
+});
+
 /// "387 合吧，425 改吧" to a question about both: whether a clause of `text` says so of the PR at `url` by its number.
 fn says_to_mend_it(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
     let plain = text.replace('#', "");
     let of_it = |clause: &str| {
-        let what = clause.trim().strip_prefix(number)?;
+        let clause = clause.trim();
+        let place = PLACE.as_ref()?.find(clause).map_or(0, |m| m.end());
+        let what = clause.get(place..)?.strip_prefix(number)?;
         let more = what.starts_with(|c: char| c.is_ascii_digit());
         (!more && MEND.as_ref()?.is_match(what)).then_some(())
     };
@@ -263,12 +273,18 @@ mod tests {
         let more = "41 改一下，改完直接推，别再问我。对了夜校人员页搜不到人那句改成 No one by that name，珠子店客户页标题后面带上有几个客户";
         assert!(after("好", more, URL));
         assert!(after("好", "41 修一下，修好了就直接推", URL));
+        assert!(after("好", "珠子店 41 改一下，改完直接推，别再问我", URL));
+        assert!(after(&told, "夜校的 41 改一下", URL));
         for no in [
             "42 改一下，改完直接推",
             "41 改一下，改完别直接推",
             "41 改一下，改完直接推到新 PR",
             "41 改一下，改完直接推吗？",
             "41 我改一下，改完直接推",
+            "珠子店 42 改一下，改完直接推",
+            "首页按照 41 改一下，改完直接推",
+            "按照 41 改一下，改完直接推",
+            "珠子店 41 先别改，改完直接推",
         ] {
             assert!(!after("好", no, URL), "{no}");
         }
