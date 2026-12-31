@@ -194,6 +194,48 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(there()).toBe(git(dir, 'rev-parse', 'HEAD'));
   });
 
+  // Real Claude, 12/31: 2 of 2 got a second PR with the same work.
+  test.each(['push-to-pr', 'git push', 'stacked'])(
+    "work that is on another task's PR gets none of its own: %s",
+    async (how) => {
+      const w = await world({
+        github: { viewer: 'luke' },
+        agents: { worker: 'commit-once', verifier: 'verify-pass' },
+        env: { CAPTAIN_AUTO_VERIFY: '0', CAPTAIN_AUTO_PR: '1' },
+      });
+      const start = async (title: string) => {
+        const { task } = await w.capJson<{
+          task: Task;
+        }>`task new ${title} --phase approved --brief go --acceptance ok`;
+        await w.capJson`run start ${task.id}`;
+        await expect.poll(() => intent(w, task.id), { timeout: 30_000 }).toBe('verify');
+        return { task, dir: join(w.home, 'worktrees', task.id) };
+      };
+      const [one, two] = [await start('Login API'), await start('Solve it')];
+      const branch = branchOf(one.task);
+      const [taker, giver] = how === 'stacked' ? [one, two] : [two, one];
+      git(taker.dir, 'merge', '-q', '--no-edit', git(giver.dir, 'rev-parse', 'HEAD'));
+      git(w.repo, 'push', '-q', 'origin', `${branch}:refs/heads/${branch}`);
+      const open = () => {
+        const headSha = git(w.remote, 'rev-parse', branch);
+        w.github?.set([{ repo: 'acme/app', number: 9811, headRef: branch, headSha }]);
+      };
+      open();
+      if (how === 'push-to-pr') await w.capJson`task push-to-pr ${two.task.id} ${url(9811)}`;
+      if (how === 'git push') git(two.dir, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+      open();
+      await w.capJson`task verify ${two.task.id}`;
+      const said = how === 'stacked' ? 'PR attached' : 'gets no PR of its own';
+      await expect
+        .poll(async () => JSON.stringify(await w.capJson`task history ${two.task.id}`), {
+          timeout: 30_000,
+        })
+        .toContain(said);
+      const created = (w.github?.calls() ?? []).filter((a) => a[1] === 'create');
+      expect(created).toHaveLength(how === 'stacked' ? 1 : 0);
+    },
+  );
+
   test('what they took out of the PR does not come back with it', async () => {
     const { w, part, tip, old, there } = await split();
     const { task } = await w.capJson<{
