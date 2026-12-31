@@ -106,6 +106,24 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await checkInvariants(w)).violations).toEqual([]);
     });
 
+    test('a finished part with one more wish goes back to its worker, without a leader', async () => {
+      const w = await start();
+      const { root, kids } = await approvedTree(w, ['a', 'b']);
+      const [a, b] = [kids['a']?.id ?? '', kids['b']?.id ?? ''];
+      await approve(w, root);
+      for (const id of [a, b]) release(w, id);
+      await done(w, root.id);
+      const [led, checked] = [await leaders(w), await checks(w, root.id)];
+      const { version } = await node(w, a);
+      await w.capJson`task set ${a} --brief ${'do it, and say who did it'} --acceptance ${'it is done, and says by whom'} --intent todo --expect-version ${version}`;
+      expect((await node(w, root.id)).intent).toBe('todo');
+      await done(w, a);
+      await done(w, root.id);
+      expect(await leaders(w)).toBe(led);
+      expect(await checks(w, root.id)).toBeGreaterThan(checked);
+      expect((await checkInvariants(w)).violations).toEqual([]);
+    });
+
     test.each(['a tree', 'one task'])(
       'the one more is taken away again, and %s is done as before',
       async (kind) => {
