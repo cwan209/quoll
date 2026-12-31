@@ -120,12 +120,16 @@ impl CaptainPanel {
         self.set_box(&value, window, cx);
     }
 
-    /// Puts a message, as it is sent, in the box: its quote, words and images.
+    /// Puts a message, as it is sent, in the box: its quote, notes, words and images.
     pub(super) fn fill(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
         if message.is_empty() {
             return;
         }
         let message = self.quote.update(cx, |q, cx| q.put_back(message, cx));
+        let message = self.notes.update(cx, |n, cx| {
+            cx.notify();
+            n.put_back(message)
+        });
         let text = self.tray.update(cx, |t, cx| t.put_back(message, cx));
         let value = recall::back_in_box(&text, &self.input.read(cx).value());
         self.set_box(&value, window, cx);
@@ -150,7 +154,8 @@ impl CaptainPanel {
         }
         let text = self.input.read(cx).value();
         let with_images = self.tray.read(cx).message(&text);
-        let whole = self.quote.read(cx).message(&with_images);
+        let with_notes = self.notes.read(cx).message(&with_images);
+        let whole = self.quote.read(cx).message(&with_notes);
         self.draft.keep(whole.into(), cx);
     }
 
@@ -160,6 +165,10 @@ impl CaptainPanel {
         let Some(text) = self.tray.update(cx, |t, cx| t.take(&text, cx)) else {
             return;
         };
+        let text = self.notes.update(cx, |n, cx| {
+            cx.notify();
+            n.take(&text)
+        });
         if text.is_empty() {
             return;
         }
