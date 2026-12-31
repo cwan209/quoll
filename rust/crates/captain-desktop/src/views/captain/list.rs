@@ -20,6 +20,7 @@ use super::chat::{Line, Who};
 use super::still::Still;
 use super::view::CaptainPanel;
 use crate::t;
+use crate::views::video::cover::Video;
 
 /// About a message of two lines: how much the scrollbar counts for one not laid out yet.
 const GUESS: f32 = 80.;
@@ -29,6 +30,8 @@ const GUESS: f32 = 80.;
 pub struct Row {
     pub line: Line,
     pub md: Entity<TextViewState>,
+    /// Those it names, each with a cover under the words.
+    pub videos: Vec<Video>,
     /// The marks from the other side.
     pub marks: Vec<&'static str>,
     /// Which run of messages from one side it is in, and whether it begins it.
@@ -39,18 +42,19 @@ pub struct Row {
 /// Numbers the runs of messages from one side.
 #[must_use]
 pub fn rows(
-    messages: impl IntoIterator<Item = (Line, Entity<TextViewState>, Vec<&'static str>)>,
+    messages: impl IntoIterator<Item = (Line, Entity<TextViewState>, Vec<Video>, Vec<&'static str>)>,
 ) -> Rc<[Row]> {
     let mut last: Option<(Who, usize)> = None;
     messages
         .into_iter()
-        .map(|(line, md, marks)| {
+        .map(|(line, md, videos, marks)| {
             let first = last.is_none_or(|(who, _)| who != line.who);
             let run = last.map_or(0, |(_, run)| run + usize::from(first));
             last = Some((line.who, run));
             Row {
                 line,
                 md,
+                videos,
                 marks,
                 run,
                 first,

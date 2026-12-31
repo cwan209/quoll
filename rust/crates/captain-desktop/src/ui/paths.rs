@@ -306,8 +306,8 @@ const PLAIN_NAMES: &[&str] = &["Dockerfile", "Justfile", "LICENSE", "Makefile", 
 const EXTENSIONS: &[&str] = &[
     "bash", "c", "cc", "cfg", "conf", "cpp", "cs", "css", "csv", "diff", "gif", "go", "h", "hpp",
     "html", "ini", "java", "jpeg", "jpg", "js", "json", "jsonl", "jsx", "kt", "lock", "log", "lua",
-    "md", "mjs", "patch", "pdf", "php", "png", "py", "rb", "rs", "scss", "sh", "sql", "svg",
-    "swift", "toml", "ts", "tsx", "txt", "vue", "xml", "yaml", "yml", "zsh",
+    "m4v", "md", "mjs", "mov", "mp4", "patch", "pdf", "php", "png", "py", "rb", "rs", "scss", "sh",
+    "sql", "svg", "swift", "toml", "ts", "tsx", "txt", "vue", "xml", "yaml", "yml", "zsh",
 ];
 
 /// `a.rs:81`, `a.rs:81:5`, `a.rs:81-90`, `a.rs#L81`, `a.rs#L81-L90`: the path and its first line.
