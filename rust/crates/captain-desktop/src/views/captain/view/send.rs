@@ -6,7 +6,8 @@ use serde_json::json;
 use std::time::Instant;
 
 use super::super::chat::{self, Line, Sent, Who};
-use super::super::{marks, picker, recall, trust};
+use super::super::picker::{self, Picker};
+use super::super::{marks, recall, trust};
 use super::history::markdown;
 use super::{CaptainPanel, SENT_GRACE, SETTLE, captain_run};
 use crate::t;
@@ -133,6 +134,8 @@ impl CaptainPanel {
             // Setting it puts the cursor in front.
             s.set_selections(vec![(end..end, false)], cx);
         });
+        // Nobody typed an `@` just now, and with the list open Enter would pick instead of sending.
+        self.picker.update(cx, Picker::leave);
     }
 
     /// The box's message, written down as it would be sent.

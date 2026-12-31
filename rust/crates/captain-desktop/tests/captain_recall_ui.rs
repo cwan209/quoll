@@ -134,14 +134,12 @@ fn esc_is_first_for_what_is_open_and_keeps_what_is_typed(cx: &mut TestAppContext
     app.window(cx, |w, cx| w.press("escape", cx));
     cx.run_until_parked();
     assert_eq!(recalled(&app, cx), ["先做这个"]);
-    app.window(cx, |w, cx| {
-        w.input(" 好", cx);
-        w.press("enter", cx);
-    });
+    // The `@` it closed the list of is still text, further on in the box now.
+    app.window(cx, |w, cx| w.press("enter", cx));
     cx.run_until_parked();
     let calls = app.calls(cx);
     let sent = calls.last().expect("a call");
-    assert_eq!(sent.params["text"], "先做这个 看 @ 好", "{}", sent.method);
+    assert_eq!(sent.params["text"], "先做这个 看 @", "{}", sent.method);
 }
 
 #[gpui_kit::test]
