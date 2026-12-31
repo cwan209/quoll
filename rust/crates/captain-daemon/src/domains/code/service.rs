@@ -107,8 +107,18 @@ pub struct CodeDiff {
     pub pending: Vec<Pending>,
     pub overlaps: Vec<Overlap>,
     pub patch: Option<String>,
+    /// Only when asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patches: Option<Vec<FilePatch>>,
     pub truncated: bool,
     pub note: Option<String>,
+}
+
+/// One file's patch in a list of them.
+#[derive(Debug, Clone, Serialize)]
+pub struct FilePatch {
+    pub path: String,
+    pub patch: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +129,8 @@ pub struct DiffParams {
     pub max_bytes: Option<usize>,
     /// The patch with the whole file around its changes, when that fits `max_bytes`.
     pub whole: Option<bool>,
+    /// Every file's patch at once, each with its whole file, as far as they fit.
+    pub patches: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -321,6 +333,7 @@ impl Code {
         let path = p.path.as_deref().map(clean_rel).transpose()?;
         let max = p.max_bytes.unwrap_or(CODE_DEFAULT_MAX_BYTES);
         let whole = p.whole.unwrap_or(false);
+        let patches = p.patches.unwrap_or(false);
         if self.worktrees.is_plain(&task.id)? {
             let dir = self.worktrees.plain_path_of(&task.id)?.unwrap_or_default();
             let note = format!(
@@ -336,6 +349,7 @@ impl Code {
                 pending: Vec::new(),
                 overlaps: Vec::new(),
                 patch: None,
+                patches: None,
                 truncated: false,
                 note: Some(note),
             });
@@ -347,7 +361,14 @@ impl Code {
             let (here, elsewhere): (Vec<_>, Vec<_>) = children
                 .into_iter()
                 .partition(|c| elsewhere::is_same(&c.repo, &repo));
-            let tree = self.tree_diff(&repo, &task.id, &here, path.as_deref(), (max, whole));
+            let tree = self.tree_diff(
+                &repo,
+                &task.id,
+                &here,
+                path.as_deref(),
+                (max, whole),
+                patches,
+            );
             let mut out = tree.await?;
             if path.is_none() {
                 self.add_elsewhere(&mut out, &elsewhere).await?;
@@ -367,6 +388,7 @@ impl Code {
             pending: Vec::new(),
             overlaps: Vec::new(),
             patch: None,
+            patches: None,
             truncated: c.cut,
             note: c.note.clone(),
         };
@@ -374,6 +396,9 @@ impl Code {
             && c.view != DiffView::None
         {
             (out.patch, out.truncated) = self.patch_of(&c, &path, (max, whole)).await?;
+        }
+        if patches {
+            out.patches = Some(self.patches_of(&c).await);
         }
         Ok(out)
     }
@@ -418,6 +443,7 @@ impl Code {
             pending: Vec::new(),
             overlaps: Vec::new(),
             patch: None,
+            patches: None,
             truncated: false,
             note: c.note.clone(),
         };
