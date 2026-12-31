@@ -71,9 +71,7 @@ impl World {
         };
         let e = self.browser.open(p, &self.agent).await.unwrap_err();
         assert!(e.body.message.contains("allowed hosts"), "{e}");
-        let hint = e.body.hint.unwrap_or_default();
-        assert!(hint.contains("Needs you"), "{hint}");
-        hint
+        e.body.hint.unwrap_or_default()
     }
 
     fn open_asks(&self) -> Vec<Ask> {
@@ -137,6 +135,19 @@ async fn the_sites_a_plan_names_are_allowed_when_the_person_approves_it() {
 }
 
 #[tokio::test]
+async fn a_look_at_github_asks_nobody() {
+    let w = world().await;
+    let hint = w
+        .refused("https://github.com/acme/site/blob/x/README.md")
+        .await;
+    assert!(hint.contains("`gh`"), "{hint}");
+    assert!(w.open_asks().is_empty());
+    // A site that people put on GitHub is another matter.
+    w.refused("https://acme.github.io/site/").await;
+    assert_eq!(w.open_asks().len(), 1);
+}
+
+#[tokio::test]
 async fn a_refused_host_asks_the_person_once_per_host() {
     let w = world().await;
     let first = w.refused("https://Example.com/login").await;
@@ -144,6 +155,7 @@ async fn a_refused_host_asks_the_person_once_per_host() {
     let asks = w.open_asks();
     assert_eq!(asks.len(), 1);
     let a = &asks[0];
+    assert!(first.contains("Needs you"), "{first}");
     // Either refusal names the ask to wait on.
     let wait = format!("capi wait --any {}:answered", a.id);
     assert!(first.contains(&wait) && again.contains(&wait), "{first}");

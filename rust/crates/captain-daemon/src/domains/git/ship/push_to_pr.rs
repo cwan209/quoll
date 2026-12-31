@@ -141,11 +141,7 @@ impl ShipTrees {
             return Ok(out);
         }
         if part {
-            return Err(refuse(
-                ErrorCode::Validation,
-                format!("{id} is a subtask: its work goes into its parent task"),
-                "commit and hand it over; the top-level task's leader pushes to the PR once every part is in",
-            ));
+            return Err(self.not_a_subtasks(&task, &url).await);
         }
         let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
             return Err(refuse(

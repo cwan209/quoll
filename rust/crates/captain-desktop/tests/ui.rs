@@ -160,6 +160,8 @@ mod tray_ui;
 mod tree_page;
 #[path = "trial_ui.rs"]
 mod trial_ui;
+#[path = "video_ui.rs"]
+mod video_ui;
 #[path = "web_ui.rs"]
 mod web_ui;
 #[path = "wiki_view.rs"]

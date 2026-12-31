@@ -120,6 +120,7 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
       pr,
       { repo: 'acme/app', number: 9812, headRef: branchOf(root), headSha: upper },
       { repo: 'acme/app', number: 9813, headRef: 'theirs' },
+      { repo: 'acme/app', number: 9814, headRef: 'theirs', state: 'CLOSED' },
     ]);
 
     const { task } = await w.capJson<{
@@ -136,6 +137,7 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(await push(9812)).toContain('was not given out as work on #9812');
     expect(await push(9811)).toContain('also has work of its tree');
     expect(await push(9813)).toContain('is a subtask');
+    expect(await push(9814)).toContain('is closed: it takes no more commits');
     git(dir, 'reset', '-q', '--hard', upper);
 
     git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');

@@ -95,6 +95,24 @@ impl ShipTrees {
         ))
     }
 
+    /// Why a subtask's commits do not go to the PR at `url`.
+    pub(super) async fn not_a_subtasks(&self, task: &Task, url: &str) -> CaptainError {
+        let hand_over = "commit and hand it over: a subtask's work goes into its parent task, whose leader pushes";
+        let why = match self.seen(Some(&task.id), url).await {
+            Ok(pr) if pr.state != "OPEN" => {
+                format!(
+                    "{url} is {}: it takes no more commits",
+                    pr.state.to_lowercase()
+                )
+            }
+            _ => format!(
+                "{} is a subtask: its work goes into its parent task",
+                short_id(&task.id)
+            ),
+        };
+        refuse(ErrorCode::Validation, why, hand_over)
+    }
+
     pub(in crate::domains::git::ship) async fn gh_of(
         &self,
         task: Option<&str>,

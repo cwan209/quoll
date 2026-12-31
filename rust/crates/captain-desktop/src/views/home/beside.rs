@@ -25,6 +25,7 @@ use crate::ui::paths::Found;
 use crate::ui::tone::Tone;
 use crate::views::reader::file::is_markdown;
 use crate::views::reader::page::ReaderPage;
+use crate::views::video::page::VideoPage;
 use crate::views::web::page::WebFile;
 
 #[allow(missing_debug_implementations)] // holds entities
@@ -39,6 +40,7 @@ enum Shown {
     File(PathBuf, Entity<ReaderPage>),
     Picture(Entity<PicturePage>),
     Web(PathBuf, Entity<WebFile>),
+    Video(Entity<VideoPage>),
 }
 
 struct Kept(Entity<Beside>);
@@ -123,6 +125,23 @@ pub fn show_web(file: PathBuf, cx: &mut App) -> bool {
     true
 }
 
+/// Plays a video beside the chat on Home. False: it is for the app the system has for it.
+pub fn show_video(file: PathBuf, cx: &mut App) -> bool {
+    if !on_home(cx) {
+        return false;
+    }
+    beside(cx).update(cx, |b, cx| {
+        match &b.shown {
+            Some(Shown::Video(page)) if page.read(cx).file() == file => {
+                page.update(cx, VideoPage::again);
+            }
+            _ => b.shown = Some(Shown::Video(VideoPage::new(file, cx))),
+        }
+        cx.notify();
+    });
+    true
+}
+
 fn on_home(cx: &App) -> bool {
     // A terminal pane, whose links come here too, can stand without the app's pages (its tests).
     let shell = cx.try_global::<nav::Shell>();
@@ -194,6 +213,7 @@ impl Render for Beside {
         let shown = self.shown.as_ref().map(|shown| match shown {
             Shown::File(path, page) => named(path, page.clone().into()),
             Shown::Web(path, page) => named(path, page.clone().into()),
+            Shown::Video(page) => named(page.read(cx).file(), page.clone().into()),
             Shown::Picture(page) => {
                 let shown = page.read(cx);
                 let name = shown.name();
