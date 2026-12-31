@@ -299,13 +299,13 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
     {
         out = once(timeout, &theirs).await;
     }
-    if hiccup::only_reads(args) {
+    if hiccup::again(args, &out) {
         for pause in hiccup::PAUSES {
             if !hiccup::is_hiccup(cwd, &out) {
                 break;
             }
             let (command, code, stderr) = (command_of(args), out.code, out.stderr.trim());
-            tracing::warn!(cwd = %cwd.display(), command, code, stderr, "git could not look; asking again");
+            tracing::warn!(cwd = %cwd.display(), command, code, stderr, "git could not work; asking again");
             tokio::time::sleep(pause).await;
             let slow = out.timed_out && opts.timeout.is_none();
             out = once(if slow { SECOND_TIMEOUT } else { timeout }, &env).await;
@@ -314,6 +314,7 @@ pub async fn git(cwd: &Path, args: &[&str], opts: &GitOptions) -> Output {
             }
         }
     }
+    hiccup::say_killed(args, &mut out);
     // "No such file or directory" would read as if git were missing.
     if out.code == proc::NOT_STARTED && !cwd.is_dir() {
         out.stderr = format!("the folder {} is not there", cwd.display());
