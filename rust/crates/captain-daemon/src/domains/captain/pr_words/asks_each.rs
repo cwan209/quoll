@@ -38,6 +38,10 @@ static UNNAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
 });
 
+/// "就这两个" and "只合这三个" to a question about just as many: all of them, though "就…两个" may be some.
+static JUST_THESE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| regex(r"^\s*(?:对[，, ]*)?[就只](?:是|合|要)?[这那][^，。,.]个"));
+
 fn how_many(text: &str) -> Option<usize> {
     let hit = HOW_MANY.as_ref()?.captures(text)?;
     let word = hit.get(1).or_else(|| hit.get(2))?.as_str().to_lowercase();
@@ -56,7 +60,9 @@ fn how_many(text: &str) -> Option<usize> {
 /// Whether `answer` is for each PR that `question`, a text of Quoll's in the chat, asks about whether to merge,
 /// and the one at `url` is of them. It says which PRs are meant and no more: whether the answer is an order
 /// is for the model, as the question may be put the other way round ("也先别合吗？", "不用，那三个照旧"). Only the
-/// paragraph with the last question counts: above it stand others, and a list of what is open is none.
+/// paragraph with the last question counts: above it stand others, and a list of what is open is none. Where that
+/// one names no PR and says how many it means ("你要合并的是这两个，还是…？"), they are those of the paragraph above,
+/// if it names just as many (real Claude, 12/31).
 #[must_use]
 pub fn is_for_each_asked(
     question: &str,
@@ -69,7 +75,12 @@ pub fn is_for_each_asked(
         return false;
     };
     let asks = speaks_of_merging(last) || matches(&MERGE, last);
-    let named = known.iter().filter(|u| names(last, u, known)).count();
+    let count = |part: &str| known.iter().filter(|u| names(part, u, known)).count();
+    let above = parts
+        .next()
+        .filter(|above| count(last) == 0 && how_many(last) == Some(count(above)));
+    let told = above.unwrap_or(last);
+    let named = count(told);
     let agrees = match how_many(answer) {
         Some(n) => n == named,
         None => {
@@ -77,8 +88,10 @@ pub fn is_for_each_asked(
                 || matches(&SAYS_MERGE, answer) && !matches(&OF_SOME, &answer.replace("说的", ""))
         }
     };
-    let unnamed = matches(&UNNAMED, answer) && !answer.contains(|c: char| c.is_ascii_digit());
-    asks && agrees && !unnamed && names(last, url, known)
+    let unnamed = matches(&UNNAMED, answer)
+        && !answer.contains(|c: char| c.is_ascii_digit())
+        && !matches(&JUST_THESE, answer);
+    asks && agrees && !unnamed && names(told, url, known)
 }
 
 #[cfg(test)]
@@ -159,6 +172,27 @@ mod tests {
         for all in ["好，三个都合", "对，只要检查过了就合", "可以，除了 42"] {
             assert!(is(&three, all, 41), "{all}");
         }
+        // Real Claude, 12/31: the model read "就这两个" right, and a card asked again.
+        let which = format!(
+            "“3” 我对不上，所以什么都还没合并。刚才问的只有两个：夜校的 {} 和 {}。\n\n你要合并的是这两个，还是另外还有一个？有的话是哪个仓库的几号？",
+            link(41),
+            link(42)
+        );
+        for yes in ["就这两个", "对，就这两个", "只合这两个", "对，这两个"] {
+            assert!(is(&which, yes, 41) && is(&which, yes, 42), "{yes}");
+            assert!(!is(&which, yes, 43), "{yes}");
+        }
+        for no in [
+            "就这三个",
+            "就这一个",
+            "只合前两个",
+            "就里面那一个",
+            "先等等",
+        ] {
+            assert!(!is(&which, no, 41), "{no}");
+        }
+        let one_more = which.replace("刚才问的", &format!("{} 不算，刚才问的", link(43)));
+        assert!(!is(&one_more, "就这两个", 41));
         let list = format!("还开着：\n- {}\n- {}", link(41), link(42));
         assert!(!is(&list, "好，合吧", 41));
         let other = format!("{} 和 {} 的说明要改短吗？", link(41), link(42));
