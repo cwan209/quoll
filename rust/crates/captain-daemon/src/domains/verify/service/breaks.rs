@@ -231,7 +231,7 @@ impl Verify {
         let (Some(own), true) = (own, alone) else {
             return Ok(None);
         };
-        let Some(section) = self.what_to_break(task)? else {
+        let Some(section) = self.what_to_break(task, part)? else {
             return Ok(None);
         };
         let (notes, task_brief, decided) = self.stored(&task.id)?;
@@ -260,8 +260,13 @@ impl Verify {
         ))
     }
 
-    fn what_to_break(&self, task: &Task) -> Result<Option<String>, CaptainError> {
-        if self.only_took_in(task)? {
+    fn what_to_break(
+        &self,
+        task: &Task,
+        part: Option<&Part>,
+    ) -> Result<Option<String>, CaptainError> {
+        // With a part of its own to look at, more came than other work.
+        if part.is_none() && self.only_took_in(task)? {
             return Ok(None);
         }
         self.store.query(|c| {

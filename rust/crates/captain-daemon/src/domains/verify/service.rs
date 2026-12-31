@@ -341,6 +341,13 @@ impl Verify {
         model: Option<&str>,
         verifiers: Option<&[String]>,
     ) -> Result<VerifyOut, CaptainError> {
+        // One verifier is a choice of its model.
+        let (model, verifiers) = match (model, verifiers) {
+            (None, Some([one])) if !one.trim().is_empty() && !one.contains(',') => {
+                (Some(one.as_str()), None)
+            }
+            both => both,
+        };
         self.verify_since(id, model, verifiers, self.log_head(), true)
             .await
     }
@@ -357,8 +364,13 @@ impl Verify {
         let task = self.store.query(|c| c.task_get(id))?.task.task;
         let found = self.rt.programs.known(&self.rt.config).await;
         let usual = chosen(&self.rt.config, found, captain_core::RunRole::Verifier);
+        let nobodys = usual.is_none() && model.is_none();
         let usual = usual.map_or_else(|| self.own_choice(&task), Ok)?;
         let models = verifier_models(model, verifiers, &usual)?;
+        // A check that starts over names the models of the one before, which may have been for a small
+        // part only.
+        let ours = nobodys && (models == [usual.as_str()] || models == [self.model.as_str()]);
+        let models = if ours { vec![usual] } else { models };
         check_models(models.iter().map(String::as_str))?;
         {
             let mut st = self.lock();
@@ -378,7 +390,7 @@ impl Verify {
                 ..Saved::default()
             },
         );
-        let out = self.verify_inner(&task, models, since, asked).await;
+        let out = self.verify_inner(&task, (models, ours), since, asked).await;
         if out.is_err() || out.as_ref().is_ok_and(|o| o.verdict.is_some()) {
             let mut st = self.lock();
             if matches!(st.in_flight.get(&task.id), Some(Flight::Commands(s)) if *s == since) {
@@ -400,7 +412,7 @@ impl Verify {
     async fn verify_inner(
         self: &Arc<Self>,
         task: &Task,
-        models: Vec<String>,
+        (models, ours): (Vec<String>, bool),
         since: i64,
         asked: bool,
     ) -> Result<VerifyOut, CaptainError> {
@@ -482,7 +494,17 @@ impl Verify {
             Some(own) => self.only_part(task, own, place.path()).await?,
             None => None,
         };
-        let breaks = self.to_break(task, own.as_ref(), alone, part.as_ref())?;
+        let light = ours
+            && alone
+            && self
+                .looks_at_little(task, own.as_ref(), place.path(), part.as_ref())
+                .await?;
+        let models = if light {
+            vec![self.model.clone()]
+        } else {
+            models
+        };
+        let breaks = self.to_break(task, own.as_ref(), alone && !light, part.as_ref())?;
         let commands = (!untouched).then_some(commands.as_slice());
         let brief = self
             .briefs(task, (own.as_ref(), place.path()), commands, (breaks, part))

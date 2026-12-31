@@ -34,6 +34,8 @@ pub(super) struct Added {
     words: Words,
     checked: String,
     committed: bool,
+    /// When it passed.
+    pub passed_at: String,
 }
 
 /// A check that looks at a part of the work only.
@@ -259,6 +261,7 @@ impl Verify {
             words,
             checked,
             committed,
+            passed_at: last.created_at,
         }))
     }
 }
