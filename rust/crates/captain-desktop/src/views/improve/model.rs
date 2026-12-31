@@ -70,6 +70,14 @@ impl Found {
         }
         #[allow(clippy::cast_precision_loss)]
         let each = self.called_back.times as f64 / self.tasks.len().max(1) as f64;
+        // One call in thirty tasks is not "0.0 times".
+        if each < 0.1 {
+            return t!(
+                "批准计划以后，很少再叫你回来",
+                "After you approved a plan, you were rarely called back"
+            )
+            .into();
+        }
         tf!(
             "批准计划以后，平均每个任务还叫你回来 {each:.1} 次",
             "After you approved a plan, each task called you back {each:.1} times"
@@ -173,6 +181,16 @@ mod tests {
             f.counted(),
             "看了这个仓库的 4 个任务，共 13 次，其中 2 次没等你处理就自己关了"
         );
+        let once = Found {
+            tasks: vec![json!({}); 30],
+            called_back: CalledBack {
+                times: 1,
+                closed_by_themselves: 0,
+            },
+            ..Found::default()
+        };
+        assert_eq!(once.headline(), "批准计划以后，很少再叫你回来");
+        assert_eq!(once.counted(), "看了这个仓库的 30 个任务，共 1 次");
         let none = Found::default();
         assert_eq!(none.headline(), "批准计划以后，没再叫你回来过");
     }

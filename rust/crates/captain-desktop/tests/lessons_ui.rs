@@ -127,6 +127,15 @@ fn one_decision_leads_to_the_next(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_title_shows_no_marks_and_keeps_them_when_edited(cx: &mut TestAppContext) {
+    let (app, book) = open(cx, vec![lesson("l_1", "先跑 `make db`", "kept")]);
+    assert_eq!(title(&app, cx), "先跑 make db");
+    click(&app, "lesson-edit", cx);
+    click(&app, "lesson-save", cx);
+    assert_eq!(book.lock().unwrap()[0]["title"], "先跑 `make db`");
+}
+
+#[gpui_kit::test]
 fn it_is_kept_in_the_persons_words(cx: &mut TestAppContext) {
     let (app, book) = open(cx, vec![lesson("l_1", "价格带 A$", "proposed")]);
     click(&app, "lesson-edit", cx);

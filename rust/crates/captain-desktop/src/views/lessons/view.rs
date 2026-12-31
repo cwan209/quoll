@@ -279,7 +279,7 @@ impl LessonsView {
                 let line = Line {
                     kind: l.kind_label().into(),
                     when: shelves::when(&l.updated_at),
-                    title: l.title.clone().into(),
+                    title: marks::bare(&l.title).into(),
                     sub: Some(l.sub()),
                     old: l.removed().then(|| t!("已删掉", "removed")),
                     open: self.open.as_ref() == Some(&l.id),
@@ -350,9 +350,9 @@ impl LessonsView {
         } else {
             let quote = (!l.evidence.is_empty()).then(|| evidence(l, cx));
             let body = div().id("lesson-body").test_support();
-            let body =
-                body.aria_label(l.body.clone())
-                    .child(marks::plain(0, "text", l.body.clone()));
+            let body = body
+                .aria_label(l.body.clone())
+                .child(marks::prose(1, "text", &l.body, cx));
             let why = l.removed_why.as_ref().filter(|_| l.removed()).map(|why| {
                 let why = tf!(
                     "每周整理时删掉的：{why}",
@@ -362,11 +362,11 @@ impl LessonsView {
                     .id("lesson-why")
                     .test_support()
                     .aria_label(why.clone())
-                    .child(why)
+                    .child(marks::prose(0, "why", &why, cx))
                     .into_any_element()
             });
             [
-                Some(library::head(&l.title, meta, None, cx)),
+                Some(library::head(&marks::bare(&l.title), meta, None, cx)),
                 why,
                 Some(body.into_any_element()),
                 quote,
@@ -537,7 +537,7 @@ fn evidence(l: &Lesson, cx: &App) -> AnyElement {
         } else {
             t!("依据（任务记录里的原话）", "Taken from the task's record")
         })
-        .child(marks::plain(1, "lesson-evidence", l.evidence.clone()))
+        .child(marks::prose(2, "lesson-evidence", &l.evidence, cx))
         .into_any_element()
 }
 
