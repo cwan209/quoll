@@ -29,6 +29,13 @@ fn ask_first(branch: &str) -> String {
     )
 }
 
+/// The second in `refs/heads/x@{1767132042} branch: Created from HEAD`, in ms.
+fn made_at(line: &str) -> Option<i64> {
+    let (_, rest) = line.split_once("@{")?;
+    let secs: i64 = rest.split_once('}')?.0.parse().ok()?;
+    Some(secs * 1000)
+}
+
 impl ShipTrees {
     pub async fn open_from_named(&self, p: &Params) -> Result<Opened, CaptainError> {
         let repo = self.repo_of_theirs(p.repo.as_deref()).await?;
@@ -48,6 +55,7 @@ impl ShipTrees {
             repo: &repo,
             current: &current,
             all: &all,
+            made_ms: self.made_and_pushed(repo_p, branch).await,
         };
         let look = |read: Option<&str>| {
             let now = self.rt.clock.now_ms();
@@ -146,6 +154,31 @@ impl ShipTrees {
         all.sort_unstable();
         all.dedup();
         (head.stdout.trim().to_owned(), all)
+    }
+
+    /// When the branch was made in this repository, if GitHub first heard of it by a push from here.
+    /// One fetched from there may be anybody's.
+    async fn made_and_pushed(&self, repo_p: &Path, branch: &str) -> Option<i64> {
+        let opts = self.worktrees.git_options(repo_p);
+        let first = async |name: String| {
+            let args = [
+                "reflog",
+                "show",
+                "--date=unix",
+                "--format=%gd %gs",
+                &name,
+                "--",
+            ];
+            let log = Box::pin(git(repo_p, &args, &opts)).await;
+            log.stdout.lines().last().map(str::to_owned)
+        };
+        let there = self.worktrees.remote_ref(repo_p, branch).await;
+        if !first(there).await?.ends_with("update by push") {
+            return None;
+        }
+        first(format!("refs/heads/{branch}"))
+            .await
+            .and_then(|line| made_at(&line))
     }
 
     async fn must_be_pushed(&self, repo_p: &Path, branch: &str) -> Result<(), CaptainError> {
