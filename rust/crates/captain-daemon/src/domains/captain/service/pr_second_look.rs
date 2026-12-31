@@ -494,13 +494,19 @@ impl Captain {
         no: CaptainError,
     ) -> Result<Given, CaptainError> {
         let refused = no.body.code == ErrorCode::Forbidden;
-        if refused && p.action == Action::Close && self.rt.config.flag("CAPTAIN_MERGE_READER") {
-            return match self.told_to_close(p).await {
+        let reads = refused && self.rt.config.flag("CAPTAIN_MERGE_READER");
+        if reads && matches!(p.action, Action::Close | Action::Comment) {
+            let found = if p.action == Action::Close {
+                self.told_to_close(p).await
+            } else {
+                self.told_to_comment(p).await
+            };
+            return match found {
                 Ok(Some(given)) => Ok(given),
                 Ok(None) | Err(_) => Err(no),
             };
         }
-        if p.action != Action::Merge || !refused || !self.rt.config.flag("CAPTAIN_MERGE_READER") {
+        if p.action != Action::Merge || !reads {
             return Err(no);
         }
         match self.read_anew(p, false).await {

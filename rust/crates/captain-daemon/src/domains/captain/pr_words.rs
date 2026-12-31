@@ -17,7 +17,7 @@ use except::without_left_out;
 use several::several;
 
 pub use after_checks::{asks_about_checks, asks_for_later, once_passed, speaks_of_checks};
-pub use agreed::{about, agrees_to, only_merges};
+pub use agreed::{about, agrees_to, is_held_up, only_merges};
 pub use asks_each::is_for_each_asked;
 pub use awaits::awaits_checks;
 pub use bare_topic::{unlike_items, with_sharp};

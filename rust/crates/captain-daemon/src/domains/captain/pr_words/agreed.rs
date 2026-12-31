@@ -26,14 +26,19 @@ pub fn about(card: &str, url: &str, text: &str) -> Option<String> {
     around_text(card, text).filter(|a| is_card_of(a, url))
 }
 
+/// Whether something in `words` may be against it. "没问题" is not.
+#[must_use]
+pub fn is_held_up(words: &str) -> bool {
+    matches(&NOT, &without(&PRAISE, &spaced(&own_lines(words))))
+}
+
 /// Whether `words` plainly say to post what the card shows that says `about`. `others` are the
 /// other open cards with words to post: while there are any, the words must say which one.
 #[must_use]
 pub fn agrees_to(words: &str, about: &str, url: &str, others: &[&str]) -> bool {
     let own = spaced(&own_lines(words));
     // "没问题，发吧" holds nothing up.
-    if matches(&NOT, &without(&PRAISE, &own)) || matches(&OTHER, &own) || own.contains(['?', '？'])
-    {
+    if is_held_up(words) || matches(&OTHER, &own) || own.contains(['?', '？']) {
         return false;
     }
     let number = url.rsplit('/').next().unwrap_or_default();

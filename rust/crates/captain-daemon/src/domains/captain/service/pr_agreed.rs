@@ -55,6 +55,24 @@ fn is_mere_list(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
         && !offers(&m.body)
 }
 
+/// What Quoll wrote right before `said`, words about the PR at `url`: its news of something else is none.
+pub(super) fn shown_before<'a>(
+    items: &'a [CaptainMessage],
+    said: &CaptainMessage,
+    url: &str,
+) -> Option<&'a CaptainMessage> {
+    items
+        .iter()
+        .rev()
+        .skip_while(|m| m.id != said.id)
+        .skip(1)
+        .find(|m| {
+            let aside = || is_mere_list(m, items) || is_aside(&m.body, &said.body, url);
+            spoken(m, items) || (is_read(m, items) && !aside())
+        })
+        .filter(|m| m.kind == CaptainMessageKind::AssistantText)
+}
+
 /// The person's newest message, when it says to post what Quoll showed right before it, or one of the
 /// `open` cards shows, and that is what `p` posts.
 pub(super) fn agreed(
@@ -72,16 +90,7 @@ pub(super) fn agreed(
     }
     let known = items.iter().flat_map(|m| urls(&m.body)).collect();
     let row = format!("{DONE}{} {} {}", p.action.name(), p.url, said.id);
-    let last = items
-        .iter()
-        .rev()
-        .skip_while(|m| m.id != said.id)
-        .skip(1)
-        .find(|m| {
-            let aside = || is_mere_list(m, items) || is_aside(&m.body, &said.body, &p.url);
-            spoken(m, items) || (is_read(m, items) && !aside())
-        })
-        .filter(|m| m.kind == CaptainMessageKind::AssistantText);
+    let last = shown_before(items, said, &p.url);
     if last.is_some_and(|m| agrees_in_chat(&said.body, &m.body, &p.url, text, &known))
         && !items.iter().any(|m| m.body == row)
     {
