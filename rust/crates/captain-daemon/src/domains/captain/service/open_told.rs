@@ -1,7 +1,8 @@
 //! Whether the person asked for a PR from a branch that is no task's (`captain.openPr`): in their own
 //! message or on a card about that branch, and which branch they mean. They named it, or pushed it with
 //! Run from Quoll's message. In one of two tries a worker asked on a card for a PR they had asked for
-//! already (real Claude, 12/29).
+//! already (real Claude, 12/29). A branch that was made and pushed after the order was made for it:
+//! Quoll wrote one sentence, pushed it as asked, and then asked whether to open its PR (12/31).
 
 use captain_core::{Ask, CaptainMessage, Core, Origin};
 use captain_protocol::CaptainError;
@@ -25,6 +26,8 @@ pub(in crate::domains) struct Wanted<'a> {
     pub current: &'a str,
     /// Its branches, without the default one.
     pub all: &'a [String],
+    /// When it was made and first pushed from here, `None` when it was on GitHub before.
+    pub made_ms: Option<i64>,
 }
 
 /// Why nothing the person said opens a PR from that branch, `None` when their `words` do.
@@ -143,6 +146,9 @@ fn refusal(
     let mut meant: Vec<&str> = ran.iter().flat_map(|r| pushed(&r.command, w)).collect();
     let spoken_of = |b: &&String| newest().any(|(t, text)| fresh(t) && names(text, b));
     meant.extend(w.all.iter().filter(spoken_of).map(String::as_str));
+    if w.made_ms.zip(ms_from_iso(at)).is_some_and(|(m, t)| m >= t) {
+        meant.push(w.branch);
+    }
     meant.sort_unstable();
     meant.dedup();
     match meant.as_slice() {
@@ -181,12 +187,22 @@ mod tests {
     }
 
     fn look(rows: &[CaptainMessage], branch: &str, words: &str) -> &'static str {
+        look_made(rows, branch, words, None)
+    }
+
+    fn look_made(
+        rows: &[CaptainMessage],
+        branch: &str,
+        words: &str,
+        made: Option<&str>,
+    ) -> &'static str {
         let all = ["fix/login".to_owned(), "fix/other".to_owned()];
         let w = Wanted {
             branch,
             repo: "/ws/app",
             current: "fix/login",
             all: &all,
+            made_ms: made.and_then(ms_from_iso),
         };
         let now = ms_from_iso("2026-12-29T04:30:00.000Z").unwrap();
         refusal(rows, &[], w, words, now, None).unwrap_or("told")
@@ -203,6 +219,22 @@ mod tests {
         assert!(look(&agent, "fix/login", "raise the PR").contains("did not say"));
         let held = [said[0].clone(), row(2, "wait, not yet", Origin::User)];
         assert!(look(&held, "fix/login", "raise the PR").contains("against it"));
+    }
+
+    #[test]
+    fn the_branch_made_for_the_order() {
+        let said = [row(5, "样品卡这句开个 PR", Origin::User)];
+        let made = |rows: &[CaptainMessage], minute: u32| {
+            let at = format!("2026-12-29T04:{minute:02}:00.000Z");
+            look_made(rows, "fix/login", "样品卡这句开个 PR", Some(&at))
+        };
+        assert_eq!(made(&said, 6), "told");
+        assert!(made(&said, 4).contains("neither named"));
+        assert!(look(&said, "fix/login", "样品卡这句开个 PR").contains("neither named"));
+        let two = [said[0].clone(), row(6, "fix/other is mine", Origin::User)];
+        assert!(made(&two, 7).contains("several"));
+        let held = [said[0].clone(), row(6, "wait, not yet", Origin::User)];
+        assert!(made(&held, 7).contains("against it"));
     }
 
     #[test]
