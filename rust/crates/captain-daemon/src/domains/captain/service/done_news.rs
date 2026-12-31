@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use serde::{Deserialize, Serialize};
 
 use super::Captain;
+use super::part_pr::{STILL_CHECKED, whole_in_check};
 use super::pr_list::LOOK_BACK;
 use super::reviewed::no_answer_yet;
 use super::together::Ready;
@@ -37,6 +38,8 @@ const PR_COMES_MS: i64 = 30_000;
 pub(super) const CHECKS_BEGIN_MS: i64 = 150_000;
 /// Checks that have not passed after a day will not be news any more.
 const FORGET_MS: i64 = 24 * 3_600_000;
+/// The PR of the last part is told of after the last check of the whole, unless that takes longer.
+const WHOLE_MS: i64 = 30 * 60_000;
 
 /// Kept on disk: the news must outlive a restart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,20 +267,28 @@ impl Captain {
     /// one PR, its CI still runs" came 79 s before "it can be merged" (real Claude, 12/28).
     pub(super) fn hold_part(&self, task_id: &str, url: &str, text: &str) -> bool {
         let checked = self.checks_expected(task_id);
-        if checked.is_none_or(|(_, no_ci)| no_ci) {
+        let Some((_, no_ci)) = checked else {
+            return false;
+        };
+        if no_ci && !self.waits_for_the_whole(task_id) {
             return false;
         }
         let held = Held {
             text: text.to_owned(),
             since_ms: self.rt.clock.now_ms(),
             told: false,
-            no_ci: false,
+            no_ci,
             plain: false,
             with: Vec::new(),
             part: Some(url.to_owned()),
         };
         self.with_waiting(|w| w.insert(task_id.to_owned(), held));
         true
+    }
+
+    fn waits_for_the_whole(&self, task_id: &str) -> bool {
+        let found = self.store.query(|c| whole_in_check(c, task_id));
+        found.unwrap_or(false)
     }
 
     /// `None`: it does not. Whether no CI looks at its PR.
@@ -350,7 +361,11 @@ impl Captain {
         let now = self.rt.clock.now_ms();
         let mut together = Vec::new();
         for (id, h) in held {
-            let open_too = self.left_open(&id);
+            let in_check = h.part.is_some() && self.waits_for_the_whole(&id);
+            if in_check && now - h.since_ms < WHOLE_MS {
+                continue;
+            }
+            let open_too = self.left_open(&id) + if in_check { STILL_CHECKED } else { "" };
             let look = self.store.query(|c| {
                 let done = c.task_get(&id)?.task.task.intent == TaskIntent::Done;
                 // Taken up again, it will be done again.
