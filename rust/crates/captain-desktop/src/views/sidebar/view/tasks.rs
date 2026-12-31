@@ -295,18 +295,16 @@ impl Sidebar {
 
     /// What stands at the right end of a row: a subtask's state in a word, a main task's while it is
     /// archived, and under the pointer the cost. Before them, the PR a subtask's work is in.
+    /// `room` is what they and the name have together.
     fn right(
         &self,
         n: &Node,
         row: &Shown,
-        words: bool,
+        mut room: f32,
         (status, label, delivery): (Status, &'static str, Delivery),
-        width: f32,
         window: &Window,
         cx: &Context<Self>,
     ) -> (Option<End>, Option<&'static str>, Option<String>) {
-        let mut room = title_room(row.depth, row.has_children, width) - 1.;
-        room -= archive_room(row.depth, words);
         let weight = if row.depth == 0 {
             FontWeight::MEDIUM
         } else {
@@ -363,9 +361,10 @@ impl Sidebar {
         let (pr, word, cost) = self.right(
             n,
             row,
-            under.is_some(),
+            title_room(row.depth, row.has_children, width)
+                - 1.
+                - archive_room(row.depth, under.is_some()),
             (status, label, delivery),
-            width,
             window,
             cx,
         );
