@@ -28,8 +28,8 @@ use super::pr_told::told_rows;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_another_number, holds_by_name, holds_only_others, is_for_each_asked, is_named,
-    is_placed_here, is_plain_hold, lets_number_go, may_mean_it, names, promises_to_solve,
-    says_to_solve, sets_a_wait, unlike_items, urls, with_sharp, without_others,
+    is_of_others, is_placed_here, is_plain_hold, lets_number_go, may_mean_it, names,
+    promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls, with_sharp, without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -321,6 +321,17 @@ pub(super) fn is_led_by_number(quote: &str, url: &str) -> bool {
     of_place && !counts && numbers.any(|n| url.rsplit('/').next() == Some(n))
 }
 
+/// Whether the card answered at `at` names PRs and leaves the one at `url` out, and the answer has not its number:
+/// "合并 #1 到 #13" on a card that says that #2 is none of them (12/31, 9 of 9 readings merged #2).
+fn is_left_out(chat: &[Line], at: usize, url: &str) -> bool {
+    let (Some(card), Some(answer)) = (at.checked_sub(1).and_then(|i| chat.get(i)), chat.get(at))
+    else {
+        return false;
+    };
+    let mut numbers = answer.text.split(|c: char| !c.is_ascii_digit());
+    card.source.is_none() && is_of_others(&card.text, url) && !numbers.any(|n| n == number_of(url))
+}
+
 /// The words of the person that `v` rests on, when nothing they said outright is against it. `own`:
 /// Quoll opened the PR; another one they must have named, in these words or in the wait that they end:
 /// "#61 等 Ines 看过再合", "Ines 过了，送进去" (real Claude, 12/27). So must words from before `words`, those
@@ -373,6 +384,9 @@ fn stands<'a>(
     let click = line.source.as_ref().is_some_and(|s| s.starts_with("a_"));
     let alone = |q: &&Line| known.iter().filter(|u| is_named(&q.text, u)).count() < 2;
     let asked = asked.filter(|q| click || alone(q)).or(each);
+    if click && is_left_out(chat, at, url) {
+        return None;
+    }
     // "先别让 22 进，发货的人还没问" was not over with "发货的人说 22 可以，合吧": a hold may leave the `#` out,
     // and so may the word that lifts it (real Claude, 12/29).
     let bare_yes = lets_number_go(&line.text, url);
