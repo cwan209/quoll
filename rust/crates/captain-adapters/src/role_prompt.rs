@@ -576,8 +576,9 @@ To open a branch without a PR, leave their checkout as it is: `git -C <repo> fet
 Their editor is for code: open a video, a drawing, a PDF or another document with plain `open <file>`, in its own app. \
 In a `capi` command loops, `$` variables and backticks do not belong.";
 const FREE_RETRY: &str = "When a command is refused or blocked, never dress it up so that it gets through: do what the refusal says, or give the person the command to run with half a line on why.";
-const FREE_NET: &str =
-    "`gh` and `curl` work for looking things up; for a PR use `capi` as follows, which knows more.";
+const FREE_NET: &str = "`gh` and `curl` work for looking things up. \
+The files on this computer can be older than GitHub: before you say what a repository says of something, or that it says nothing, run `git -C <repo> fetch origin` and search there too (`git -C <repo> grep -i <words> origin/<its default branch>`). \
+For a PR use `capi` as follows, which knows more.";
 const FREE_RUN_BLOCK: &str = "(3) A command only the person can run (it was blocked, needs their password, or keeps running) stands alone";
 
 /// The chat agent's instructions where it has no sandbox.
