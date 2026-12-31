@@ -70,4 +70,24 @@ describe.skipIf(!realDaemonAvailable())('a lost Stop hook', { timeout: 60_000 },
     // A new one, not the same asked for its verdict: that one still could run no command.
     expect(new Set(verifiers.map((r) => r.sessionRef)).size).toBe(2);
   });
+
+  // Exploratory test, 12/31: a card said it had not started, and what the person wrote waited.
+  test('an agent that waits after a restart hears the person, though no hook said it is up', async () => {
+    const w = await world({ agents: { worker: 'session-start-hook-lost' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Notes'} --brief ${'b'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    await w.daemon.stop();
+    await w.daemon.start();
+    const resumed = async () =>
+      (await w.capJson<{ items: Run[] }>`run list`).items.find((r) => r.resumedFrom === run.id);
+    await until('the worker again', async () => (await resumed())?.state === 'starting');
+    const next = (await resumed())?.id ?? '';
+    await w.capJson`run send ${next} --text ${'Call it notes.md'}`;
+    await until('the words', () =>
+      Promise.resolve(
+        w.agentLog().some((e) => e.t === 'input' && String(e['text']).includes('Call it notes.md')),
+      ),
+    );
+  });
 });

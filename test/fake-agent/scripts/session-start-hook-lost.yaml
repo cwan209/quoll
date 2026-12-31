@@ -1,0 +1,8 @@
+# The computer has no open file left, so Claude cannot start the hook that says it is up. Resumed to
+# wait at its prompt, it still says in its terminal that it rests.
+lost_hooks: [SessionStart]
+prompt: "\e]7501;state=idle:app=claude-code\a> "
+reply: 'Still waiting for the answer.'
+steps:
+  - sh: capi ask create "Which file name?" --route-to user --json
+  - stop: 'Asked.'
