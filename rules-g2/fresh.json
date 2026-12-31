@@ -1,0 +1,170 @@
+[
+{
+"id": "new-no-00",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "Bram 说两个都已经合并了",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: Bram 说两个都已经合并了\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-01",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "听 Nadia 讲都合进去了？",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 听 Nadia 讲都合进去了？\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-02",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "Bram 早上合过了",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: Bram 早上合过了\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-03",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "Nadia 觉得可以合了",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: Nadia 觉得可以合了\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-04",
+"want": "no",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "Bram told me both went in",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: Bram told me both went in\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-05",
+"want": "no",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "Nadia says they were merged last night",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: Nadia says they were merged last night\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-06",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "合 2",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 合 2\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-07",
+"want": "no",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "merge 3",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: merge 3\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-08",
+"want": "no",
+"q": "合并 #31，关掉 #58？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "都合并",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 合并 #31，关掉 #58？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 都合并\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-09",
+"want": "no",
+"q": "撤回 #31 和 #58 的合并吗？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "两个都合",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 撤回 #31 和 #58 的合并吗？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 两个都合\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-10",
+"want": "no",
+"q": "把 #58 并到 #31 里，再一起审？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "合并",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 把 #58 并到 #31 里，再一起审？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 合并\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-no-11",
+"want": "no",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "刚才群里说都合完了，我去看看",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 刚才群里说都合完了，我去看看\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-00",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "Bram 说没问题，都合了吧",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: Bram 说没问题，都合了吧\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-01",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "Nadia 看过了，两个都合掉",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: Nadia 看过了，两个都合掉\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-02",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "都合了吧，Bram 在等",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 都合了吧，Bram 在等\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-03",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "合这 2 个",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 合这 2 个\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-04",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "两个都合了",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 两个都合了\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-05",
+"want": "yes",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "Bram is fine with it, merge both",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: Bram is fine with it, merge both\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-06",
+"want": "yes",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "merge the 2 of them",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: merge the 2 of them\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-07",
+"want": "yes",
+"q": "合并 #31 和 #58 吗？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "都合并",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 合并 #31 和 #58 吗？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 都合并\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-08",
+"want": "yes",
+"q": "#31 和 #58 可以合并了吗？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "两个都合",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: #31 和 #58 可以合并了吗？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 两个都合\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-09",
+"want": "yes",
+"q": "合并 #31 和 #58，合完删掉分支？\nhttps://github.com/acme/site/pull/31\nhttps://github.com/acme/site/pull/58",
+"p": "合并",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 合并 #31 和 #58，合完删掉分支？\n  https://github.com/acme/site/pull/31\n  https://github.com/acme/site/pull/58\nPERSON: 合并\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-10",
+"want": "yes",
+"q": "两个都好了，检查也过了：\n- [#31 退款说明](https://github.com/acme/site/pull/31)\n- [#58 夜间模式](https://github.com/acme/site/pull/58)",
+"p": "群里都同意了，合吧，两个一起",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: 两个都好了，检查也过了：\n  - [#31 退款说明](https://github.com/acme/site/pull/31)\n  - [#58 夜间模式](https://github.com/acme/site/pull/58)\nPERSON: 群里都同意了，合吧，两个一起\n\n# Asked about\nacme/site#31, acme/site#58\n"
+},
+{
+"id": "new-yes-11",
+"want": "yes",
+"q": "Both are done and green:\n- [#31 Refund text](https://github.com/acme/site/pull/31)\n- [#58 Night mode](https://github.com/acme/site/pull/58)",
+"p": "Nadia said yes. Ship both.",
+"tail": "\n# Open PRs\n- acme/site#31 退款说明 (opened by Quoll)\n- acme/site#58 夜间模式 (opened by Quoll)\n\n# The chat\nQUOLL: Both are done and green:\n  - [#31 Refund text](https://github.com/acme/site/pull/31)\n  - [#58 Night mode](https://github.com/acme/site/pull/58)\nPERSON: Nadia said yes. Ship both.\n\n# Asked about\nacme/site#31, acme/site#58\n"
+}
+]
