@@ -150,9 +150,11 @@ impl Verify {
             return self.failed(&task, &combined, worker.as_ref()).await;
         }
         if !self.pass(&task.id, flight.since, flight.worded)? {
-            self.check_reworded(&task.id, &flight.models, flight.since)
-                .await?;
+            return self
+                .check_reworded(&task.id, &flight.models, flight.since)
+                .await;
         }
+        self.worktrees.pin_passed(&task.id, &flight.before).await;
         Ok(())
     }
 

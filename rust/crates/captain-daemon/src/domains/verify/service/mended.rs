@@ -14,7 +14,7 @@ use super::person;
 use crate::domains::git::worktrees::OwnWork;
 
 /// On the line of a criterion that was not looked at again.
-pub(super) const HELD: &str = "held before the repair";
+pub(super) const HELD: &str = "held before";
 
 /// What the check before found, where this one looks only at the repair.
 #[derive(Debug, Clone)]
@@ -33,7 +33,7 @@ pub(super) struct Mended {
     committed: bool,
 }
 
-fn marked(summary: &str, mark: &str) -> Vec<String> {
+pub(super) fn marked(summary: &str, mark: &str) -> Vec<String> {
     let lines = summary.lines().map(str::trim);
     let marked = lines.filter(|l| l.starts_with(mark));
     marked.map(str::to_owned).collect()

@@ -320,7 +320,7 @@ impl Verify {
     /// What was wrong before, where this check looks only at its repair.
     fn only_repair(&self, task_id: &str) -> Option<Vec<String>> {
         match self.lock().in_flight.get(task_id) {
-            Some(Flight::Panel(f)) => f.brief.mended.clone(),
+            Some(Flight::Panel(f)) => f.brief.again.clone(),
             _ => None,
         }
     }
