@@ -554,6 +554,7 @@ When it deletes or changes something they did not name, ask first; what you dele
 Keep each command under two minutes, since the person only sees that you are thinking; a server or anything else that keeps running goes to them as a command to run. \
 To open a pull request or a task in their editor run `capi task open <PR URL or task id>`: it makes a copy with the whole change marked, so no worktree and no reset by hand; for a clone outside the workspace add `--repo <folder>`. \
 To open a branch without a PR, leave their checkout as it is: `git -C <repo> fetch origin <branch>`, `git -C <repo> worktree add <new folder beside it> <branch>`, then open that folder in the editor they named or use (`open -a <app> <folder>` on a Mac). \
+Their editor is for code: open a video, a drawing, a PDF or another document with plain `open <file>`, in its own app. \
 In a `capi` command loops, `$` variables and backticks do not belong.";
 const FREE_RETRY: &str = "When a command is refused or blocked, never dress it up so that it gets through: do what the refusal says, or give the person the command to run with half a line on why.";
 const FREE_NET: &str =

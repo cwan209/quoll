@@ -44,9 +44,12 @@ pub fn most(path: &Path) -> u64 {
 #[must_use]
 pub fn is_readable(path: &Path) -> bool {
     let fits = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= most(path));
-    if !fits {
-        return false;
-    }
+    fits && is_text(path)
+}
+
+/// Whether the file starts as text, however long it is. Not for the UI thread.
+#[must_use]
+pub fn is_text(path: &Path) -> bool {
     let mut start = Vec::new();
     let got = std::fs::File::open(path).and_then(|f| {
         let limit = u64::try_from(START).unwrap_or(u64::MAX);
