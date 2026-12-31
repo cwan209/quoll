@@ -12,6 +12,7 @@ pub const TASK_SIZING_SKILL: &str = include_str!("task_sizing.md");
 /// SHA-256 of every default this file shipped before, TS included (git history of
 /// `packages/daemon/src/domains/captain/skills.ts`). Add the current one here when you change it.
 const EARLIER_DEFAULTS: &[&str] = &[
+    "aa44d7a37f6aa1dd63cb8169f852af145f6b8b3f46856eb8982ec57bb064b712",
     "bd34b2d3edbaa773cb2232f2bc5427ab77ba37995a5a3e883710eea5f9c0db7f",
     "3a5b3eeeaf0e09a66b15c0b343a89662c24c67ac3ee83a0abfddec297005ec80",
     "cfe4c9a8791469bb2051806b661ddbd3c497c605b6597c16e9bfb4a2c2183036",

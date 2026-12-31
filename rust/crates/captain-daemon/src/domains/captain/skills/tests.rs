@@ -43,9 +43,22 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when a subtask's solved conflict could not reach a sibling's PR (12/31).
+fn old_without_sibling() -> String {
+    let start = TASK_SIZING_SKILL
+        .find("When a subtask has solved the conflict of")
+        .unwrap();
+    let end = TASK_SIZING_SKILL.find("Asked to tell others").unwrap();
+    format!(
+        "{}{}",
+        &TASK_SIZING_SKILL[..start],
+        &TASK_SIZING_SKILL[end..]
+    )
+}
+
 /// The default when only the person could send a PR out for review (12/31).
 fn old_without_ready() -> String {
-    let now = TASK_SIZING_SKILL;
+    let now = old_without_sibling();
     let start = now.find("### Send a PR out for review").unwrap();
     let end = now.find("### A PR that belongs to a task").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -482,10 +495,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "aa44d7a37f6aa1dd63cb8169f852af145f6b8b3f46856eb8982ec57bb064b712",
+        "748ec72fe161b40867a2b7577645d7912a977541adf7cb93ce7a5933f36634ca",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_without_sibling(),
         old_without_ready(),
         old_with_two_on_a_conflict(),
         old_without_attach(),

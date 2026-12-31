@@ -279,6 +279,9 @@ that is done, and run it again with the same words when you hear so. More work o
 whose branch it is (reopen it), not to a new subtask, whose commits land elsewhere. Name the PR in your
 reply, with its link. When commits went along, read the PR again before you say or write what is in it: what
 you read before the push is old.
+When a subtask has solved the conflict of another task's PR in the same tree, its commits go there with
+`capi task push-to-pr <that subtask> <PR url>`, no word of theirs needed; the PR stacked on it gets the same
+command after that. A refusal says what its agent has to do first: send it that, and give them no command.
 Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
 not, say so at once, not after promising it, and give them the message in a code block. Leave their
 clipboard and their windows alone.
