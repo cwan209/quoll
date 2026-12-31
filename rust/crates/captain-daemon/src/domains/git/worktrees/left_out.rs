@@ -10,7 +10,7 @@ use captain_protocol::CaptainError;
 
 use super::Worktrees;
 use crate::domains::git::land::{git_in, has_no_origin};
-use crate::domains::git::ship::again::{delivered, landed_whole};
+use crate::domains::git::ship::again::{delivered, landed_whole, whole_in_pr};
 use crate::run_control::short_id;
 
 /// A finished task under another whose branch lacks its commits.
@@ -195,7 +195,22 @@ impl Worktrees {
             self.remote_ref(repo, &name).await
         };
         Ok(self.is_ancestor(repo, tip, &default).await
-            || landed_whole(self, repo, branch, tip).await == Some(true))
+            || landed_whole(self, repo, branch, tip).await)
+    }
+
+    /// Whether the open PR of its own has all of `left`, which `task_id` lacks.
+    pub async fn goes_out_alone(
+        &self,
+        task_id: &str,
+        left: &LeftOut,
+    ) -> Result<bool, CaptainError> {
+        let Some(own) = self.record_of(task_id)? else {
+            return Ok(false);
+        };
+        let branch = format!("refs/heads/{}", left.branch);
+        let tip = left.gone.as_ref().map_or(&branch, |g| &g.sha);
+        let state = whole_in_pr(self, Path::new(&own.repo), &left.branch, tip).await;
+        Ok(state.is_some_and(|s| s == "OPEN"))
     }
 
     /// `w`'s branch is not there: what it had last, unless that is in `into`.

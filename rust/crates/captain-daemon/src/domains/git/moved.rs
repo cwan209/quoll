@@ -62,6 +62,8 @@ impl Integration {
             // Cancelled lands nothing. While verified, merging would change the worktree under its
             // verifier; the check before landing stops the tree and says what it lacks.
             TaskIntent::Cancelled | TaskIntent::Verify => Ok(()),
+            // Merging it by hand would only bring the same commits twice (exploratory test, 12/31).
+            TaskIntent::Done if self.worktrees.goes_out_alone(&parent.id, lost).await? => Ok(()),
             // Finished: what it delivered does not change by itself.
             TaskIntent::Done => {
                 let ask = CreateAskParams {
