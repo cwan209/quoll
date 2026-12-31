@@ -14,9 +14,11 @@ use gpui_kit::{
     AnyElement, DispatchPhase, Entity, EntityId, ScrollEvent, StyleRefinement, Subscription,
     TestSupportExt as _, canvas, div, px,
 };
+use jiff::civil::Date;
 
 use super::bubbles::Shown;
 use super::chat::{Line, Who};
+use super::days;
 use super::still::Still;
 use super::view::CaptainPanel;
 use crate::t;
@@ -37,18 +39,28 @@ pub struct Row {
     /// Which run of messages from one side it is in, and whether it begins it.
     pub run: usize,
     pub first: bool,
+    /// The day it begins.
+    pub day: Option<Date>,
 }
 
-/// Numbers the runs of messages from one side.
+/// Numbers the runs of messages from one side, and finds where a day begins: at the very first
+/// message only `from_start`, for with older ones to read that day may have begun before it.
 #[must_use]
 pub fn rows(
     messages: impl IntoIterator<Item = (Line, Entity<TextViewState>, Vec<Video>, Vec<&'static str>)>,
+    from_start: bool,
 ) -> Rc<[Row]> {
     let mut last: Option<(Who, usize)> = None;
+    let mut day: Option<Date> = None;
+    let today = days::today();
     messages
         .into_iter()
         .map(|(line, md, videos, marks)| {
-            let first = last.is_none_or(|(who, _)| who != line.who);
+            // The person's message on its way has no time yet: it is now.
+            let its = line.at.map_or(Some(today), days::of);
+            let begins = its.filter(|_| its != day && (last.is_some() || from_start));
+            day = its;
+            let first = begins.is_some() || last.is_none_or(|(who, _)| who != line.who);
             let run = last.map_or(0, |(_, run)| run + usize::from(first));
             last = Some((line.who, run));
             Row {
@@ -58,6 +70,7 @@ pub fn rows(
                 marks,
                 run,
                 first,
+                day: begins,
             }
         })
         .collect()
