@@ -1,7 +1,8 @@
 //! Runs a daemon in safe mode found interrupted and did not resume. They are kept on disk
 //! (`left-in-safe-mode.json`), so that the restart its cards ask for resumes them (§7.5): by then
 //! their rows are `interrupted` like any old run's, and nothing else says they still wait.
-//! Those a start could not bring up are kept here too (`not_started.rs`).
+//! Those a start could not bring up are kept here too (`not_started.rs`), and those that wait for
+//! room on a full disk.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use captain_protocol::AskReason;
 use serde::{Deserialize, Serialize};
 
 use super::{InterruptedRun, RecoveryReport, Runs};
-use crate::files::write_private_json;
+use crate::files::{keep, keep_json, kept};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +32,7 @@ fn path_in(home: &Path) -> PathBuf {
 }
 
 fn load(home: &Path) -> Vec<Left> {
-    let Ok(b) = std::fs::read(path_in(home)) else {
+    let Ok(b) = kept(&path_in(home)) else {
         return Vec::new();
     };
     serde_json::from_slice(&b)
@@ -50,17 +51,7 @@ impl Runs {
         if items.is_empty() {
             return report;
         }
-        self.leave(
-            items
-                .iter()
-                .map(|i| Left {
-                    run_id: i.run.run.id.clone(),
-                    was: i.was,
-                    killed_children: killed_children.contains(&i.run.run.id),
-                    card: None,
-                })
-                .collect(),
-        );
+        self.leave_all(&items, killed_children);
         for InterruptedRun { run, was } in items {
             let run = run.run;
             self.close_dead_dialogs(&run.id);
@@ -76,12 +67,44 @@ impl Runs {
         report
     }
 
+    /// Started on a full disk, each would fail with a card of its own (round 283, 12/31). The card
+    /// about the disk is the only one, and the restart once there is room resumes them.
+    pub(super) fn leave_for_room(
+        &self,
+        items: &[InterruptedRun],
+        killed_children: &HashSet<String>,
+    ) -> RecoveryReport {
+        self.rt.disk.wait_for_room();
+        if !items.is_empty() {
+            tracing::warn!(
+                runs = items.len(),
+                "the disk is full: what was interrupted waits for room"
+            );
+            self.leave_all(items, killed_children);
+        }
+        RecoveryReport::default()
+    }
+
+    fn leave_all(&self, items: &[InterruptedRun], killed_children: &HashSet<String>) {
+        self.leave(
+            items
+                .iter()
+                .map(|i| Left {
+                    run_id: i.run.run.id.clone(),
+                    was: i.was,
+                    killed_children: killed_children.contains(&i.run.run.id),
+                    card: None,
+                })
+                .collect(),
+        );
+    }
+
     /// Keeps `more` for the next start, after what an earlier daemon left that still waits.
     pub(super) fn leave(&self, more: Vec<Left>) {
         let mut left = load(&self.opts.home);
         left.extend(more);
-        if let Err(e) = write_private_json(&path_in(&self.opts.home), &left) {
-            tracing::error!(error = %e, "could not save the runs to resume at the next start");
+        if let Err(e) = keep_json(&path_in(&self.opts.home), &left, true) {
+            tracing::error!(error = %e, "the runs to resume at the next start wait for the disk");
         }
     }
 
@@ -120,14 +143,12 @@ impl Runs {
             .skip(n)
             .collect::<Vec<_>>();
         if !new.is_empty() {
-            if let Err(e) = write_private_json(&path_in(&self.opts.home), &new) {
-                tracing::error!(error = %e, "could not save the runs to resume at the next start");
+            if let Err(e) = keep_json(&path_in(&self.opts.home), &new, true) {
+                tracing::error!(error = %e, "the runs to resume at the next start wait for the disk");
             }
             return;
         }
-        if let Err(e) = std::fs::remove_file(path_in(&self.opts.home))
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
+        if let Err(e) = keep(&path_in(&self.opts.home), None, true) {
             tracing::warn!(error = %e, "left-in-safe-mode.json not removed");
         }
     }

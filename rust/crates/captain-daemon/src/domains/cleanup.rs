@@ -191,6 +191,17 @@ pub fn orphan_run_dirs(store: &Store, runs_dir: &Path) -> Vec<String> {
     out
 }
 
+/// Removes the orphaned run directories with nothing in them: there is nothing to ask about. A start
+/// that the full disk refused leaves one, and so does a kill in the middle of a start.
+pub fn remove_empty_run_dirs(store: &Store, runs_dir: &Path) {
+    for dir in orphan_run_dirs(store, runs_dir) {
+        // Refuses one that holds anything.
+        if std::fs::remove_dir(&dir).is_ok() {
+            tracing::info!(dir, "removed the empty directory of a run that never was");
+        }
+    }
+}
+
 /// Remove one orphaned run directory, after checking again that it still is one.
 pub fn remove_orphan_run_dir(store: &Store, runs_dir: &Path, path: &Path) -> bool {
     if !orphan_run_dirs(store, runs_dir)
@@ -245,6 +256,9 @@ mod tests {
         let st = crate::testkit::store(&rt);
         let o = orphan_run_dirs(&st, &runs);
         assert_eq!(o.len(), 1);
+        std::fs::create_dir(runs.join("r_empty")).unwrap();
+        remove_empty_run_dirs(&st, &runs);
+        assert_eq!(orphan_run_dirs(&st, &runs), o);
         assert!(remove_orphan_run_dir(&st, &runs, Path::new(&o[0])));
         assert!(!runs.join("r_gone").exists());
     }
