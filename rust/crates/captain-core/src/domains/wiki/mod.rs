@@ -204,6 +204,10 @@ pub(crate) fn replay(conn: &Connection, kind: &str, p: &Obj) -> Result<()> {
             }
             artifacts::put_artifact(conn, &field(p, "artifact")?)
         }
+        "artifact.removed" => {
+            let a: Artifact = field(p, "artifact")?;
+            artifacts::forget(conn, &a.id)
+        }
         other => Err(internal(format!("no replay for {other}"))),
     }
 }

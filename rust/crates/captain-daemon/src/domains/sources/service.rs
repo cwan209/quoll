@@ -34,7 +34,7 @@ use crate::domain::{BoxFuture, Call};
 use crate::domains::git::cmd::{GhOptions, run_gh};
 use crate::domains::git::ship::Undelivered;
 use crate::domains::subscriptions::answered::waiting_on;
-use crate::domains::subscriptions::pr_links::prs_in;
+use crate::domains::subscriptions::pr_links::{is_put_there, prs_in};
 use crate::runtime::Runtime;
 use crate::store::Store;
 
@@ -537,7 +537,7 @@ fn task_prs(c: &captain_core::Core) -> Result<Vec<TaskPr>, CaptainError> {
     Ok(prs
         .iter()
         // One an agent noted may be anybody's; following it would bring the person its news.
-        .filter(|a| a.created_by == "system")
+        .filter(|a| a.created_by == "system" || is_put_there(a))
         .flat_map(|a| {
             let reopened = reopened(&a.task_id);
             prs_in(&a.ref_)

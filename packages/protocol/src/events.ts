@@ -98,6 +98,8 @@ export const EVENT_TYPES = [
   /** Artifacts (§5.6), since 1.22. Entity: the artifact's task. Payload { artifact }. */
   'artifact.added',
   'artifact.updated',
+  /** Since 1.110: a PR taken off its task again. */
+  'artifact.removed',
   /**
    * Lessons, since 1.56. Entity `lesson`. Payload { lesson }, the whole row; dropped has none, and
    * takes the lesson's earlier events with it.
