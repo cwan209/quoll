@@ -32,6 +32,8 @@ enum Fit {
     There,
     /// Every commit that has the PR's own also has work of the tree that is not in the PR.
     Mixed,
+    /// Every such commit also has what somebody took out of the PR since.
+    TakenOut,
     /// The PR's own commits were never taken in.
     Apart,
 }
@@ -75,7 +77,7 @@ impl ShipTrees {
         let default = self.worktrees.default_branch(repo).await;
         let main = self.worktrees.fetch_branch(repo, &default).await?;
         let mine = format!("refs/heads/{}", self.worktrees.branch_of(&task.id));
-        let fit = (self.fit(repo, &mine, &rec.base_sha, (&there, &main))).await?;
+        let fit = (self.fit(repo, &mine, &rec.base_sha, (&theirs, &there, &main))).await?;
         let out = |sha: String, pushed| Outcome {
             url: url.to_owned(),
             branch: branch.to_owned(),
@@ -85,12 +87,13 @@ impl ShipTrees {
         let sha = match fit {
             Fit::There => return Ok(Some(out(there, false))),
             Fit::Commit(sha) => sha,
-            Fit::Mixed | Fit::Apart => {
-                return Err(unfit(number, &there, &main, fit == Fit::Mixed));
-            }
+            _ => return Err(unfit(number, &there, &main, &fit)),
         };
         self.may_go_to_siblings(task, repo, url, (&sha, &there, &main))
             .await?;
+        (self.upload_lfs(repo, &self.worktrees.branch_of(&task.id)))
+            .await
+            .map_err(|why| CaptainError::new(ErrorCode::Conflict, why))?;
         let sent = self.worktrees.push_commit(repo, &sha, branch).await;
         if sent.code != 0 {
             let why = sent.stderr.trim();
@@ -148,14 +151,15 @@ impl ShipTrees {
         Ok(at.id)
     }
 
-    /// The newest commit of `mine` that has all of the PR (at `there`) and nothing the tree had made when the
-    /// task began and the PR has not: that is for another PR.
+    /// The newest commit of `mine` that has all of the PR (`theirs`, at `there`) and nothing the tree had made
+    /// when the task began and the PR has not: that is for another PR. Nor what somebody took out of the PR:
+    /// the push brought it back (exploratory test, 12/31).
     async fn fit(
         &self,
         repo: &Path,
         mine: &str,
         base: &str,
-        (there, main): (&str, &str),
+        (theirs, there, main): (&str, &str, &str),
     ) -> Result<Fit, CaptainError> {
         let beyond = async |tip: &str| self.listed(repo, &[tip, "--not", there, main]).await;
         let all = beyond(mine).await?;
@@ -163,13 +167,22 @@ impl ShipTrees {
             return Ok(Fit::There);
         }
         let others: BTreeSet<String> = beyond(base).await?.into_iter().collect();
-        let mut has_it = false;
+        let taken_out = async |tip: &str| {
+            let old = self.worktrees.taken_out_there(repo, tip, theirs).await;
+            matches!(old, Some(Some(_)))
+        };
+        let dropped = taken_out(mine).await;
+        let (mut has_it, mut back) = (false, false);
         for sha in all.iter().take(LOOKED_AT) {
             if !self.worktrees.is_ancestor(repo, there, sha).await {
                 continue;
             }
             has_it = true;
             if others.is_empty() || !beyond(sha).await?.iter().any(|c| others.contains(c)) {
+                if dropped && taken_out(sha).await {
+                    back = true;
+                    continue;
+                }
                 return Ok(Fit::Commit(sha.clone()));
             }
         }
@@ -177,7 +190,11 @@ impl ShipTrees {
         if has_it && pushed::went_by_us(&self.rt.config.home, there) {
             return Ok(Fit::There);
         }
-        Ok(if has_it { Fit::Mixed } else { Fit::Apart })
+        Ok(match (has_it, back) {
+            (_, true) => Fit::TakenOut,
+            (true, _) => Fit::Mixed,
+            _ => Fit::Apart,
+        })
     }
 
     async fn listed(&self, repo: &Path, what: &[&str]) -> Result<Vec<String>, CaptainError> {
@@ -276,11 +293,15 @@ fn left_alone(chat: &[String], url: &str) -> bool {
     false
 }
 
-fn unfit(number: &str, there: &str, main: &str, mixed: bool) -> CaptainError {
-    let why = if mixed {
-        format!("this task's branch also has work of its tree that is not for #{number}")
-    } else {
-        format!("this task's branch does not have the commits of #{number} yet")
+fn unfit(number: &str, there: &str, main: &str, fit: &Fit) -> CaptainError {
+    let why = match fit {
+        Fit::Mixed => {
+            format!("this task's branch also has work of its tree that is not for #{number}")
+        }
+        Fit::TakenOut => {
+            format!("somebody took commits out of #{number} that this task's branch still has")
+        }
+        _ => format!("this task's branch does not have the commits of #{number} yet"),
     };
     refuse(
         ErrorCode::Conflict,

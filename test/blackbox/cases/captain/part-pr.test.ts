@@ -200,4 +200,41 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     const open = await w.capJson<{ items: Ask[] }>`ask list --state open`;
     expect(open.items.filter((a) => a.body.includes('981'))).toEqual([]);
   });
+
+  test('what they took out of the PR does not come back with it', async () => {
+    const { w, part, tip, old, there } = await split();
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Solve it'} --parent ${part.parentId ?? ''} --phase approved --brief ${`Solve the conflict of ${url(9811)}`} --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    await expect.poll(() => intent(w, task.id), { timeout: 30_000 }).toBe('verify');
+    const branch = branchOf(part);
+    const at = (sha: string) => {
+      git(w.repo, 'push', '-q', '--force', 'origin', `${sha}:refs/heads/${branch}`);
+      w.github?.set([{ repo: 'acme/app', number: 9811, headRef: branch, headSha: sha }]);
+    };
+    at(tip);
+    git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
+    git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+    const dir = join(w.home, 'worktrees', task.id);
+    git(dir, 'fetch', '-q', 'origin');
+    git(dir, 'reset', '-q', '--hard', tip);
+    git(dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
+    at(old);
+    const push = async () => {
+      const r = await w.cap`task push-to-pr ${task.id} ${url(9811)} --json`;
+      return r.stdout + r.stderr;
+    };
+    expect(await push()).toContain('somebody took commits out of #9811');
+    expect(there()).toBe(old);
+
+    // As it is told: one for the PR alone, merged into its own branch.
+    const aside = join(w.home, 'aside');
+    git(dir, 'worktree', 'add', '-q', '--detach', aside, old);
+    git(aside, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
+    const solved = git(aside, 'rev-parse', 'HEAD');
+    git(dir, 'merge', '-q', '--no-edit', solved);
+    expect(await push()).toContain(solved);
+    expect(there()).toBe(solved);
+  });
 });
