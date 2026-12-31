@@ -1,9 +1,17 @@
 // #109 acceptance: a split checked by a read-only reviewer run. Findings land on the nodes they are
 // about, the tree itself is untouched, and a checker that ends without its summary is run once more.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CommentThread, Run } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { checkInvariants } from '../../invariants.ts';
-import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import {
+  asCaptain,
+  closeAllWorlds,
+  realDaemonAvailable,
+  world,
+  type World,
+} from '../../harness.ts';
 
 afterEach(closeAllWorlds);
 
@@ -164,6 +172,28 @@ describe.skipIf(!realDaemonAvailable())(
         return runs.items.every((r) => r.id !== started.runId || Boolean(r.endedAt));
       });
       await w.capJson`plan approve ${root.id} --expect-version ${String(await version())}`;
+    });
+
+    test('Quoll reads that the card of a plan in check is not shown yet', async () => {
+      const w = await world({ agents: { captain: 'captain-exec', verifier: 'plan-check-slow' } });
+      const { root } = await split(w);
+      await w.capJson`task new ${'Draft step'} --parent ${root.id} --phase draft --brief ${'x'} --acceptance ${'y'}`;
+      await w.capJson`plan submit ${root.id}`;
+      const started = await w.capJson<{ runId: string }>`plan check ${root.id}`;
+      const file = join(w.home, 'asks.json');
+      const seen = async () => {
+        await asCaptain(w, `capi ask list --state open --json > ${file}`);
+        return readFileSync(file, 'utf8');
+      };
+      const during = await seen();
+      expect(during).toContain('waits for your review');
+      expect(during).toContain('Not shown to the person yet');
+      expect(JSON.stringify(await w.capJson`ask list --state open`)).not.toContain('Not shown');
+      await w.capJson`run send ${started.runId} --text ${'finish the check'}`;
+      await until('the check to report', async () =>
+        (await notes(w, root.id)).some((n) => n.text.startsWith('plan check done')),
+      );
+      await until('the card to be shown', async () => !(await seen()).includes('Not shown'));
     });
   },
 );
