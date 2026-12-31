@@ -241,6 +241,8 @@ export async function world(opts: WorldOptions = {}): Promise<World> {
     // The Rust daemon runs Captain as interactive Claude in a pty (V2-RUST §5), which test mode
     // turns off unless asked. Test what ships; a case that still needs the old dock sets it to 0.
     CAPTAIN_CAPTAIN_TERMINAL: '1',
+    // A PR's conflict waits until merges have stopped; a case about that sets its own time.
+    CAPTAIN_PR_QUIET_S: '0.01',
     ...opts.env,
   };
 

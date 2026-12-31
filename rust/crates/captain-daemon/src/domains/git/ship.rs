@@ -83,6 +83,7 @@ mod pr_text;
 #[cfg(test)]
 mod pr_text_tests;
 pub mod push_to_pr;
+mod quiet;
 pub mod recheck;
 mod refused;
 mod restored;
@@ -131,6 +132,8 @@ pub struct ShipTrees {
     sub: Mutex<Option<Subscription>>,
     broke_sub: Mutex<Option<Subscription>>,
     polled_sub: Mutex<Option<Subscription>>,
+    /// When PRs were merged last (`quiet.rs`).
+    merges: quiet::Merges,
     /// Trouble that open PRs are in (`left_standing.rs`).
     standing: Mutex<left_standing::Standing>,
 }
@@ -182,6 +185,7 @@ impl ShipTrees {
             sub: Mutex::new(None),
             broke_sub: Mutex::new(None),
             polled_sub: Mutex::new(None),
+            merges: quiet::Merges::default(),
             standing: Mutex::default(),
         })
     }
