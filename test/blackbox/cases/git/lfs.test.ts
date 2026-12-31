@@ -65,39 +65,45 @@ afterEach(async () => {
 
 const usable = realDaemonAvailable() && spawnSync('git', ['lfs', 'version']).status === 0;
 
+/** A repository where every task's file is a large one. */
+async function large(byItself: '0' | '1') {
+  const w = await world({
+    github: { viewer: 'luke' },
+    agents: { worker: 'commit-more', verifier: 'verify-pass' },
+    env: { CAPTAIN_AUTO_VERIFY: byItself, CAPTAIN_AUTO_PR: byItself },
+  });
+  const lfs = await lfsServer();
+  stop = lfs.close;
+  // Not execFileSync for what talks to the server: it runs in this process.
+  const { execFile } = await import('node:child_process');
+  const git = (cwd: string, ...args: string[]) =>
+    new Promise<string>((ok, bad) =>
+      execFile('git', args, { cwd, env: { ...process.env, ...w.env } }, (e, out, err) => {
+        if (e === null) ok(out.trim());
+        else bad(new Error(`git ${args.join(' ')}: ${err}`));
+      }),
+    );
+  const useLfs = async (dir: string) => {
+    await git(dir, 'lfs', 'install', '--local');
+    await git(dir, 'config', 'lfs.url', lfs.url);
+    const login = '!f() { echo username=luke; echo password=secret; }; f';
+    await git(dir, 'config', 'credential.helper', login);
+  };
+  await useLfs(w.repo);
+  // Every task's file is a large one here: the fake worker adds <task>.txt.
+  writeFileSync(join(w.repo, '.gitattributes'), 't_*.txt filter=lfs diff=lfs merge=lfs -text\n');
+  writeFileSync(join(w.repo, 't_old.txt'), 'old\n');
+  await git(w.repo, 'add', '-A');
+  await git(w.repo, 'commit', '-q', '-m', 'Large files');
+  await git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+  return { w, lfs, git, useLfs };
+}
+
 test.skipIf(!usable)(
   'a task starts on LFS files only origin has, and its own reach origin',
   { timeout: 120_000 },
   async () => {
-    const w = await world({
-      github: { viewer: 'luke' },
-      agents: { worker: 'commit-more', verifier: 'verify-pass' },
-      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
-    });
-    const lfs = await lfsServer();
-    stop = lfs.close;
-    // Not execFileSync for what talks to the server: it runs in this process.
-    const { execFile } = await import('node:child_process');
-    const git = (cwd: string, ...args: string[]) =>
-      new Promise<string>((ok, bad) =>
-        execFile('git', args, { cwd, env: { ...process.env, ...w.env } }, (e, out, err) => {
-          if (e === null) ok(out.trim());
-          else bad(new Error(`git ${args.join(' ')}: ${err}`));
-        }),
-      );
-    const useLfs = async (dir: string) => {
-      await git(dir, 'lfs', 'install', '--local');
-      await git(dir, 'config', 'lfs.url', lfs.url);
-      const login = '!f() { echo username=luke; echo password=secret; }; f';
-      await git(dir, 'config', 'credential.helper', login);
-    };
-    await useLfs(w.repo);
-    // Every task's file is a large one here: the fake worker adds <task>.txt.
-    writeFileSync(join(w.repo, '.gitattributes'), 't_*.txt filter=lfs diff=lfs merge=lfs -text\n');
-    writeFileSync(join(w.repo, 't_old.txt'), 'old\n');
-    await git(w.repo, 'add', '-A');
-    await git(w.repo, 'commit', '-q', '-m', 'Large files');
-    await git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+    const { w, lfs, git, useLfs } = await large('1');
     const mate = join(w.home, '..', 'mate');
     execFileSync('git', ['clone', '-q', '-c', 'filter.lfs.smudge=', w.remote, mate], {
       env: { ...process.env, ...w.env, GIT_LFS_SKIP_SMUDGE: '1' },
@@ -129,5 +135,39 @@ test.skipIf(!usable)(
     expect([...lfs.files.keys()]).toContain(oid);
     // Git LFS's own hook did nothing that was not done.
     expect(await notes()).not.toContain('pre-push hook did not run');
+  },
+);
+
+test.skipIf(!usable)(
+  "a subtask's large file goes along to the PR of a sibling",
+  { timeout: 120_000 },
+  async () => {
+    const { w, lfs, git } = await large('0');
+    const url = 'https://github.com/acme/app/pull/9811';
+    interface New {
+      task: { id: string; title: string };
+    }
+    const { task: root } = await w.capJson<New>`task new ${'Split it'}`;
+    const part = async (title: string, brief: string) => {
+      const { task } =
+        await w.capJson<New>`task new ${title} --parent ${root.id} --phase approved --brief ${brief} --acceptance ok`;
+      const { run } = await w.capJson<{ run: { id: string } }>`run start ${task.id}`;
+      await w.capJson`wait --any ${run.id}:idle --timeout 40s`;
+      return { task, dir: join(w.home, 'worktrees', task.id) };
+    };
+    const own = await part('Its PR', 'go');
+    await git(own.dir, 'push', '-q', 'origin', 'HEAD');
+    const headRef = branchOf(own.task);
+    const headSha = await git(own.dir, 'rev-parse', 'HEAD');
+    w.github?.set([{ repo: 'acme/app', number: 9811, headRef, headSha }]);
+    const other = await part('More for it', `More for ${url}`);
+    await git(other.dir, 'fetch', '-q', 'origin');
+    await git(other.dir, 'merge', '-q', '--no-edit', headSha);
+    const pointer = await git(other.dir, 'show', `HEAD:${other.task.id}.txt`);
+    const oid = /oid sha256:(\w+)/.exec(pointer)?.[1] ?? pointer;
+    expect([...lfs.files.keys()]).not.toContain(oid);
+    const sent = await w.capJson<{ pushed: boolean }>`task push-to-pr ${other.task.id} ${url}`;
+    expect(sent.pushed).toBe(true);
+    expect([...lfs.files.keys()]).toContain(oid);
   },
 );
