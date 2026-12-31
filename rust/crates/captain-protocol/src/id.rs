@@ -1,5 +1,8 @@
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Mutex;
+
+use uuid::timestamp::{Timestamp, context::ContextV7};
 
 use crate::error::{CaptainError, ErrorCode};
 
@@ -100,6 +103,9 @@ impl IdKind {
     }
 }
 
+/// Within one process an id sorts after those made before it, whatever the clock does meanwhile.
+static ORDER: Mutex<ContextV7> = Mutex::new(ContextV7::new());
+
 /// A full id. Construct with [`Id::new`] or parse; the inner string is always well formed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(String);
@@ -111,8 +117,18 @@ impl Id {
         Self(format!(
             "{}_{}",
             kind.prefix(),
-            uuid::Uuid::now_v7().simple()
+            uuid::Uuid::new_v7(Timestamp::now(&ORDER)).simple()
         ))
+    }
+
+    /// Ids made from now on sort after one made at `ms`, also when the computer's clock has been
+    /// set back since: which run, message or card is the newest is read from the ids.
+    pub fn go_on_from(ms: i64) {
+        let Ok(ms) = u64::try_from(ms.saturating_add(1)) else {
+            return;
+        };
+        let nanos = u32::try_from(ms % 1000 * 1_000_000).unwrap_or_default();
+        let _ = Timestamp::from_unix(&ORDER, ms / 1000, nanos);
     }
 
     #[must_use]
@@ -197,6 +213,19 @@ mod tests {
         assert_eq!(a.kind(), IdKind::CommentThread);
         assert!(a < b);
         assert_eq!(a.short().len(), 8);
+    }
+
+    #[test]
+    fn ids_go_on_from_a_time_the_clock_was_set_back_from() {
+        let now = std::time::SystemTime::now();
+        let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        let ahead = i64::try_from(since.as_millis()).unwrap() + 600_000;
+        let old = format!("r_{ahead:012x}7{}", "f".repeat(19));
+        Id::go_on_from(ahead);
+        let (a, b) = (Id::new(IdKind::Run), Id::new(IdKind::Run));
+        assert!(old.as_str() < a.as_str() && a < b, "{old} {a:?} {b:?}");
+        Id::go_on_from(ahead - 600_000);
+        assert!(b < Id::new(IdKind::Run));
     }
 
     #[test]

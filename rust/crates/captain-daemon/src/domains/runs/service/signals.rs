@@ -157,7 +157,8 @@ impl Runs {
     /// One native signal (hook, stream line, screen probe) → neutral events → run state.
     #[allow(clippy::too_many_lines)]
     pub fn ingest(&self, run_id: &str, raw: &RawSignal, at: Option<String>) -> Vec<AgentEvent> {
-        let at = at.unwrap_or_else(|| self.rt.clock.now_iso());
+        let clock = &self.rt.clock;
+        let at = at.map_or_else(|| clock.now_iso(), |at| clock.as_here(&at));
         let (source, name) = source_name(raw);
         let Ok(mut run) = self.get(run_id) else {
             tracing::warn!(run_id, source, name, "signal for unknown run dropped");

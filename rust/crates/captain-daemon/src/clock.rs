@@ -1,10 +1,14 @@
 //! The daemon's clock. Test builds move it forward (`system.clockAdvance`) so a black-box test sees
 //! a 15-minute timeout in a second. Timers still fire on real time; whoever needs the moved clock
 //! subscribes to [`Clock::advanced`] and re-checks.
+//!
+//! It never goes back. Which of two things came later is read from their times in a hundred places,
+//! and a computer sets its clock back now and then (after sleep, by NTP): what came after then
+//! counted as older, so words were not delivered and trees stood still (exploratory 275, 12/31).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::watch;
 
@@ -18,6 +22,43 @@ struct Inner {
     offset_ms: AtomicI64,
     advanced: watch::Sender<i64>,
     fixed_base_ms: Option<i64>,
+    steady: Mutex<Steady>,
+}
+
+/// Further ahead than this, the computer's clock was plainly wrong before: it is followed at once.
+const MOST_AHEAD_MS: i64 = 3_600_000;
+
+/// The computer's time, without its steps back: after one, it runs at three quarters of the speed
+/// until the computer's clock has caught up. Standing still would leave no order between two things,
+/// and at half speed the waits of 15 s before news is told are felt.
+#[derive(Debug, Default)]
+struct Steady {
+    last_ms: i64,
+    /// Since when, and from which time on, it runs slowly.
+    slow: Option<(i64, Instant)>,
+}
+
+impl Steady {
+    fn read(&mut self, wall_ms: i64, timer: Instant) -> i64 {
+        let slow = self.slow.get_or_insert((self.last_ms, timer));
+        let gone = timer.saturating_duration_since(slow.1).as_millis() * 3 / 4;
+        let steady = slow
+            .0
+            .saturating_add(i64::try_from(gone).unwrap_or(i64::MAX));
+        if wall_ms >= steady || steady - wall_ms > MOST_AHEAD_MS {
+            self.slow = None;
+            self.last_ms = wall_ms;
+        } else {
+            self.last_ms = steady;
+        }
+        self.last_ms
+    }
+}
+
+fn wall_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 impl Default for Clock {
@@ -45,6 +86,7 @@ impl Clock {
                 offset_ms: AtomicI64::new(0),
                 advanced,
                 fixed_base_ms,
+                steady: Mutex::default(),
             }),
         }
     }
@@ -52,9 +94,10 @@ impl Clock {
     #[must_use]
     pub fn now_ms(&self) -> i64 {
         let base = self.inner.fixed_base_ms.unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            let steady = &self.inner.steady;
+            let mut steady = steady.lock().unwrap_or_else(PoisonError::into_inner);
+            // Read under the lock: a time read before another thread's would look like a step back.
+            steady.read(wall_ms(), Instant::now())
         });
         base.saturating_add(self.inner.offset_ms.load(Ordering::SeqCst))
     }
@@ -63,6 +106,34 @@ impl Clock {
     #[must_use]
     pub fn now_iso(&self) -> String {
         iso_from_ms(self.now_ms())
+    }
+
+    /// Goes on from `ms`, the newest time a daemon before this one wrote down.
+    pub fn go_on_from(&self, ms: i64) {
+        let steady = &self.inner.steady;
+        let mut steady = steady.lock().unwrap_or_else(PoisonError::into_inner);
+        if ms > steady.last_ms {
+            *steady = Steady {
+                last_ms: ms,
+                slow: None,
+            };
+        }
+    }
+
+    /// `at`, which another program on this computer read from its clock, as this clock tells it.
+    #[must_use]
+    pub fn as_here(&self, at: &str) -> String {
+        let now = self.now_ms();
+        let offset = self.inner.offset_ms.load(Ordering::SeqCst);
+        let ahead = match self.inner.fixed_base_ms {
+            Some(_) => 0,
+            None => now - offset - wall_ms(),
+        };
+        match ms_from_iso(at) {
+            // Some ms pass between the two readings above.
+            Some(ms) if ahead > 50 => iso_from_ms(ms.saturating_add(ahead).min(now)),
+            _ => at.to_owned(),
+        }
     }
 
     /// Test builds only; the caller checks that.
@@ -182,7 +253,50 @@ mod iso_tests {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+
+    #[test]
+    fn a_step_back_of_the_computers_clock_is_not_followed() {
+        let (mut s, t) = (Steady::default(), Instant::now());
+        let after = |ms| t + Duration::from_millis(ms);
+        assert_eq!(s.read(100_000, t), 100_000);
+        // Set back by 10 s: on from there, more slowly, until the two meet after 40 s.
+        assert_eq!(s.read(90_000, t), 100_000);
+        assert_eq!(s.read(91_000, after(1000)), 100_750);
+        assert_eq!(s.read(129_000, after(39_000)), 129_250);
+        assert_eq!(s.read(131_000, after(41_000)), 131_000);
+        // Read often, it still goes on.
+        assert_eq!(s.read(121_000, after(41_000)), 131_000);
+        for ms in 1..=20 {
+            s.read(121_000, after(41_000 + ms));
+        }
+        assert_eq!(s.read(121_000, after(41_020)), 131_015);
+    }
+
+    #[test]
+    fn a_clock_that_was_hours_ahead_is_set_right_at_once() {
+        let (mut s, t) = (Steady::default(), Instant::now());
+        s.read(2 * MOST_AHEAD_MS, t);
+        assert_eq!(s.read(1000, t), 1000);
+        assert_eq!(s.read(1001, t), 1001);
+    }
+
+    #[test]
+    fn goes_on_from_what_an_earlier_daemon_wrote() {
+        let c = Clock::system();
+        let ahead = wall_ms() + 60_000;
+        c.go_on_from(ahead);
+        assert!((ahead..ahead + 5000).contains(&c.now_ms()));
+        c.go_on_from(ahead - 1000);
+        assert!(c.now_ms() >= ahead);
+        // A hook that ran just now, by the computer's clock.
+        let here = ms_from_iso(&c.as_here(&iso_from_ms(wall_ms()))).unwrap();
+        assert!((ahead - 1000..ahead + 5000).contains(&here));
+        let c = Clock::system();
+        assert_eq!(c.as_here("2026-12-18T09:00:00Z"), "2026-12-18T09:00:00Z");
+    }
 
     #[test]
     fn iso_matches_js() {

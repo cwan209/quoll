@@ -49,6 +49,14 @@ impl Runs {
         }
     }
 
+    /// The brief that a new agent of `run`'s task is started with was read at `at`, not just now.
+    pub(super) fn read_before(&self, run: &Run, at: String) -> Option<Preparing<'_>> {
+        let works = matches!(run.role, RunRole::Worker | RunRole::Leader) && run.trial_id.is_none();
+        let id = run.task_id.clone().filter(|_| works)?;
+        lock(&self.st).briefed_again.insert(id.clone(), at);
+        Some(Preparing::new(self, id))
+    }
+
     /// See [`crate::run_control::RunControl::take_up_again`].
     pub async fn take_up_again(
         self: &Arc<Self>,

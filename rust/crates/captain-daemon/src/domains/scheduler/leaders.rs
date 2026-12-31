@@ -348,8 +348,14 @@ impl Leaders {
         if let Some(version) = self.lock().failed.get(&root.task.id) {
             return Ok(*version == root.task.version);
         }
-        self.store
-            .query(|c| start_blocked(c, &root.task.id, &root.task.updated_at, &self.rt.started_at))
+        self.store.query(|c| {
+            start_blocked(
+                c,
+                &root.task.id,
+                &root.task.updated_at,
+                &self.rt.started_at(),
+            )
+        })
     }
 
     pub(super) fn runs_of(&self, task_id: &str) -> Result<Vec<Run>, CaptainError> {
