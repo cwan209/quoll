@@ -4,6 +4,7 @@
 //! diagrams have the same three parts: `sequence`, `sequence_layout`, `sequence_view`; so have
 //! entity-relationship diagrams: `erd`, `erd_layout`, `erd_view`. `fit` shrinks any into a narrow
 //! panel; `page` shows one on its own, to zoom and drag (`zoom` has the arithmetic).
+//! A note on one is about one of its `spots`; `notes` are what goes into the chat message.
 
 mod compound;
 pub mod erd;
@@ -15,6 +16,7 @@ mod finish;
 mod fit;
 pub mod layout;
 pub use compound::layout;
+pub mod notes;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod page;
 pub mod parse;
@@ -26,4 +28,5 @@ mod sequence_view;
 mod view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub use view::{Drawing, OnOpen, Pick, clickable, with_diagrams, with_opening_diagrams};
+pub mod spots;
 pub mod zoom;
