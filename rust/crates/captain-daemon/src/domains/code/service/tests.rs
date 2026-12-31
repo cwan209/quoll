@@ -49,6 +49,37 @@ async fn a_patch_keeps_its_trailing_blank_context_line() {
 }
 
 #[tokio::test]
+async fn a_whole_patch_has_every_line_unless_that_is_too_long() {
+    let h = Harness::new(true).await;
+    let mut lines: Vec<String> = (1..=40).map(|n| format!("line {n}")).collect();
+    commit_file(&h.ws, "m.py", &(lines.join("\n") + "\n"));
+    let t = task(&h, "a").await;
+    let wt = h.domains.worktrees.ensure(&t).await.unwrap();
+    lines[19] = "changed".into();
+    fs::write(Path::new(&wt.path).join("m.py"), lines.join("\n") + "\n").unwrap();
+    let ask = |more: serde_json::Value| {
+        let mut p = json!({"taskId": t, "path": "m.py"});
+        p.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        h.ok("code.diff", p)
+    };
+    let usual = ask(json!({})).await["patch"].clone();
+    assert!(usual.as_str().unwrap().contains("@@ -17,7 +17,7 @@"));
+    let whole = ask(json!({"whole": true})).await["patch"].clone();
+    let text = whole.as_str().unwrap();
+    assert!(text.contains("@@ -1,40 +1,40 @@"), "{text}");
+    assert!(text.ends_with(" line 40\n"));
+    // It does not fit: the usual patch, and not a cut one.
+    let max = usual.as_str().unwrap().len();
+    let short = ask(json!({"whole": true, "maxBytes": max})).await;
+    assert_eq!(
+        (&short["patch"], &short["truncated"]),
+        (&usual, &json!(false))
+    );
+}
+
+#[tokio::test]
 async fn diff_none_then_worktree_then_branch() {
     let h = Harness::new(true).await;
     let t = task(&h, "a").await;

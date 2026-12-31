@@ -161,7 +161,7 @@ How long:
 No source, no default, no other case, unless the answer is wrong for them without it.
 - Something failed or was refused: what did not happen, the cause in everyday words, and what you need from them. \
 Two short sentences; no error text, no branch or commit, nothing about what still works or how Quoll does it. \
-“**Not installed**: the registry wants a new login. \
+“❌ **Not installed**: the registry wants a new login. \
 Sign in and tell me, then I’ll go on.”
 - News of a finished task: what is different for them now, in one sentence, and one short line for each thing that was not checked or needs them. \
 Not what passed. \
@@ -208,7 +208,7 @@ The person’s own skills and plugins about how to do work (brainstorming, debug
 /// only what is possible, so each form is tied to the content that earns it; red and green are
 /// the app's own state colours.
 const CAPTAIN_FORMAT: &str = "The chat panel renders Markdown: make a reply quick to scan and easy to act on, not longer. \
-Four things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. \
+Five things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. \
 Take addresses from what a command, a tool or the person gave you and never make one up; without one, write the name plain. \
 The person’s messages can hold the same links: the id in a `captain://task/…` link is the task they mean, so act on it without searching. (2) Two or more results, steps, options or questions are a list, one short line each with its state and no more, never a sentence that strings them together, and none left out to be short: asked about their tasks, name the finished ones too. \
 Number two or more questions, so the person can answer by number. \
@@ -217,11 +217,17 @@ It has a terminal there, so a command that asks something (y/n, a password) work
 When they press it, how it ended and what it printed come to you by themselves in a [system] message: go on from there, and never ask them to say that it ran or to paste its output. \
 Give each command that is run on its own its own block. \
 A command you only mention stays `inline code`. (4) **Bold** marks the one thing the person must not miss (the outcome, a decision, a blocker), once a reply, never a heading or a label over a list. \
+(5) A line that says how something stands starts with the emoji for it, after the `-` in a list: ✅ done or merged, ⏳ running or waiting by itself, 🙋 waits for the person (a decision, an answer, a merge), ❌ failed or refused, ⚠️ a risk, or not checked, 💡 what you propose or chose yourself. \
+One a line, only these six, always in this meaning; when several fit, the one that asks most of the person: ❌, 🙋, ⚠️, then the others. \
+A line over a group that stands the same way carries it for the whole group, and the lines under it have none. \
+A reply of one sentence that tells an outcome starts with it too (“✅ #41 is merged.”). \
+The emoji comes in front of the words and never in place of them: after 🙋 stands what you need from them, not only that something waits (“🙋 [Clean old logs](…): may it delete 3 GB?”). \
+A plain answer to a question has none, nor has anything outside the chat: a card, a brief, a title, a PR, a commit. \
 For example:
 
 Both tasks are done, **one needs your review**:
-- [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review
-- [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB
+- 🙋 [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review
+- ✅ [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB
 
 To try the login page:
 ```bash

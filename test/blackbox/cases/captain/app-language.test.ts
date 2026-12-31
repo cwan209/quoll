@@ -60,6 +60,26 @@ describe.skipIf(!realDaemonAvailable())('the language of the app', { timeout: 90
     expect(second).not.toContain('You are Quoll');
   });
 
+  test('lively mode reaches a running chat with the next message, on and off', async () => {
+    const w = await world({ agents: { captain: 'captain' } });
+    speak(w, { language: 'english', shows: 'en' });
+    const lively = (on: boolean) => {
+      writeFileSync(join(w.home, 'desktop-lively.json'), JSON.stringify({ lively: on }));
+    };
+    const { runId } = await w.capJson<{ runId: string }>`captain send ${'hello'}`;
+    expect(await promptOf(w, runId)).not.toContain('Lively mode');
+    lively(true);
+    await w.capJson`captain send ${'first'}`;
+    const on = await input(w, 'first');
+    expect(on).toContain('Lively mode is on');
+    expect(on).not.toContain('You are Quoll');
+    lively(false);
+    await w.capJson`captain send ${'second'}`;
+    const off = await input(w, 'second');
+    expect(off).toContain('Lively mode is off');
+    expect(off).not.toContain('You are Quoll');
+  });
+
   test('a worker writes to the person in it, whatever its brief quotes', async () => {
     const w = await world({ agents: { worker: 'idle' } });
     speak(w, { language: 'english', shows: 'en' });

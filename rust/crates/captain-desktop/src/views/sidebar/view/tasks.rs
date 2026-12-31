@@ -1,7 +1,7 @@
 //! The sidebar's task rows, each placed by its own height: a main task has up to two lines of
 //! title and a line that says how it stands (none once done: the tick says it, Luke 12/24), and its
 //! subtasks as a ring around its mark (Luke 12/29, before that a bar); a subtask has one line, with
-//! its state in a word at the end. Opening a tree moves the edge its rows come out from under, and the pill under the chosen row slides from the last one.
+//! its state in a word at the end, and the PR its work is in. Opening a tree moves the edge its rows come out from under, and the pill under the chosen row slides from the last one.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::super::rollup::Rollup;
 use super::super::rows::Row;
+use super::super::subtask_prs::End;
 use super::{Sidebar, TASKS, prs, sized, text_scale};
 use crate::app::nav;
 use crate::app::palette::none_yet;
@@ -37,7 +38,7 @@ use crate::views::task::repo;
 
 const SLIDE: Duration = Duration::from_millis(320);
 const TITLE: f32 = 14.;
-const META: f32 = 12.;
+pub(super) const META: f32 = 12.;
 const LINE: f32 = 22.;
 /// The line of words under a main task's title.
 pub(super) const UNDER: f32 = 18.;
@@ -293,18 +294,17 @@ impl Sidebar {
     }
 
     /// What stands at the right end of a row: a subtask's state in a word, a main task's while it is
-    /// archived, and under the pointer the cost.
+    /// archived, and under the pointer the cost. Before them, the PR a subtask's work is in.
+    /// `room` is what they and the name have together.
     fn right(
         &self,
         n: &Node,
         row: &Shown,
-        words: bool,
+        mut room: f32,
         (status, label, delivery): (Status, &'static str, Delivery),
-        width: f32,
         window: &Window,
-    ) -> (Option<&'static str>, Option<String>) {
-        let mut room = title_room(row.depth, row.has_children, width) - 1.;
-        room -= archive_room(row.depth, words);
+        cx: &Context<Self>,
+    ) -> (Option<End>, Option<&'static str>, Option<String>) {
         let weight = if row.depth == 0 {
             FontWeight::MEDIUM
         } else {
@@ -314,7 +314,11 @@ impl Sidebar {
         let wide = |text: &str| measure(text, META, FontWeight::NORMAL, window) + GAP;
         // At large text in a narrow sidebar the name comes first; the mark still says it.
         let says = row.depth > 0 || status == Status::Archiving;
-        let over = status == Status::Done && delivery == Delivery::Over;
+        let pr = self.end_pr(n, (room, title.min(LEAST_TITLE)), window, cx);
+        room -= pr.as_ref().map_or(0., |(_, wide)| *wide);
+        // That it is not merged is what the PR's own mark says.
+        let told = delivery == Delivery::Over || (pr.is_some() && delivery == Delivery::Open);
+        let over = status == Status::Done && told;
         let word = (says && !over)
             .then_some(label)
             // "Not started" is what the still dot says already: it takes no letter of a name.
@@ -332,7 +336,7 @@ impl Sidebar {
         let cost = (self.hovered.as_deref() == Some(n.id.as_str()) && n.badges.cost_usd > 0.)
             .then(|| usd(n.badges.cost_usd, n.badges.cost_is_estimate))
             .filter(|c| title <= room - wide(c));
-        (word, cost)
+        (pr.map(|(end, _)| end), word, cost)
     }
 
     fn task_row(
@@ -354,13 +358,15 @@ impl Sidebar {
         let under = self.under(d, n, row.depth, below);
         let beneath = under.as_ref().map(|u| u.draw(&id, status, main, cx));
         let under = under.map(|u| u.whole());
-        let (word, cost) = self.right(
+        let (pr, word, cost) = self.right(
             n,
             row,
-            under.is_some(),
+            title_room(row.depth, row.has_children, width)
+                - 1.
+                - archive_room(row.depth, under.is_some()),
             (status, label, delivery),
-            width,
             window,
+            cx,
         );
         // What a screen reader says is what stands there.
         let read = match &under {
@@ -403,6 +409,7 @@ impl Sidebar {
                     cx,
                 )
             }))
+            .children(pr.map(|end| Self::draw_end(&id, end, cx)))
             .children(cost.map(|c| small(format!("task-cost-{id}"), c.into(), Tone::Muted, cx)))
             .children(archive.take_if(|_| under.is_none()))
             .when(row.has_children, |h| {
@@ -493,6 +500,7 @@ impl Sidebar {
                 cx.stop_propagation();
                 let store = this.store.read(cx);
                 this.rows.toggle(store.data(), &fold_id);
+                this.read_parts(false, cx);
                 cx.notify();
             }))
     }
@@ -704,7 +712,7 @@ fn indent(depth: usize) -> f32 {
 
 /// How wide `text` is on one line at the normal text size. GPUI remembers
 /// what it laid out in the last frame.
-fn measure(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
+pub(super) fn measure(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
     let mut font = window.text_style().font();
     font.weight = weight;
     // A title may hold a line break, which one line of text may not.

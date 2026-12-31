@@ -7,6 +7,7 @@ pub mod dropped;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod made;
 pub mod model;
+pub mod overview;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod page;
 pub mod shots;

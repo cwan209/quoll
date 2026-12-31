@@ -112,6 +112,11 @@ export const codeMethods = defineMethods('code', {
       /** One file's patch, as listed in `files` (or in a pending child's). */
       path: RelPathSchema.optional(),
       maxBytes: MaxBytesSchema.optional(),
+      /**
+       * 1.113.0: `patch` with every line of the file, not only three around each change, so a reader
+       * can unfold the rest. A file too long for `maxBytes` that way has the usual patch.
+       */
+      whole: z.boolean().optional(),
     }),
     result: CodeDiffSchema,
     mutates: false,

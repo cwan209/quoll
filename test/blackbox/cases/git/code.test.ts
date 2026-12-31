@@ -61,6 +61,9 @@ describe.skipIf(!realDaemonAvailable())('code.* (#106)', { timeout: 120_000 }, (
 
     const readme = await w.capJson<CodeDiff>`code diff ${task.id} README.md`;
     expect(readme.patch).toContain('+wip line');
+    // With the file's other lines, for a reader to unfold.
+    const all = await w.capJson<CodeDiff>`code diff ${task.id} README.md --whole`;
+    expect(all.patch).toContain('+wip line');
     const notes = await w.capJson<CodeDiff>`code diff ${task.id} notes.md`;
     expect(notes.patch).toContain('+two');
     expect((await w.capJson<CodeDiff>`code diff ${task.id} blob.bin`).patch).toBeNull();

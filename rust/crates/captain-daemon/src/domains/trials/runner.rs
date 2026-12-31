@@ -477,7 +477,7 @@ impl Trials {
     }
 
     /// Drop a variant from what the daemon follows; what it knew of it.
-    fn forget(&self, trial_id: &str, k: i64) -> Option<Live> {
+    pub(super) fn forget(&self, trial_id: &str, k: i64) -> Option<Live> {
         let mut st = self.lock();
         let live = st.variants.remove(&(trial_id.to_owned(), k));
         st.by_run.retain(|_, v| !(v.0 == trial_id && v.1 == k));
