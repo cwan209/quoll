@@ -24,26 +24,35 @@ const APPROVE_KEY: &str = if cfg!(target_os = "macos") {
 /// A line of this many characters fits beside the buttons in most windows.
 const SHORT: usize = 40;
 
-fn say_checking(lines: &mut Vec<String>) {
-    // Nothing for the person to do yet, so no colour asks them to.
+/// `held`: something else keeps the plan from being approved meanwhile.
+fn say_checking(lines: &mut Vec<String>, held: bool) {
+    if held {
+        t!(
+            "计划还在检查和修改，停下来后就能批准",
+            "The plan is being checked and changed; you can approve once that stops"
+        )
+        .clone_into(&mut lines[0]);
+        return;
+    }
+    // Nothing the person has to do yet, so no colour asks them to.
     let head = t!(
-        "计划还在检查，先不用你批准",
-        "The plan is being checked; no need to approve yet"
+        "计划还在检查，可以等一下，也可以现在就批准",
+        "The plan is being checked; wait for that, or approve it now"
     );
     head.clone_into(&mut lines[0]);
     lines.insert(
         1,
         t!(
-            "检查完按钮就能点；检查出的问题由负责人处理",
-            "The button works once the check is done; the leader deals with what it finds"
+            "现在批准，检查就停下，马上开始；不批准的话，检查出的问题由负责人处理",
+            "Approve now and the check stops and work starts; otherwise the leader deals with what it finds"
         )
         .to_owned(),
     );
 }
 
 impl PlanPage {
-    /// A plan check still reading this tree: the daemon refuses approval until it reports (#806),
-    /// so the bar says so instead of offering a button that fails.
+    /// A plan check still reading this tree. The person need not wait for it (Luke 12/31): approval
+    /// ends it.
     pub(super) fn checking(&self, cx: &Context<Self>) -> bool {
         self.store.read(cx).data().plan_checking(&self.data.root_id)
     }
@@ -77,9 +86,10 @@ impl PlanPage {
         let at_work = self.reworking(cx) || stage == Some(Stage::Working);
         // A comment on its way, or sent and not read back yet, changes the plan too.
         let on_its_way = stage == Some(Stage::Handing) || self.data.own_comments() < self.commented;
-        let wait = checking || at_work || on_its_way || approving;
+        let held = at_work || on_its_way || approving;
+        let wait = checking || held;
         if checking {
-            say_checking(&mut b.lines);
+            say_checking(&mut b.lines, held);
         }
         if let Some(r) = &round {
             // The round counts them, and says how each stands.
@@ -107,7 +117,7 @@ impl PlanPage {
         // The news says it better.
         let moved = b.moved.take().filter(|_| news.is_none());
         // Else the round says it.
-        let unmet = self.held().filter(|_| !wait);
+        let unmet = self.held().filter(|_| !held);
         if !wait && round.is_none() {
             // "Awaits your approval" over a pick that holds it back said two things at once.
             let picked = unmet.is_some().then(|| {
@@ -121,7 +131,7 @@ impl PlanPage {
                 b.lines[0] = head;
             }
         }
-        let no = wait || unmet.is_some();
+        let no = held || unmet.is_some();
         if let Some(why) = unmet {
             b.lines.insert(1, why);
         }

@@ -14,10 +14,12 @@ use captain_adapters::{PermissionMode, RunPolicy};
 use captain_core::domains::tasks::{LogParams, TaskTreeParams};
 use captain_core::{
     AddCommentParams, CommentField, Run, RunPurpose, RunRole, RunState, TaskDep, TaskNode,
+    TaskPhase,
 };
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+mod approved;
 mod deliver;
 mod restart;
 
@@ -34,6 +36,7 @@ use crate::domains::git::worktrees::TaskPlace;
 use crate::domains::tasks::input::check_model;
 use crate::domains::verify::in_flight::InFlightFile;
 use crate::domains::verify::{plan_checker_model, verifier_model};
+use crate::events::Committed;
 use crate::own_lock::{self, OwnGuard};
 use crate::run_control::{RunChanged, StartRunRequest, StopOptions, git_writes, short_id};
 use crate::runtime::Runtime;
@@ -121,6 +124,8 @@ struct Check {
     /// A reshape check (tree optimizer, shadow mode): suggestions for a tree that is running,
     /// recorded on its nodes and told to nobody.
     reshape: bool,
+    /// Of the checked task when the check began (`approved.rs`).
+    phase: TaskPhase,
 }
 
 #[derive(Debug, Default)]
@@ -344,6 +349,7 @@ impl PlanCheck {
             retried: false,
             done: false,
             reshape: reshape.is_some(),
+            phase: task.task.phase,
         };
         Ok((run, check))
     }
@@ -475,6 +481,11 @@ impl PlanCheck {
     fn heard_late(self: &Arc<Self>, run_id: &str) {
         if let Ok(now) = self.store.query(|c| c.run_get(run_id)) {
             self.on_run_changed(&now.run);
+        }
+        // Approved while the checker was starting.
+        let task = self.lock().by_run.get(run_id).map(|c| c.task_id.clone());
+        if let Some(task) = task {
+            self.end_if_approved(&task);
         }
     }
 
@@ -658,7 +669,9 @@ impl Domain for PlanCheck {
             let (me, f) = (Arc::clone(&me), f.clone());
             tokio::spawn(async move { me.after_submit(&f.root_id, &f.planner).await });
         });
-        self.lock().subs = vec![sub, filed];
+        let me = Arc::clone(&self);
+        let approved = self.rt.bus.on(move |b: &Committed| me.on_committed(b));
+        self.lock().subs = vec![sub, filed, approved];
         let pending = self.saved.load();
         if !pending.is_empty() {
             tokio::spawn(Arc::clone(&self).check_again(pending));

@@ -50,8 +50,7 @@ pub(crate) fn top_of(nodes: &HashMap<String, TaskNode>, n: &TaskNode) -> Option<
     None
 }
 
-/// A plan check still running on the tree holding `task_id`: its run id. Approving before it
-/// reports left its findings to land on a plan already running (benchmark 12/21).
+/// A plan check still running on the tree holding `task_id`: its run id.
 pub(crate) fn running_check(c: &Core, task_id: &str) -> Result<Option<String>, CaptainError> {
     let nodes = c.task_nodes_around(&[task_id])?;
     let Some(top) = nodes.get(task_id).and_then(|n| top_of(&nodes, n)) else {

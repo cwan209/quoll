@@ -89,12 +89,7 @@ impl PlanPage {
             return;
         };
         cx.stop_propagation();
-        if ev.is_held
-            || in_box(window)
-            || self.checking(cx)
-            || self.reworking(cx)
-            || self.approving(cx)
-        {
+        if ev.is_held || in_box(window) || self.reworking(cx) || self.approving(cx) {
             return;
         }
         self.approve_by_key(b.approve, cx);
