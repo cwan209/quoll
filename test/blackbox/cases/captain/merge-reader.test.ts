@@ -331,6 +331,21 @@ test('a yes to a question that names two PRs closes one, and its card goes', asy
   expect(await cards()).toEqual([]);
 });
 
+// Real Claude, 12/31: the work stopped at once, its PR waited for a card.
+test('a PR they wrote of before is closed by what it is about', async () => {
+  const w = await start();
+  const [wish, words] = ['41 那个撤销迟到的按钮，再加一条', '撤销迟到这个不做了，关掉'];
+  const result = JSON.stringify({ why: 'w', say: 'yes', quote: words });
+  writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+  await say(w, wish);
+  await say(w, words);
+  const close = (n: number) => run(w, `capi captain pr close ${url(n)} --words '${words}'`);
+  // They never wrote of this one, so no model is asked.
+  expect(await close(42)).toContain('Not done');
+  expect(questions()).toHaveLength(0);
+  expect(await close(41)).toContain('已关闭');
+});
+
 test('a stop written while the model reads an order to close is heard', async () => {
   const w = await start();
   const words = '41 42 是我自己弄着玩的 关了吧';

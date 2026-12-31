@@ -95,8 +95,21 @@ fn asked_before(
         })
 }
 
-/// The person's newest message with `words`, when it names the PR at `url` or answers a question about it,
-/// and nothing they wrote in it or since may be against closing it.
+/// Whether `said` has no number in it, and the person wrote of the PR at `url` before. "夜校 840 那个撤销迟到的
+/// 按钮，再加一条", then "撤销迟到这个不做了，关掉" cost a card for #840 (real Claude, 12/31). The model reads which
+/// of the PRs their words are about.
+fn told_of_before(
+    before: &[&CaptainMessage],
+    said: &str,
+    url: &str,
+    known: &BTreeSet<String>,
+) -> bool {
+    !said.contains(|c: char| c.is_ascii_digit() || matches!(c, '?' | '？'))
+        && before.iter().any(|m| is_told(&m.body, url, known))
+}
+
+/// The person's newest message with `words`, when it names the PR at `url`, answers a question about it or
+/// goes on about it, and nothing they wrote in it or since may be against closing it.
 fn ordering<'a>(
     items: &'a [CaptainMessage],
     words: &str,
@@ -110,7 +123,9 @@ fn ordering<'a>(
     };
     let at = mine.iter().rposition(has).filter(|_| !words.is_empty())?;
     let later = &mine[at + 1..];
-    let named = is_told(&mine[at].body, url, known) || asked_before(items, mine[at], url, known);
+    let named = is_told(&mine[at].body, url, known)
+        || asked_before(items, mine[at], url, known)
+        || told_of_before(&mine[..at], &mine[at].body, url, known);
     let clear = named
         && !mine[at..].iter().any(|m| holds(&m.body))
         && !leaves_out(&mine[at].body, url)
@@ -331,6 +346,26 @@ mod tests {
         assert!(!found(&merge, yes, "首页改一下"), "not asked");
         let twin = format!("{asked} {}", of("shop", 873));
         assert!(!found(&twin, yes, "首页改一下"), "of two repositories");
+    }
+
+    #[test]
+    fn a_pr_they_wrote_of_before_is_named_by_what_it_is_about() {
+        let url = "https://github.com/acme/school/pull/840";
+        let known = BTreeSet::from([url.to_owned()]);
+        let found = |all: &[&str], words: &str| {
+            let rows: Vec<_> = all.iter().enumerate().map(|(i, b)| row(i, b)).collect();
+            ordering(&rows, words, url, &known).is_some()
+        };
+        let (wish, drop) = (
+            "夜校 840 那个撤销迟到的按钮，再加一条",
+            "撤销迟到这个不做了，关掉",
+        );
+        assert!(found(&[wish, drop], drop));
+        assert!(found(&[wish, drop, "人员页快一点"], drop));
+        assert!(!found(&[drop], drop), "never spoken of");
+        assert!(!found(&[wish, drop, "先别关"], drop));
+        assert!(!found(&[wish, "撤销迟到的 39 不做了，关掉"], "关掉"));
+        assert!(!found(&[wish, "要不要关掉？"], "要不要关掉"));
     }
 
     #[test]
