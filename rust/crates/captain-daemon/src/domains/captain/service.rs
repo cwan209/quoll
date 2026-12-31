@@ -55,6 +55,7 @@ mod pr_looked;
 mod pr_meanwhile;
 mod pr_mend_first;
 mod pr_mended;
+mod pr_model_only;
 mod pr_order;
 mod pr_promised;
 mod pr_read;

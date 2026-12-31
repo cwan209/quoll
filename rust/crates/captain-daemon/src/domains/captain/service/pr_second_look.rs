@@ -18,7 +18,7 @@ use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, gh, invalid, is_used, row_of, spoken};
 use super::pr_as_told::Change;
 use super::pr_changed::standing;
-use super::pr_goes_on::{in_an_answer, is_of_an_old_order, lets_go_on};
+use super::pr_goes_on::{in_an_answer, is_of_an_old_order, lets_go_on, takes_a_choice};
 use super::pr_green::since;
 use super::pr_looked::Answer;
 use super::pr_mended::wish;
@@ -236,11 +236,19 @@ fn quoted<'a>(chat: &'a [Line], quote: &str) -> Option<(usize, &'a Line)> {
     // "43 进。本地珠子店加客户报错了 …": as short as that, it is an order when it stands by itself and has the
     // number in it (2 of 2 cost a card, real Claude, 12/28).
     let numbered = quote.contains(|c: char| c.is_ascii_digit());
+    // "Rosa 说可以了，合吧": the model quotes the last two characters alone.
+    let newest = mine().next().map(|(i, _)| i);
+    let ends = quote.contains('合') && quote.chars().count() > 1;
+    let ends_newest = mine().find(|(i, l)| {
+        ends && Some(*i) == newest && l.text.split(CLAUSE_ENDS).any(|c| bare(c) == quote)
+    });
     let says_it = |l: &Line| {
         long && bare(&l.text).contains(&quote)
             || numbered && l.text.split(CLAUSE_ENDS).any(|c| bare(c) == quote)
     };
-    whole.or_else(|| mine().find(|(_, l)| says_it(l)))
+    whole
+        .or(ends_newest)
+        .or_else(|| mine().find(|(_, l)| says_it(l)))
 }
 
 /// As [`quoted`], when the model put the place in front of what they wrote: "珠子店 365 也合了" for "365 也合了" (real
@@ -344,6 +352,7 @@ fn stands<'a>(
     (known, seen): (&BTreeSet<String>, &[String]),
 ) -> Option<(&'a Line, &'a str)> {
     let by_number = is_by_number(&v.quote, url);
+    let by_number = by_number.filter(|_| !takes_a_choice(chat, &v.quote, url, known));
     if v.say == Say::No || by_number == Some(false) {
         return None;
     }

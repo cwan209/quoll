@@ -19,6 +19,10 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
 - An order that waits for other PRs ("once the ones before it are in") holds once a QUOLL line says that each of them was merged ("Merged #3", "已合并 #3") and none of them is under "# Open PRs" any more. While one is open: "no". For a PR that "stands on" another one, "the ones before it" are that one, and no lower number beside it.
 - A question or a remark about another PR or another subject does not take an order back.
 - "All" and "the rest" mean the PRs Quoll opened. One of somebody else counts only when they name it, or their number counts it. After a wait for somebody, "all" in the message that ends it means the PRs of that wait.
+- "As you said" ("按你说的来", "听你的") right after QUOLL said in which order it would merge them, or that any order will do, orders those that QUOLL said are ready.
+- "The other one" is the one that is left when two PRs of Quoll are open and the chat was just about one of them.
+- A numbered line in a list of the person's own ("42. export", "43、no renaming") is an item of that list, and no word about a PR with that number.
+- New work they asked for ("add a map to the hours page") is no change they want in a PR first, unless they say so.
 - In doubt "no": a wrong "no" costs one click, a wrong merge cannot be undone.
 
 Answer: {"prs": [{"pr": "<owner/name>#<number>", "why": "<at most 15 words>", "say": "merge" | "after_checks" | "no", "quote": "<the PERSON's words that order it, copied exactly, or empty>", "came": "<the PERSON's words that end a wait, copied exactly, or empty>"}]} with every PR under "# Asked about", and no other.

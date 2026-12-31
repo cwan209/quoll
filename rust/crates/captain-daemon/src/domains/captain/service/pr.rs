@@ -25,6 +25,7 @@ use super::pr_green::since;
 use super::pr_grew::grew;
 use super::pr_meanwhile::GREW;
 use super::pr_mended::{Wish, met, wish};
+use super::pr_model_only::clicks;
 use super::pr_order::{Names, order};
 pub(super) use super::pr_order::{is_used, row_of, spoken};
 use super::pr_solved::says_nothing;
@@ -455,6 +456,7 @@ impl Captain {
             ..AskListParams::default()
         };
         let mut cards = self.store.query(|c| c.ask_all(&answered))?;
+        let clicks = clicks(&cards);
         let right = as_corrected(&mut page.items, p);
         let p = right.as_ref().unwrap_or(p);
         let after = after_checks(&mut page.items, &mut cards, p);
@@ -466,6 +468,7 @@ impl Captain {
         {
             found = Ok(id);
         }
+        self.note_patterns(p, found.is_ok());
         let id = found.map_err(|why| {
             let hint = if why == NOT_YOURS {
                 LEAVE_IT.to_owned()
@@ -474,6 +477,10 @@ impl Captain {
             };
             CaptainError::new(ErrorCode::Forbidden, format!("Not done: {why}.")).with_hint(hint)
         })?;
+        if self.is_for_the_model(p.action) && !clicks.contains(&id) {
+            let why = "Not done: the person's words could not be read as an order to merge.";
+            return Err(CaptainError::new(ErrorCode::Forbidden, why).with_hint(card_hint(p)));
+        }
         let message = page.items.iter().find(|m| m.id == id);
         let card = cards.iter().find(|a| a.id == id);
         let at = message

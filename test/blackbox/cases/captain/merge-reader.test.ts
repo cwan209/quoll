@@ -90,12 +90,12 @@ async function listens(w: World): Promise<void> {
   await say(w, `RUN nohup sh ${loop} >/dev/null 2>&1 &`);
 }
 
-async function start(): Promise<World> {
+async function start(env: Record<string, string> = {}): Promise<World> {
   rmSync(asked, { force: true });
   const w = await world({
     github: { viewer: 'luke' },
     agents: { captain: 'captain-exec' },
-    env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model() },
+    env: { CAPTAIN_MERGE_READER: '1', CAPTAIN_CLAUDE_PATH: model(), ...env },
   });
   await listens(w);
   // All open, one of them a colleague's, so that nothing but the words says which is meant.
@@ -826,3 +826,30 @@ test.each(['#41 小巴那页可以进，不过太长了，先精简精简', '41 
     expect(questions().at(-1)).toContain('bus.md, now:\n@@\n+Daily at eight.');
   },
 );
+
+// A trial (Luke 12/31): only the model finds an order in typed words, and what holds one up stays.
+test('with the trial on, typed words are read by the model, a click is not', async () => {
+  const w = await start({ CAPTAIN_MERGE_MODEL_ONLY: '1' });
+  await say(w, '合并 #41');
+  reads({ 41: 'no' }, '');
+  expect(await merge(w, 41, '合并 #41')).toContain('capi ask create');
+  expect(questions()).toHaveLength(1);
+
+  await say(w, '合并 #41 吧');
+  reads({ 41: 'merge' }, '合并 #41 吧');
+  expect(await merge(w, 41, '合并 #41 吧')).toContain('已合并');
+  expect(questions()).toHaveLength(2);
+
+  await say(w, '合并 #42');
+  await say(w, '#42 先别合');
+  reads({ 42: 'merge' }, '合并 #42');
+  expect(await merge(w, 42, '合并 #42')).toContain('Not done');
+
+  const before = questions().length;
+  const yes = '合并 #43';
+  const card = `ask create '${yes} 吗？ ${url(43)}' --route-to user --options '${yes}' --options 先不合并`;
+  const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
+  await w.capJson`ask answer ${id} --text ${yes}`;
+  expect(await merge(w, 43, yes)).toContain('已合并');
+  expect(questions()).toHaveLength(before);
+});
