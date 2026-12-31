@@ -126,7 +126,7 @@ fn read_body_says_why_it_shows_no_text() {
 
 mod patches {
     use super::super::model::{ChangedFile, DiffResult};
-    use super::super::patches::{PREFETCH_MAX, Patch, Patches, Sig, sig_in};
+    use super::super::patches::{Patch, Patches, Sig, sig_in};
 
     fn file(path: &str, adds: u64) -> ChangedFile {
         ChangedFile {
@@ -184,34 +184,6 @@ mod patches {
                 .is_none()
         );
         assert!(p.fresh("u", "a.rs", sig_in(&d, "a.rs").as_ref()).is_none());
-    }
-
-    #[test]
-    fn a_list_queues_what_is_missing_or_stale_in_order_capped_without_binaries() {
-        let mut p = Patches::default();
-        let mut files: Vec<ChangedFile> = (0..PREFETCH_MAX + 5)
-            .map(|i| file(&format!("f{i}.rs"), 1))
-            .collect();
-        files[1].binary = true;
-        let d = list("t", "h", files);
-        p.put("t", "f0.rs", sig_in(&d, "f0.rs"), patch("x"));
-        p.plan(&d);
-        p.unqueue("t", "f3.rs");
-        let mut got = Vec::new();
-        while let Some((_, path)) = p.take_next() {
-            got.push(path);
-        }
-        assert_eq!(got.first().map(String::as_str), Some("f2.rs"));
-        assert!(
-            !got.iter()
-                .any(|f| f == "f0.rs" || f == "f1.rs" || f == "f3.rs")
-        );
-        assert_eq!(got.len(), PREFETCH_MAX - 1);
-        // Another node's list replaces the queue: the person left this one.
-        p.plan(&d);
-        p.plan(&list("u", "h", vec![file("b.rs", 1)]));
-        assert_eq!(p.take_next(), Some(("u".into(), "b.rs".into())));
-        assert_eq!(p.take_next(), None);
     }
 
     #[test]

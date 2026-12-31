@@ -44,7 +44,7 @@ fn open(cx: &mut TestAppContext, view: &'static str) -> (support::TestApp, Windo
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, params| {
                 Ok(match method {
-                    "code.diff" => diff(view, params["path"].as_str()),
+                    "code.diff" => support::code_diff(params, |p| diff(view, p["path"].as_str())),
                     "code.tree" => {
                         json!({"root": {"kind": "worktree", "rev": null, "taskId": null},
                         "files": ["notes/todo.md"], "truncated": false})
@@ -111,18 +111,12 @@ fn a_file_opens_its_diff_and_an_unmerged_subtask_opens_that_task(cx: &mut TestAp
     set(cx, None);
     let before = app.calls(cx).len();
     with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
-    // The file first, then the list again: the daemon answers in order.
+    // The page has the file already, and is asked for again: files change without events.
     let params: Vec<Value> = app.calls(cx)[before..]
         .iter()
         .map(|c| c.params.clone())
         .collect();
-    assert_eq!(
-        params,
-        vec![
-            json!({"taskId": "t_a", "path": "src/a.rs", "whole": true}),
-            json!({"taskId": "t_a"})
-        ]
-    );
+    assert_eq!(params, vec![json!({"taskId": "t_a", "patches": true})]);
     with(cx, h, |w, _| assert!(w.try_find("code-diff").is_some()));
     with(cx, h, |w, cx| w.click(("code-row", 1usize), cx));
     assert_eq!(
@@ -164,7 +158,7 @@ fn a_markdown_diff_can_be_read_as_a_document(cx: &mut TestAppContext) {
     with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
     // A review starts with the diff.
     with(cx, h, |w, _| assert!(w.try_find("code-diff").is_some()));
-    with(cx, h, |w, cx| w.click("code-page", cx));
+    with(cx, h, |w, cx| w.click("code-alone-t_a/notes/todo.md", cx));
     with(cx, h, |w, _| {
         assert!(w.try_find("reader-text").is_some() && w.try_find("code-diff").is_none());
         assert_eq!(w.find("code-split").selected(), Some(false));
@@ -177,27 +171,16 @@ fn a_markdown_diff_can_be_read_as_a_document(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn files_are_fetched_ahead_so_a_click_shows_the_diff_at_once(cx: &mut TestAppContext) {
+fn all_files_are_on_the_page_before_any_click(cx: &mut TestAppContext) {
     let (app, h) = open(cx, "tree");
-    // Fetched ahead once the list arrived, before any click.
-    let ahead = app
-        .calls(cx)
-        .iter()
-        .filter(|c| c.params == json!({"taskId": "t_a", "path": "src/a.rs", "whole": true}))
-        .count();
-    assert_eq!(ahead, 1);
-    // The click shows the kept patch in the same frame, before any reply is handled.
-    let shown = cx
-        .update_window(h.into(), |_, w, cx| {
-            w.render_frame(cx);
-            w.click(("code-row", 0usize), cx);
-            w.render_frame(cx);
-            w.try_find("code-diff").is_some()
-        })
-        .unwrap();
-    assert!(shown);
-    cx.run_until_parked();
-    with(cx, h, |w, _| assert!(w.try_find("code-diff").is_some()));
+    with(cx, h, |w, _| {
+        assert!(w.try_find("code-diff").is_some());
+        assert!(w.try_find("code-file-t_a/src/a.rs").is_some());
+        assert_eq!(w.find(("code-row", 0usize)).selected(), Some(true));
+    });
+    let calls = app.calls(cx);
+    let alone = calls.iter().any(|c| c.params["path"].is_string());
+    assert!(!alone, "all came at once");
 }
 
 fn editor_target(cx: &mut TestAppContext) -> Option<(String, Option<u32>)> {
@@ -207,8 +190,6 @@ fn editor_target(cx: &mut TestAppContext) -> Option<(String, Option<u32>)> {
 #[gpui_kit::test]
 fn the_page_can_ask_which_file_to_open_in_the_editor(cx: &mut TestAppContext) {
     let (_app, h) = open(cx, "tree");
-    assert_eq!(editor_target(cx), None);
-    with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
     let (file, line) = editor_target(cx).unwrap();
     assert_eq!(file, "src/a.rs");
     // Not scrolled: the first change, line 2.
@@ -220,7 +201,6 @@ fn the_page_can_ask_which_file_to_open_in_the_editor(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn both_diff_views_are_named_and_the_current_one_is_marked(cx: &mut TestAppContext) {
     let (_app, h) = open(cx, "tree");
-    with(cx, h, |w, _| assert!(w.try_find("code-split").is_none()));
     with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
     with(cx, h, |w, _| {
         assert_eq!(w.find("code-split").selected(), Some(true));
@@ -259,7 +239,7 @@ fn a_narrow_page_starts_unified_until_someone_picks(cx: &mut TestAppContext) {
 }
 
 fn list_asks(app: &support::TestApp, cx: &mut TestAppContext) -> usize {
-    let list = json!({"taskId": "t_a"});
+    let list = json!({"taskId": "t_a", "patches": true});
     app.calls(cx)
         .iter()
         .filter(|c| c.method == "code.diff" && c.params == list)
@@ -313,11 +293,18 @@ fn open_live(cx: &mut TestAppContext, first: Value) -> (Rc<RefCell<Value>>, Wind
     cx.update(|cx| {
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, params| {
-                let mut d = answer.borrow().clone();
-                if params["path"].is_null() {
-                    d["patch"] = Value::Null;
-                }
-                Ok(if method == "code.diff" { d } else { json!({}) })
+                let one = |p: &Value| {
+                    let mut d = answer.borrow().clone();
+                    if p["path"].is_null() {
+                        d["patch"] = Value::Null;
+                    }
+                    d
+                };
+                Ok(if method == "code.diff" {
+                    support::code_diff(params, one)
+                } else {
+                    json!({})
+                })
             });
         });
     });
@@ -433,7 +420,6 @@ fn a_diff_cut_in_its_first_line_does_not_say_nothing_changed(cx: &mut TestAppCon
     again(cx);
     with(cx, h, |w, cx| w.click(("code-row", 0usize), cx));
     with(cx, h, |w, _| {
-        assert!(w.try_find("code-diff").is_none());
         assert!(w.try_find("code-cut").is_some());
     });
 }
@@ -543,7 +529,7 @@ fn open_with_picture(cx: &mut TestAppContext, kind: &'static str) -> WindowHandl
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, params| {
                 Ok(match method {
-                    "code.diff" => {
+                    "code.diff" => support::code_diff(params, |params| {
                         let mut picture = file("img/a.png");
                         picture["binary"] = json!(true);
                         let mut d = diff("tree", params["path"].as_str());
@@ -553,7 +539,7 @@ fn open_with_picture(cx: &mut TestAppContext, kind: &'static str) -> WindowHandl
                             d["patch"] = json!(null);
                         }
                         d
-                    }
+                    }),
                     "code.dir" => json!({"path": dir, "kind": kind, "note": null}),
                     _ => json!({}),
                 })
@@ -589,10 +575,8 @@ fn click_file(cx: &mut TestAppContext, h: WindowHandle<Root>, name: &str) {
 fn a_changed_picture_is_shown(cx: &mut TestAppContext) {
     let h = open_with_picture(cx, "worktree");
     click_file(cx, h, "a.png");
-    with(cx, h, |w, _| assert!(w.try_find("reader-text").is_some()));
-    click_file(cx, h, "a.rs");
     with(cx, h, |w, _| {
-        assert!(w.try_find("reader-text").is_none());
+        assert!(w.try_find("reader-text").is_some());
         assert!(w.try_find("code-diff").is_some());
     });
 }
@@ -603,14 +587,4 @@ fn a_picture_is_never_read_from_the_checkout(cx: &mut TestAppContext) {
     let h = open_with_picture(cx, "repo");
     click_file(cx, h, "a.png");
     with(cx, h, |w, _| assert!(w.try_find("reader-text").is_none()));
-}
-
-/// It opened on the picture above, which said only that its content is not shown.
-#[gpui_kit::test]
-fn beside_the_terminal_a_file_with_text_opens_first(cx: &mut TestAppContext) {
-    let _h = open_with_picture(cx, "worktree");
-    let view = cx.update(|cx| cx.global::<Shown>().0.clone());
-    view.update(cx, |v, cx| v.set_stacked(true, cx));
-    cx.run_until_parked();
-    assert_eq!(editor_target(cx).map(|t| t.0).as_deref(), Some("src/a.rs"));
 }

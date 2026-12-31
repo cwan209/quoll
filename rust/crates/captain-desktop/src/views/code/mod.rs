@@ -34,6 +34,9 @@ pub mod repo;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod repo_view;
 pub mod review;
+pub mod stack;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod stack_view;
 pub mod state;
 pub mod test_files;
 pub mod tree;

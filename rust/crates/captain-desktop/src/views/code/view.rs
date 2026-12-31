@@ -21,10 +21,11 @@ use super::grammars;
 use super::inner_draw::Inner;
 use super::list_edge::split;
 use super::live::Watch;
-use super::model::{Body, ReadResult, Row, diff_call, parse, read_call};
+use super::model::{Body, ReadResult, Row, parse, read_call};
 use super::notes::Notes;
 use super::patches::has_lines;
 use super::picture::Picture;
+use super::stack_view::Stack;
 use super::state::{CodeState, STALE};
 use super::tree::{FileTree, language};
 use crate::app::nav;
@@ -35,6 +36,8 @@ use crate::views::Call;
 use crate::views::reader::file::is_markdown;
 use captain_client::CallOptions;
 
+#[path = "view_all.rs"]
+mod all;
 #[path = "view_fold.rs"]
 mod fold;
 #[path = "view_inner.rs"]
@@ -54,6 +57,8 @@ const STICKY_ROWS: u32 = 2;
 /// What the right side shows.
 enum Shown {
     Nothing,
+    /// Every changed file, on one page.
+    All,
     /// Asked for, not here yet: the row is selected at once.
     Loading,
     Patch {
@@ -107,8 +112,6 @@ pub struct CodeView {
     built: Vec<Built>,
     /// And patch files drawn lately, by (node, path).
     inners: Vec<((String, String), Inner)>,
-    /// A patch is being fetched ahead.
-    prefetching: bool,
     /// The list will be asked for again shortly.
     later: bool,
     /// Lists asked for and not answered yet.
@@ -118,6 +121,7 @@ pub struct CodeView {
     /// Where the comments go in the shown diff, and what that was worked out from.
     marks: (u64, Option<Arc<str>>, Vec<DiffAnnotation>),
     folds: fold::Folds,
+    all: all::All,
     _subs: Vec<Subscription>,
 }
 
@@ -136,6 +140,7 @@ impl CodeView {
         let store = nav::store(cx);
         let task_id = task_id.into();
         let notes = cx.new(|cx| Notes::new(&task_id, cx));
+        let stack = cx.new(|cx| Stack::new(&task_id, notes.clone(), cx));
         let subs = vec![
             cx.observe(&store, |this, store, cx| {
                 let n = task_events(store.read(cx));
@@ -150,6 +155,7 @@ impl CodeView {
                 }
             }),
             cx.observe(&notes, |_, _, cx| cx.notify()),
+            cx.subscribe(&stack, |this, _, ask, cx| this.asked(ask, cx)),
         ];
         let mut this = Self {
             task_id,
@@ -170,13 +176,13 @@ impl CodeView {
             shut: HashSet::new(),
             built: Vec::new(),
             inners: Vec::new(),
-            prefetching: false,
             later: false,
             asking: 0,
             repo: mode::Repo::default(),
             notes,
             marks: (0, None, Vec::new()),
             folds: fold::Folds::default(),
+            all: all::All::new(stack),
             _subs: subs,
         };
         this.refresh(false, cx);
@@ -207,6 +213,8 @@ impl CodeView {
             self.page = None;
             self.repo = mode::Repo::default();
             self.notes.update(cx, |n, cx| n.set_task(task_id, cx));
+            self.all.leave(task_id, cx);
+            self.feed(cx);
             self.refresh(false, cx);
         }
     }
@@ -261,7 +269,7 @@ impl CodeView {
         self.state.asked(&self.task_id, Instant::now());
         self.asking += 1;
         let task = self.task_id.clone();
-        Self::send(&diff_call(&task, None), cx, move |this, reply, cx| {
+        Self::ask_page(&task.clone(), cx, move |this, reply, cx| {
             this.asking -= 1;
             let here = this.task_id == task;
             if let Some(next) = this.state.on_diff(&task, reply) {
@@ -269,14 +277,17 @@ impl CodeView {
                     this.state.on_tree(&task, reply);
                 });
             }
-            if follow && here {
-                this.follow(cx);
+            if here {
+                if follow || !this.has_selection(cx) {
+                    this.feed(cx);
+                }
+                if follow {
+                    this.follow(cx);
+                }
             }
             if here {
                 this.tell_repo(follow, cx);
             }
-            this.open_first(cx);
-            this.prefetch(cx);
         });
     }
 
@@ -301,6 +312,15 @@ impl CodeView {
     }
 
     pub(super) fn open_file(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.on_the_page(&path) {
+            self.go(&path, cx);
+        } else {
+            self.open_alone(path, cx);
+        }
+    }
+
+    /// One file by itself, instead of on the page with the others.
+    pub(super) fn open_alone(&mut self, path: String, cx: &mut Context<Self>) {
         let task = self.task_id.clone();
         self.select(&path, cx);
         if self.state.is_plain(&task) {
@@ -357,6 +377,7 @@ impl CodeView {
             return Some((path.clone(), inner.line(cx)));
         }
         match &self.shown {
+            Shown::All => self.all.stack.read(cx).editor_target(cx),
             Shown::Patch {
                 path,
                 text,
@@ -389,6 +410,7 @@ impl CodeView {
 
     pub(super) fn set_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
         self.mode = mode;
+        self.all.stack.update(cx, |s, cx| s.set_mode(mode, cx));
         if let Some(inner) = self.held_diff() {
             inner.set_mode(mode, cx);
         }
@@ -405,10 +427,6 @@ impl CodeView {
         {
             self.set_mode(mode, cx);
         }
-    }
-
-    pub(super) fn open_path(&self) -> Option<&str> {
-        self.selected.as_deref()
     }
 
     pub(super) fn is_plain(&self) -> bool {
@@ -492,6 +510,7 @@ impl CodeView {
                     .min_w_0()
                     .when(patch, |d| d.child(self.notes.clone())),
             )
+            .children(self.all_switch(cx))
             .children(self.fold_switch(cx))
             .child(div().flex_none().child(self.view_switch(cx)))
     }
@@ -524,6 +543,7 @@ impl CodeView {
         let body = match &self.shown {
             _ if self.as_page() => self.page_body(cx),
             _ if let Some(inner) = self.inner() => self.inner_body(inner, cx),
+            Shown::All => self.all.stack.clone().into_any_element(),
             Shown::Nothing => div()
                 .id("code-nothing")
                 .test_support()
@@ -597,7 +617,10 @@ impl CodeView {
             .when(
                 markdown
                     || self.held_diff().is_some()
-                    || matches!(self.shown, Shown::Patch { .. } | Shown::Gone(_)),
+                    || matches!(
+                        self.shown,
+                        Shown::All | Shown::Patch { .. } | Shown::Gone(_)
+                    ),
                 |d| d.child(self.header(cx)),
             )
             .children(self.cut_line(cx))

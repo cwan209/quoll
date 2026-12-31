@@ -55,7 +55,7 @@ fn open_in(cx: &mut TestAppContext, intent: &str, threads: Value, height: f32) -
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, params| {
                 Ok(match method {
-                    "code.diff" => {
+                    "code.diff" => support::code_diff(params, |params| {
                         let patch = if step.get() == 0 { PATCH } else { REWRITTEN };
                         let mut d = json!({"taskId": "t_a", "view": "worktree", "base": null, "head": null,
                         "truncated": false, "note": null, "pending": [], "overlaps": [],
@@ -66,7 +66,7 @@ fn open_in(cx: &mut TestAppContext, intent: &str, threads: Value, height: f32) -
                             d["files"] = json!([]);
                         }
                         d
-                    }
+                    }),
                     "comment.list" => json!({"threads": threads}),
                     "comment.review" | "comment.reply" if off.get() => {
                         return Err(CaptainError::new(ErrorCode::Internal, "no"));

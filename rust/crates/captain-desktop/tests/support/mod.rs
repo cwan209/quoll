@@ -200,3 +200,27 @@ pub fn assert_browser_opened(
         assert!(label.contains("browser.headed"), "{label}");
     }
 }
+
+/// `code.diff` for the page of all files, made of what `answer` says of the node and of each file.
+#[allow(dead_code)]
+pub fn code_diff(
+    params: &serde_json::Value,
+    answer: impl Fn(&serde_json::Value) -> serde_json::Value,
+) -> serde_json::Value {
+    let mut out = answer(params);
+    if params["patches"] != true {
+        return out;
+    }
+    let files = out["files"].as_array().cloned().unwrap_or_default();
+    let patches = files
+        .iter()
+        .filter(|f| f["binary"] != true)
+        .filter_map(|f| {
+            let one = answer(&serde_json::json!({"taskId": params["taskId"], "path": f["path"]}));
+            // A file too long to come whole is asked for by itself.
+            (one["patch"].is_string() && one["truncated"] != true)
+                .then(|| serde_json::json!({"path": f["path"], "patch": one["patch"]}))
+        });
+    out["patches"] = patches.collect();
+    out
+}

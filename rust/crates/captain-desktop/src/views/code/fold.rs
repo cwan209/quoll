@@ -69,6 +69,25 @@ pub fn folded(patch: &str, lines: &[(Side, u32)]) -> Vec<(Side, u32)> {
     out
 }
 
+/// A line of each stretch that is folded away, to unfold them by.
+#[must_use]
+pub fn hidden_runs(patch: &str) -> Vec<(Side, u32)> {
+    let rows = rows(patch);
+    let changes: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].2).collect();
+    let mut out = Vec::new();
+    // Between two changes, over the first and under the last.
+    let mut from = 0;
+    for to in changes.iter().map(|&i| Some(i)).chain([None]) {
+        let end = to.map_or(rows.len(), |i| i.saturating_sub(AROUND));
+        let start = if from == 0 { 0 } else { from + AROUND };
+        if end > start {
+            out.push((Side::New, rows[start].1));
+        }
+        from = to.map_or(rows.len(), |i| i + 1);
+    }
+    out
+}
+
 /// Whether there is anything to unfold.
 #[must_use]
 pub fn folds(patch: &str) -> bool {
@@ -119,6 +138,16 @@ mod tests {
         assert_eq!(first_shown(usual), 17);
         assert!(!folds(&whole(7, 4)));
         assert!(!folds("@@ -0,0 +1,2 @@\n+a\n+b\n"));
+    }
+
+    #[test]
+    fn each_folded_stretch_is_named_once() {
+        let runs = |p: &str| hidden_runs(p).into_iter().map(|r| r.1).collect::<Vec<_>>();
+        assert_eq!(runs(&whole(40, 20)), vec![1, 24]);
+        assert_eq!(runs(&whole(40, 2)), vec![6]);
+        assert_eq!(runs(&whole(7, 4)), Vec::<u32>::new());
+        // The first line itself changed: nothing is over it.
+        assert_eq!(runs(&whole(40, 1)), vec![5]);
     }
 
     #[test]

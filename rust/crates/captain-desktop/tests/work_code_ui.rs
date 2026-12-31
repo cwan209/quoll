@@ -59,7 +59,7 @@ fn open_with(
         app.store.update(cx, |s, _| {
             s.answer_with(move |method, params| {
                 Ok(match method {
-                    "code.diff" => diff(files, params["path"].as_str()),
+                    "code.diff" => support::code_diff(params, |p| diff(files, p["path"].as_str())),
                     "comment.list" => threads.clone(),
                     _ => json!({}),
                 })
@@ -74,7 +74,9 @@ fn open_with(
 fn lists(app: &support::TestApp, cx: &mut TestAppContext) -> usize {
     app.calls(cx)
         .iter()
-        .filter(|c| c.method == "code.diff" && c.params == json!({"taskId": "t_a"}))
+        .filter(|c| {
+            c.method == "code.diff" && c.params == json!({"taskId": "t_a", "patches": true})
+        })
         .count()
 }
 
