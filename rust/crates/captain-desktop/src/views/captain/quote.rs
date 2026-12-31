@@ -259,6 +259,7 @@ mod tests {
 
     fn of(who: Who, text: &str) -> Option<String> {
         quote(&Line {
+            id: String::new(),
             who,
             text: text.into(),
             at: None,

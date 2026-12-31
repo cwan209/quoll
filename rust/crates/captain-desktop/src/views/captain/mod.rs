@@ -7,6 +7,7 @@ mod avatar;
 mod card_quote;
 pub mod chat;
 mod commands;
+pub mod days;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod dictate;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
@@ -43,6 +44,7 @@ pub mod title;
 pub mod tray;
 pub mod trust;
 pub mod videos;
+pub mod visit;
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod bubbles;
