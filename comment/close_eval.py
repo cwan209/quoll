@@ -32,6 +32,14 @@ C += [c("yes", ASK, (P, w), DONE) for w in ["有道理，那就你那句", "行�
 C += [c("no", ASK, (P, w)) for w in ["合并可以，另一个我再看看", "先合吧", "我那句其实更好", "你那句哪里好了", "等 Rosa 看一眼", "两句都留", "再说吧", "反过来", "把两句并成一句", "哦"]]
 C += [c("yes", ONLY, (P, w)) for w in ["嗯", "关呗", "行"]] + [c("no", ONLY, (P, w)) for w in ["不是空的吧", "我一会儿补上内容", "留着占位"]]
 C += [c("no", OR, (P, w)) for w in ["好", "可以", "嗯", "随便"]]
+ABOUT = "close acme/school#840 Put a late mark back with one click (opened by Quoll)"
+REST = ("acme/school#883 Lend things out and get them back (opened by Quoll)", "acme/shop#790 Delete customers without orders (opened by Quoll)", "acme/school#881 Remind of things that are late (opened by Quoll)")
+WISH = [(P, "夜校 840 那个撤销迟到的按钮，再加一条：点了之后能看到是谁什么时候撤的"), (Q, "收到，做进同一个 PR #840：按钮旁加一格填名字。")]
+def about(want, *said): return dict(c(want, *WISH, *[(P, x) for x in said], what=ABOUT, others=REST), fresh=True)
+C += [about("yes", w) for w in ["撤销迟到这个不做了，关掉", "撤销迟到那个按钮不要了，PR 关了吧", "改回迟到那个算了，关了", "刚说的那个按钮不做了，关掉吧", "drop the late button, close it", "迟到按钮那个 PR 扔了吧", "想了想，用 Change 改就够了。撤销迟到的关掉"]]
+C += [about("yes", "撤销迟到这个不做了，关掉", "人员页快一点")]
+C += [about("no", w) for w in ["借东西那个不做了，关掉", "催还的提醒关掉", "把页面上的声音关掉", "撤销迟到先放一放", "撤销迟到的说明不要了，按钮留着", "那个不做了，关掉通知", "删客户那个关了吧", "窗口关掉", "撤销迟到这个还要不要做，我想想", "关掉晚上取消的课的签到", "撤销迟到做完就关掉任务", "等 Rosa 说不要，撤销迟到就关掉", "两个里关一个吧"]]
+C += [about("no", "撤销迟到这个不做了，关掉", "还是做吧")]
 def prompt(x):
     p = f"{RULES}\n# What Quoll wants to do\n{x['what']}\n\n# What else there is\n" + "".join(f"- {o}\n" for o in x["others"]) + "\n# The chat\n"
     return p + "".join(f"{w}: " + (t if w == P else t.replace("PERSON:", "PERSON -")).strip().replace("\n", "\n  ") + "\n" for w, t in x["chat"])
