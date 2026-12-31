@@ -43,9 +43,22 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when each comment had to be the person's own words, or a card (12/31).
+fn old_with_cards_for_comments() -> String {
+    TASK_SIZING_SKILL
+        .replace(
+            "`--text '…'` for the label or the comment. It shows them a line about what it did, so your reply is\nonly 👍. All but a comment works only on their own plain words. When it refuses",
+            "`--text '…'` for the label or the comment, exactly as they gave it. It shows them a line about what\nit did, so your reply is only 👍. It works only on their own plain words. When it refuses",
+        )
+        .replace(
+            "A comment stands there under their name: post none they did not ask for. Told to (\"tell Ana it's fixed\"),\nword it yourself and post it at once, with no card, unless they want to see it first; words they gave go out\nas they gave them. Work that comes before it (\"fix 41, then merge it\") is a task as always.\n",
+            "A comment they leave to you to word goes on such a card first. Work that comes before it (\"fix 41,\nthen merge it\") is a task as always.\n",
+        )
+}
+
 /// The default when the daemon checked the person's words before a push (12/31).
 fn old_with_checked_words() -> String {
-    TASK_SIZING_SKILL
+    old_with_cards_for_comments()
         .replace(
             "push\nyourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Tell the agent afterwards that\nits commits are there, and the person that it is pushed only once the command has worked.",
             "push\nyourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Told to do it, the agent is\nrefused: it has not heard them. Tell it afterwards that its commits are there, and the person that it\nis pushed only once the command has worked.",
@@ -529,10 +542,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "a75d12d8a461ef81e13174adf60798ca3b50aa56410de850e6d8bfaaf5413de4",
+        "9f3ebad4df893c39e6bd2ed9bf808ab4d9302a0302f1dc7131af482acab1948f",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_with_cards_for_comments(),
         old_with_checked_words(),
         old_without_sibling(),
         old_review_apart(),

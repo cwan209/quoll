@@ -496,13 +496,8 @@ impl Captain {
     ) -> Result<Given, CaptainError> {
         let refused = no.body.code == ErrorCode::Forbidden;
         let reads = refused && self.rt.config.flag("CAPTAIN_MERGE_READER");
-        if reads && matches!(p.action, Action::Close | Action::Comment) {
-            let found = if p.action == Action::Close {
-                self.told_to_close(p).await
-            } else {
-                self.told_to_comment(p).await
-            };
-            return match found {
+        if reads && p.action == Action::Close {
+            return match self.told_to_close(p).await {
                 Ok(Some(given)) => Ok(given),
                 Ok(None) | Err(_) => Err(no),
             };

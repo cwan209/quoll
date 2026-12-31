@@ -577,66 +577,33 @@ describe.skipIf(!realDaemonAvailable())('one thing on a PR', { timeout: 120_000 
     });
   });
 
-  // Real Claude, 12/25: Quoll names its buttons itself, and three clicks posted nothing.
-  test('a comment goes out with one click, whatever its button says', async () => {
-    const w = await start();
-    const text = 'The second one gets a 409.';
-    const card = `ask create 'Post this on ${PR}?\n\n> ${text}' --route-to user --options 就这样发 --options 先不发`;
-    const post = (words: string) => order(w, `comment ${PR} --words ${words} --text '${text}'`);
-    for (const [answer, posted] of [
-      ['先不发', 0],
-      ['就这样发', 1],
-    ] as const) {
-      const id = /a_[0-9a-f]+/.exec(await asCaptain(w, `capi ${card} --json`))?.[0] ?? '';
-      await w.capJson`ask answer ${id} --text ${answer}`;
-      await post(answer);
-      expect(writes(w)).toHaveLength(posted);
-    }
-    expect(writes(w)).toEqual([['pr', 'comment', PR, `--body=${text}`]]);
-  });
-
-  // Real Claude, 12/25: "post the one for Ana" was sent back to the card to click.
-  test('a yes in the chat posts what the open card shows, and closes it', async () => {
+  // Luke, 12/31: "too many limits". Quoll words a comment itself, and nothing compares it.
+  test('a comment goes out in the words of Quoll, once, and closes the card that shows it', async () => {
     const w = await start();
     const open = async () =>
       (await w.capJson<{ items: Ask[] }>`ask list --state open`).items.map((a) => a.body);
     const [ana, ben] = ['Yes, added.', 'They lose it.'];
-    const card = (who: string, url: string, text: string) =>
-      asCaptain(
+    for (const [who, url, text] of [
+      ['Ana', PR, ana],
+      ['Ben', STACKED, ben],
+    ] as const)
+      await asCaptain(
         w,
         `capi ask create 'Answer ${who} on ${url} with this?\n\n"${text}"' --route-to user --options 'Post it' --options 'Leave it'`,
       );
-    const post = (words: string, text: string) =>
-      order(w, `comment ${PR} --words '${words}' --text '${text}'`);
-    await card('Ana', PR, ana);
-    await card('Ben', STACKED, ben);
-    await say(w, '发吧');
-    expect(await post('发吧', ana)).toContain('Not done');
-    await say(w, '给 Ana 的发吧');
-    expect(await post('给 Ana 的发吧', 'Yes, added!')).toContain('Not done');
-    expect(writes(w)).toEqual([]);
-    await post('给 Ana 的发吧', ana);
-    expect(writes(w)).toEqual([['pr', 'comment', PR, `--body=${ana}`]]);
+    await say(w, '跟 Ana 说加好了');
+    const post = (text: string) => order(w, `comment ${PR} --words 加好了 --text '${text}'`);
+    expect(await post(ana)).toContain('留言');
+    const first = ['pr', 'comment', PR, `--body=${ana}`];
+    expect(writes(w)).toEqual([first]);
     expect(await open()).toEqual([expect.stringContaining('Ben')]);
-    // Said once, posted once.
-    expect(await post('给 Ana 的发吧', ana)).toContain('Not done');
-    expect(writes(w)).toHaveLength(1);
-  });
-
-  // Real Claude, 12/26: the list came with news while the person read the draft.
-  test('a list of PRs between a draft and the yes to it changes nothing', async () => {
-    const w = await start();
-    const tell = (text: string, list = '') => asCaptain(w, `capi captain say ${list} '${text}'`);
-    await say(w, 'Ana 问的怎么回？');
-    // What this agent answers by itself comes before the draft.
-    for (const own of ['ran it', 'noted'])
-      await until(own, async () => (await rows(w)).some((m) => m.body === own));
-    await tell(`${PR} 给 Ana 的草稿：\n\n> Yes, added.\n\n要我发到 #41 吗？`);
-    await tell(`[#42](${STACKED}) 可以合了。`, '--pr-list');
-    await tell('[导出 CSV] 做完了，#42 的检查也过了。');
-    await say(w, '嗯，就这么发吧');
-    await order(w, `comment ${PR} --words '嗯，就这么发吧' --text 'Yes, added.'`);
-    expect(writes(w)).toEqual([['pr', 'comment', PR, '--body=Yes, added.']]);
+    // Run once more, it says so and posts nothing; other words are another comment.
+    const body = { id: 1, author: 'luke', body: ana, at: new Date().toISOString() };
+    w.github?.set([{ repo: 'acme/app', number: 41, title: 'Spacing', comments: [body] }]);
+    expect(await post(ana)).toContain('stand on the PR already');
+    expect(writes(w)).toEqual([first]);
+    await post('And it is tested.');
+    expect(writes(w)).toHaveLength(2);
   });
 
   test('one card is enough for several PRs when it counts and lists them', async () => {

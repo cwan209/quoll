@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 
 use super::Captain;
 use super::pr_after::{after_checks, as_corrected, waits_for_checks};
-use super::pr_agreed::agreed;
 use super::pr_begun::went_through;
 use super::pr_changed::standing;
 use super::pr_github::open_prs;
@@ -46,6 +45,9 @@ use crate::domains::subscriptions::own_words::remember;
 pub(super) const DONE: &str = "pr order ";
 /// An older order may have been overtaken by what happened since.
 pub(super) const FRESH_MS: i64 = 2 * 60 * 60 * 1000;
+
+/// The row of an order is written after the comment itself.
+const TWICE_MS: i64 = 60 * 1000;
 
 #[derive(Debug, Deserialize)]
 pub struct PrOrder {
@@ -208,7 +210,7 @@ impl Captain {
         let row = format!("{DONE}{action} {url} {source}");
         let done = match begun.at(&row) {
             Some(at) => went_through(p.action, url, &seen.state, text, at).await?,
-            None => false,
+            None => self.not_twice(&row, p, text).await?,
         };
         // GitHub takes comments on a PR that is over. An answer to a reviewer waited on its card while
         // the PR was merged, and was lost (real Claude, 12/26).
@@ -289,6 +291,21 @@ impl Captain {
         Ok(json!({ "url": url, "action": action, "said": said, "source": source }))
     }
 
+    /// An error when the comment `text` was posted for the same message of theirs: a command that is run
+    /// once more must not say it twice. Else `false`: it is not done.
+    async fn not_twice(&self, row: &str, p: &PrOrder, text: &str) -> Result<bool, CaptainError> {
+        let (items, _) = self.store.query(since)?;
+        let before = items.iter().rfind(|m| m.body == row);
+        let Some(before) = before.filter(|_| p.action == Action::Comment) else {
+            return Ok(false);
+        };
+        let at = ms_from_iso(&before.created_at).unwrap_or_default() - TWICE_MS;
+        if went_through(p.action, &p.url, "", text, at).await? {
+            return Err(conflict("these words stand on the PR already".to_owned()));
+        }
+        Ok(false)
+    }
+
     /// The order for `p`, also one that only the small model finds. That one reads as well what was changed
     /// in the PR since, when they asked for a change after the order.
     async fn any_order(
@@ -296,6 +313,12 @@ impl Captain {
         p: &PrOrder,
         anew: bool,
     ) -> Result<(Given, Option<Standing>), CaptainError> {
+        if p.action == Action::Comment {
+            // Quoll words a comment itself and is told to write none unasked: comparing it with what
+            // they wrote refused "tell Ana it's fixed" (Luke, 12/31).
+            let source = self.newest_said()?.unwrap_or_else(|| "chat".to_owned());
+            return Ok((Given::plain(source, self.rt.clock.now_ms()), None));
+        }
         let no = match self.known_order(p).await {
             Ok(_) if anew => CaptainError::new(ErrorCode::Forbidden, GREW),
             Ok((given, None)) => {
@@ -471,12 +494,7 @@ impl Captain {
         let after = after_checks(&mut page.items, &mut cards, p);
         let p = after.as_ref().map_or(p, |a| &a.order);
         let now = self.rt.clock.now_ms();
-        let (mut found, names) = self.judged(&page.items, &cards, p, now).await?;
-        if found.is_err()
-            && let Some(id) = agreed(&page.items, &self.open_cards()?, p, now)
-        {
-            found = Ok(id);
-        }
+        let (found, names) = self.judged(&page.items, &cards, p, now).await?;
         let id = found.map_err(|why| {
             let hint = if why == NOT_YOURS {
                 LEAVE_IT.to_owned()

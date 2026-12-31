@@ -74,8 +74,23 @@ const RUNS_OTHERS: &[&str] = &[
 /// Words of the shell with a command after them.
 const KEYWORDS: &[&str] = &["!", "do", "elif", "else", "if", "then", "until", "while"];
 
+/// A word on somebody's work that is no mere comment.
+static VERDICT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"--approve\b|--request-changes\b|\bAPPROVE\b|\bREQUEST_CHANGES\b",
+        r"|\breview\b[^;|&\n]*\s-[ar]\b"
+    ))
+});
+
 /// What `command` would write on GitHub; `None` when it writes nothing there.
 pub(super) fn posting(command: &str) -> Option<Posting> {
+    match written(command) {
+        Some(Posting::Unclear) if has(&VERDICT, command) => Some(Posting::Verdict),
+        found => found,
+    }
+}
+
+fn written(command: &str) -> Option<Posting> {
     // Nearly every command ends here.
     if !command.contains("gh") && !command.contains("github") {
         return None;
@@ -296,8 +311,6 @@ mod tests {
             "gh pr comment 1 --body-file /tmp/a.md",
             "gh pr comment 1 --body \"$TEXT\"",
             "gh pr comment --body here",
-            "gh pr review 1 --approve",
-            "gh pr review 1 --request-changes --body no",
             "gh pr comment 1 --body a; gh pr comment 2 --body b",
             "for n in 1 2; do gh pr comment $n --body hi; done",
             "bash -c 'gh pr comment 1 --body hi'",
@@ -307,7 +320,6 @@ mod tests {
             "for n in 1 2; do gh pr comment 1 --body hi; done",
             "if gh pr checks 1; then gh pr comment 1 --body hi; fi",
             "gh pr \\\n  comment 1 --body hi",
-            "gh api repos/acme/app/pulls/1/reviews -f event=APPROVE",
             "gh api -X PATCH repos/acme/app/issues/comments/5 -f body=x",
             "gh api repos/acme/app/pulls/1/comments -F body=@/tmp/x -F in_reply_to=7",
             "gh pr comment $N --body 'see the log'",
@@ -324,6 +336,20 @@ mod tests {
         ] {
             assert_eq!(posting(c), Some(Posting::Unclear), "{c}");
         }
+    }
+
+    #[test]
+    fn a_verdict_on_a_pr_is_told_from_a_comment() {
+        for c in [
+            "gh pr review 1 --approve",
+            "gh pr review 1 -a -b 'fine'",
+            "gh pr review 1 --request-changes --body no",
+            "gh api repos/acme/app/pulls/1/reviews -f event=APPROVE",
+        ] {
+            assert_eq!(posting(c), Some(Posting::Verdict), "{c}");
+        }
+        let words = one("gh pr comment 1 --body 'you can APPROVE it'");
+        assert_eq!(words.text, "you can APPROVE it");
     }
 
     #[test]

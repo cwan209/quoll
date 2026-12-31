@@ -12,17 +12,17 @@ use serde::Deserialize;
 
 use beside::without_kept_back;
 use card::around_text;
-pub use card::{card_refusal, is_card_of, is_the_yes, offers_to_do};
+pub use card::{card_refusal, is_card_of, offers_to_do};
 use except::without_left_out;
 use several::several;
 
 pub use after_checks::{asks_about_checks, asks_for_later, once_passed, speaks_of_checks};
-pub use agreed::{about, agrees_to, is_held_up, only_merges};
+pub use agreed::about;
 pub use asks_each::is_for_each_asked;
 pub use awaits::awaits_checks;
 pub use bare_topic::{unlike_items, with_sharp};
 use both::only_about;
-pub use both::{agrees_in_chat, is_aside, offers};
+pub use both::{is_aside, offers};
 pub use corrected::{corrected, is_same_too};
 pub use only_others::undoes;
 pub use others_held::without_others;
