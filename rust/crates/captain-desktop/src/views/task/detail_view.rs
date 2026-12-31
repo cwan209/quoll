@@ -492,11 +492,11 @@ impl DetailPanel {
         let long = is_long(body, FOLDED_LINES, chars);
         let words = match laid {
             Some(laid) if !long || open => laid.into_any_element(),
-            _ if !long || open => marks::selectable(at, "text", body, cx).into_any_element(),
+            _ if !long || open => marks::prose(at, "text", body, cx).into_any_element(),
             laid => {
                 let body = laid.map_or_else(|| body.to_owned(), |_| opening(body));
                 let head = folded(&body, FOLDED_LINES, chars);
-                marks::selectable(at, "text", &head, cx).into_any_element()
+                marks::prose(at, "text", &head, cx).into_any_element()
             }
         };
         let text = div()
@@ -647,7 +647,7 @@ impl DetailPanel {
                                 .text_xs()
                                 .text_color(Tone::Text.hsla(cx))
                                 .whitespace_normal()
-                                .child(marks::selectable(order(i), "text", &r.summary, cx)),
+                                .child(marks::prose(order(i), "text", &r.summary, cx)),
                         )
                 });
                 col = col.child(v_flex().id("detail-verdicts").gap_1().children(items));

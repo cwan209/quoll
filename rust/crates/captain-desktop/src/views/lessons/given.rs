@@ -14,6 +14,7 @@ use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::Store;
 use crate::t;
+use crate::ui::marks;
 use crate::ui::tone::Tone;
 
 /// The lesson the shelf opens next, by id.
@@ -113,17 +114,18 @@ impl Render for GivenPanel {
             .enumerate()
             .map(|(i, l)| {
                 let id = l.id.clone();
+                let title = marks::bare(&l.title);
                 div()
                     .id(("detail-lesson", i))
                     .cursor_pointer()
                     .hover(gpui_kit::Styled::underline)
                     .on_click(cx.listener(move |_, _, _, cx| Self::open(id.clone(), cx)))
                     .test_support()
-                    .aria_label(SharedString::from(l.title.clone()))
+                    .aria_label(SharedString::from(title.clone()))
                     .text_sm()
                     .text_color(Tone::Text.hsla(cx))
                     .whitespace_normal()
-                    .child(format!("· {}", l.title))
+                    .child(format!("· {title}"))
             })
             .collect();
         v_flex()

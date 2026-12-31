@@ -170,16 +170,6 @@ fn picked(id: impl Into<ElementId>, text: SelectableText) -> Stateful<Div> {
     div().id(id).focusable().child(text)
 }
 
-/// [`styled`], to select and copy from, as [`plain`].
-#[cfg(any(target_os = "macos", captain_desktop_linux))]
-#[must_use]
-pub fn selectable(at: u64, id: impl Into<ElementId>, text: &str, cx: &App) -> Stateful<Div> {
-    let (text, code) = marked(text);
-    let tint = look(Look::Code, cx);
-    let text = SelectableText::new("text", text).document_order(at);
-    picked(id, text.highlights(code.into_iter().map(|r| (r, tint))))
-}
-
 /// A place in a text that looks different.
 #[cfg(any(target_os = "macos", captain_desktop_linux, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,6 +228,13 @@ fn marked_bold(text: &str) -> (String, Vec<(Range<usize>, Look)>) {
     (out, looks)
 }
 
+/// `text` in one look, as for a title: without the marks of code and bold.
+#[cfg(any(target_os = "macos", captain_desktop_linux, test))]
+#[must_use]
+pub fn bare(text: &str) -> String {
+    marked_bold(text).0
+}
+
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 fn look(look: Look, cx: &App) -> HighlightStyle {
     let tint = super::tone::Tone::Muted.hsla(cx).opacity(0.18);
@@ -253,7 +250,7 @@ fn look(look: Look, cx: &App) -> HighlightStyle {
     }
 }
 
-/// What an agent wrote between its commands: [`selectable`], and its bold words are bold.
+/// What an agent wrote, to select and copy from as [`plain`], its code and bold words marked.
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 #[must_use]
 pub fn prose(at: u64, id: impl Into<ElementId>, text: &str, cx: &App) -> Stateful<Div> {
@@ -310,5 +307,6 @@ mod tests {
         ] {
             assert_eq!(shown(same).0, same);
         }
+        assert_eq!(bare("用 `make` **先** 建库"), "用 make 先 建库");
     }
 }

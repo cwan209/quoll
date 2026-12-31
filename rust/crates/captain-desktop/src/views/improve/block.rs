@@ -15,7 +15,7 @@ use serde_json::json;
 use super::model::{Found, Point, parse};
 use crate::store::Store;
 use crate::ui::tone::Tone;
-use crate::ui::{motion, parts};
+use crate::ui::{marks, motion, parts};
 use crate::views::captain::mode;
 use crate::{t, tf};
 
@@ -177,11 +177,13 @@ impl Improve {
             t!("为什么", "Why")
         };
         let saving = p.saving();
+        let title = marks::bare(&p.title);
+        let change = marks::prose(place(i), "change", &p.change, cx);
         let reasons = p.clone();
         v_flex()
             .id(SharedString::from(format!("improve-{i}")))
             .test_support()
-            .aria_label(SharedString::from(format!("{} {saving}", p.title)))
+            .aria_label(SharedString::from(format!("{title} {saving}")))
             .gap_3()
             .p_4()
             .rounded_lg()
@@ -196,7 +198,7 @@ impl Improve {
                             .flex_1()
                             .min_w(rems(10.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(p.title.clone()),
+                            .child(title),
                     )
                     .child(
                         div()
@@ -212,7 +214,7 @@ impl Improve {
                 h_flex()
                     .items_start()
                     .gap_4()
-                    .child(div().flex_1().min_w_0().text_sm().child(p.change.clone()))
+                    .child(div().flex_1().min_w_0().text_sm().child(change))
                     .child(
                         parts::secondary(SharedString::from(format!("improve-why-{i}")), why, cx)
                             .small()
@@ -247,6 +249,11 @@ impl Improve {
     }
 }
 
+/// Where the texts of point `i` begin on the page, for a selection over several.
+fn place(i: usize) -> u64 {
+    u64::try_from(i).unwrap_or_default() * 100
+}
+
 /// Boxes in a row with arrows between them; a long row wraps.
 fn steps(name: &'static str, all: &[String], new: bool, cx: &App) -> AnyElement {
     let mut row = h_flex().flex_1().min_w_0().flex_wrap().gap_2();
@@ -262,7 +269,7 @@ fn steps(name: &'static str, all: &[String], new: bool, cx: &App) -> AnyElement 
                     .text_sm()
                     .bg(Tone::Surface.hsla(cx))
                     .when(!new, |d| d.text_color(Tone::Muted.hsla(cx)))
-                    .child(step.clone()),
+                    .child(marks::bare(step)),
             ),
         );
     }
@@ -284,17 +291,21 @@ fn steps(name: &'static str, all: &[String], new: bool, cx: &App) -> AnyElement 
 
 /// What happens now, and the lines of the records it was read from.
 fn why_so(i: usize, p: &Point, cx: &App) -> AnyElement {
+    let at = place(i) + 1;
     v_flex()
         .id(SharedString::from(format!("improve-evidence-{i}")))
         .test_support()
         .aria_label(SharedString::from(p.problem.clone()))
         .gap_2()
         .text_sm()
-        .child(p.problem.clone())
-        .children(p.evidence.iter().map(|e| {
-            div()
-                .text_color(Tone::Muted.hsla(cx))
-                .child(format!("· {}", e.text))
+        .child(marks::prose(at, "problem", &p.problem, cx))
+        .children(p.evidence.iter().zip(at + 1..).map(|(e, at)| {
+            div().text_color(Tone::Muted.hsla(cx)).child(marks::prose(
+                at,
+                ("reason", at),
+                &format!("· {}", e.text),
+                cx,
+            ))
         }))
         .into_any_element()
 }
