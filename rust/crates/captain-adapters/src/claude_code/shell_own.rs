@@ -175,7 +175,7 @@ fn filled_in(line: &str) -> Option<String> {
         let mut parts = out.split(name);
         let mut next = parts.next()?.to_owned();
         for p in parts {
-            let longer = p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            let longer = p.starts_with(|c: char| c.is_alphanumeric() || c == '_');
             next.push_str(if longer { name } else { value });
             next.push_str(p);
         }

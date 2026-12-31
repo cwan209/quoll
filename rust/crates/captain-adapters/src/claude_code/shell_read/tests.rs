@@ -302,3 +302,29 @@ fn network_commands_that_send_or_cannot_be_told_still_ask() {
 rm x"
     ));
 }
+
+/// A look at `docs/说明.md` was not known to be one, unless the agent put it in quotes (black-box tests with
+/// Chinese file names, 12/31).
+#[test]
+fn a_name_in_any_language_is_a_name() {
+    for cmd in [
+        "ls docs/说明",
+        "stat 加.md",
+        "du -sh ~/资料 日本語/été",
+        "find 报告 -name '*.md'",
+        "ls \"$HOME/资料\"",
+    ] {
+        assert!(only_reads(cmd), "{cmd}");
+    }
+    for cmd in [
+        // zsh reads a variable with that whole name.
+        "ls $HOME资料",
+        "ls \"$HOME资料\"",
+        // The last byte of the letter is a space to some programs on a Mac.
+        "find 加-delete",
+        "ls 说明；rm x",
+        "ls 说明\u{a0}x",
+    ] {
+        assert!(!only_reads(cmd), "{cmd}");
+    }
+}

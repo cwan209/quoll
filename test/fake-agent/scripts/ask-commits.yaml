@@ -3,7 +3,7 @@
     tool: Bash
     input:
       {
-        command: 'git add a.md && git commit -q -m "docs: one"',
+        command: 'git add 说明.md && git commit -q -m "docs: one"',
         description: Commit the page,
         dangerouslyDisableSandbox: true,
       }

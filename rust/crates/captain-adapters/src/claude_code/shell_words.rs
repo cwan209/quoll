@@ -22,15 +22,25 @@ enum Follow {
     Files,
 }
 
-/// Characters that mean only themselves outside quotes, in bash and zsh.
+/// Characters that mean only themselves outside quotes, in bash and zsh. A letter of any language is one:
+/// `git add 说明.md` was a line that could not be followed, so a yes to it did not count for the next.
 fn plain(c: char) -> bool {
-    c.is_ascii_alphanumeric() || "-_=./,:@%+".contains(c)
+    c.is_alphanumeric() || "-_=./,:@%+".contains(c)
+}
+
+/// Whether what follows `c` in `rest` could be read as a flag. On a Mac a program that goes byte by byte may
+/// take the last byte of such a letter ("加" ends in A0) for a space.
+fn may_end_word(c: char, rest: &str) -> bool {
+    let mut bytes = [0; 4];
+    let last = c.encode_utf8(&mut bytes).bytes().last();
+    !c.is_ascii() && matches!(last, Some(0x85 | 0xa0)) && rest.starts_with('-')
 }
 
 /// What follows `$HOME` in `rest`, when that is the variable's whole name.
 fn after_home(rest: &str) -> Option<&str> {
     rest.strip_prefix("$HOME")
-        .filter(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || "_[:".contains(c)))
+        // zsh takes letters of any language into the name.
+        .filter(|r| !r.starts_with(|c: char| c.is_alphanumeric() || "_[:".contains(c)))
 }
 
 /// The simple commands of a line joined by `|`, `&&`, `||` and `;`, or `None` when the shell would
@@ -215,7 +225,7 @@ fn split(line: &str, follow: Follow) -> Option<Vec<Simple>> {
             '*' if paths && word.as_ref().is_some_and(|w| w.contains('/')) => {
                 word.get_or_insert_default().push('*');
             }
-            c if plain(c) => word.get_or_insert_default().push(c),
+            c if plain(c) && !may_end_word(c, rest) => word.get_or_insert_default().push(c),
             _ => return None,
         }
     }
