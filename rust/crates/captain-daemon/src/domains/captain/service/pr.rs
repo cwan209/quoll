@@ -40,7 +40,6 @@ use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::{is_over, sees_only};
-use crate::domains::subscriptions::answered::close_answered;
 use crate::domains::subscriptions::own_words::remember;
 
 /// Starts the history row that says an order was carried out: `pr order <action> <url> <source>`.
@@ -281,10 +280,7 @@ impl Captain {
             self.together.over(url);
             self.rt.bus.emit(&PrMoved);
         }
-        if p.action == Action::Comment {
-            self.close_cards_for(url, text)?;
-            close_answered(&self.store, url)?;
-        }
+        self.close_cards_of(p, merged, text)?;
         self.note(&run.id, &row);
         begun.over(&row);
         let zh = answer_in(&p.words, self.reply_language()) == ReplyLanguage::Zh;

@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use beside::without_kept_back;
 use card::around_text;
-pub use card::{card_refusal, is_card_of, is_the_yes};
+pub use card::{card_refusal, is_card_of, is_the_yes, offers_to_do};
 use except::without_left_out;
 use several::several;
 

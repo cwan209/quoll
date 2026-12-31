@@ -29,7 +29,8 @@ use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
     Action, holds_another_number, holds_by_name, holds_only_others, is_for_each_asked, is_named,
     is_of_others, is_placed_here, is_plain_hold, lets_number_go, may_mean_it, names,
-    promises_to_solve, says_to_solve, sets_a_wait, unlike_items, urls, with_sharp, without_others,
+    promises_to_solve, says_to_solve, sets_a_wait, speaks_of, unlike_items, urls, with_sharp,
+    without_others,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::lessons::asking::{Asked, ask, json};
@@ -434,7 +435,7 @@ fn stands<'a>(
         let t = &chat[i].text;
         chat[i].source.is_some()
             && holds_by_name(t, url, known)
-            && (bare_yes || names(t, url, known) && ended(i))
+            && (bare_yes || speaks_of(t, url, known) && ended(i))
     });
     let in_wait = held || set.is_some_and(|w| names(&chat[w].text, url, known));
     let now = |l: &Line| l.source.is_some() && bare(&l.text).contains(&bare(words));

@@ -1,6 +1,6 @@
 // Luke 12/27: a small model reads what the fixed patterns for a merge do not know. The daemon checks
 // that the words it goes by are the person's, and lets it overrule no outright "not yet".
-import type { CaptainMessage, Task } from '@captain/protocol';
+import type { Ask, CaptainMessage, Task } from '@captain/protocol';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
@@ -318,6 +318,35 @@ test('an answer to the comment shown, and a choice that drops one PR of two, nee
   await w.capJson`ask answer ${id} --text ${keep}`;
   says('#41 不要了');
   expect(await run(w, `capi captain pr close ${url(41)} --words '${keep}'`)).toContain('已关闭');
+});
+
+// Real Claude, 12/31: one more card, and it asked on for 16 minutes after the PR was closed.
+test('a yes to a question that names two PRs closes one, and its card goes', async () => {
+  const w = await start();
+  const says = (quote: string) => {
+    const result = JSON.stringify({ why: 'w', say: 'yes', quote });
+    writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+  };
+  const cards = async () =>
+    (await w.capJson<{ items: Ask[] }>`ask list --state open`).items.map((a) => a.body);
+  // Quoll ends the turn that started the loop: its question comes after that.
+  await until('the end of the first turn', async () =>
+    (await w.capJson<{ items: CaptainMessage[] }>`captain history --limit 20`).items.some(
+      (m) => m.kind === 'assistant_text',
+    ),
+  );
+  const both = `[#41](${url(41)}) 和 [#42](${url(42)}) 改了同一句。要合并 #42、关掉 #41 吗？`;
+  await run(w, `capi captain say '${both}'`);
+  const yes = '有道理，那就你那句';
+  await say(w, yes);
+  await run(
+    w,
+    `capi ask create '关闭 ${url(41)} 吗？' --route-to user --options 关闭 --options 留着`,
+  );
+  expect(await cards()).toHaveLength(1);
+  says(yes);
+  expect(await run(w, `capi captain pr close ${url(41)} --words '${yes}'`)).toContain('已关闭');
+  expect(await cards()).toEqual([]);
 });
 
 test('a stop written while the model reads an order to close is heard', async () => {
