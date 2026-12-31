@@ -25,8 +25,8 @@ pub(in crate::domains::git::ship) struct Seen {
     pub state: String,
     pub title: String,
     pub is_draft: bool,
-    head_ref_name: String,
-    head_ref_oid: String,
+    pub head_ref_name: String,
+    pub head_ref_oid: String,
     #[serde(default)]
     is_cross_repository: bool,
 }

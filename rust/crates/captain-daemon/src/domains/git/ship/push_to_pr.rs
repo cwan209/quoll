@@ -10,6 +10,7 @@ mod asked;
 mod built_on;
 mod its_own;
 mod named;
+mod of_sibling;
 mod pushed;
 mod read_wish;
 
@@ -131,6 +132,12 @@ impl ShipTrees {
         if (part || task.intent == TaskIntent::Done)
             && let Some(out) = self.to_its_own(&task, &url).await?
         {
+            return Ok(out);
+        }
+        if task.parent_id.is_some()
+            && let Some(out) = self.to_a_siblings(&task, &url).await?
+        {
+            self.close_the_question(by, &task.id, &url)?;
             return Ok(out);
         }
         if part {

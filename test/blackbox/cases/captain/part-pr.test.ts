@@ -104,4 +104,61 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     const { items } = await w.capJson<ResultOf<'task.prs'>>`task prs ${part.id}`;
     expect(items.map((p) => p.url)).toEqual([url(9811)]);
   });
+
+  // The person got two `git push` commands for what a subtask had solved in the PRs of two others (12/31).
+  test("a subtask's merges reach the PR of a sibling and the one stacked on it", async () => {
+    const { w, part, old, there } = await split();
+    const rootId = part.parentId ?? '';
+    const root = (await w.capJson<{ task: Task }>`task get ${rootId}`).task;
+    const above = join(w.home, 'worktrees', root.id);
+    git(above, 'merge', '-q', '--no-edit', old);
+    git(above, 'commit', '-q', '--allow-empty', '-m', 'work of the PR above');
+    const upper = git(above, 'rev-parse', 'HEAD');
+    git(above, 'push', '-q', 'origin', `${upper}:refs/heads/${branchOf(root)}`);
+    const pr = { repo: 'acme/app', number: 9811, headRef: branchOf(part), headSha: old };
+    w.github?.set([
+      pr,
+      { repo: 'acme/app', number: 9812, headRef: branchOf(root), headSha: upper },
+      { repo: 'acme/app', number: 9813, headRef: 'theirs' },
+    ]);
+
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Solve the conflicts'} --parent ${root.id} --phase approved --brief go --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    await expect.poll(() => intent(w, task.id), { timeout: 30_000 }).toBe('verify');
+    const dir = join(w.home, 'worktrees', task.id);
+    const push = async (n: number) => {
+      const r = await w.cap`task push-to-pr ${task.id} ${url(n)} --json`;
+      return r.stdout + r.stderr;
+    };
+    // Its own change is no solved conflict, and nobody gave it out as work on that PR.
+    expect(await push(9812)).toContain('was not given out as work on #9812');
+    expect(await push(9811)).toContain('also has work of its tree');
+    expect(await push(9813)).toContain('is a subtask');
+    git(dir, 'reset', '-q', '--hard', upper);
+
+    git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
+    git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'fetch', '-q', 'origin');
+    const aside = join(w.home, 'aside');
+    git(dir, 'worktree', 'add', '-q', '--detach', aside, old);
+    git(aside, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
+    const solved = git(aside, 'rev-parse', 'HEAD');
+    git(dir, 'merge', '-q', '--no-edit', solved);
+    const both = git(dir, 'rev-parse', 'HEAD');
+
+    expect(await push(9811)).toContain(solved);
+    expect(there()).toBe(solved);
+    w.github?.set([
+      { ...pr, headSha: solved },
+      { repo: 'acme/app', number: 9812, headRef: branchOf(root), headSha: upper },
+    ]);
+    expect(await push(9811)).toMatch(/"pushed":\s*false/);
+    await push(9812);
+    expect(git(w.remote, 'rev-parse', branchOf(root))).toBe(both);
+    expect(there()).toBe(solved);
+    const open = await w.capJson<{ items: Ask[] }>`ask list --state open`;
+    expect(open.items.filter((a) => a.body.includes('981'))).toEqual([]);
+  });
 });
