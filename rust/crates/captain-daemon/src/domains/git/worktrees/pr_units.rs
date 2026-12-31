@@ -125,11 +125,17 @@ impl Worktrees {
         r.code == 1
     }
 
-    /// Whether the task's branch is at `sha`: nobody else pushed to its PR, which is at that commit.
+    /// Whether the task's branch is at `sha`: nobody else pushed to its PR, which is at that commit. GitHub may
+    /// have put main on top, as Quoll asked it to: a card asked about that commit (real Claude, 12/31).
     pub async fn is_tip(&self, repo: &Path, task_id: &str, sha: &str) -> bool {
+        // Main comes in once for each PR merged before this one.
+        const MOST: usize = 20;
         let tip = format!("refs/heads/{}", self.branch_of(task_id));
-        let at = self.g(repo, &["rev-parse", "--verify", &tip]).await;
-        !sha.is_empty() && at.is_ok_and(|at| at.trim() == sha)
+        let Ok(at) = self.g(repo, &["rev-parse", "--verify", &tip]).await else {
+            return false;
+        };
+        let under = std::iter::successors(Some(sha.to_owned()), |s| self.under_main(s));
+        !sha.is_empty() && under.take(MOST).any(|s| s == at.trim())
     }
 
     pub(in crate::domains::git) async fn is_ancestor(
