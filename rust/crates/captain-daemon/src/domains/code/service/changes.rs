@@ -14,6 +14,9 @@ use super::{
 use crate::domains::code::paths::inside;
 use crate::domains::git::{git, git_ok, git_ok_untrimmed};
 
+/// More lines around a change than any file has.
+const ALL_LINES: &str = "-U100000000";
+
 impl Code {
     /// One task's own diff (no children): merged, live worktree, branch, or nothing. `whole`: a
     /// task sent back after its merge shows all of its work, not only what its parent lacks.
@@ -94,7 +97,7 @@ impl Code {
         task_id: &str,
         children: &[WorktreeRecord],
         path: Option<&str>,
-        max: usize,
+        size: (usize, bool),
     ) -> Result<CodeDiff, CaptainError> {
         let own = self.store.query(|c| c.worktree_for_task(task_id))?;
         let mut whole: Option<Computed> = None;
@@ -237,7 +240,7 @@ impl Code {
             note,
         };
         if let (Some(path), Some(w)) = (path, &whole) {
-            (out.patch, out.truncated) = self.patch_of(w, path, max).await?;
+            (out.patch, out.truncated) = self.patch_of(w, path, size).await?;
         }
         Ok(out)
     }
@@ -294,11 +297,13 @@ impl Code {
             .collect())
     }
 
+    /// One file's patch, cut at `max` bytes; `whole`: with the whole file around its changes, so a
+    /// reader can unfold what did not change. One too long for that has the usual few lines.
     pub(super) async fn patch_of(
         &self,
         c: &Computed,
         path: &str,
-        max: usize,
+        (max, whole): (usize, bool),
     ) -> Result<(Option<String>, bool), CaptainError> {
         // By its name now first: a new file can take the name another one was renamed from.
         let named = |old: bool| {
@@ -317,9 +322,33 @@ impl Code {
         if f.binary {
             return Ok((None, false));
         }
-        let text = if f.off_index {
-            self.off_index_diff(&c.cwd, c.base.as_deref().unwrap_or("HEAD"), &f.path, &[])
-                .await?
+        let mut text = String::new();
+        if whole {
+            text = self.patch_text(c, f, &[ALL_LINES]).await?;
+        }
+        if !whole || text.len() > max {
+            text = self.patch_text(c, f, &[]).await?;
+        }
+        if text.len() <= max {
+            return Ok((Some(text), false));
+        }
+        // Cut on a char boundary: a split character would be U+FFFD, which TS drops.
+        let mut end = max;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Ok((text.get(..end).map(str::to_owned), true))
+    }
+
+    async fn patch_text(
+        &self,
+        c: &Computed,
+        f: &DiffFile,
+        format: &[&str],
+    ) -> Result<String, CaptainError> {
+        if f.off_index {
+            self.off_index_diff(&c.cwd, c.base.as_deref().unwrap_or("HEAD"), &f.path, format)
+                .await
         } else if f.status == FileStatus::Untracked {
             inside(Path::new(&c.cwd), &f.path)?;
             let safe = self.no_filters(&c.cwd).await;
@@ -342,7 +371,7 @@ impl Code {
                     format!("git diff failed: {}", r.stderr.trim()),
                 ));
             }
-            r.stdout
+            Ok(r.stdout)
         } else {
             let base = c.base.clone().unwrap_or_else(|| "HEAD".into());
             let safe = if c.head.is_none() {
@@ -353,6 +382,7 @@ impl Code {
             let mut args: Vec<&str> = safe.iter().map(String::as_str).collect();
             args.push("--literal-pathspecs");
             args.extend(DIFF);
+            args.extend(format);
             args.push(&base);
             if let Some(h) = &c.head {
                 args.push(h);
@@ -365,16 +395,7 @@ impl Code {
             // Not git_ok(): it trims, and a patch's last context line can be a single space.
             git_ok_untrimmed(Path::new(&c.cwd), &args, &self.opts(&c.cwd, None))
                 .await
-                .map_err(|e| CaptainError::new(ErrorCode::Internal, e.to_string()))?
-        };
-        if text.len() <= max {
-            return Ok((Some(text), false));
+                .map_err(|e| CaptainError::new(ErrorCode::Internal, e.to_string()))
         }
-        // Cut on a char boundary: a split character would be U+FFFD, which TS drops.
-        let mut end = max;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        Ok((text.get(..end).map(str::to_owned), true))
     }
 }

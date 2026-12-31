@@ -117,6 +117,8 @@ pub struct DiffParams {
     pub task_id: String,
     pub path: Option<String>,
     pub max_bytes: Option<usize>,
+    /// The patch with the whole file around its changes, when that fits `max_bytes`.
+    pub whole: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -318,6 +320,7 @@ impl Code {
     async fn diff_of(&self, task: &Task, p: &DiffParams) -> Result<CodeDiff, CaptainError> {
         let path = p.path.as_deref().map(clean_rel).transpose()?;
         let max = p.max_bytes.unwrap_or(CODE_DEFAULT_MAX_BYTES);
+        let whole = p.whole.unwrap_or(false);
         if self.worktrees.is_plain(&task.id)? {
             let dir = self.worktrees.plain_path_of(&task.id)?.unwrap_or_default();
             let note = format!(
@@ -344,7 +347,7 @@ impl Code {
             let (here, elsewhere): (Vec<_>, Vec<_>) = children
                 .into_iter()
                 .partition(|c| elsewhere::is_same(&c.repo, &repo));
-            let tree = self.tree_diff(&repo, &task.id, &here, path.as_deref(), max);
+            let tree = self.tree_diff(&repo, &task.id, &here, path.as_deref(), (max, whole));
             let mut out = tree.await?;
             if path.is_none() {
                 self.add_elsewhere(&mut out, &elsewhere).await?;
@@ -370,7 +373,7 @@ impl Code {
         if let Some(path) = path
             && c.view != DiffView::None
         {
-            (out.patch, out.truncated) = self.patch_of(&c, &path, max).await?;
+            (out.patch, out.truncated) = self.patch_of(&c, &path, (max, whole)).await?;
         }
         Ok(out)
     }
@@ -419,7 +422,7 @@ impl Code {
             note: c.note.clone(),
         };
         (out.patch, out.truncated) = match path {
-            Some(path) => self.patch_of(&c, &path, max).await?,
+            Some(path) => self.patch_of(&c, &path, (max, false)).await?,
             None => self.whole_patch(&c, max).await?,
         };
         out.truncated |= cut;
@@ -439,7 +442,7 @@ impl Code {
             if left == 0 {
                 return Ok((Some(out), true));
             }
-            let (text, cut) = self.patch_of(c, &f.path, left).await?;
+            let (text, cut) = self.patch_of(c, &f.path, (left, false)).await?;
             if !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
             }
