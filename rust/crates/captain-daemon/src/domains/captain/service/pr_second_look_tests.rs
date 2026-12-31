@@ -174,7 +174,7 @@ fn older_lines_that_name_an_open_pr_are_shown() {
     };
     let asked = prompt(&[open], &chat(&rows), None, &BTreeSet::new());
     assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
-    assert!(!asked.contains("#7") && !asked.contains("先放着"));
+    assert!(!asked.contains("#7") && !asked.contains("#41 先放着"));
 }
 
 #[test]
@@ -588,4 +588,45 @@ fn a_card_that_leaves_a_pr_out_is_no_order_for_it() {
     let all = format!("合并 #40、#41 和 #42 吗？\n{a}\n{PR}\n{b}");
     assert!(judged(&all, "合并 #40 到 #42"));
     assert!(judged("现在合并吗？", "都合并"));
+}
+
+#[test]
+fn a_short_order_ends_the_newest_words() {
+    let told = (
+        "q",
+        "[#41 Spacing](https://github.com/acme/site/pull/41) 等 Rosa 点头",
+    );
+    let yes = |said: &str| ends(&[told, ("p", said)], "合吧", "Rosa 说可以了", true);
+    assert!(yes("Rosa 说可以了，合吧"));
+    assert!(!yes("Rosa 说可以了，能不能合吧台的图"));
+    let older = [told, ("p", "Rosa 说可以了，合吧"), ("p", "标题再短一点")];
+    assert!(!ends(&older, "合吧", "Rosa 说可以了", true));
+}
+
+#[test]
+fn a_bare_number_may_be_a_choice() {
+    let asked = "你要哪一种？\n1. 只有 #42 不合；#41 检查通过就合\n2. 两个都先不合\n3. 都照旧";
+    let yes = |n: &str| {
+        let rows = [
+            ("p", "#41 和 #42 都合了吧"),
+            ("q", "好。"),
+            ("p", "先别合"),
+            ("q", asked),
+            ("p", n),
+        ];
+        counts(&rows, n, true)
+    };
+    assert!(yes("1"));
+    assert!(yes("3."));
+    assert!(!yes("2"));
+    assert!(!yes("4"));
+}
+
+#[test]
+fn what_is_told_as_done_in_a_question_is_no_order() {
+    let yes = |said: &str| counts(&[("q", PR), ("p", said)], said, true);
+    assert!(!yes("四个都合了，冲突你处理了吗"));
+    assert!(!yes("#41 合并了，main 还绿吗？"));
+    assert!(yes("四个都合了吧，冲突你能处理吗"));
+    assert!(yes("四个都合了，冲突你处理一下"));
 }
