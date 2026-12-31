@@ -10,9 +10,11 @@ use captain_protocol::CaptainError;
 use super::Leaders;
 use super::leaders::finished;
 
-/// A finished task that was opened again: when, and the status it got after that, if any.
+/// A finished task that was opened again: when, by which work under it, and the status it got after
+/// that, if any.
 struct Opened {
     at: String,
+    by: Option<String>,
     since: Option<String>,
 }
 
@@ -35,37 +37,39 @@ impl Leaders {
             return Ok(false);
         }
         // It was the work itself that opened the finished one again, in one step with it.
-        let Some(Opened { at, since: None }) = self.opened_again(&root.task.id)? else {
+        let Some(Opened {
+            at, since: None, ..
+        }) = self.opened_again(&root.task.id)?
+        else {
             return Ok(false);
         };
-        let mut one = None;
-        for n in below.iter().filter(|n| n.child_count == 0) {
-            if n.task.created_at == at || self.opened_alone(&n.task.id, &at)? {
-                one = Some(n);
-                break;
+        let leaf = |n: &&TaskNode| n.child_count == 0;
+        let mut one = below.iter().filter(leaf).find(|n| n.task.created_at == at);
+        if one.is_none() {
+            for n in below.iter().filter(leaf) {
+                if self.opened_alone(&n.task.id, &at)? {
+                    one = Some(n);
+                    break;
+                }
             }
         }
         let Some(one) = one else {
             return Ok(false);
         };
-        let mut above = Vec::new();
-        let mut up = one.task.parent_id.as_deref();
-        while let Some(n) = up.and_then(|id| below.iter().find(|n| n.task.id == id)) {
-            above.push(n.task.id.as_str());
-            up = n.task.parent_id.as_deref();
-        }
         for n in below.iter().filter(|n| !finished(n.task.intent)) {
             let id = n.task.id.as_str();
             let goes_on = if id == one.task.id {
                 matches!(n.task.intent, TaskIntent::Todo | TaskIntent::Verify)
             } else {
                 // Nothing came of it since but its check, which this very pass may have begun. One
-                // that failed needs somebody to say what is to be done.
-                above.contains(&id)
-                    && self.opened_again(id)?.is_some_and(|o| {
-                        let on_its_way = |i: &str| ["verify", "done"].contains(&i);
-                        o.at == at && o.since.as_deref().is_none_or(on_its_way)
-                    })
+                // that failed needs somebody to say what is to be done. The work itself may have
+                // been moved to another part of the tree meanwhile.
+                self.opened_again(id)?.is_some_and(|o| {
+                    let on_its_way = |i: &str| ["verify", "done"].contains(&i);
+                    o.by.as_ref() == Some(&one.task.id)
+                        && o.at == at
+                        && o.since.as_deref().is_none_or(on_its_way)
+                })
             };
             if !goes_on {
                 return Ok(false);
@@ -77,7 +81,10 @@ impl Leaders {
     /// Whether the finished task was opened again at `at` and nothing was built on it: only a leader
     /// can tell whether what was still fits (`leaders/reopened.rs`).
     fn opened_alone(&self, id: &str, at: &str) -> Result<bool, CaptainError> {
-        if self.opened_again(id)?.is_none_or(|o| o.at != at) {
+        if self
+            .opened_again(id)?
+            .is_none_or(|o| o.at != at || o.by.is_some())
+        {
             return Ok(false);
         }
         self.store.query(|c| {
@@ -110,6 +117,9 @@ impl Leaders {
         let last = events[i + 1..].last().and_then(|e| of(e, "after"));
         Ok(Some(Opened {
             at: events[i].ts.clone(),
+            by: (events[i].payload.get("by"))
+                .and_then(|b| b.as_str())
+                .map(str::to_owned),
             since: last.and_then(|i| i.as_str().map(str::to_owned)),
         }))
     }
@@ -285,5 +295,28 @@ mod tests {
             s.pass().await;
             assert_eq!(leaders(&h), 1);
         }
+    }
+
+    /// Quoll's new task went under the finished part that it is about; the chat put it beside that part
+    /// instead, and 13 s later the leader was at work (real Claude, 12/31).
+    #[tokio::test]
+    async fn one_more_that_is_moved_out_of_the_finished_part_starts_no_leader() {
+        let h = Harness::new(true).await;
+        let root = create(&h.store, json!({"title": "Sign in"})).id;
+        let part = create(&h.store, json!({"title": "Filter", "parentId": root})).id;
+        for id in [&part, &root] {
+            set_intent(&h.store, id, TaskIntent::Done);
+        }
+        h.rt.clock.advance(60_000);
+        let one = create(&h.store, json!({"title": "Remember", "parentId": part})).id;
+        h.rt.clock.advance(8_000);
+        let p = json!({"id": one, "newParentId": root, "expectVersion": 0});
+        h.ok("task.move", p).await;
+        let s = scheduler(&h);
+        for _ in 0..3 {
+            s.pass().await;
+            settle().await;
+        }
+        assert_eq!(leaders(&h), 0);
     }
 }
