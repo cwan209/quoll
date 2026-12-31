@@ -359,6 +359,9 @@ fn stands<'a>(
     let (at, line) = quoted(chat, &v.quote)
         .or_else(|| in_an_answer(chat, &v.quote))
         .or_else(|| quoted_with_place(chat, &v.quote))?;
+    if tells_and_asks(&line.text) {
+        return None;
+    }
     let by_sharp = unlike_items(
         known.iter().chain(seen).cloned(),
         chat.iter().map(|l| l.text.as_str()),
@@ -444,6 +447,15 @@ fn stands<'a>(
         };
     let when = came.map_or(line.at.as_str(), |c| c.at.as_str().max(&line.at));
     (!since && !before && over && enough).then_some((line, when))
+}
+
+/// "四个都合了，冲突你处理了吗" tells that they are merged and asks about it, though none is: read as an order four
+/// times of five (12/31).
+fn tells_and_asks(text: &str) -> bool {
+    let text = text.trim_end();
+    let asks = text.ends_with(['?', '？', '吗']);
+    let is_told = |c: &str| c.ends_with("合了") || c.ends_with("合并了") || c.ends_with("合掉了");
+    asks && text.split(CLAUSE_ENDS).any(|c| is_told(c.trim_end()))
 }
 
 /// Words that begin a sentence with a capital and are nobody's name: "Please don't merge #41 yet" was over

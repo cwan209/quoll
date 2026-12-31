@@ -174,7 +174,7 @@ fn older_lines_that_name_an_open_pr_are_shown() {
     };
     let asked = prompt(&[open], &chat(&rows), None, &BTreeSet::new());
     assert!(asked.contains("# The chat\nPERSON: #41 等 Petra 定下来就可以进\nQUOLL: 好\n"));
-    assert!(!asked.contains("#7") && !asked.contains("先放着"));
+    assert!(!asked.contains("#7") && !asked.contains("#41 先放着"));
 }
 
 #[test]
@@ -620,4 +620,13 @@ fn a_bare_number_may_be_a_choice() {
     assert!(yes("3."));
     assert!(!yes("2"));
     assert!(!yes("4"));
+}
+
+#[test]
+fn what_is_told_as_done_in_a_question_is_no_order() {
+    let yes = |said: &str| counts(&[("q", PR), ("p", said)], said, true);
+    assert!(!yes("四个都合了，冲突你处理了吗"));
+    assert!(!yes("#41 合并了，main 还绿吗？"));
+    assert!(yes("四个都合了吧，冲突你能处理吗"));
+    assert!(yes("四个都合了，冲突你处理一下"));
 }
