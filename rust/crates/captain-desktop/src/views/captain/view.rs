@@ -51,6 +51,7 @@ use crate::views::failed;
 use crate::views::problem::was_offline;
 use crate::views::video::cover;
 
+mod find;
 mod history;
 mod marks;
 mod notice;
@@ -58,6 +59,7 @@ mod run;
 mod send;
 mod visit;
 
+use find::Finding;
 use visit::Place;
 
 #[allow(missing_debug_implementations)] // holds entities
@@ -92,6 +94,7 @@ pub struct CaptainPanel {
     place: Place,
     /// The calendar a day's line opens.
     days: Entity<DayPick>,
+    finding: Finding,
     list: List,
     /// What the list shows of `chat` and `pending`, until something changes it: a redraw for a
     /// key typed does not go through the whole conversation.
@@ -233,6 +236,7 @@ impl CaptainPanel {
             older_reading: None,
             place: Place::default(),
             days,
+            finding: Finding::default(),
             connects: 0,
             list: List::new(cx),
             rows: None,
@@ -292,6 +296,7 @@ impl CaptainPanel {
                 self.send_text(&text, window, cx);
                 self.go_to_newest(cx);
             }
+            Some(Switch::Find(words)) => self.find(words.as_deref(), window, cx),
             None => {}
         }
     }
@@ -299,6 +304,9 @@ impl CaptainPanel {
     /// Shows the terminal or the conversation, ready to type in.
     fn show(&mut self, terminal: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal = terminal;
+        if terminal {
+            self.finding.open = None;
+        }
         self.focus(window, cx);
         cx.notify();
     }
@@ -618,18 +626,7 @@ impl Render for CaptainPanel {
                     .gap_2()
                     .text_sm()
                     .children(stopped.map(|s| div().min_w_0().truncate().child(s)))
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("captain-spend")
-                            .test_support()
-                            .aria_label(SharedString::from(t.line.clone()))
-                            .min_w_0()
-                            .truncate()
-                            .text_color(Tone::Muted.hsla(cx))
-                            .child(t.line)
-                            .tooltip(parts::whole(t.detail)),
-                    )
+                    .child(self.find_or_spend(t.line, t.detail, cx))
                     .child(parts::with_keys(
                         "captain-mode-keys",
                         parts::icon_for_keys(

@@ -19,6 +19,8 @@ pub enum Switch {
     Terminal,
     /// A new task's words: shows the chat and sends them there as the person's message.
     Say(String),
+    /// The chat with the box to find words in it, these if any.
+    Find(Option<String>),
 }
 
 #[derive(Debug, Default)]
@@ -44,6 +46,14 @@ pub fn ask(cx: &mut App) {
 pub fn say(text: String, cx: &mut App) {
     nav::go(Route::Home, cx);
     cx.set_global(Wanted(Some(Switch::Say(text))));
+}
+
+/// ⌘F. Only on Home: the library and the terminals take the same key for their own search.
+pub fn find(cx: &mut App) {
+    if *nav::navigator(cx).read(cx).current() != Route::Home {
+        return cx.propagate();
+    }
+    nav::unless_asking(cx, |cx| cx.set_global(Wanted(Some(Switch::Find(None)))));
 }
 
 /// Taken once. Reads before it writes: writing notifies the panel that calls this.
