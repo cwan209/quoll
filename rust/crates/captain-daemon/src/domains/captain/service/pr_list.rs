@@ -327,14 +327,14 @@ fn moved_on(
     };
     // They had just said that #4 stays open, and got the list again for its checks and once more for
     // its approval (real Claude, 12/26). Another pushed Quoll's own question out of view after 31 s (12/31). One
-    // that names a merged PR as open is wrong, so it goes.
+    // that names a merged PR as open is wrong, so it goes. Three of five said "8 can be merged" and not which was new.
     let quiet = if is_due {
         "Bring"
     } else {
         "Would the person now read or do something else than after your last list? If it says the same, or they have put off or refused what is possible now, or a question of yours still waits for their answer, write nothing at all: no list and no line. Otherwise bring"
     };
     Ok(Some(format!(
-        "{}\n{left}\n{quiet} the list up to date now (`capi captain say --pr-list`), with what holds now and without what is merged or closed. No other step.",
+        "{}\n{left}\n{quiet} the list up to date now (`capi captain say --pr-list`), with what holds now and without what is merged or closed. The person knows the last one: the first line says what is new since (which one can be merged now, or no longer), by what it does and its number. No other step.",
         news.join("\n")
     )))
 }
