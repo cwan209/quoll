@@ -12,7 +12,7 @@ use captain_core::domains::runs::RunListParams;
 use captain_core::domains::tasks::TaskNodes;
 use captain_core::domains::trials::{TrialFull, TrialListParams};
 use captain_core::{
-    Ask, AskKind, AskListParams, AskState, Core, ReadEventsParams, Run, RunRole, RunState,
+    Ask, AskKind, AskListParams, AskState, Core, Event, ReadEventsParams, Run, RunRole, RunState,
     TaskIntent, TaskNode, TaskPhase, TrialState, VerdictResult,
 };
 use captain_protocol::CaptainError;
@@ -484,7 +484,11 @@ impl<'a> Look<'a> {
         let Some(last) = last else {
             return Ok(Next::stuck_slow(Why::HeldUp));
         };
-        if t.parent_id.is_none() {
+        // Told at once, but for one that was a subtask then: its leader heard it.
+        let set_at = self.last_set(&t.id)?.map(|(_, at)| at);
+        let turn = last.last_signal_at.clone().filter(|_| last.state.is_live());
+        let told_at = set_at.max(turn);
+        if t.parent_id.is_none() && !self.left_its_leader(&t.id, told_at.as_deref())? {
             return Ok(Next::Wait(Wait::Person));
         }
         // Stopped by the person since: on purpose, unless it was stopped to archive the tree, which
@@ -551,7 +555,8 @@ impl<'a> Look<'a> {
                 return Ok(Next::stuck(Why::Waiting(r.id.clone())));
             }
             // A main task's idle worker is a conversation, or worker_handover.rs has asked.
-            let quiet = subtask && !(self.out.background)(&r.id) && self.tree_is_quiet(n);
+            let ours = subtask || self.left_its_leader(&t.id, r.last_signal_at.as_deref())?;
+            let quiet = ours && !(self.out.background)(&r.id) && self.tree_is_quiet(n);
             return Ok(Next::stuck_slow(Why::Quiet(r.id.clone())).or_wait(quiet, Wait::Agent));
         }
         if self.out.startable.contains(&t.id) {
@@ -633,6 +638,27 @@ impl<'a> Look<'a> {
                 (before != after).then(|| (e.actor.clone(), e.ts.clone(), before))
             })
             .collect())
+    }
+
+    /// Whether the task was taken out of its tree after `said`, when its agent last said something: only
+    /// the leader heard that, and it does not look after the task any more (exploratory test, 12/31).
+    fn left_its_leader(&self, task: &str, said: Option<&str>) -> Result<bool, CaptainError> {
+        let events = self.c.read_events(&ReadEventsParams {
+            limit: Some(10_000),
+            entity: Some("task".into()),
+            entity_id: Some(task.to_owned()),
+            ..ReadEventsParams::default()
+        })?;
+        let parent = |e: &Event, side: &str| {
+            let id = e.payload.get(side)?.get("parentId")?.as_str()?;
+            Some(id.to_owned())
+        };
+        let moved = events.iter().rev().find(|e| e.kind == "task.moved");
+        Ok(moved.is_some_and(|e| {
+            parent(e, "before").is_some()
+                && parent(e, "after").is_none()
+                && said.is_some_and(|at| at < e.ts.as_str())
+        }))
     }
 
     /// Who last set the task's status, and when.

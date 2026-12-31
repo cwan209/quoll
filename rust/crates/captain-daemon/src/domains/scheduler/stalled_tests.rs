@@ -63,6 +63,16 @@ impl Case {
         set_intent(&self.h.store, task, to);
     }
 
+    fn intent_as(&self, who: &str, task: &str, to: TaskIntent) {
+        self.h.rt.clock.advance(1000);
+        let t = self.h.store.query(|x| x.task_get(task)).unwrap().task.task;
+        let p = json!({"id": task, "expectVersion": t.version, "patch": {"intent": to.as_str()}});
+        let p = serde_json::from_value(p).unwrap();
+        (self.h.store)
+            .command_as(who, |x, ctx| x.task_update(ctx, &p))
+            .unwrap();
+    }
+
     fn card(&self, task: &str, route: &str) {
         let p = captain_core::CreateAskParams {
             body: "Which one?".into(),
@@ -336,18 +346,7 @@ async fn a_subtask_its_agent_set_blocked_counts_once_the_tree_is_quiet() {
     let leader = c.run(&root, RunRole::Leader, &["working"]);
     let kid = c.task(Some(&root), "approved").await;
     let run = c.run(&kid, RunRole::Worker, &["working", "idle"]);
-    let set = |who: &str, to: &str| {
-        c.h.rt.clock.advance(1000);
-        let t = c.h.store.query(|x| x.task_get(&kid)).unwrap().task.task;
-        let p = serde_json::from_value(
-            json!({"id": kid, "expectVersion": t.version, "patch": {"intent": to}}),
-        )
-        .unwrap();
-        c.h.store
-            .command_as(who, |x, ctx| x.task_update(ctx, &p))
-            .unwrap();
-    };
-    set(&format!("run:{run}"), "blocked");
+    c.intent_as(&format!("run:{run}"), &kid, TaskIntent::Blocked);
     assert_eq!(c.found(), vec![], "its leader is at it");
     c.moved(&leader, "idle", None);
     assert_eq!(c.found(), vec![(kid.clone(), Why::Blocked(run.clone()))]);
@@ -378,8 +377,8 @@ async fn a_subtask_its_agent_set_blocked_counts_once_the_tree_is_quiet() {
         vec![(kid.clone(), Why::Ended(stopped))],
         "it was stopped to archive the tree, which is back"
     );
-    set("user", "todo");
-    set("user", "blocked");
+    c.intent_as("user", &kid, TaskIntent::Todo);
+    c.intent_as("user", &kid, TaskIntent::Blocked);
     assert_eq!(c.found(), vec![], "the person paused it");
 }
 
@@ -468,6 +467,41 @@ fn trial_of(c: &Case, task: &str) -> String {
         c.h.store
             .command_as("user", |c, ctx| c.trial_create(ctx, &p));
     created.unwrap().trial.trial.id
+}
+
+/// Its leader heard that it was stuck, and then the person took it out of the tree (exploratory test, 12/31).
+#[tokio::test]
+async fn a_subtask_taken_out_of_its_tree_after_its_agent_spoke_is_a_stall() {
+    for blocked in [true, false] {
+        let c = Case::new().await;
+        let root = c.task(None, "approved").await;
+        c.run(&root, RunRole::Leader, &["working"]);
+        let kid = c.task(Some(&root), "approved").await;
+        let run = c.run(&kid, RunRole::Worker, &["working"]);
+        c.moved(&run, "idle", Some("hook:Stop"));
+        let why = if blocked {
+            c.intent_as(&format!("run:{run}"), &kid, TaskIntent::Blocked);
+            Why::Blocked(run.clone())
+        } else {
+            Why::Quiet(run.clone())
+        };
+        assert_eq!(c.found(), vec![], "its leader is at it");
+        c.h.rt.clock.advance(1000);
+        let v =
+            c.h.store
+                .query(|x| x.task_get(&kid))
+                .unwrap()
+                .task
+                .task
+                .version;
+        let to = json!({"id": kid, "expectVersion": v, "newParentId": null});
+        c.h.ok("task.move", to).await;
+        assert_eq!(c.found(), vec![(kid.clone(), why)]);
+        c.h.rt.clock.advance(1000);
+        c.moved(&run, "working", Some("hook:UserPromptSubmit"));
+        c.moved(&run, "idle", Some("hook:Stop"));
+        assert_eq!(c.found(), vec![], "what it says now the person hears");
+    }
 }
 
 /// It had asked its leader, which did nothing with it: the eval ran for good.
