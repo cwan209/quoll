@@ -5,7 +5,7 @@
 //! 12/31). So there it runs before the push, as git would run it: in the folder of the branch, with
 //! git's arguments and input.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -24,6 +24,10 @@ const GRACE: Duration = Duration::from_secs(10);
 const TAIL: usize = 3000;
 /// Starts the reason of a push that the hook did not let through.
 pub(in crate::domains::git) const REFUSED: &str = "the repository's pre-push hook refused it: ";
+/// Said of a push that was no longer wanted when its hook had run.
+pub(in crate::domains::git) const UNWANTED: &str = "not pushed: the task was taken up again";
+/// A script without `#!`: git gives it to the shell.
+const NO_FORMAT: &str = "(os error 8)";
 const NO_SHA: &str = "0000000000000000000000000000000000000000";
 
 /// What hooks let through, so that a push that is tried again does not run them again.
@@ -90,8 +94,17 @@ impl Worktrees {
     /// The hook git would run in `dir`, a folder of `repo`.
     async fn hook_for(&self, repo: &Path, dir: &Path) -> Option<PathBuf> {
         // Asked per scope: the `core.hooksPath` Quoll passes to every git would answer otherwise.
-        for scope in ["--local", "--global"] {
-            let args = ["config", scope, "--type=path", "--get", "core.hooksPath"];
+        for scope in ["--local", "--global", "--system"] {
+            // With a file named, git leaves out what that file includes: many set it only for the
+            // folders of their work.
+            let args = [
+                "config",
+                "--includes",
+                scope,
+                "--type=path",
+                "--get",
+                "core.hooksPath",
+            ];
             let set = self.raw(repo, &args).await;
             if set.code == 0 && !set.stdout.trim().is_empty() {
                 return hook_in(&dir.join(set.stdout.trim()));
@@ -145,18 +158,26 @@ impl Worktrees {
         let env = self.d.git_env.clone().unwrap_or_else(proc::host_env);
         let env = env.into_iter().filter(|(k, _)| !k.starts_with("GIT_"));
         tracing::info!(hook = %hook.display(), dir = %dir.display(), branch = p.branch, "running the repository's hook");
-        let mut out = Box::pin(proc::run(Spec {
-            program: &hook.to_string_lossy(),
-            args: vec![p.remote.to_owned(), p.url.to_owned()],
-            cwd: Some(&dir),
-            env: env.collect(),
-            stdin: Some(&input),
-            timeout: TIMEOUT,
-            grace: Some(GRACE),
-            linger: Some(GRACE),
-            ..Spec::default()
-        }))
-        .await;
+        let env: BTreeMap<_, _> = env.collect();
+        let file = hook.to_string_lossy();
+        let to = [p.remote, p.url];
+        let run = |program, args: &[&str]| {
+            Box::pin(proc::run(Spec {
+                program,
+                args: args.iter().map(|a| (*a).to_owned()).collect(),
+                cwd: Some(&dir),
+                env: env.clone(),
+                stdin: Some(&input),
+                timeout: TIMEOUT,
+                grace: Some(GRACE),
+                linger: Some(GRACE),
+                ..Spec::default()
+            }))
+        };
+        let mut out = run(&file, &to).await;
+        if out.code == proc::NOT_STARTED && out.stderr.contains(NO_FORMAT) {
+            out = run("sh", &[&file, p.remote, p.url]).await;
+        }
         if out.code == 0 {
             seen().insert(key);
             return None;

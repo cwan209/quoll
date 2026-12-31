@@ -42,8 +42,18 @@ pub(super) struct NewPr<'a> {
 impl ShipTrees {
     /// Never forced: commits on origin that the branch lacks make it fail, with git's reason.
     pub(super) async fn push_branch(&self, repo_p: &Path, branch: &str) -> Result<(), String> {
+        self.push_while(repo_p, branch, &|| true).await
+    }
+
+    /// The same, unless nobody wants it any more once the repository's hook has run.
+    pub(super) async fn push_while(
+        &self,
+        repo_p: &Path,
+        branch: &str,
+        wanted: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Result<(), String> {
         self.upload_lfs(repo_p, branch).await?;
-        let pushed = self.worktrees.push(repo_p, branch).await;
+        let pushed = self.worktrees.push_while(repo_p, branch, wanted).await;
         if pushed.code == 0 {
             self.rt.bus.emit(&PrMoved);
             return Ok(());

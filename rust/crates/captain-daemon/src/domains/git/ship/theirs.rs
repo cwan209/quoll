@@ -14,6 +14,7 @@ use super::landing::STOP_WAIT;
 use crate::domains::git::land::git_in;
 use crate::domains::git::send_back::{SendBack, logged};
 use crate::domains::git::worktrees::Theirs;
+use crate::domains::git::worktrees::pre_push::UNWANTED;
 use crate::run_control::short_id;
 
 /// Somebody can push again while the first push is merged in.
@@ -41,10 +42,17 @@ impl ShipTrees {
             self.ask(task, &rewritten(repo, &remote, branch, &now))?;
             return Ok(false);
         }
+        // Reopened, cancelled or deleted while the repository's hook ran.
+        let done = |t: &Task| t.intent == TaskIntent::Done;
+        let wanted = || !done(task) || self.current(task).is_ok_and(|now| done(&now));
         let mut why = String::new();
         for _ in 0..TRIES {
-            match self.push_branch(repo, branch).await {
+            match self.push_while(repo, branch, &wanted).await {
                 Ok(()) => return Ok(true),
+                Err(e) if e.contains(UNWANTED) => {
+                    tracing::info!(task = task.id, "not pushed: no longer finished");
+                    return Ok(false);
+                }
                 Err(e) => why = e,
             }
             if !behind(&why) {

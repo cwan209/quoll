@@ -8,7 +8,7 @@ use std::time::Duration;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Worktrees;
-use super::pre_push::Pushing;
+use super::pre_push::{Pushing, UNWANTED};
 use super::restack::BY_PUSH;
 use crate::domains::git::cmd::{GitOptions, git};
 use crate::domains::proc::{self, Output, Spec};
@@ -124,6 +124,17 @@ impl Worktrees {
     /// one it pushes, and what Quoll has sent is known by that note only: it could not tell that a
     /// version picked from an eval had gone out (exploratory test 12/25).
     pub async fn push(&self, repo: &Path, branch: &str) -> Output {
+        self.push_while(repo, branch, &|| true).await
+    }
+
+    /// The same, unless nobody wants it any more once the repository's hook has run: that can take
+    /// an hour. The output is then `UNWANTED`.
+    pub async fn push_while(
+        &self,
+        repo: &Path,
+        branch: &str,
+        wanted: &(dyn Fn() -> bool + Send + Sync),
+    ) -> Output {
         let opts = GitOptions {
             network: true,
             ..self.git_options(repo)
@@ -151,7 +162,19 @@ impl Worktrees {
         if let Some(refused) = self.hook_refuses(repo, branch, &going).await {
             return refused;
         }
-        let spec = format!("{full}:{full}");
+        if !wanted() {
+            return Output {
+                code: 1,
+                stdout: String::new(),
+                stderr: UNWANTED.to_owned(),
+                timed_out: false,
+                left_running: false,
+            };
+        }
+        // What the hook saw, not what was committed while it ran. A branch that is not there is
+        // git's to name.
+        let from = if tip.is_empty() { &full } else { &tip };
+        let spec = format!("{from}:{full}");
         let mut out = Box::pin(git(repo, &["push", &remote, &spec], &opts)).await;
         // Quoll itself sent the same branch at that moment, for the PR stacked on it (random plan,
         // 12/27). Now git says that it is there, or why it cannot be.
