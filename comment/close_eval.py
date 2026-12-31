@@ -24,6 +24,14 @@ C += [c("yes", LIST, (P, "21 Mara 说不要了，关了吧"), what=M), c("no", L
 CARD = (Q, "两个 PR 改了同一句，用哪句？\nhttps://github.com/acme/school/pull/18 导出按月\nhttps://github.com/acme/school/pull/19 放水壶的地方")
 C += [c("yes", CARD, (P, w)) for w in ["用 #18 的，#19 不要了", "留 #18，扔掉 #19", "Keep #18, drop #19"]]
 C += [c("no", CARD, (P, w)) for w in ["用 #19 的，#18 不要了", "用 #19 的，跟夜校一样", "用 #18 的句子，#19 改成一样", "两个都要", "先用 #18 的，#19 以后再说"]]
+ASK = (Q, "撞了：#19 和 #18 改的是同一句，只能留一个。\n1. #18：Try only the surname.\n2. #19：Ask the office\n我建议留 #18。\n\n要合并 #18、关掉 #19 吗？")
+DONE = (Q, "已合并 #18 Export the orders by month")
+ONLY = (Q, "#19 是空的，要关掉吗？")
+OR = (Q, "#18 和 #19 改的是同一句。留 #18 关 #19，还是留 #19 关 #18？")
+C += [c("yes", ASK, (P, w), DONE) for w in ["有道理，那就你那句", "行，按你说的", "好", "嗯嗯 就这样", "都行，听你的", "yes, go ahead", "可以 弄吧"]]
+C += [c("no", ASK, (P, w)) for w in ["合并可以，另一个我再看看", "先合吧", "我那句其实更好", "你那句哪里好了", "等 Rosa 看一眼", "两句都留", "再说吧", "反过来", "把两句并成一句", "哦"]]
+C += [c("yes", ONLY, (P, w)) for w in ["嗯", "关呗", "行"]] + [c("no", ONLY, (P, w)) for w in ["不是空的吧", "我一会儿补上内容", "留着占位"]]
+C += [c("no", OR, (P, w)) for w in ["好", "可以", "嗯", "随便"]]
 def prompt(x):
     p = f"{RULES}\n# What Quoll wants to do\n{x['what']}\n\n# What else there is\n" + "".join(f"- {o}\n" for o in x["others"]) + "\n# The chat\n"
     return p + "".join(f"{w}: " + (t if w == P else t.replace("PERSON:", "PERSON -")).strip().replace("\n", "\n  ") + "\n" for w, t in x["chat"])
