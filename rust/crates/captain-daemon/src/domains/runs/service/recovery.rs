@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 use super::super::reaper::stuck_runs;
+use crate::domains::disk::is_full;
 use crate::domains::scheduler::handover_told;
 use crate::domains::scheduler::worker_handover::carried_over;
 use crate::domains::tasks::decided::halted_after;
@@ -662,6 +663,8 @@ impl Runs {
         let n = interrupted.len();
         let recovery = if self.opts.safe_mode {
             self.leave_for_later(interrupted, &killed_children)
+        } else if is_full(&self.rt.config) {
+            self.leave_for_room(&interrupted, &killed_children)
         } else {
             let (mut items, left) = self.left_over(&mut killed_children);
             items.extend(interrupted);

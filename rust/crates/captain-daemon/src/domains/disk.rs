@@ -23,6 +23,7 @@ use captain_core::{Ask, AskKind, AskListParams, AskState, CreateAskParams, TaskI
 use captain_protocol::{AskReason, CaptainError, ErrorCode};
 
 use crate::clock::iso_from_ms;
+use crate::config::DaemonConfig;
 use crate::domain::{BoxFuture, Domain, Registry};
 use crate::domains::git::{Tidy, Worktrees};
 use crate::files::settle;
@@ -83,6 +84,13 @@ impl DiskState {
     #[must_use]
     pub fn is_low(&self) -> bool {
         self.low.load(Ordering::Relaxed)
+    }
+
+    /// Nothing may be started on a disk as full as this ([`is_full`]); once there is room the daemon
+    /// restarts itself, and what waits goes on then.
+    pub fn wait_for_room(&self) {
+        self.low.store(true, Ordering::Relaxed);
+        self.ran_full.store(true, Ordering::Relaxed);
     }
 
     /// Whether the daemon stops only to start again.
@@ -178,6 +186,20 @@ fn free_bytes(path: &Path) -> Option<u64> {
     Some(blocks.saturating_mul(size))
 }
 
+fn free_in(cfg: &DaemonConfig) -> Option<u64> {
+    // Test mode: a file that says how many MB are free.
+    if let Some(f) = cfg.var("CAPTAIN_TEST_DISK_FREE_FILE").filter(|_| cfg.test) {
+        let mb: u64 = std::fs::read_to_string(f).ok()?.trim().parse().ok()?;
+        return Some(mb * MB);
+    }
+    free_bytes(&cfg.home)
+}
+
+/// Whether nothing can be written now. Never where nobody looks for room to come back.
+pub(crate) fn is_full(cfg: &DaemonConfig) -> bool {
+    cfg.flag("CAPTAIN_DISK_WATCH") && free_in(cfg).is_some_and(|free| free < FULL)
+}
+
 fn is_low(a: &Ask) -> bool {
     a.is_card(AskReason::DiskLow, LOW)
 }
@@ -205,13 +227,7 @@ impl Disk {
     }
 
     fn free(&self) -> Option<u64> {
-        let cfg = &self.rt.config;
-        // Test mode: a file that says how many MB are free.
-        if let Some(f) = cfg.var("CAPTAIN_TEST_DISK_FREE_FILE").filter(|_| cfg.test) {
-            let mb: u64 = std::fs::read_to_string(f).ok()?.trim().parse().ok()?;
-            return Some(mb * MB);
-        }
-        free_bytes(&cfg.home)
+        free_in(&self.rt.config)
     }
 
     /// See `MIN_UPTIME`; tests do not wait for it.

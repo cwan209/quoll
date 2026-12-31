@@ -1,8 +1,17 @@
 // Exploratory D8 (12/22): the disk with Captain's data was full for seconds, and nothing went on
 // afterwards, with no card. The free space is told to the daemon through a file here. Rust only.
-import { existsSync, mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Ask, Run } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
@@ -199,5 +208,58 @@ describe.skipIf(!realDaemonAvailable())('the disk fills up', { timeout: 120_000 
       return next !== '';
     });
     await until('the message', () => Promise.resolve(got(next) === 1));
+  });
+
+  // Exploratory round 283 (12/31): it left an empty directory, and after each restart the person was
+  // asked whether anything in it should be kept.
+  test('a start the full disk refused leaves nothing to ask about', async () => {
+    const { w } = await worldOnDisk(9000, 'answer');
+    const { task } = await w.capJson<{ task: { id: string } }>`task new ${'Tidy notes'}`;
+    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
+    await w.capJson`wait --any ${run.id}:idle --timeout 30s`;
+    await w.cap`run stop ${run.id} --yes`;
+    const db = new DatabaseSync(join(w.home, 'captain.db'));
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec(
+      "CREATE TRIGGER disk_full BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+    );
+    const refused = await w.cap`run send ${run.id} --text ${'and use tabs'}`;
+    expect(refused.stderr + refused.stdout).toContain('database or disk is full');
+    db.exec('DROP TRIGGER disk_full');
+    db.close();
+    expect(readdirSync(join(w.home, 'runs')).filter((d) => d.startsWith('r_'))).toEqual([run.id]);
+    // One that an earlier version left.
+    mkdirSync(join(w.home, 'runs', 'r_0123456789abcdef0123456789abcdef'));
+    await w.daemon.stop();
+    await w.daemon.start();
+    await until('its look at the files', async () => {
+      const { runDirs } = await w.capJson<{ runDirs: string[] }>`orphans list`;
+      return runDirs.length === 0;
+    });
+    expect(await cards(w)).toEqual([]);
+  });
+
+  // Exploratory round 283 (12/31): each agent was started, failed, and got a card or two of its own.
+  test('started on a full disk: one card, and what was cut off goes on once there is room', async () => {
+    const { w, free } = await worldOnDisk(9000);
+    const { root, kids } = await approvedTree(w, ['A', 'B']);
+    const ids = Object.values(kids).map((t) => t.id);
+    await approve(w, root);
+    for (const id of ids) await until('its worker', () => working(w, id));
+    await w.daemon.kill9();
+    free(0);
+    await w.daemon.start();
+    await until('its card', async () => (await cards(w)).length > 0);
+    await sleep(2000);
+    expect(await cards(w)).toEqual([
+      expect.stringMatching(/^The disk with Quoll's data is almost full/),
+    ]);
+    expect((await runs(w)).filter((r) => r.endedAt === null)).toEqual([]);
+    free(9000);
+    for (const id of ids) await until('it goes on', () => working(w, id).catch(() => false));
+    for (const id of ids) release(w, id);
+    await until('done', async () => (await node(w, root.id)).intent === 'done', 60_000);
+    expect(await cards(w)).toEqual([expect.stringMatching(/^The disk with Quoll's data ran full/)]);
+    expect((await checkInvariants(w)).violations).toEqual([]);
   });
 });

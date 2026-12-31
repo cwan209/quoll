@@ -337,6 +337,8 @@ pub fn run_foreground(config: DaemonConfig) -> Result<i32, CaptainError> {
             Ok(Outcome::Stopped) => {
                 // Only an orderly stop counts as clean; anything else is a crash next start.
                 let _ = store.command_as("system", |c, ctx| c.daemon_clean_exit(ctx, epoch));
+                // The disk may have room again since; its watch does not run in safe mode.
+                crate::files::settle(&rt.config.home);
                 tracing::info!("stopped");
             }
             Ok(Outcome::AnotherDaemon) => tracing::info!("another daemon is running; exiting"),

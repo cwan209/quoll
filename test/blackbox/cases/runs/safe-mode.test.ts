@@ -1,6 +1,8 @@
 // Exploratory testing 12/22 (X3, X4): after three crashes Captain started in safe mode, and the
 // restart its card asked for did not resume the interrupted run: the task showed failed and starting
 // it again lost the session. Its permission card stayed too, and could be neither allowed nor denied.
+import { mkdirSync, rmdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import { checkInvariants } from '../../invariants.ts';
@@ -84,6 +86,24 @@ describe.skipIf(!realDaemonAvailable())('leaving safe mode', { timeout: 120_000 
       expect((await checkInvariants(w)).violations).toEqual([]);
     },
   );
+
+  // Exploratory round 283 (12/31): which runs wait could not be written, and none carried on.
+  test('the disk was full when it began: the run carries on all the same', async () => {
+    const w = await world({ agents: { worker: 'silent-work' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Mid-step'}`;
+    await w.capJson`run start ${task.id}`;
+    // A directory in its place refuses the write, as a full disk would.
+    const file = join(w.home, 'left-in-safe-mode.json');
+    mkdirSync(file);
+    await crashIntoSafeMode(w, async () => {
+      await w.capJson`wait --any ${(await last(w)).id}:working --timeout 30s`;
+    });
+    const left = await last(w);
+    rmdirSync(file);
+    await w.daemon.stop();
+    await w.daemon.start();
+    expect(await last(w)).toMatchObject({ resumedFrom: left.id, taskId: task.id });
+  });
 
   test('a task closed meanwhile stays closed', async () => {
     const w = await world({ agents: { worker: 'silent-work' } });

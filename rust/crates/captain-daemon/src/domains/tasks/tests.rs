@@ -359,6 +359,7 @@ async fn startup_asks_once_about_orphans_and_deletes_nothing() {
             .runs_dir
             .join("r_0123456789abcdef0123456789abcdef");
     std::fs::create_dir_all(&stray).unwrap();
+    std::fs::write(stray.join("output.log"), "old").unwrap();
     h.domains.tasks.run_pending_cleanups().await.unwrap();
     h.domains.tasks.run_pending_cleanups().await.unwrap();
     let asks = h
@@ -380,8 +381,7 @@ async fn startup_asks_once_about_orphans_and_deletes_nothing() {
         h.store.query(|c| c.ask_list(&p)).unwrap().items
     };
     let other = stray.with_file_name("r_0123456789abcdef0123456789abcdee");
-    std::fs::create_dir_all(&other).unwrap();
-    std::fs::remove_dir_all(&stray).unwrap();
+    std::fs::rename(&stray, &other).unwrap();
     h.domains.tasks.run_pending_cleanups().await.unwrap();
     let now = open();
     assert_eq!(now.len(), 1);

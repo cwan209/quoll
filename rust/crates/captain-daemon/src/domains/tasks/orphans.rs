@@ -51,6 +51,7 @@ impl Tasks {
         cleanup::run_cleanups(&self.store, &self.worktrees, &self.rt.config.runs_dir, None).await?;
         self.finish_archives().await?;
         self.worktrees.clear_unfinished_variants().await;
+        cleanup::remove_empty_run_dirs(&self.store, &self.rt.config.runs_dir);
         self.tell_orphans(true).await
     }
 

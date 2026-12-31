@@ -209,6 +209,8 @@ impl Runs {
         let mut st = lock(&self.st);
         st.drop_sent(run_id, |_| true);
         self.save_unread(&st, run_id);
+        // The next daemon asked the person about the empty directory (round 283).
+        let _ = std::fs::remove_dir(self.sup.run_dir(run_id));
     }
 
     /// The message is on its way to the agent; before it is sent, as the agent may be faster.
