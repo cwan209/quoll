@@ -38,6 +38,11 @@ pub(in crate::domains) static PUSH: Rules = Rules {
     text: include_str!("push_second_look.md"),
 };
 
+pub(in crate::domains) static SEND_OUT: Rules = Rules {
+    system: "You check whether a person told an assistant to send a pull request out for review. You answer with JSON only.",
+    text: include_str!("send_second_look.md"),
+};
+
 /// What is to go out.
 #[derive(Debug)]
 pub(in crate::domains) struct Going {

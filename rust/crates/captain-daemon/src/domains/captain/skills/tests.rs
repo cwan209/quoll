@@ -57,15 +57,27 @@ fn old_review_apart() -> String {
         .replace(
             "with the list, and each time\nwhen the person or your brief names one of them (its PR, title, ticket or id). Read the list, then add\nthe work to one of them, or run",
             "with the list. Read the\nlist, then add the work to one of them, or run",
+        )
+        .replace(
+            "(reopen it, or a subtask under it), not beside it: those commits land elsewhere.",
+            "(reopen it), not to a new subtask, whose commits land elsewhere.",
         );
     let start = now.find("- Finished, and the new work only looks").unwrap();
     let end = now.find("- Archived or cancelled, or").unwrap();
     format!("{}{}", &now[..start], &now[end..])
 }
 
+/// The default when only the person could send a PR out for review (12/31).
+fn old_without_ready() -> String {
+    let now = old_review_apart();
+    let start = now.find("### Send a PR out for review").unwrap();
+    let end = now.find("### A PR that belongs to a task").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when Quoll made a task for a conflict that the PR's own agent had already (12/31).
 fn old_with_two_on_a_conflict() -> String {
-    let now = old_review_apart();
+    let now = old_without_ready();
     let start = now.find("Any PR that a task made").unwrap();
     let end = now.find("When you tell them that a PR").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -494,11 +506,12 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "d35769daea33f7f1f3e0c352f828849b298133e79e0e9d9b3c1f76f3180ddcaa",
+        "7a7f3da673d251cab19c3442b48b24fa3d14add4a3ffeb29d83ab0f9b2c457f4",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
         old_review_apart(),
+        old_without_ready(),
         old_with_two_on_a_conflict(),
         old_without_attach(),
         old_holding_every_shop(),

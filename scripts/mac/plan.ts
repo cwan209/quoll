@@ -247,8 +247,11 @@ export function inTwoHalves(scope: Scope, free: number): boolean {
   return scope.desktop && diskProblem(free, buildOf(scope)) !== '';
 }
 
-/** Free space a kept build must leave: enough for any other job here, the nightly's 23 GB above all. */
-export const KEPT_FREE = 25 * GB;
+/**
+ * Free space a kept build must leave: enough for any other job here. The largest is a build of main for
+ * the test rounds, which starts at 31.8 GB; at 25 the kept build grew to 18.6 GB and held it up (12/31).
+ */
+export const KEPT_FREE = 32 * GB;
 /** Cargo never deletes what older commits left in a build: past this, start over. */
 const KEPT_MAX = 40 * GB;
 

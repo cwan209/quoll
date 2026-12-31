@@ -23,6 +23,8 @@ use crate::run_control::short_id;
 #[serde(rename_all = "camelCase")]
 pub(in crate::domains::git::ship) struct Seen {
     pub state: String,
+    pub title: String,
+    pub is_draft: bool,
     head_ref_name: String,
     head_ref_oid: String,
     #[serde(default)]
@@ -109,7 +111,7 @@ impl ShipTrees {
         task: Option<&str>,
         url: &str,
     ) -> Result<Seen, CaptainError> {
-        let fields = "state,headRefName,headRefOid,isCrossRepository";
+        let fields = "state,title,isDraft,headRefName,headRefOid,isCrossRepository";
         let out = self
             .gh_of(task, &["pr", "view", url, "--json", fields])
             .await?;

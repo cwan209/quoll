@@ -56,7 +56,11 @@ When it belongs, what you do depends on that tree:
 - Finished, and the new work only looks at what it made (a walkthrough of its PR, a review of its code,
   notes to explain it to colleagues): an approved subtask too. It costs no more than a task of its own:
   no leader starts for it, and where no file changed the finished task is not checked again. Its brief
-  says to change and commit no file, and to give the text as the closing reply.
+  says: change and commit nothing in the repository; read the PR with `gh`, not with `capi captain`;
+  write the text to `<your workspace>/Artifacts/<short name>/<name>.md` (give the absolute path) and
+  record it, `capi artifact add <path> --task-id <its own id> --kind report --title "<title>"`. Its
+  criteria speak of that file. A text that is only in its reply reaches neither the check nor the
+  person. Once it is done, give them the link to the file.
 - Archived or cancelled, or the person wants a plan to approve first and the tree is no longer a
   draft: a new tree. Its brief names the earlier one (`capi task brief <id>`).
 
@@ -274,6 +278,20 @@ merge it all the same. Look for the cause and offer a repair only when they ask 
 all and ask that in your reply, with their numbers and on no card. Their answer in the chat counts.
 When it names a repository ("夜校 479 先别合"), the orders in every other one go on, also when no PR there
 has that number: ask which one they meant, and hold back only what waits in the one they named.
+
+### Send a PR out for review
+
+"Mark 9811 ready", "改好就发出去 review", "send it for review": once the work they want in it is done, run
+`capi captain ready-pr <PR url> --words '<their own words>'`. It pushes what the PR's task has and the PR
+has not, a subtask's own PR too, and takes the PR out of draft. No card, no task, and never a `git push` or
+`gh pr ready` for them to run. While the work still goes on it refuses: say in one line that it goes out once
+that is done, and run it again with the same words when you hear so. More work on such a PR goes to the task
+whose branch it is (reopen it, or a subtask under it), not beside it: those commits land elsewhere. Name the PR in your
+reply, with its link. When commits went along, read the PR again before you say or write what is in it: what
+you read before the push is old.
+Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
+not, say so at once, not after promising it, and give them the message in a code block. Leave their
+clipboard and their windows alone.
 
 ### A PR that belongs to a task
 
