@@ -241,15 +241,11 @@ impl Captain {
             })
             .unwrap_or_default()
             + &self.to_merge(task_id).unwrap_or_default()
-            + &self.was_to_change(task_id).unwrap_or_default()
     }
 
-    /// Whether the person may have said to merge its PR: in words known as that, or beside a change they
-    /// wanted in it, which a model reads once Quoll tries (`pr_as_told.rs`).
+    /// Whether the person said to merge its PR.
     fn may_be_merged(&self, task_id: &str) -> bool {
-        [self.to_merge(task_id), self.was_to_change(task_id)]
-            .into_iter()
-            .any(|said| said.is_ok_and(|s| !s.is_empty()))
+        self.to_merge(task_id).is_ok_and(|s| !s.is_empty())
     }
 
     /// Whether the news that a task is done waits: for the checks of its PR, or for the other small

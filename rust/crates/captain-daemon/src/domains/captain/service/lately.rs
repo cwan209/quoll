@@ -3,9 +3,9 @@
 use captain_core::Core;
 use captain_protocol::CaptainError;
 
+use super::pr::spoken;
 use super::pr_changed::of_this_one;
 use super::pr_green::since;
-use super::pr_order::spoken;
 use crate::clock::ms_from_iso;
 
 /// "Fix the fetchers in 9811, then push it there" is an order until that work is done.

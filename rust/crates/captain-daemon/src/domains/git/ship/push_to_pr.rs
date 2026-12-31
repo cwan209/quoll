@@ -284,7 +284,7 @@ impl ShipTrees {
         url: &str,
     ) -> Result<bool, CaptainError> {
         let (home, now) = (&self.rt.config.home, self.rt.clock.now_ms());
-        if !self.store.query(|c| is_to_be_solved(home, c, url, now))? {
+        if !is_to_be_solved(home, url, now) {
             return Ok(false);
         }
         let pr = match self.open_there(repo_p, url).await {

@@ -21,6 +21,7 @@ mod answer_first;
 mod answers;
 mod beside;
 mod changes;
+mod chat_lines;
 mod connectors;
 mod cooling;
 mod crashed;
@@ -41,34 +42,23 @@ mod policy;
 mod pr;
 mod pr_after;
 mod pr_agreed;
-mod pr_as_told;
 pub(in crate::domains) mod pr_awaited;
 mod pr_begun;
-mod pr_beside;
 pub(in crate::domains) mod pr_changed;
-mod pr_close_look;
-mod pr_excerpt;
 mod pr_github;
-mod pr_goes_on;
 mod pr_green;
 mod pr_grew;
 pub(super) mod pr_list;
 mod pr_list_spare;
-mod pr_looked;
 mod pr_meanwhile;
 mod pr_mend_first;
-mod pr_mended;
-mod pr_order;
 mod pr_promised;
 mod pr_read;
 mod pr_red;
-mod pr_second_look;
 pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
 mod pr_theirs;
 mod pr_together;
-mod pr_told;
-mod pr_waits;
 mod pr_when_done;
 mod pr_when_ready;
 mod push_agreed;
@@ -193,10 +183,6 @@ pub struct Captain {
     merge_promises: pr_promised::Promises,
     merge_green: pr_green::Green,
     together: pr_together::Together,
-    remarks_shown: pr_mended::Shown,
-    looked: pr_looked::Looked,
-    /// Of an order to close, and of a yes to a comment.
-    close_read: push_second_look::PushRead,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
     unrecorded: unrecorded::Rows,
@@ -288,9 +274,6 @@ impl Captain {
             merge_promises,
             merge_green,
             together,
-            remarks_shown: pr_mended::Shown::default(),
-            looked: pr_looked::Looked::default(),
-            close_read: push_second_look::PushRead::default(),
             untold,
             unrecorded,
             pr_orders,

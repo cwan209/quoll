@@ -14,6 +14,7 @@ use super::pr::{PrOrder, conflict};
 use super::pr_promised::Kept;
 use super::pr_when_done::{at_check, standing};
 use crate::clock::ms_from_iso;
+use crate::domains::captain::pr_words::Action;
 use crate::domains::sources::pr_checks::{has_checks, last_look};
 use crate::domains::sources::pr_status::PrStatus;
 use crate::domains::subscriptions::pr_links::prs_in;
@@ -91,7 +92,7 @@ fn look(
     promised: &HashMap<String, Kept>,
 ) -> Result<(Next, String), CaptainError> {
     // Taken back meanwhile, or the task is gone.
-    let Some(s) = standing(c, url, promised)?.filter(|s| s.against.is_empty()) else {
+    let Some(s) = standing(c, url, promised)? else {
         return Ok((Next::Drop, String::new()));
     };
     let at = at_check(c, &s)?;
@@ -122,9 +123,12 @@ impl Captain {
     /// GitHub did not answer an order. One given for when the task is done is told again once it does:
     /// the person expects no question, and nothing else brings it up (exploratory 12/25).
     pub(super) fn when_back(&self, p: &PrOrder, e: CaptainError) -> CaptainError {
-        let Ok(Some(s)) = self.standing_order(p) else {
+        let Ok(Some(s)) = self.when_done(&p.url) else {
             return e;
         };
+        if p.action != Action::Merge {
+            return e;
+        }
         self.merge_later(&p.url, &s.root);
         conflict(format!("{}. {HOLDS}", e.body.message.trim_end()))
     }

@@ -14,7 +14,7 @@ use captain_protocol::CaptainError;
 
 use super::Captain;
 use super::pr::{Given, PrOrder, Seen, conflict, gh, look};
-use super::pr_grew::{Main, pushed};
+use super::pr_grew::{Repo, pushed};
 use crate::clock::ms_from_iso;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::sources::pr_checks::last_seen;
@@ -69,7 +69,7 @@ fn last_known(rows: &str, since_ms: i64) -> (bool, Option<&str>) {
 /// The files that this PR changes, and that came into its base after its newest commit was pushed: the
 /// checks of a PR run on the two together as they are then.
 async fn both_changed(url: &str, seen: &Seen) -> Option<Vec<String>> {
-    let base = Main::of(url, &seen.base_ref_name).ok()?;
+    let base = Repo::of(url).ok()?;
     let (head, into) = (&seen.head_ref_oid, &seen.base_ref_name);
     let what = "[.commits[] | .sha + \" \" + .commit.committer.date] | join(\"\\n\")";
     let rows = (base.ask(&format!("compare/{head}...{into}"), what)).await?;
@@ -100,7 +100,7 @@ async fn both_changed(url: &str, seen: &Seen) -> Option<Vec<String>> {
 
 /// The PR's new commit once GitHub has merged the base into it; None when it does not.
 async fn base_merged_in(url: &str, seen: &Seen) -> Option<String> {
-    let base = Main::of(url, &seen.base_ref_name).ok()?;
+    let base = Repo::of(url).ok()?;
     let old = &seen.head_ref_oid;
     let number = url.rsplit('/').next()?;
     let path = format!("repos/{}/pulls/{number}/update-branch", base.repo);
@@ -159,7 +159,7 @@ impl Captain {
             trees.note_merged_on_github(head, &new);
         }
         self.together.0.set(url, new);
-        self.merge_green.keep(url, given, &p.words);
+        self.merge_green.keep(url, given, &p.words, false);
         self.rt.bus.emit(&PrMoved);
         let mut named = files[..files.len().min(SHOWN)].join(", ");
         if files.len() > SHOWN {

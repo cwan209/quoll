@@ -8,8 +8,7 @@ use captain_protocol::CaptainError;
 
 use super::Captain;
 use super::pr::{PrOrder, spoken};
-use super::pr_list::PR_LIST;
-use crate::domains::captain::pr_words::{Action, about, is_aside, offers, offers_to_do, urls};
+use crate::domains::captain::pr_words::{Action, about, offers_to_do, urls};
 use crate::domains::subscriptions::answered::close_answered;
 
 /// Whether the person reads `m`, which Quoll wrote. Told of news, it speaks with `capi captain say`
@@ -39,37 +38,6 @@ pub(super) fn is_read(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
         .take_while(|i| i.id != m.id);
     let hidden = || items.iter().any(told) && !since.into_iter().any(|i| spoken(i, items));
     m.kind == CaptainMessageKind::AssistantText && !(of_news && (closes || hidden()))
-}
-
-/// Whether `m` is a list of PRs that asks nothing and shows no words of its own. The list renews
-/// itself with the news, also between a draft and the "嗯，就这么发吧" to it, which was refused then
-/// (real Claude, 12/26).
-fn is_mere_list(m: &CaptainMessage, items: &[CaptainMessage]) -> bool {
-    let row = format!("{PR_LIST}{} ", m.id);
-    let of_list =
-        |i: &CaptainMessage| i.kind == CaptainMessageKind::Event && i.body.starts_with(&row);
-    items.iter().any(of_list)
-        && !m.body.contains(['?', '？'])
-        && !m.body.lines().any(|l| l.trim_start().starts_with('>'))
-        && !offers(&m.body)
-}
-
-/// What Quoll wrote right before `said`, words about the PR at `url`: its news of something else is none.
-pub(super) fn shown_before<'a>(
-    items: &'a [CaptainMessage],
-    said: &CaptainMessage,
-    url: &str,
-) -> Option<&'a CaptainMessage> {
-    items
-        .iter()
-        .rev()
-        .skip_while(|m| m.id != said.id)
-        .skip(1)
-        .find(|m| {
-            let aside = || is_mere_list(m, items) || is_aside(&m.body, &said.body, url);
-            spoken(m, items) || (is_read(m, items) && !aside())
-        })
-        .filter(|m| m.kind == CaptainMessageKind::AssistantText)
 }
 
 impl Captain {

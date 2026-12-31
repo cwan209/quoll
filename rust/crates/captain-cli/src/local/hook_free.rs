@@ -8,7 +8,7 @@ use super::hook_bash::{NO_WAIT, REFUSED, substitutes};
 use super::hook_shell::{Call, calls, program};
 
 const MERGES: &str = "Refused: a merge goes through `capi captain pr merge <PR url> --words '<their words>'`, \
-which checks that the person said so. Do not try it another way.";
+which waits for its checks and tells them. Do not try it another way.";
 
 /// "Throw away my changes" removed a new file for good, twice out of two (real Claude, 12/30).
 const TRASH: &str = "Refused: `rm` cannot be undone. Move it to the Trash instead: \

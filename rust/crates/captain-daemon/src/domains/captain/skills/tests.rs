@@ -43,9 +43,18 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when the daemon checked whether the person's words order a merge (12/31).
+fn old_with_checked_merges() -> String {
+    let now = TASK_SIZING_SKILL;
+    let start = now.find("## No task: one thing on a PR").unwrap();
+    let end = now.find("### Send a PR out for review").unwrap();
+    let old = include_str!("../testdata/task_sizing_checked_merges_1231.md");
+    format!("{}{old}{}", &now[..start], &now[end..])
+}
+
 /// The default when each comment had to be the person's own words, or a card (12/31).
 fn old_with_cards_for_comments() -> String {
-    TASK_SIZING_SKILL
+    old_with_checked_merges()
         .replace(
             "`--text '…'` for the label or the comment. It shows them a line about what it did, so your reply is\nonly 👍. All but a comment works only on their own plain words. When it refuses",
             "`--text '…'` for the label or the comment, exactly as they gave it. It shows them a line about what\nit did, so your reply is only 👍. It works only on their own plain words. When it refuses",
@@ -542,10 +551,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "9f3ebad4df893c39e6bd2ed9bf808ab4d9302a0302f1dc7131af482acab1948f",
+        "05888535457f8efab3462ce8d7e0f097bd04127a29c89be9a4fbd4af47b4008f",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_with_checked_merges(),
         old_with_cards_for_comments(),
         old_with_checked_words(),
         old_without_sibling(),

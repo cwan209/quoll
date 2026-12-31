@@ -9,8 +9,8 @@ use captain_protocol::CaptainError;
 use captain_protocol::ran::Ran;
 
 use super::pr::{FRESH_MS, squeezed};
+use super::pr::{row_of, spoken};
 use super::pr_green::since;
-use super::pr_order::{row_of, spoken};
 use super::push_agreed::{Look, Named, agreed, waiting};
 use super::push_told::{NEWEST, as_read, unclear};
 use crate::clock::ms_from_iso;

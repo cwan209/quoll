@@ -132,17 +132,6 @@ struct Below {
     base_ref_name: String,
 }
 
-/// The PR from `branch` that the one at `url` stood on, once it is merged; None also when nobody can say.
-pub(super) async fn merged_below(url: &str, branch: &str) -> Option<String> {
-    if ["", "main", "master"].contains(&branch) || lives_on(url, branch).await.ok()? {
-        return None;
-    }
-    match prs_from(url, branch).await.ok()?.as_slice() {
-        [one] if one.state == "MERGED" => Some(one.url.clone()),
-        _ => None,
-    }
-}
-
 /// Every PR there has been from `branch`.
 async fn prs_from(url: &str, branch: &str) -> Result<Vec<Below>, CaptainError> {
     let repo = repo_of(url).unwrap_or_default();

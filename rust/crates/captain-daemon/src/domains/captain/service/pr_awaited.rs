@@ -45,10 +45,9 @@ pub(super) fn is_awaited(
 
 const WAITS: &str = "and the person waits for that.";
 
-const DOUBT: &str = "Read in the chat what that was about; words that name another repository are about another PR, also when none there has that number. If it was another PR, their order holds: do what they asked for now, and tell them in one line. If it was this PR too, leave it as it is and write nothing.";
-
-/// Such a failure was told to nobody: the ordered PR stayed open without a word (real Claude, 12/30).
-const FAILED_IN_DOUBT: &str = "Read in the chat what that was about; words that name another repository are about another PR, also when none there has that number. If it was another PR, their order for this one waits on: tell them now, in one line, that the checks failed, and who is at it or, when nobody is, ask whether you should fix it. If it was this PR too, or they know that its checks failed, write nothing. You hear again when they pass: do nothing else before that.";
+/// What they wrote since may hold it up: "改一下再合" about another PR held three up for good (12/30), and a merge came
+/// after "#2 先别合" (12/28).
+const READ_SINCE: &str = "But first read what they wrote since. When any of it holds this PR up or takes their order back, leave it as it is and write nothing. Words about another PR change nothing for this one, also when their number is in another repository.";
 
 fn passed(key: &str) -> String {
     format!("The checks of {key} have passed, {WAITS}")
@@ -117,7 +116,6 @@ pub(super) fn asked_for(
     let ordered = |m: &CaptainMessage| {
         kept.is_some_and(|d| m.id == d.source || m.body.starts_with(&row_of(&d.source)))
     };
-    let doubt = kept.and_then(|d| d.doubt.as_deref());
     let page = c.captain_history(&CaptainHistoryParams {
         limit: Some(LOOK_BACK),
         cursor: None,
@@ -166,20 +164,14 @@ pub(super) fn asked_for(
             },
         };
         let order = fence("the person", &m.body, 600);
-        let Some(doubt) = doubt.filter(|_| ordered(m)) else {
-            return Ok(Some(format!("{news} They wrote:\n{order}\n{then}")));
-        };
-        let then = if news == self::passed(key) {
-            DOUBT
-        } else if news == self::failed(key) {
-            FAILED_IN_DOUBT
-        } else {
-            return Ok(None);
-        };
-        return Ok(Some(format!(
-            "{news} They wrote:\n{order}\nAnd since then:\n{}\n{then}",
-            fence("the person", doubt, 600)
-        )));
+        let since = kept.filter(|d| ordered(m) && !d.since.is_empty());
+        return Ok(Some(match since {
+            None => format!("{news} They wrote:\n{order}\n{then}"),
+            Some(d) => format!(
+                "{news} They wrote:\n{order}\nAnd since then:\n{}\n{then} {READ_SINCE}",
+                fence("the person", &d.since, 2000)
+            ),
+        }));
     }
     Ok(None)
 }
