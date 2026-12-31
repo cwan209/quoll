@@ -84,6 +84,7 @@ impl Code {
                 task_id: task.to_owned(),
                 path: None,
                 max_bytes: None,
+                whole: None,
             })
             .await?;
         let (Some(base), Some(head)) = (&diff.base, &diff.head) else {
