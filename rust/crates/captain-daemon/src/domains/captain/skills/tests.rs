@@ -43,9 +43,17 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when only the person could send a PR out for review (12/31).
+fn old_without_ready() -> String {
+    let now = TASK_SIZING_SKILL;
+    let start = now.find("### Send a PR out for review").unwrap();
+    let end = now.find("### A PR that belongs to a task").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when a PR that was there already could not be put on a task (12/31).
 fn old_without_attach() -> String {
-    let now = TASK_SIZING_SKILL;
+    let now = old_without_ready();
     let start = now.find("### A PR that belongs to a task").unwrap();
     let end = now.find("### A question about a PR").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -466,10 +474,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "3a5b3eeeaf0e09a66b15c0b343a89662c24c67ac3ee83a0abfddec297005ec80",
+        "10036c7e634298d2be37511994349c7d02f4feb65146e57ac8d2530690f6b108",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_without_ready(),
         old_without_attach(),
         old_holding_every_shop(),
         old_leaving_the_push(),

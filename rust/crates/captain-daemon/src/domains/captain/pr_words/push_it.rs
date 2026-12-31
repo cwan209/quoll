@@ -23,7 +23,7 @@ static OTHER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 /// "Don't wait for me, push it": nothing is held up.
-static NO_WAITING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static NO_WAITING: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
         r"(?i)(?:不用|不必|无需|不要|别)再?(?:等|问)[^，,。；;！!\n]{0,8}|\b(?:don['’]?t|do not|no need to) (?:wait|ask)(?: for)?(?: me)?\b",
     )
@@ -72,17 +72,17 @@ pub(super) static LATER: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"等|如果|要是|万一|除非|以后|之后|之前|时候?|[推完好]后|前先|明天|回头|完.{0,12}再推|稍后|晚点|再说|先(?:给|让|发)我",
     ))
 });
-static ASKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static ASKS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(r"(?i)[?？]|吗|了没|么\s*$|^\W*(?:why|how|who|did)\b|为什么|怎么|多久|谁|推哪")
 });
 /// "Can you push it?" asks for it all the same.
-static POLITE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(super) static POLITE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     regex(
         r"(?i)\b(?:can|could|would|will) you\b|\bplease\b|能不能|能否|可不可以|麻烦|帮(?:我|忙)|你能|[行好]吗",
     )
 });
 /// Where another thought begins: "don't merge but push".
-static BUT: LazyLock<Option<Regex>> =
+pub(super) static BUT: LazyLock<Option<Regex>> =
     LazyLock::new(|| regex(r"(?i)[，,:：（）()]|\b(?:but|just|though|then|and)\b|但是?|不过|只"));
 /// Holds up whatever Quoll is about to do, also behind a sigh: "嗯，等一下" and "oh wait" did not
 /// (exploratory TQ162, 12/29).

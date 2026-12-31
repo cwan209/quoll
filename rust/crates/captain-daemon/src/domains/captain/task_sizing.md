@@ -266,6 +266,18 @@ all and ask that in your reply, with their numbers and on no card. Their answer 
 When it names a repository ("夜校 479 先别合"), the orders in every other one go on, also when no PR there
 has that number: ask which one they meant, and hold back only what waits in the one they named.
 
+### Send a PR out for review
+
+"Mark 9811 ready", "改好就发出去 review", "send it for review": once the work they want in it is done, run
+`capi captain ready-pr <PR url> --words '<their own words>'`. It pushes what the PR's task has and the PR
+has not, a subtask's own PR too, and takes the PR out of draft. No card, no task, and never a `git push` or
+`gh pr ready` for them to run. While the work still goes on it refuses: say in one line that it goes out once
+that is done, and run it again with the same words when you hear so. More work on such a PR goes to the task
+whose branch it is (reopen it), not to a new subtask, whose commits land elsewhere. Name the PR in your reply, with its link.
+Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
+not, say so at once, not after promising it, and give them the message in a code block. Leave their
+clipboard and their windows alone.
+
 ### A PR that belongs to a task
 
 "9811 should be under that task", "把 #9811 也挂到登录那个任务上", "why does it not show 9811?": the PR is

@@ -252,6 +252,35 @@ export const captainMethods = defineMethods('captain', {
     },
   }),
 
+  /** 1.111. */
+  readyPr: method({
+    summary:
+      "Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. Refused unless the person's own words of the last day, or their answer to a card about that PR, ask for it.",
+    params: z.object({
+      /** The PR's full URL. */
+      url: z.string().min(1).max(500),
+      /** Copied from the person's message or answer: which of them this rests on. */
+      words: z.string().min(1).max(2000),
+    }),
+    result: z.object({
+      url: z.string(),
+      title: z.string(),
+      /** false: it had all of its task's commits already, or goes out from no task's branch. */
+      pushed: z.boolean(),
+      /** false: it was no draft any more. */
+      markedReady: z.boolean(),
+    }),
+    mutates: true,
+    perm: { captain: 'own_run' },
+    cli: {
+      path: ['captain', 'ready-pr'],
+      positional: ['url'],
+      examples: [
+        "capi captain ready-pr https://github.com/acme/app/pull/12 --words 'send 12 out for review'",
+      ],
+    },
+  }),
+
   history: method({
     summary: 'Dock messages, oldest first. Pages go backwards: the cursor gives older messages.',
     params: PageParamsSchema,
