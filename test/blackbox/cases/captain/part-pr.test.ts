@@ -1,6 +1,6 @@
 // A task had a second PR, which the person had opened from a subtask's branch. "Send it for review" came back
 // as `git push` and `gh pr ready` for them to run (Luke, 12/31).
-import type { CaptainMessage, ResultOf, Task } from '@captain/protocol';
+import type { Ask, CaptainMessage, ResultOf, Task } from '@captain/protocol';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +61,35 @@ async function split() {
   };
 }
 
-describe.skipIf(!realDaemonAvailable())('a PR from a part of a task', { timeout: 120_000 }, () => {
+describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 120_000 }, () => {
+  test("one order pushes the subtask's new commits and marks its PR ready", async () => {
+    const { w, part, tip, old, there, readied } = await split();
+    const order = (n: number, words: string) =>
+      `capi captain ready-pr ${url(n)} --words '${words}'`;
+
+    // No order, one for another PR, and words the person never wrote.
+    await say(w, 'how is 9811 going', order(9811, 'how is 9811 going'));
+    await say(w, 'send 9811 out for review', order(9812, 'send 9811 out for review'));
+    await say(w, 'thanks', order(9811, 'mark it ready now'));
+    expect(readied()).toEqual([]);
+    expect(there()).toBe(old);
+
+    // Not checked yet: it waits, and the same words hold once it is done.
+    const early = await say(w, 'ok', order(9811, 'send 9811 out for review'));
+    expect(early).toContain('still being worked on');
+    expect(readied()).toEqual([]);
+    expect(there()).toBe(old);
+    const { version } = (await w.capJson<{ task: Task }>`task get ${part.id}`).task;
+    await w.capJson`task set ${part.id} --intent done --expect-version ${String(version)}`;
+    await say(w, 'and now?', order(9811, 'send 9811 out for review'));
+    expect(there()).toBe(tip);
+    expect(readied()).toEqual([url(9811)]);
+    const { items } = await w.capJson<ResultOf<'task.prs'>>`task prs ${part.id}`;
+    expect(items.map((p) => p.url)).toEqual([url(9811)]);
+    const open = await w.capJson<{ items: Ask[] }>`ask list --state open`;
+    expect(open.items.filter((a) => a.body.includes('9811'))).toEqual([]);
+  });
+
   test('a PR put on the subtask by hand still takes a push only on their word', async () => {
     const { w, part, tip, old, there, readied } = await split();
     await say(w, 'it should be there too', `capi task attach-pr ${part.id} ${url(9811)}`);

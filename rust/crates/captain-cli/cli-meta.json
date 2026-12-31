@@ -1,5 +1,5 @@
 {
-  "protocol": "1.110.0",
+  "protocol": "1.111.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -322,6 +322,13 @@
       "examples": [
         "capi captain read-pr https://github.com/acme/app/pull/12",
         "capi captain read-pr https://github.com/acme/app/pull/12 --diff"
+      ],
+      "hidden": false
+    },
+    "captain.readyPr": {
+      "summary": "Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. Refused unless the person's own words of the last day, or their answer to a card about that PR, ask for it.",
+      "examples": [
+        "capi captain ready-pr https://github.com/acme/app/pull/12 --words 'send 12 out for review'"
       ],
       "hidden": false
     },

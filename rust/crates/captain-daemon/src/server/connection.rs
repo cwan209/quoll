@@ -41,6 +41,7 @@ const LONG: &[&str] = &[
     "captain.openPr",
     "captain.pr",
     "captain.ran",
+    "captain.readyPr",
     "connector.complete",
     "connector.login",
     "repo.create",

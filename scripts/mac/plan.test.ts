@@ -154,8 +154,8 @@ describe('Mac mini check', () => {
     // What it started with, less its build and what others write meanwhile (12/25).
     expect(stepProblem(23e9 - 10.3e9)).toBe('');
     expect(stepProblem(9e9)).toMatch(/10\.0 GB needed/);
-    expect(keepBuild(16e9, 25e9)).toBe(true);
-    expect(keepBuild(16e9, 24e9)).toBe(false);
+    expect(keepBuild(16e9, 32e9)).toBe(true);
+    expect(keepBuild(16e9, 31e9)).toBe(false);
     expect(keepBuild(41e9, 90e9)).toBe(false);
   });
 });

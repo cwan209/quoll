@@ -9,7 +9,8 @@ use super::hook_shell::{Call, calls, program};
 
 const LANDS: &str = "Refused: pushes and changes to a PR go through `capi`, which checks that the person \
 said so. `capi task pr` pushes a task's work, `capi captain open-pr` opens a PR from their branch, \
-`capi captain pr` approves, merges, closes, labels or comments. For anything else, a push of their \
+`capi captain ready-pr` sends a PR out for review, what is not pushed yet with it, `capi captain pr` \
+approves, merges, closes, labels or comments. For anything else, a push of their \
 own branch too, give the person the command in its own ```bash block. Do not try it another way.";
 
 const LOSES: &str = "Refused: this can throw away work of the person that is committed nowhere. Do \
