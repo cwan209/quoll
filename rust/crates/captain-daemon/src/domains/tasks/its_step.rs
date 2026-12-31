@@ -13,7 +13,7 @@ use super::Tasks;
 use super::named_tree::Words;
 use crate::domain::Call;
 use crate::domains::sources::pr_checks::{all_open, last_seen};
-use crate::domains::subscriptions::pr_links::{is_put_there, prs_in};
+use crate::domains::subscriptions::pr_links::{is_put_there, prs_in, task_of_branch};
 
 /// The tasks from `id` up to the top, itself first.
 fn upwards<'a>(nodes: &'a HashMap<String, TaskNode>, id: &str) -> Vec<&'a TaskNode> {
@@ -104,17 +104,24 @@ impl Tasks {
             for url in urls {
                 for (key, _) in prs_in(url) {
                     if let Some(seen) = last_seen(c, &key)? {
-                        out.push((url.to_owned(), seen.head_ref, seen.head_sha));
+                        // Its own branch: seen a moment ago, the PR is not on record with it yet.
+                        let own = task_of_branch(c, &seen.head_ref)?;
+                        out.push((url.to_owned(), own, seen));
                     }
                 }
             }
             Ok(out)
         })?;
         let mut out = Vec::new();
-        for (url, branch, sha) in named {
-            if let Some(id) = self.worktrees.maker_of_branch(&branch, &sha).await? {
-                out.push((url, id));
-            }
+        for (url, own, seen) in named {
+            let of = match own {
+                Some(id) => Some(id),
+                None => {
+                    let (branch, sha) = (&seen.head_ref, &seen.head_sha);
+                    self.worktrees.maker_of_branch(branch, sha).await?
+                }
+            };
+            out.extend(of.map(|id| (url, id)));
         }
         Ok(out)
     }
