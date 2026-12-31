@@ -36,6 +36,8 @@ mod captain_focus_ui;
 mod captain_images_ui;
 #[path = "captain_mention_ui.rs"]
 mod captain_mention_ui;
+#[path = "captain_notes_ui.rs"]
+mod captain_notes_ui;
 #[path = "captain_quote_ui.rs"]
 mod captain_quote_ui;
 #[path = "captain_read_ui.rs"]
