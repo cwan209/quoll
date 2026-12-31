@@ -208,9 +208,9 @@ fn cmd_enter_approves(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn approve_waits_while_a_plan_check_runs(cx: &mut TestAppContext) {
+fn a_plan_can_be_approved_while_its_check_runs(cx: &mut TestAppContext) {
     let (handle, _, store) = open(cx);
-    let with_check = |ended: Option<&str>| {
+    let with_check = {
         let mut d = Data::default();
         d.runs.insert(
             "r_c".into(),
@@ -220,19 +220,14 @@ fn approve_waits_while_a_plan_check_runs(cx: &mut TestAppContext) {
                 state: "running".into(),
                 role: "verifier".into(),
                 purpose: Some("plan_check".into()),
-                ended_at: ended.map(str::to_owned),
+                ended_at: None,
                 ..crate::store::model::Run::default()
             },
         );
         d
     };
-    cx.update(|cx| store.update(cx, |s, cx| s.set_data(with_check(None), cx)));
+    cx.update(|cx| store.update(cx, |s, cx| s.set_data(with_check, cx)));
     cx.run_until_parked();
-    let key = if cfg!(target_os = "macos") {
-        "cmd-enter"
-    } else {
-        "ctrl-enter"
-    };
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         let bar = window.find("plan-bar");
@@ -242,25 +237,10 @@ fn approve_waits_while_a_plan_check_runs(cx: &mut TestAppContext) {
             bar.label()
         );
         window.click("plan-approve", cx);
-        window.click("plan-doc", cx);
-        window.press(key, cx);
     })
     .unwrap();
     cx.run_until_parked();
-    // The daemon would refuse it (#806): nothing is sent while the check runs.
-    assert!(calls(cx, &store, "plan.approve").is_empty());
-    cx.update(|cx| {
-        store.update(cx, |s, cx| {
-            s.set_data(with_check(Some("2026-12-21T12:00:00Z")), cx);
-        });
-    });
-    cx.run_until_parked();
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.render_frame(cx);
-        window.click("plan-approve", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    // Luke 12/31: the person need not wait for the check; the daemon ends it.
     assert_eq!(calls(cx, &store, "plan.approve").len(), 1);
 }
 

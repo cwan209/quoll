@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use captain_core::TaskPhase;
+
 use super::{Check, PlanCheck};
 use crate::domains::plans::is_live_node;
 use crate::domains::verify::in_flight::Saved;
@@ -70,6 +72,7 @@ impl PlanCheck {
                 retried: true,
                 done: false,
                 reshape: false,
+                phase: TaskPhase::Approved,
                 task_id: id.clone(),
             };
             self.finish(

@@ -147,31 +147,28 @@ describe.skipIf(!realDaemonAvailable())('plan check', { timeout: 120_000 }, () =
   });
 });
 
-// Rust only (the TS daemon is frozen). Benchmark 12/21: a plan approved while its check ran got
-// the findings after it had started running.
+// The person need not wait for a check (Luke 12/31): approving ends it, so that its findings do not land
+// on a plan already running (benchmark 12/21).
 describe.skipIf(!realDaemonAvailable())(
-  'approving waits for a running plan check',
+  'approving a plan while its check runs',
   { timeout: 120_000 },
   () => {
-    test('approve is refused until the check reports', async () => {
+    test('the check ends and nothing of it is lost from the history', async () => {
       const w = await world({ agents: { verifier: 'plan-check-slow' } });
-      const { root } = await split(w);
-      const started = await w.capJson<{ taskId: string; runId: string }>`plan check ${root.id}`;
-      const version = async () =>
-        (await w.capJson<{ task: Task }>`task get ${root.id}`).task.version;
-      const early =
-        await w.cap`plan approve ${root.id} --expect-version ${String(await version())} --json`;
-      expect(early.envelope).toMatchObject({ ok: false, error: { code: 'validation' } });
-      expect(JSON.stringify(early.envelope)).toContain(`capi run stop`);
-      await w.capJson`run send ${started.runId} --text ${'finish the check'}`;
-      await until('the check to report', async () =>
-        (await notes(w, root.id)).some((n) => n.text.startsWith('plan check done')),
-      );
+      const { task: root } = await w.capJson<{
+        task: Task;
+      }>`task new ${'Shop'} --phase draft --brief ${'x'} --acceptance ${'y'}`;
+      await w.capJson`task new ${'Step'} --parent ${root.id} --phase draft --brief ${'x'} --acceptance ${'y'}`;
+      const started = await w.capJson<{ runId: string }>`plan check ${root.id}`;
+      const { task } = await w.capJson<{ task: Task }>`task get ${root.id}`;
+      await w.capJson`plan approve ${root.id} --expect-version ${String(task.version)}`;
       await until('the check run to end', async () => {
         const runs = await w.capJson<{ items: Run[] }>`run list --task-id ${root.id}`;
-        return runs.items.every((r) => r.id !== started.runId || Boolean(r.endedAt));
+        return runs.items.some((r) => r.id === started.runId && Boolean(r.endedAt));
       });
-      await w.capJson`plan approve ${root.id} --expect-version ${String(await version())}`;
+      expect((await notes(w, root.id)).map((n) => n.text).join('\n')).toContain(
+        'plan approved while its check was running',
+      );
     });
 
     test('Quoll reads that the card of a plan in check is not shown yet', async () => {
