@@ -397,7 +397,7 @@ impl RunsDomain {
         if let Some(reply) = unasked.await {
             return Ok(json!({ "reply": reply }));
         }
-        if let Some(reply) = self.runs.hold_post(&run.id, &p.event, &p.payload).await {
+        if let Some(reply) = self.runs.hold_post(&run.id, &p.event, &p.payload) {
             return Ok(json!({ "reply": reply }));
         }
         if let Some(reply) = self.runs.outside_write(&run.id, &p, &call.cancel).await {

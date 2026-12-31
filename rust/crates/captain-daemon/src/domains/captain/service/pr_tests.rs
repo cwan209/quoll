@@ -444,7 +444,7 @@ fn a_yes_to_the_words_shown_and_a_merge_go_in_one_message() {
         let kind = CaptainMessageKind::AssistantText;
         row(id, 2, Origin::CaptainSay, kind, body)
     };
-    let mut items = vec![
+    let items = [
         shown("m_1", &quoll),
         said("m_2", 1, "可以，发。把 #41 合了"),
     ];
@@ -457,82 +457,6 @@ fn a_yes_to_the_words_shown_and_a_merge_go_in_one_message() {
     let none = BTreeSet::new();
     let merge = order(&items, &[], &merge, NOW, &none, &none);
     assert_eq!(merge, Ok("m_2".to_owned()));
-    let post = |text: &str| PrOrder {
-        url: two.clone(),
-        action: Action::Comment,
-        words: "可以，发".into(),
-        text: Some(text.into()),
-    };
-    let agreed = |items: &[CaptainMessage], text: &str| {
-        super::super::pr_agreed::agreed(items, &[], &post(text), NOW)
-    };
-    assert_eq!(agreed(&items, "Yes, it stays.").as_deref(), Some("m_2"));
-    assert_eq!(agreed(&items, "Yes, it goes."), None);
-    items.push(event(0, &format!("{DONE}comment {two} m_2")));
-    assert_eq!(agreed(&items, "Yes, it stays."), None, "once");
-    items.truncate(2);
-    items.insert(1, shown("m_3", "还有一件事。"));
-    assert!(agreed(&items, "Yes, it stays.").is_some(), "news of no PR");
-    // Its list of PRs, renewed with the news, is no message to answer, unless it asks something.
-    let listed = event(0, "pr-list m_3 -");
-    for (body, heard) in [
-        ("#2 可以合了，#42 在等检查。", true),
-        ("#41 可以合了，要合吗？", false),
-        ("#41 可以合了。你同意我就回复 Ana。", false),
-        ("#41 可以合了。\n\n> Yes, it goes.", false),
-    ] {
-        items[1] = shown("m_3", body);
-        assert_eq!(agreed(&items, "Yes, it stays."), None, "{body}");
-        items.push(listed.clone());
-        let found = agreed(&items, "Yes, it stays.");
-        assert_eq!(found.is_some(), heard, "{body}");
-        items.pop();
-    }
-    // What ends a turn about news is not in the chat.
-    let ends = |turn: &str, body: &str| {
-        let kind = CaptainMessageKind::AssistantText;
-        let end = row("m_3", 2, Origin::Agent, kind, body);
-        CaptainMessage {
-            turn_id: turn.into(),
-            ..end
-        }
-    };
-    for (turn, body, heard) in [
-        ("t", "已告诉用户。", true),
-        ("t_2", "ok", true),
-        ("t_2", "好的。", true),
-        ("t_2", "#2 又有新提交。", false),
-    ] {
-        items[1] = ends(turn, body);
-        let found = agreed(&items, "Yes, it stays.");
-        assert_eq!(found.is_some(), heard, "{turn} {body}");
-    }
-    // Told of news, it sent its list; the person wrote meanwhile, and the turn ends with the answer.
-    let answer = CaptainMessage {
-        turn_id: "t_3".into(),
-        ..row(
-            "m_5",
-            2,
-            Origin::Agent,
-            CaptainMessageKind::AssistantText,
-            &quoll,
-        )
-    };
-    let list = CaptainMessage {
-        turn_id: "t_3".into(),
-        ..shown("m_4", "#41 可以合。")
-    };
-    let mut items = vec![list, said("m_6", 3, "Mira 问的怎么回？"), answer];
-    items.push(said("m_2", 1, "发吧"));
-    let yes = PrOrder {
-        words: "发吧".into(),
-        ..post("Yes, it stays.")
-    };
-    let hears =
-        |items: &[CaptainMessage]| super::super::pr_agreed::agreed(items, &[], &yes, NOW).is_some();
-    assert!(hears(&items));
-    items.remove(1);
-    assert!(!hears(&items), "nobody asked: the chat leaves it out");
 }
 
 /// Real Claude, 12/25: "合并" on one card, then "加目录" on another a moment later, and the merge was

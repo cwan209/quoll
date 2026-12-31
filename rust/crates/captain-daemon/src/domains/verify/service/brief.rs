@@ -7,7 +7,6 @@ pub(super) mod decided;
 use super::{Verify, by_worker, findings, lessons, person, proven, told};
 use crate::domains::git::ship::auto_pr;
 use crate::domains::git::worktrees::OwnWork;
-use crate::domains::runs::service::posts::told_to_a_check;
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::subscriptions::pr_links::prs_in;
 use crate::domains::verify::uncommitted::sections;
@@ -135,7 +134,6 @@ impl Verify {
         commands: Option<&[String]>,
         breaks_too: bool,
     ) -> Result<String, CaptainError> {
-        let words = self.store.query(|c| told_to_a_check(c, &task.id))?;
         let brief = [
             self.brief(task, own, commands)?,
             self.elsewhere(task)?,
@@ -145,7 +143,6 @@ impl Verify {
             } else {
                 String::new()
             },
-            words,
         ];
         let brief = brief.into_iter().filter(|s| !s.is_empty());
         let brief = brief.collect::<Vec<_>>().join("\n\n");

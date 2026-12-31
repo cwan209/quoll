@@ -10,7 +10,7 @@ use super::pr_waits::{is_free, typed, waits};
 use super::recall::is_recalled;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, Said, card_refusal, holds_up, is_a_choice_to_close, is_named, is_of_others, is_the_yes,
+    Action, Said, card_refusal, holds_up, is_a_choice_to_close, is_named, is_of_others,
     is_the_yes_to_close, refusal, speaks_of_merging, takes_back, undoes,
 };
 use crate::run_control::short_id;
@@ -26,16 +26,11 @@ fn is_choice(card: &Ask, answer: &str) -> bool {
 }
 
 /// Whether `answer` is the one choice of the card that says yes to `p`, in whichever words Quoll put it.
-fn is_clicked(card: &Ask, answer: &str, p: &PrOrder, text: Option<&str>) -> bool {
+fn is_clicked(card: &Ask, answer: &str, p: &PrOrder) -> bool {
     let (question, options) = (&card.body, &card.options);
-    match p.action {
-        Action::Comment => text.is_some_and(|t| is_the_yes(question, options, answer, &p.url, t)),
-        Action::Close => {
-            is_the_yes_to_close(question, options, answer, &p.url)
-                || is_a_choice_to_close(question, options, answer, &p.url)
-        }
-        _ => false,
-    }
+    p.action == Action::Close
+        && (is_the_yes_to_close(question, options, answer, &p.url)
+            || is_a_choice_to_close(question, options, answer, &p.url))
 }
 
 /// How the row of an answer to the card with the id `card` begins in the chat.
@@ -163,7 +158,7 @@ pub(super) fn order(
         if !theirs || !squeezed(answer).contains(&words) {
             continue;
         }
-        let clicked = is_clicked(a, answer, p, text);
+        let clicked = is_clicked(a, answer, p);
         let no = card_refusal(&a.body, answer, p.action, &p.url, text).filter(|_| !clicked);
         let no = no.or_else(|| waits(a, answer, &typed, p));
         match allowed(&a.id, at, no) {

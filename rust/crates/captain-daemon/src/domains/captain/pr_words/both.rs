@@ -7,11 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{
-    Action, NOT, NUMBER, URL, all, is_plain, matches, own_lines, regex, squeezed, without,
-};
-use super::{agrees_to, spaced};
-use crate::domains::trials::start::is_yes;
+use super::{Action, NOT, NUMBER, URL, all, is_plain, matches, own_lines, regex, spaced, without};
 
 static END: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"[。；;！!\n]|\.(?:\s|$)"));
 
@@ -57,34 +53,6 @@ pub(super) fn only_about(words: &str, action: Action) -> String {
     }
 }
 
-/// The one passage that `message` quotes, what stands around it, and the lines that lead to it.
-fn one_quote(message: &str) -> Option<(String, String, String)> {
-    let (mut quotes, mut around, mut inside) = (Vec::<String>::new(), String::new(), false);
-    let mut lead = String::new();
-    for line in message.lines() {
-        if let Some(l) = line.trim_start().strip_prefix('>') {
-            if !inside {
-                quotes.push(String::new());
-                let before = around.trim_end();
-                before[before.rfind("\n\n").unwrap_or(0)..].clone_into(&mut lead);
-            }
-            if let Some(q) = quotes.last_mut() {
-                q.push_str(l);
-                q.push('\n');
-            }
-            inside = true;
-        } else {
-            around.push_str(line);
-            around.push('\n');
-            inside = false;
-        }
-    }
-    let [quote] = quotes.as_slice() else {
-        return None;
-    };
-    Some((quote.clone(), around, lead))
-}
-
 /// Whether `message` offers to post something, without a question mark.
 #[must_use]
 pub fn offers(message: &str) -> bool {
@@ -116,55 +84,11 @@ pub(super) fn numbers(text: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-/// Whether `words` are the yes to `message`, the last thing Quoll wrote before them: it quotes
-/// `text`, all of it and nothing else, and it is clear that this is for the PR at `url`. An order to
-/// post is enough then; a mere "yes" needs that Quoll asked or offered just that. `known`: every PR
-/// address in the chat; the number alone must not mean another one.
-#[must_use]
-pub fn agrees_in_chat(
-    words: &str,
-    message: &str,
-    url: &str,
-    text: &str,
-    known: &BTreeSet<String>,
-) -> bool {
-    let Some((quote, around, lead)) = one_quote(message) else {
-        return false;
-    };
-    if squeezed(&quote) != squeezed(text) {
-        return false;
-    }
-    let own = only_about(&own_lines(words), Action::Comment);
-    let is_question = |s: &str| s.trim_end().ends_with(['?', '？']);
-    let to_answer: Vec<&str> = around
-        .split_inclusive(['。', '！', '？', '?', '\n'])
-        .filter(|s| is_question(s) || matches(&OFFERS, s))
-        .collect();
-    let posts = |s: &&&str| matches(&OFFERS, s) || Action::Comment.asked_for(&spaced(s));
-    let offer = to_answer.last().filter(posts);
-    // Told of a colleague's comment, Quoll named the PR above the draft and closed with "你同意的话我就
-    // 发上去": "发吧" was refused (real Claude, 12/26).
-    let number = url.rsplit('/').next().unwrap_or_default();
-    let places = [offer.copied().unwrap_or_default(), &own, &lead, &around];
-    let here = places.into_iter().map(numbers).find(|n| !n.is_empty());
-    let same = known
-        .iter()
-        .filter(|u| u.rsplit('/').next() == Some(number));
-    if here != Some(BTreeSet::from([number])) || same.collect::<Vec<_>>() != [url] {
-        return false;
-    }
-    let bare = own.trim().trim_end_matches(['.', '。', '!', '！']);
-    // "Yes" to two questions says nothing certain about either.
-    (offer.is_some() && to_answer.len() == 1 && is_yes(bare)) || agrees_to(&own, &around, url, &[])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const URL2: &str = "https://github.com/acme/app/pull/2";
-    const TEXT: &str =
-        "Yes, it stays. One catch for your count: from #3 on\nthe column has two uses.";
 
     #[test]
     fn news_between_a_draft_and_the_order_to_post_it_changes_nothing() {
@@ -185,83 +109,6 @@ mod tests {
         ] {
             assert!(!is_aside(message, words, URL2), "{message} {words}");
         }
-    }
-
-    #[test]
-    fn a_yes_in_the_chat_posts_what_quoll_showed_right_before() {
-        let known = BTreeSet::from([URL2.to_owned(), URL2.replace("/2", "/1")]);
-        let ask = |end: &str| {
-            let quote = TEXT.replace('\n', "\n> ");
-            format!(
-                "Tom 的意见已在改。\n\n给 Mira 的回复草稿：\n\n> {quote}\n\n意思是：记录会保留。\n\n#1 的检查已通过。\n\n{end}"
-            )
-        };
-        let one = ask("要我把这段英文原样回复到 PR #2 Mira 的评论吗？");
-        let yes = |words: &str, message: &str| agrees_in_chat(words, message, URL2, TEXT, &known);
-        for words in [
-            "可以，发。把 #1 合了",
-            "发吧",
-            "可以",
-            "给 Mira 的发吧",
-            "好的。",
-        ] {
-            assert!(yes(words, &one), "{words}");
-        }
-        for words in [
-            "先不发",
-            "可以吗？",
-            "把 #1 合了",
-            "可以，但第一句去掉",
-            "发 #1 的",
-        ] {
-            assert!(!yes(words, &one), "{words}");
-        }
-        let two = ask("#1 要现在合吗？\n要我把这段回复到 #2 吗？");
-        assert!(yes("发吧", &two) && !yes("可以", &two));
-        assert!(!yes("发吧", &ask("要我把这段回复到 #1 吗？")));
-        assert!(!yes("可以", &ask("#2 现在合吗？")));
-        assert!(!agrees_in_chat(
-            "发吧",
-            &one,
-            URL2,
-            "Yes, it stays.",
-            &known
-        ));
-        let other = BTreeSet::from([URL2.to_owned(), URL2.replace("app", "site")]);
-        assert!(!agrees_in_chat("发吧", &one, URL2, TEXT, &other));
-    }
-
-    #[test]
-    fn an_offer_without_a_question_mark_is_one() {
-        let known = BTreeSet::from([URL2.to_owned(), URL2.replace("/2", "/1")]);
-        let quote = TEXT.replace('\n', "\n> ");
-        let said = |lead: &str, end: &str| format!("{lead}\n\n> {quote}\n\n{end}");
-        let yes = |words: &str, message: &str| agrees_in_chat(words, message, URL2, TEXT, &known);
-        let lead =
-            "Mira 在 [#2](https://github.com/acme/app/pull/2) 问记录会不会删。我拟了一段回复：";
-        for end in [
-            "你同意的话我就发上去。",
-            "等你点头我再发。",
-            "说“发”我就发上去。",
-            "Say so and I post it.",
-            "I post it once you agree.",
-        ] {
-            for words in ["发吧", "可以", "可以，发"] {
-                assert!(yes(words, &said(lead, end)), "{words}: {end}");
-            }
-            assert!(!yes("先不发", &said(lead, end)));
-            assert!(!yes("发吧", &said(&lead.replace('2', "1"), end)), "{end}");
-        }
-        // Nothing was offered: only an order to post is clear.
-        let plain = said(lead, "记录会保留。");
-        assert!(yes("发吧", &plain) && !yes("可以", &plain));
-        // Another PR beside it does no harm, but the draft must say whose it is.
-        let end = "#1 的检查已通过。\n\n你同意的话我就发上去。";
-        assert!(yes("发吧", &said(lead, end)));
-        let whose = said("#2 有新评论，我拟了一段回复。\n\n草稿：", end);
-        assert!(!yes("发吧", &whose) && yes("#2 的发吧", &whose));
-        let two = said(lead, "你同意的话我就发上去。#1 要现在合吗？");
-        assert!(yes("发吧", &two) && !yes("可以", &two));
     }
 
     #[test]

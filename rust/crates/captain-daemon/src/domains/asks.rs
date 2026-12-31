@@ -2,7 +2,6 @@
 //! question goes to the live leader of its tree; a leader that can't answer hands it to the user.
 //! Answers go back to the asking run as a message, because the agent is waiting for them.
 
-use super::runs::service::posts;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -216,12 +215,6 @@ impl Asks {
             return Ok(self.store.command(call, |c, ctx| c.ask_advise(ctx, p))?.ask);
         }
         super::verify::service::answers::only_the_person_accepts(&before, p, &call.caller.actor)?;
-        if posts::is_to_post(&before) && call.caller.actor != "user" {
-            return Err(CaptainError::new(
-                ErrorCode::Forbidden,
-                "these words would stand on GitHub under the person's name: only they decide",
-            ));
-        }
         // Read before it is recorded: the check acts on it at once.
         let taken = call.caller.actor == "user"
             && before.state == AskState::Open
@@ -248,13 +241,6 @@ impl Asks {
                 && let Some(run) = ask.run_id.clone()
             {
                 self.start_on_model(run, p.text.trim().to_owned(), call.caller.actor.clone());
-            }
-            return Ok(ask);
-        }
-        if before.state == AskState::Open && posts::is_agreed(&ask) {
-            if !call.opts.dry_run {
-                self.untold.set(&ask.id, call.caller.actor.clone());
-                self.post(ask.clone(), false);
             }
             return Ok(ask);
         }

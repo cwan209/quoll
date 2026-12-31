@@ -15,7 +15,7 @@ use super::several::{answered, is_list, is_named, names_only_this_or_its};
 use super::solve::without_solving;
 use super::these::{asks_for_these, without_their_yes};
 use super::waits_for::without_the_wait;
-use super::{Action, NOT, find_text, is_plain, matches, regex, replaced, shown, spaced, urls};
+use super::{Action, find_text, is_plain, regex, replaced, shown, urls};
 
 /// What closing means anyway, beside no PR of its own: "不合并 #21" and "关闭 #20，#21 先不合并" are about
 /// that one (exploratory TQ157, 12/28).
@@ -103,22 +103,6 @@ pub fn card_refusal(
 pub(super) fn around_text(question: &str, text: &str) -> Option<String> {
     let found = |card: &String| Some(card.replacen(find_text(card, text)?, " ", 1));
     shown(question).iter().find_map(found)
-}
-
-/// Whether the person clicked the one choice of the card `question` that posts `text` on the PR at
-/// `url`: it shows the text, and every other choice says no. Quoll words these buttons itself, and
-/// "就这样发" and "发表评论" were refused after the click (real Claude, 12/25): no list of words keeps
-/// up with that.
-#[must_use]
-pub fn is_the_yes(question: &str, options: &[String], answer: &str, url: &str, text: &str) -> bool {
-    let Some(about) = around_text(question, text).filter(|a| is_card_of(a, url)) else {
-        return false;
-    };
-    let answer = answer.trim();
-    let (no, yes): (Vec<&str>, Vec<&str>) =
-        (options.iter().map(|o| o.trim())).partition(|o| matches(&NOT, o));
-    let offers = |t: &str| Action::Comment.asked_for(&spaced(t));
-    !no.is_empty() && yes == [answer] && (offers(&about) || offers(answer))
 }
 
 /// Whether the card `question` is about the PR at `url` and no other.

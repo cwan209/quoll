@@ -1,5 +1,4 @@
-//! Words to be posted that wait on a card, and the person who says "post it" in the chat instead of
-//! clicking (`pr_words/agreed.rs`).
+//! What the person reads in the chat, and the cards with words to post that are done with.
 
 use captain_core::domains::asks::DismissParams;
 use captain_core::{
@@ -8,12 +7,9 @@ use captain_core::{
 use captain_protocol::CaptainError;
 
 use super::Captain;
-use super::pr::{DONE, FRESH_MS, PrOrder, spoken, squeezed};
+use super::pr::{PrOrder, spoken};
 use super::pr_list::PR_LIST;
-use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{
-    Action, about, agrees_in_chat, agrees_to, is_aside, offers, offers_to_do, only_merges, urls,
-};
+use crate::domains::captain::pr_words::{Action, about, is_aside, offers, offers_to_do, urls};
 use crate::domains::subscriptions::answered::close_answered;
 
 /// Whether the person reads `m`, which Quoll wrote. Told of news, it speaks with `capi captain say`
@@ -74,40 +70,6 @@ pub(super) fn shown_before<'a>(
             spoken(m, items) || (is_read(m, items) && !aside())
         })
         .filter(|m| m.kind == CaptainMessageKind::AssistantText)
-}
-
-/// The person's newest message, when it says to post what Quoll showed right before it, or one of the
-/// `open` cards shows, and that is what `p` posts.
-pub(super) fn agreed(
-    items: &[CaptainMessage],
-    open: &[Ask],
-    p: &PrOrder,
-    now_ms: i64,
-) -> Option<String> {
-    let text = p.text.as_deref().filter(|_| p.action == Action::Comment)?;
-    let said = items.iter().rfind(|m| spoken(m, items))?;
-    let words = squeezed(&p.words);
-    let fresh = ms_from_iso(&said.created_at).is_some_and(|t| now_ms - t <= FRESH_MS);
-    if !fresh || words.is_empty() || !squeezed(&said.body).contains(&words) {
-        return None;
-    }
-    let known = items.iter().flat_map(|m| urls(&m.body)).collect();
-    let row = format!("{DONE}{} {} {}", p.action.name(), p.url, said.id);
-    let last = shown_before(items, said, &p.url);
-    if last.is_some_and(|m| agrees_in_chat(&said.body, &m.body, &p.url, text, &known))
-        && !items.iter().any(|m| m.body == row)
-    {
-        return Some(said.id.clone());
-    }
-    // One made after their words is not what they agreed to.
-    let seen = |a: &&Ask| a.author == "captain" && a.created_at < said.created_at;
-    let (mine, others): (Vec<&Ask>, Vec<&Ask>) =
-        (open.iter().filter(seen)).partition(|a| about(&a.body, &p.url, text).is_some());
-    let shown = about(&mine.first()?.body, &p.url, text)?;
-    // A card about a merge has nothing to post (real Claude, 12/26).
-    let others = others.iter().map(|a| a.body.as_str());
-    let others: Vec<&str> = others.filter(|c| !only_merges(c)).collect();
-    agrees_to(&said.body, &shown, &p.url, &others).then(|| said.id.clone())
 }
 
 impl Captain {

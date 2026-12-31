@@ -6,6 +6,8 @@ pub enum Posting {
     One(Post),
     /// It writes there, but not everything it writes can be read from the command.
     Unclear,
+    /// It approves a PR or asks for changes on it, or may do so.
+    Verdict,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

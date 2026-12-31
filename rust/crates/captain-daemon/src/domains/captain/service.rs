@@ -46,7 +46,6 @@ mod pr_begun;
 mod pr_beside;
 pub(in crate::domains) mod pr_changed;
 mod pr_close_look;
-mod pr_comment_look;
 mod pr_excerpt;
 mod pr_github;
 mod pr_goes_on;

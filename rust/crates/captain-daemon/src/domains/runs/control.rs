@@ -166,10 +166,6 @@ impl RunControl for RunsDomain {
         Box::pin(self.runs.on_network_decided(ask))
     }
 
-    fn post_agreed<'a>(&'a self, ask: &'a captain_core::Ask, again: bool) -> BoxFuture<'a, ()> {
-        Box::pin(self.runs.post_agreed(ask, again))
-    }
-
     fn sandbox_prompt<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(self.runs.sandbox_prompt_after_turn(run_id))
     }
