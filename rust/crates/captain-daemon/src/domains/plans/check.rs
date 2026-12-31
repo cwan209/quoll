@@ -378,6 +378,9 @@ impl PlanCheck {
         }
         if let Err(err) = self.check(root_id, None, actor).await {
             tracing::warn!(task = root_id, error = %err, "could not check a submitted plan");
+            // Nobody looked, so the next submit is still to be checked: a plan handed in before its
+            // parts were written was never checked with them (real Claude, 12/31).
+            self.lock().checked_on_submit.remove(root_id);
             // Only a daemon log line before: the person reviewing it could not tell that no check
             // ran (a leader that kept a small task whole, Mac mini 12/21).
             self.note(

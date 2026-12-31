@@ -508,3 +508,37 @@ async fn a_brief_the_person_cannot_read_goes_back_to_its_leader() {
     brief("Reads are fast.\n\n## For the agent\n\n```rust\nfn get() {}\n```").await;
     submit(&h, &l, &root).await.unwrap();
 }
+
+fn checks(h: &Harness) -> usize {
+    let started = h.runs.calls().into_iter();
+    started
+        .filter(|c| matches!(c, RunCall::Start(r) if r.role == RunRole::Verifier))
+        .count()
+}
+
+/// The plan was handed in before its parts were written, so its check had nothing to look at. Handed
+/// in again with them it went to the person unchecked (real Claude, 12/31).
+#[tokio::test]
+async fn a_plan_whose_check_could_not_start_is_checked_when_it_comes_again() {
+    let h = Harness::with_vars(&[("CAPTAIN_PLAN_CHECK_ON_SUBMIT", "1")]).await;
+    let p = json!({"title": "KV cache", "brief": "b", "acceptance": "a", "phase": "draft"});
+    let root = h.ok("task.create", p).await["task"]["id"].clone();
+    let l = h.agent(RunRole::Leader, root.as_str());
+    as_leader(&h, &l, "plan.submit", json!({"id": root})).await;
+    settle().await;
+    assert_eq!(checks(&h), 0);
+
+    draft(&h, Some(&l), "engine", &root).await;
+    draft(&h, Some(&l), "bench", &root).await;
+    let prose = json!({"id": root, "prose": "### Goal\nship it", "expectVersion": 0});
+    as_leader(&h, &l, "plan.setProse", prose).await;
+    as_leader(&h, &l, "plan.submit", json!({"id": root})).await;
+    // The place it is checked in is looked up with git first.
+    for _ in 0..100 {
+        if checks(&h) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(checks(&h), 1);
+}
