@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use captain_protocol::IdKind;
+use captain_protocol::links::{Link, links_in};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -393,6 +394,24 @@ impl Core {
                 };
                 let quoted: Vec<String> = cut.split('\n').map(|l| format!("> {l}")).collect();
                 place.push(format!("Parent's brief:\n\n{}", quoted.join("\n")));
+            }
+            // What the tree is based on, where neither its own brief nor the quoted one says it.
+            let known = links_in(&format!("{}\n{}", out.join("\n"), place.join("\n")));
+            let mut more: Vec<Link> = Vec::new();
+            for l in path.iter().flat_map(|n| links_in(&n.task.brief)) {
+                if !known.iter().chain(&more).any(|k| k.page() == l.page()) {
+                    more.push(l);
+                }
+            }
+            if !more.is_empty() {
+                let rows: Vec<String> = more
+                    .iter()
+                    .map(|l| format!("- {}: {}", l.name(), l.url))
+                    .collect();
+                place.push(format!(
+                    "Pages the whole task is based on:\n\n{}",
+                    rows.join("\n")
+                ));
             }
             out.push(format!("## Where this sits\n\n{}", place.join("\n\n")));
         }
