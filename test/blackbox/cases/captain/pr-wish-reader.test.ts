@@ -64,7 +64,9 @@ async function withPr(checks: string, worker = 'commit-once', verifier?: string)
     github: { viewer: 'luke' },
     agents: { captain: 'captain-exec', worker, ...(verifier ? { verifier } : {}) },
     env: {
-      CAPTAIN_AUTO_VERIFY: '1',
+      // With a verifier the test starts the check itself, once it has merged the PR's branch in: a
+      // commit during a check makes it void.
+      CAPTAIN_AUTO_VERIFY: verifier ? '0' : '1',
       CAPTAIN_AUTO_PR: '1',
       CAPTAIN_MERGE_READER: '1',
       CAPTAIN_CLAUDE_PATH: model(),

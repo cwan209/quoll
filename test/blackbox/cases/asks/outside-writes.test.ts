@@ -110,17 +110,17 @@ describe.skipIf(!realDaemonAvailable())('a ticket filed by an agent', { timeout:
     expect(calls(w)).toMatchObject([{ ran: true, asked: 'allow' }]);
   });
 
-  test('the chat asks each time, and hears what the person writes meanwhile', async () => {
+  test('the chat hears what the person writes meanwhile', async () => {
     const w = await world({ agents: { captain: 'creates-ticket' } });
     await w.capJson`captain send ${'file a ticket for the retries'}`;
     await theCard(w);
     await w.capJson`captain send ${'wait, other project'}`;
-    await until('the first answer', () => Promise.resolve(calls(w).length === 1), 30_000);
-    expect(calls(w)[0]).toMatchObject({ ran: false, asked: 'deny' });
-    expect(String(calls(w)[0]?.['why'])).toContain('wrote you a message');
+    await heard(w, 'the person wrote you a message instead');
     const again = await theCard(w);
+    expect(calls(w)).toMatchObject([{ ran: false, asked: null, retry: false }]);
     await w.capJson`ask decide ${again.id} --decision allow`;
     await until('the second answer', () => Promise.resolve(calls(w).length === 2), 30_000);
-    expect(calls(w)[1]).toMatchObject({ ran: true, asked: 'allow' });
+    expect(calls(w)[1]).toMatchObject({ ran: false, asked: null, retry: true });
+    expect(JSON.stringify(w.agentLog())).not.toContain('Their decision is no');
   });
 });
