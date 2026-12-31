@@ -1,0 +1,574 @@
+diff --git a/rust/crates/captain-adapters/src/role_prompt.rs b/rust/crates/captain-adapters/src/role_prompt.rs
+index 63157a6..f68c5c6 100644
+--- a/rust/crates/captain-adapters/src/role_prompt.rs
++++ b/rust/crates/captain-adapters/src/role_prompt.rs
+@@ -161,7 +161,7 @@ How long:
+ No source, no default, no other case, unless the answer is wrong for them without it.
+ - Something failed or was refused: what did not happen, the cause in everyday words, and what you need from them. \
+ Two short sentences; no error text, no branch or commit, nothing about what still works or how Quoll does it. \
+-“**Not installed**: the registry wants a new login. \
++“❌ **Not installed**: the registry wants a new login. \
+ Sign in and tell me, then I’ll go on.”
+ - News of a finished task: what is different for them now, in one sentence, and one short line for each thing that was not checked or needs them. \
+ Not what passed. \
+@@ -205,7 +205,7 @@ The person’s own skills and plugins about how to do work (brainstorming, debug
+ /// only what is possible, so each form is tied to the content that earns it; red and green are
+ /// the app's own state colours.
+ const CAPTAIN_FORMAT: &str = "The chat panel renders Markdown: make a reply quick to scan and easy to act on, not longer. \
+-Four things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. \
++Five things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. \
+ Take addresses from what a command, a tool or the person gave you and never make one up; without one, write the name plain. \
+ The person’s messages can hold the same links: the id in a `captain://task/…` link is the task they mean, so act on it without searching. (2) Two or more results, steps, options or questions are a list, one short line each with its state and no more, never a sentence that strings them together, and none left out to be short: asked about their tasks, name the finished ones too. \
+ Number two or more questions, so the person can answer by number. \
+@@ -214,11 +214,17 @@ It has a terminal there, so a command that asks something (y/n, a password) work
+ When they press it, how it ended and what it printed come to you by themselves in a [system] message: go on from there, and never ask them to say that it ran or to paste its output. \
+ Give each command that is run on its own its own block. \
+ A command you only mention stays `inline code`. (4) **Bold** marks the one thing the person must not miss (the outcome, a decision, a blocker), once a reply, never a heading or a label over a list. \
++(5) A line that says how something stands starts with the emoji for it, after the `-` in a list: ✅ done or merged, ⏳ running or waiting by itself, 🙋 waits for the person (a decision, an answer, a merge), ❌ failed or refused, ⚠️ a risk, or not checked, 💡 what you propose or chose yourself. \
++One a line, only these six, always in this meaning; when several fit, the one that asks most of the person: ❌, 🙋, ⚠️, then the others. \
++A line over a group that stands the same way carries it for the whole group, and the lines under it have none. \
++A reply of one sentence that tells an outcome starts with it too (“✅ #41 is merged.”). \
++The emoji comes in front of the words and never in place of them: after 🙋 stands what you need from them, not only that something waits (“🙋 [Clean old logs](…): may it delete 3 GB?”). \
++A plain answer to a question has none, nor has anything outside the chat: a card, a brief, a title, a PR, a commit. \
+ For example:
+ 
+ Both tasks are done, **one needs your review**:
+-- [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review
+-- [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB
++- 🙋 [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review
++- ✅ [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB
+ 
+ To try the login page:
+ ```bash
+diff --git a/rust/crates/captain-adapters/tests/golden/claude-code.json b/rust/crates/captain-adapters/tests/golden/claude-code.json
+index 066d99f..06e0b9c 100644
+--- a/rust/crates/captain-adapters/tests/golden/claude-code.json
++++ b/rust/crates/captain-adapters/tests/golden/claude-code.json
+@@ -587,7 +587,7 @@
+           "No source, no default, no other case, unless the answer is wrong for them without it.\n",
+           "- Something failed or was refused: what did not happen, the cause in everyday words, and what you need from them. ",
+           "Two short sentences; no error text, no branch or commit, nothing about what still works or how Quoll does it. ",
+-          "“**Not installed**: the registry wants a new login. ",
++          "“❌ **Not installed**: the registry wants a new login. ",
+           "Sign in and tell me, then I’ll go on.”\n",
+           "- News of a finished task: what is different for them now, in one sentence, and one short line for each thing that was not checked or needs them. ",
+           "Not what passed. ",
+@@ -634,7 +634,7 @@
+           "Plain is never longer: change the word, add no explanation. ",
+           "Numbers stay numbers (“0.04 seconds”, not “almost at once”), and names (staging, a task’s title, a file, a test and the file it is in, a setting, a command, an error) stay exact.\n\n",
+           "The chat panel renders Markdown: make a reply quick to scan and easy to act on, not longer. ",
+-          "Four things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. ",
++          "Five things are not optional, in `capi captain say` too (pass a text with several lines or a code block in single quotes). (1) Whatever you name that can be opened is a link, with its name as the text: a task `[Fix the login page](captain://task/<task id>)` (opens its page in the app), a pull request `[#12 Fix login](<its full URL>)`, a ticket or page `[ABC-12](<its full URL>)`, a file by its absolute path. ",
+           "Take addresses from what a command, a tool or the person gave you and never make one up; without one, write the name plain. ",
+           "The person’s messages can hold the same links: the id in a `captain://task/…` link is the task they mean, so act on it without searching. (2) Two or more results, steps, options or questions are a list, one short line each with its state and no more, never a sentence that strings them together, and none left out to be short: asked about their tasks, name the finished ones too. ",
+           "Number two or more questions, so the person can answer by number. ",
+@@ -643,10 +643,16 @@
+           "When they press it, how it ended and what it printed come to you by themselves in a [system] message: go on from there, and never ask them to say that it ran or to paste its output. ",
+           "Give each command that is run on its own its own block. ",
+           "A command you only mention stays `inline code`. (4) **Bold** marks the one thing the person must not miss (the outcome, a decision, a blocker), once a reply, never a heading or a label over a list. ",
++          "(5) A line that says how something stands starts with the emoji for it, after the `-` in a list: ✅ done or merged, ⏳ running or waiting by itself, 🙋 waits for the person (a decision, an answer, a merge), ❌ failed or refused, ⚠️ a risk, or not checked, 💡 what you propose or chose yourself. ",
++          "One a line, only these six, always in this meaning; when several fit, the one that asks most of the person: ❌, 🙋, ⚠️, then the others. ",
++          "A line over a group that stands the same way carries it for the whole group, and the lines under it have none. ",
++          "A reply of one sentence that tells an outcome starts with it too (“✅ #41 is merged.”). ",
++          "The emoji comes in front of the words and never in place of them: after 🙋 stands what you need from them, not only that something waits (“🙋 [Clean old logs](…): may it delete 3 GB?”). ",
++          "A plain answer to a question has none, nor has anything outside the chat: a card, a brief, a title, a PR, a commit. ",
+           "For example:\n\n",
+           "Both tasks are done, **one needs your review**:\n",
+-          "- [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review\n",
+-          "- [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB\n\n",
++          "- 🙋 [Fix the login page](captain://task/t_1a2b3c4d): [#12](https://github.com/acme/site/pull/12) is ready to review\n",
++          "- ✅ [Clean old logs](captain://task/t_5e6f7a8b): freed 3 GB\n\n",
+           "To try the login page:\n",
+           "```bash\n",
+           "cd /Users/me/site && npm run dev\n",
+diff --git a/rust/crates/captain-daemon/src/domains/captain/lively.rs b/rust/crates/captain-daemon/src/domains/captain/lively.rs
+new file mode 100644
+index 0000000..8cc5820
+--- /dev/null
++++ b/rust/crates/captain-daemon/src/domains/captain/lively.rs
+@@ -0,0 +1,53 @@
++//! Lively mode (Luke 12/31): a switch on the app's settings page that has Quoll chat with more emoji
++//! and in a lighter tone. Off until the person turns it on.
++
++use std::path::Path;
++
++use serde::Deserialize;
++
++/// `desktop-lively.json` in Captain's home, written by the app (`captain-desktop/src/ui/lively.rs`).
++#[derive(Deserialize)]
++struct Saved {
++    lively: bool,
++}
++
++#[must_use]
++pub fn is_on(home: &Path) -> bool {
++    std::fs::read(home.join("desktop-lively.json"))
++        .ok()
++        .and_then(|raw| serde_json::from_slice::<Saved>(&raw).ok())
++        .is_some_and(|s| s.lively)
++}
++
++/// Stands last in the instructions while the mode is on. What it must not cost is said too: a
++/// lighter tone alone made replies longer and jokes about failures likely.
++pub const ON: &str = "Lively mode is on: the person switched it on in the settings, for what you write in this chat. \
++Write like a cheerful colleague: a light, warm tone, a small cheer or joke where it fits, and more emoji than the six for states: any that fits the words, about one in every line or two, in a plain answer too. \
++The six keep their meaning and their place at the start of a line, so use none of them for anything else. \
++A reply is no longer than without this mode: the tone comes from the choice of words, not from more sentences, and every fact, link, warning and question is still there. \
++Bad news (a failure, lost data, money, a person who is annoyed) is said plainly, with the emoji of its state and no joke. \
++Cards, briefs, titles, PRs and commits stay as plain as before.";
++
++/// For a running chat, once the person switched it off.
++pub const OFF: &str = "Lively mode is off: the person switched it off in the settings. \
++From now on no emoji but the six for states, and the plain tone.";
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn off_unless_the_app_says_on() {
++        let home = tempfile::tempdir().unwrap();
++        assert!(!is_on(home.path()));
++        for (saved, want) in [
++            (r#"{"lively":true}"#, true),
++            (r#"{"lively":false}"#, false),
++            (r#"{"lively":"yes"}"#, false),
++            ("{half", false),
++        ] {
++            std::fs::write(home.path().join("desktop-lively.json"), saved).unwrap();
++            assert_eq!(is_on(home.path()), want, "{saved}");
++        }
++    }
++}
+diff --git a/rust/crates/captain-daemon/src/domains/captain/mod.rs b/rust/crates/captain-daemon/src/domains/captain/mod.rs
+index e825d0f..9a67125 100644
+--- a/rust/crates/captain-daemon/src/domains/captain/mod.rs
++++ b/rust/crates/captain-daemon/src/domains/captain/mod.rs
+@@ -3,6 +3,7 @@
+ pub mod chat;
+ pub mod checkpoint;
+ pub mod digest;
++pub mod lively;
+ pub mod news;
+ pub mod pr_words;
+ pub mod prompt_rev;
+diff --git a/rust/crates/captain-daemon/src/domains/captain/prompt_rev.rs b/rust/crates/captain-daemon/src/domains/captain/prompt_rev.rs
+index b3bf869..2751311 100644
+--- a/rust/crates/captain-daemon/src/domains/captain/prompt_rev.rs
++++ b/rust/crates/captain-daemon/src/domains/captain/prompt_rev.rs
+@@ -16,6 +16,7 @@ use serde_json::{Value, json};
+ use sha2::{Digest, Sha256};
+ 
+ use super::checkpoint::hex_prefix;
++use super::lively;
+ 
+ /// The instructions a Captain session started now would get: what launch.rs passes as
+ /// `--append-system-prompt` for this policy.
+@@ -37,33 +38,72 @@ pub fn captain_prompt(p: &RunPolicy) -> String {
+     }
+ }
+ 
+-/// Which instructions these are: a hash of all but the language chosen in the app, then that.
++/// The policy with lively mode on. It stands last, so [`prompt_mark`] can take it off again.
++#[must_use]
++pub fn with_lively(mut p: RunPolicy) -> RunPolicy {
++    p.append_prompt = Some(match p.append_prompt {
++        Some(extra) => format!("{extra}\n\n{}", lively::ON),
++        None => lively::ON.to_owned(),
++    });
++    p
++}
++
++/// Which instructions these are: a hash of all but the language and the lively mode chosen in the
++/// app, then those.
+ #[must_use]
+ pub fn prompt_mark(p: &RunPolicy) -> String {
+-    let mut in_english = p.clone();
+-    in_english.reply_language = p.reply_language.map(|_| ReplyLanguage::En);
+-    let hash = hex_prefix(&Sha256::digest(captain_prompt(&in_english).as_bytes()), 8);
+-    match p.reply_language {
+-        None => hash,
+-        Some(ReplyLanguage::En) => format!("{hash}-en"),
+-        Some(ReplyLanguage::Zh) => format!("{hash}-zh"),
+-    }
++    let mut plain = p.clone();
++    plain.reply_language = p.reply_language.map(|_| ReplyLanguage::En);
++    let text = captain_prompt(&plain);
++    let calm = text.strip_suffix(lively::ON);
++    let hash = hex_prefix(
++        &Sha256::digest(calm.map_or(&*text, str::trim_end).as_bytes()),
++        8,
++    );
++    let language = match p.reply_language {
++        None => "",
++        Some(ReplyLanguage::En) => "-en",
++        Some(ReplyLanguage::Zh) => "-zh",
++    };
++    let mode = if calm.is_some() { LIVELY } else { "" };
++    format!("{hash}{language}{mode}")
++}
++
++const LIVELY: &str = "-lively";
++
++/// A mark taken apart: the hash, the language, whether lively mode is on.
++fn parts(mark: &str) -> (&str, &str, bool) {
++    let calm = mark.strip_suffix(LIVELY);
++    let (hash, language) = calm
++        .unwrap_or(mark)
++        .split_once('-')
++        .unwrap_or((calm.unwrap_or(mark), ""));
++    (hash, language, calm.is_some())
+ }
+ 
+ /// The note for a session that has the instructions marked `seen`. After a switch of the app's
+-/// language it holds only that: each one cost a reading of all 40,000 characters (12/24).
++/// language or of lively mode it holds only that: each one cost a reading of all 40,000
++/// characters (12/24).
+ #[must_use]
+ pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
+     let mark = prompt_mark(p);
+-    if let (Some(language), Some((had, _)), Some((hash, _))) = (
+-        p.reply_language,
+-        seen.and_then(|s| s.split_once('-')),
+-        mark.split_once('-'),
+-    ) && had == hash
++    let (hash, language, lively) = parts(&mark);
++    if let Some((had, had_language, was_lively)) = seen.map(parts)
++        && had == hash
++        && had_language.is_empty() == language.is_empty()
+     {
++        let mut new = Vec::new();
++        if let Some(l) = p.reply_language
++            && had_language != language
++        {
++            new.push(captain_language(l));
++        }
++        if was_lively != lively {
++            new.push(if lively { lively::ON } else { lively::OFF });
++        }
+         return format!(
+-            "{NOTE_HEAD}: the person set the app to another language, nothing else is new. This replaces what they say about it; do not mention it to the person. {}",
+-            captain_language(language)
++            "{NOTE_HEAD}: the person changed a setting of the app (its language, or lively mode), nothing else is new. This replaces what they say about it; do not mention it to the person. {}",
++            new.join("\n\n")
+         );
+     }
+     update_note(&captain_prompt(p))
+@@ -164,4 +204,34 @@ mod tests {
+         p.append_prompt = Some("OTHER".to_owned());
+         assert!(changed_note(&p, Some(&english)).contains("OTHER"));
+     }
++
++    #[test]
++    fn a_switch_of_lively_mode_brings_only_that() {
++        for language in [None, Some(ReplyLanguage::Zh)] {
++            let calm = RunPolicy {
++                append_prompt: Some("EXTRA".to_owned()),
++                reply_language: language,
++                ..RunPolicy::default()
++            };
++            let lively = with_lively(calm.clone());
++            assert!(captain_prompt(&lively).ends_with(lively::ON));
++            let (was, is) = (prompt_mark(&calm), prompt_mark(&lively));
++            assert_eq!(format!("{was}-lively"), is);
++            let on = changed_note(&lively, Some(&was));
++            assert!(on.ends_with(lively::ON) && !on.contains("EXTRA"), "{on}");
++            assert!(!on.contains("用中文回复") && fits_beside(&on));
++            let off = changed_note(&calm, Some(&is));
++            assert!(off.ends_with(lively::OFF) && !off.contains("EXTRA"));
++            // Both at once.
++            let mut english = lively.clone();
++            english.reply_language = language.map(|_| ReplyLanguage::En);
++            if language.is_some() {
++                let both = changed_note(&english, Some(&was));
++                assert!(both.contains("English") && both.contains(lively::ON));
++            }
++            // New instructions come whole, the mode with them.
++            let whole = changed_note(&lively, Some("older-lively"));
++            assert!(whole.contains("EXTRA") && whole.contains(lively::ON));
++        }
++    }
+ }
+diff --git a/rust/crates/captain-daemon/src/domains/captain/service/launch.rs b/rust/crates/captain-daemon/src/domains/captain/service/launch.rs
+index 5e7a881..6576f45 100644
+--- a/rust/crates/captain-daemon/src/domains/captain/service/launch.rs
++++ b/rust/crates/captain-daemon/src/domains/captain/service/launch.rs
+@@ -10,6 +10,8 @@ use super::{
+ };
+ use crate::domains::app_language::app_language;
+ use crate::domains::captain::chat::{Pending, wire_text};
++use crate::domains::captain::lively;
++use crate::domains::captain::prompt_rev::with_lively;
+ use crate::domains::captain::skills::{ensure_task_sizing_skill, task_sizing_block};
+ use crate::domains::policies::reply_style::Language;
+ use crate::domains::policies::service::captain_reply_language;
+@@ -57,6 +59,9 @@ impl Captain {
+             task_sizing_block(&path, &self.rt.config.default_model).await,
+             drafts_pointer(&drafts, p.confine.is_some())
+         ));
++        if lively::is_on(&self.opts.home) {
++            p = with_lively(p);
++        }
+         p
+     }
+ 
+diff --git a/rust/crates/captain-desktop/src/ui/lively.rs b/rust/crates/captain-desktop/src/ui/lively.rs
+new file mode 100644
+index 0000000..3946029
+--- /dev/null
++++ b/rust/crates/captain-desktop/src/ui/lively.rs
+@@ -0,0 +1,47 @@
++//! Lively mode (Luke 12/31): whether Quoll chats with more emoji and in a lighter tone. Off until
++//! the person turns it on. The daemon reads the file with each message
++//! (`captain-daemon/src/domains/captain/lively.rs`).
++
++use std::path::{Path, PathBuf};
++
++use serde::{Deserialize, Serialize};
++
++use super::saved;
++
++#[derive(Serialize, Deserialize)]
++struct Saved {
++    lively: bool,
++}
++
++#[must_use]
++pub fn path(captain_home: &Path) -> PathBuf {
++    captain_home.join("desktop-lively.json")
++}
++
++#[must_use]
++pub fn load(file: &Path) -> bool {
++    saved::read::<Saved>(file).is_some_and(|s| s.lively)
++}
++
++pub fn save(file: &Path, lively: bool) {
++    saved::write(file, &Saved { lively });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn off_until_it_is_turned_on() {
++        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
++        let f = path(dir.path());
++        assert!(!load(&f));
++        for on in [true, false] {
++            save(&f, on);
++            assert_eq!(load(&f), on);
++        }
++        // What the daemon reads.
++        let text = std::fs::read_to_string(&f).unwrap_or_default();
++        assert_eq!(text, r#"{"lively":false}"#);
++    }
++}
+diff --git a/rust/crates/captain-desktop/src/ui/mod.rs b/rust/crates/captain-desktop/src/ui/mod.rs
+index 057d6ff..dcd9a56 100644
+--- a/rust/crates/captain-desktop/src/ui/mod.rs
++++ b/rust/crates/captain-desktop/src/ui/mod.rs
+@@ -29,6 +29,7 @@ pub mod language;
+ pub mod launch;
+ #[cfg(test)]
+ mod launch_scan;
++pub mod lively;
+ #[cfg(any(target_os = "macos", captain_desktop_linux))]
+ pub mod markdown;
+ pub mod marks;
+diff --git a/rust/crates/captain-desktop/src/views/settings/view.rs b/rust/crates/captain-desktop/src/views/settings/view.rs
+index 67e0a80..9617d10 100644
+--- a/rust/crates/captain-desktop/src/views/settings/view.rs
++++ b/rust/crates/captain-desktop/src/views/settings/view.rs
+@@ -3,6 +3,8 @@
+ //! to write. Re-read on each visit and on “Reload”: the daemon reads the file at each use, so what
+ //! is shown is what applies.
+ 
++use std::path::{Path, PathBuf};
++
+ use captain_client::Env;
+ use gpui_kit::component::{Disableable as _, h_flex, v_flex};
+ use gpui_kit::prelude::*;
+@@ -21,6 +23,7 @@ use crate::app::shell::{DarkMode, LargerText, LightMode, NormalText, SmallerText
+ use crate::ui::appearance::{self, Appearance};
+ use crate::ui::glyph::Glyph;
+ use crate::ui::launch::{Job, launcher};
++use crate::ui::lively;
+ use crate::ui::mono;
+ use crate::ui::parts;
+ use crate::ui::scroll;
+@@ -64,12 +67,14 @@ pub struct SettingsPage {
+     over: Option<&'static str>,
+     kept: Option<&'static str>,
+     agents: Option<Entity<AgentsBox>>,
++    lively: bool,
+ }
+ 
+ impl SettingsPage {
+     #[must_use]
+     pub fn new(settings: Settings) -> Self {
+         Self {
++            lively: lively::load(&lively_file(&settings)),
+             settings,
+             notice: None,
+             scroll: ScrollHandle::new(),
+@@ -125,6 +130,7 @@ impl SettingsPage {
+ 
+     fn read_file(&mut self, cx: &mut Context<Self>) {
+         self.settings = Settings::load(&self.settings.path).with_editor_env(&Env::from_process());
++        self.lively = lively::load(&lively_file(&self.settings));
+         cx.notify();
+     }
+ 
+@@ -159,6 +165,45 @@ impl SettingsPage {
+         cx.notify();
+     }
+ 
++    /// How Quoll writes in the chat: a file of the app's own, which the daemon reads with each
++    /// message.
++    fn chat_group(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
++        let all = [
++            (false, t!("关", "Off"), "lively-off"),
++            (true, t!("开", "On"), "lively-on"),
++        ];
++        let says = t!(
++            "Quoll 聊天时多用 emoji，语气更轻松。下一条消息就生效。",
++            "Quoll chats with more emoji and in a lighter tone, from your next message on."
++        );
++        v_flex()
++            .child(heading(t!("和 Quoll 聊天", "Chat with Quoll"), cx))
++            .child(
++                h_flex()
++                    .px_3()
++                    .py_2()
++                    .gap_3()
++                    .child(
++                        v_flex()
++                            .flex_1()
++                            .min_w_0()
++                            .child(t!("活泼模式", "Lively mode"))
++                            .child(div().text_sm().text_color(Tone::Muted.hsla(cx)).child(says)),
++                    )
++                    .child(h_flex().gap_1().children(all.map(|(on, label, id)| {
++                        parts::choice(id, label, on == self.lively, cx).on_click(cx.listener(
++                            move |page, _, _, cx| {
++                                let file = lively_file(&page.settings);
++                                lively::save(&file, on);
++                                // Not `on`: a home that cannot be written keeps the old one.
++                                page.lively = lively::load(&file);
++                                cx.notify();
++                            },
++                        ))
++                    }))),
++            )
++    }
++
+     /// What belongs to this window and is kept apart from the file.
+     fn window_group(cx: &App) -> impl IntoElement + use<> {
+         let all = [
+@@ -519,6 +564,10 @@ impl SettingsPage {
+     }
+ }
+ 
++fn lively_file(settings: &Settings) -> PathBuf {
++    lively::path(settings.path.parent().unwrap_or(Path::new("")))
++}
++
+ pub(super) fn heading(text: &'static str, cx: &App) -> impl IntoElement + use<> {
+     div()
+         .pb_1()
+@@ -543,6 +592,7 @@ impl Render for SettingsPage {
+                     .child(t!("设置", "Settings")),
+             )
+             .children(self.agents.clone())
++            .child(self.chat_group(cx))
+             .child(Self::window_group(cx))
+             .child(self.filter(cx))
+             .child(
+diff --git a/rust/crates/captain-desktop/tests/settings_ui.rs b/rust/crates/captain-desktop/tests/settings_ui.rs
+index 423b47d..dafb226 100644
+--- a/rust/crates/captain-desktop/tests/settings_ui.rs
++++ b/rust/crates/captain-desktop/tests/settings_ui.rs
+@@ -23,7 +23,7 @@ fn shows_values_and_defaults_never_secrets(cx: &mut TestAppContext) {
+         r#"{"git": {"pullRequest": "ready"}, "mcp": {"servers": {"db": {"env": {"PW": "hunter2"}}}}}"#,
+     );
+     let handle = cx.open_window(
+-        size(px(1280.), px(1400.)),
++        size(px(1280.), px(1500.)),
+         |window, cx: &mut Context<Root>| {
+             let view = cx.new(|_| SettingsPage::new(s));
+             Root::new(view, window, cx)
+@@ -73,7 +73,7 @@ fn a_narrow_window_scrolls_to_the_line(cx: &mut TestAppContext) {
+             "mcp": {"servers": {"db": {}}}}"#,
+     );
+     let handle = cx.open_window(
+-        size(px(900.), px(700.)),
++        size(px(900.), px(900.)),
+         |window, cx: &mut Context<Root>| {
+             let view = cx.new(|_| SettingsPage::new(s));
+             Root::new(view, window, cx)
+@@ -237,6 +237,32 @@ fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
+     .unwrap();
+ }
+ 
++/// Lively mode is off until it is clicked on, and the daemon finds the choice in Captain's home.
++#[gpui_kit::test]
++fn lively_mode_is_turned_on_and_off(cx: &mut TestAppContext) {
++    cx.update(gpui_kit::init);
++    let home = tempfile::tempdir().unwrap();
++    let saved = || std::fs::read_to_string(home.path().join("desktop-lively.json")).ok();
++    let s = Settings::load(&home.path().join("config.json"));
++    let handle = cx.open_window(
++        size(px(1280.), px(1400.)),
++        |window, cx: &mut Context<Root>| {
++            let view = cx.new(|_| SettingsPage::new(s));
++            Root::new(view, window, cx)
++        },
++    );
++    cx.update_window(handle.into(), |_, w, cx| {
++        w.render_frame(cx);
++        assert_eq!(saved(), None);
++        for (id, want) in [("lively-on", true), ("lively-off", false)] {
++            w.click(id, cx);
++            w.render_frame(cx);
++            assert_eq!(saved(), Some(format!(r#"{{"lively":{want}}}"#)));
++        }
++    })
++    .unwrap();
++}
++
+ /// Looking something up on another page and coming back began at the top again (12/27).
+ #[gpui_kit::test]
+ fn the_page_is_where_it_was_after_another_one(cx: &mut TestAppContext) {
+diff --git a/test/blackbox/cases/captain/app-language.test.ts b/test/blackbox/cases/captain/app-language.test.ts
+index 7d88a92..c8baf84 100644
+--- a/test/blackbox/cases/captain/app-language.test.ts
++++ b/test/blackbox/cases/captain/app-language.test.ts
+@@ -60,6 +60,26 @@ describe.skipIf(!realDaemonAvailable())('the language of the app', { timeout: 90
+     expect(second).not.toContain('You are Quoll');
+   });
+ 
++  test('lively mode reaches a running chat with the next message, on and off', async () => {
++    const w = await world({ agents: { captain: 'captain' } });
++    speak(w, { language: 'english', shows: 'en' });
++    const lively = (on: boolean) => {
++      writeFileSync(join(w.home, 'desktop-lively.json'), JSON.stringify({ lively: on }));
++    };
++    const { runId } = await w.capJson<{ runId: string }>`captain send ${'hello'}`;
++    expect(await promptOf(w, runId)).not.toContain('Lively mode');
++    lively(true);
++    await w.capJson`captain send ${'first'}`;
++    const on = await input(w, 'first');
++    expect(on).toContain('Lively mode is on');
++    expect(on).not.toContain('You are Quoll');
++    lively(false);
++    await w.capJson`captain send ${'second'}`;
++    const off = await input(w, 'second');
++    expect(off).toContain('Lively mode is off');
++    expect(off).not.toContain('You are Quoll');
++  });
++
+   test('a worker writes to the person in it, whatever its brief quotes', async () => {
+     const w = await world({ agents: { worker: 'idle' } });
+     speak(w, { language: 'english', shows: 'en' });
