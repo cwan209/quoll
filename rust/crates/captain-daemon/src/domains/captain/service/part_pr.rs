@@ -2,9 +2,9 @@
 //! comes. Nothing told them that a part was ready: Captain hears only of the whole tree, and the PR
 //! was seen by whoever happened to look (one big task with real Claude, 12/23).
 
-use captain_core::domains::tasks::in_another_repo;
+use captain_core::domains::tasks::{TaskTreeParams, in_another_repo};
 use captain_core::domains::wiki::ArtifactListParams;
-use captain_core::{Core, Task};
+use captain_core::{Core, Task, TaskIntent, VerdictResult};
 use captain_protocol::CaptainError;
 use serde_json::Value;
 
@@ -44,6 +44,34 @@ fn ready_again(c: &Core, id: &str) -> Result<Option<String>, CaptainError> {
         "\"{}\", one part of \"{}\", was taken up again and is done and checked again; its PR is updated: {url}\nSend a new list of PRs (`capi captain say --pr-list`) only when something is different for the person: a PR can be merged now that your last list called not ready, another one goes first (`capi source pr {url} --json`), or what they get with this one changed; then say in a few words what. Else say nothing: new commits, adjusted tests, a merge of main or checks that still run change nothing they can do, and you hear when its checks pass or a reviewer approves. Say nothing either if that PR is merged already. No other step, except for what stands below.",
         task.title, top.title
     )))
+}
+
+pub(super) const STILL_CHECKED: &str = " The last check of the whole is not through yet, and it may find a fault in any of its PRs: call none of them ready to merge.";
+
+/// Whether the last check of the whole that the part `id` belongs to is due, runs, or found a fault that is not
+/// mended yet. "You can begin with #542 now" came 81 s before that check found a fault in #542 (real Claude,
+/// 12/30). While other parts are still being made, the person may merge this one as it comes.
+pub(super) fn whole_in_check(c: &Core, id: &str) -> Result<bool, CaptainError> {
+    let Some((_, top)) = part(c, id)? else {
+        return Ok(false);
+    };
+    // The person's pause may last for days.
+    if !matches!(top.intent, TaskIntent::Todo | TaskIntent::Verify)
+        || top.acceptance.trim().is_empty()
+    {
+        return Ok(false);
+    }
+    let last = c.verdict_list(&top.id)?.into_iter().next();
+    if last.is_some_and(|v| v.result != VerdictResult::Pass) {
+        return Ok(true);
+    }
+    let tree = c.task_tree(&TaskTreeParams {
+        root_id: Some(top.id.clone()),
+        ..TaskTreeParams::default()
+    })?;
+    let mut parts =
+        (tree.nodes.iter().map(|n| &n.task)).filter(|t| t.id != top.id && t.archived_at.is_none());
+    Ok(parts.all(|t| matches!(t.intent, TaskIntent::Done | TaskIntent::Cancelled)))
 }
 
 struct FirstPr {
@@ -90,9 +118,15 @@ impl Captain {
         if self.waits_untold(task_id) {
             return None;
         }
-        self.store
-            .query(|c| ready_again(c, task_id))
-            .unwrap_or_default()
+        let news = self.store.query(|c| {
+            let more = if whole_in_check(c, task_id)? {
+                STILL_CHECKED
+            } else {
+                ""
+            };
+            Ok(ready_again(c, task_id)?.map(|text| text + more))
+        });
+        news.unwrap_or_default()
     }
 
     pub(super) fn part_pr_news(&self, event: &Value) -> Option<String> {
@@ -109,7 +143,7 @@ impl Captain {
 mod tests {
     use serde_json::json;
 
-    use super::{part_pr, ready_again};
+    use super::{part_pr, ready_again, whole_in_check};
     use crate::testkit;
 
     #[tokio::test]
@@ -165,5 +199,46 @@ mod tests {
         let told = news(&flag.task.id, "pr").unwrap();
         assert!(told.contains("works in another repository"));
         assert!(!told.contains("The person asked"));
+    }
+
+    #[tokio::test]
+    async fn the_last_part_waits_for_the_check_of_the_whole() {
+        let rt = testkit::runtime();
+        let store = testkit::store(&rt);
+        let new = |title: &str, parent: Option<&str>| {
+            let own = parent.is_none().then_some(true);
+            let p = json!({"title": title, "phase": "approved", "parentId": parent, "acceptance": "ok", "prPerSubtask": own});
+            let p = serde_json::from_value(p).unwrap();
+            let made = store.command_as("user", |c, ctx| c.task_create(ctx, &p));
+            made.unwrap().task.id
+        };
+        let set = |id: &str, intent: &str| {
+            let version = store.query(|c| c.task_row(id)).unwrap().version;
+            let p = json!({"id": id, "expectVersion": version, "patch": {"intent": intent}});
+            let p = serde_json::from_value(p).unwrap();
+            store
+                .command_as("user", |c, ctx| c.task_update(ctx, &p))
+                .unwrap();
+        };
+        let waits = |id: &str| store.query(|c| whole_in_check(c, id)).unwrap();
+        let top = new("Attendance", None);
+        let (a, b) = (new("Roll", Some(&top)), new("Mail", Some(&top)));
+        set(&a, "done");
+        assert!(!waits(&a), "the other part is still being made");
+        set(&b, "done");
+        assert!(waits(&a) && waits(&b));
+        assert!(!waits(&top));
+        // It found a fault, and one part is taken up again.
+        let failed = json!({"taskId": top, "stage": "verifier", "result": "fail", "passed": 0, "total": 1, "summary": "two windows"});
+        let failed = serde_json::from_value(failed).unwrap();
+        store
+            .command_as("system", |c, ctx| c.verdict_record(ctx, &failed))
+            .unwrap();
+        set(&a, "todo");
+        assert!(waits(&b));
+        set(&top, "blocked");
+        assert!(!waits(&b), "they paused it");
+        set(&top, "done");
+        assert!(!waits(&b));
     }
 }
