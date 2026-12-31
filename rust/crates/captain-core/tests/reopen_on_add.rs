@@ -261,3 +261,45 @@ fn cancelling_the_subtask_that_opened_a_done_task_again_leads_to_its_check() {
     set_intent(&mut core, &other, TaskIntent::Cancelled);
     assert!(!core.news_since_last_status(&root).unwrap());
 }
+
+/// The one subtask added to a finished task was deleted, archived or moved away before it was done,
+/// and the task stood in todo for good. One the person opened again themselves waits for them.
+#[test]
+fn work_that_opened_a_done_task_and_left_leads_to_its_check() {
+    for how in ["delete", "archive", "move", "none"] {
+        let mut core = Core::open_in_memory().unwrap();
+        let root = create(&mut core, "root", None);
+        let a = create(&mut core, "a", Some(&root));
+        set_intent(&mut core, &a, TaskIntent::Done);
+        set_intent(&mut core, &root, TaskIntent::Done);
+        let more = match how {
+            "none" => {
+                set_intent(&mut core, &root, TaskIntent::Todo);
+                create(&mut core, "more", Some(&root))
+            }
+            _ => create(&mut core, "more", Some(&root)),
+        };
+        assert_eq!(intent(&core, &root), TaskIntent::Todo);
+        assert!(!core.opened_by_work_that_left(&root).unwrap(), "{how}");
+        match how {
+            "archive" => drop(core.task_archive(&ctx(), &IdParams::new(&more)).unwrap()),
+            "move" => {
+                let to = create(&mut core, "elsewhere", None);
+                let p = MoveParams {
+                    expect_version: core.task_get(&more).unwrap().task.task.version,
+                    id: more,
+                    new_parent_id: Some(to),
+                    before: None,
+                };
+                core.task_move(&ctx(), &p).unwrap();
+            }
+            _ => {
+                let p = serde_json::from_value(serde_json::json!({ "id": more })).unwrap();
+                core.task_delete(&ctx(), &p).unwrap();
+            }
+        }
+        let want = how != "none";
+        assert_eq!(core.opened_by_work_that_left(&root).unwrap(), want, "{how}");
+        assert_eq!(core.news_since_last_status(&root).unwrap(), want, "{how}");
+    }
+}

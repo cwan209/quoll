@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use captain_core::{Event, ReadEventsParams, TaskIntent, TaskNode, TaskPhase};
+use captain_core::{Core, Event, ReadEventsParams, TaskIntent, TaskNode, TaskPhase};
 use captain_protocol::CaptainError;
 
 use super::Leaders;
@@ -107,10 +107,15 @@ impl Leaders {
                 self.lock().told_done.remove(&t.id);
                 continue;
             }
-            if own.is_empty()
-                || t.intent != TaskIntent::Todo
+            // One without subtasks is its worker's, but for the one that was done and is open only
+            // for a subtask that is gone.
+            let news = |c: &Core| match own {
+                [] => c.opened_by_work_that_left(&t.id),
+                _ => c.news_since_last_status(&t.id),
+            };
+            if t.intent != TaskIntent::Todo
                 || t.phase != TaskPhase::Approved
-                || !self.store.query(|c| c.news_since_last_status(&t.id))?
+                || !self.store.query(news)?
                 || self.worker_hands_over(&t.id)?
                 || self.not_joined(own)?
             {
