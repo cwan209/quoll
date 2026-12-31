@@ -235,6 +235,8 @@ pub struct FakeRuns {
     pub calls: std::sync::Mutex<Vec<RunCall>>,
     /// Each run has ended by itself before its start is answered.
     pub die_at_once: std::sync::atomic::AtomicBool,
+    /// No message reaches a run.
+    pub unreachable: std::sync::atomic::AtomicBool,
     /// The run the person stopped themselves.
     pub stopped_by_person: std::sync::Mutex<Option<String>>,
 }
@@ -245,6 +247,7 @@ impl FakeRuns {
             store: Arc::clone(store),
             calls: std::sync::Mutex::default(),
             die_at_once: false.into(),
+            unreachable: false.into(),
             stopped_by_person: std::sync::Mutex::default(),
         })
     }
@@ -321,6 +324,13 @@ impl crate::run_control::RunControl for FakeRuns {
         'a,
         Result<crate::run_control::SendOutcome, captain_protocol::CaptainError>,
     > {
+        if self.unreachable.load(std::sync::atomic::Ordering::Relaxed) {
+            let e = captain_protocol::CaptainError::new(
+                captain_protocol::ErrorCode::Conflict,
+                "unreachable",
+            );
+            return Box::pin(async { Err(e) });
+        }
         self.push(RunCall::Send(run_id.to_owned(), text.to_owned()));
         Box::pin(async { Ok(crate::run_control::SendOutcome::Delivered) })
     }

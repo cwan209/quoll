@@ -15,7 +15,7 @@ use captain_core::domains::asks::DismissParams;
 use captain_core::domains::runs::RunListParams;
 use captain_core::{
     Ask, AskKind, AskListParams, AskState, CreateAskParams, ReadEventsParams, Run, RunRole,
-    RunState, Task, TaskIntent,
+    RunState, Task, TaskIntent, Verdict,
 };
 use captain_protocol::{AskReason, CaptainError};
 
@@ -275,24 +275,44 @@ impl WorkerHandover {
             rc.send_to_run(&run.id, &text, Origin::System).await?;
             return Ok(());
         }
-        self.set_told(&run.id, Told::Reported);
+        // Kept for a restart only once it is said: the next daemon lets a worker marked as reported
+        // rest, and killed in between, nobody had heard of it (exploratory test 12/31).
+        self.lock().told.insert(run.id.clone(), Told::Reported);
+        let said = self.report(&run, &task, failing, last).await;
+        let told = if said.is_ok() {
+            Told::Reported
+        } else {
+            Told::Reminded
+        };
+        self.set_told(&run.id, told);
+        said
+    }
+
+    /// Tells whoever leads the tree that the worker stopped twice without handing over.
+    async fn report(
+        &self,
+        run: &Run,
+        task: &Task,
+        failing: Option<Verdict>,
+        last: &str,
+    ) -> Result<(), CaptainError> {
         if let Some(v) = failing {
-            let p = still_failing::card(&task, &run, &v, last);
+            let p = still_failing::card(task, run, &v, last);
             self.store
                 .command_as("system", |c, ctx| c.ask_create(ctx, &p))?;
             return Ok(());
         }
-        let denied = self.denied_note(task_id, &run)?;
+        let denied = self.denied_note(&task.id, run)?;
         let body = format!(
             "Worker {} on \"{}\" ({}){QUIET}{denied} Its last words:\n{}\nDecide: verify the task if the work is there (`{}`), tell the worker what is missing (`capi run send {} --text \"…\"`), or stop it.",
             short_id(&run.id),
             task.title,
             short_id(&task.id),
             clip(last.trim(), 800),
-            self.verify_command(&task)?,
+            self.verify_command(task)?,
             short_id(&run.id)
         );
-        self.tell(&run, &task, AskReason::WorkerQuiet, body).await
+        self.tell(run, task, AskReason::WorkerQuiet, body).await
     }
 
     /// Somebody told `run` how to go on, in its terminal or with a message: the card that asks for
