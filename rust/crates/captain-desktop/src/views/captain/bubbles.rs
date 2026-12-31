@@ -197,6 +197,9 @@ pub struct Shown {
     pub on_link: OnLink,
     /// Told when the oldest messages are laid out, while there are older ones to read.
     pub on_oldest: Option<OnOldest>,
+    /// The same for the last ones of old chat the person went to.
+    pub on_newest: Option<OnOldest>,
+    pub to_newest: Arc<dyn Fn(&mut App)>,
 }
 
 impl Shown {
@@ -214,6 +217,10 @@ impl Shown {
     pub fn item(&self, i: usize, window: &Window, cx: &mut App) -> AnyElement {
         if let Some(on_oldest) = self.on_oldest.as_ref().filter(|_| i < pages::NEAR) {
             on_oldest(cx);
+        }
+        let last = i + pages::NEAR >= self.rows.len();
+        if let Some(on_newest) = self.on_newest.as_ref().filter(|_| last) {
+            on_newest(cx);
         }
         let covers = self.rows.get(i).map(|row| {
             let covers = row.videos.iter().enumerate();

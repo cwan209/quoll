@@ -56,6 +56,8 @@ glyphs! {
     Minus = "minus",
     Up = "arrow-up",
     Down = "arrow-down",
+    Search = "search",
+    Calendar = "calendar",
     Check = "check",
     OpenAll = "unfold-vertical",
     CloseAll = "fold-vertical",

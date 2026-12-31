@@ -67,8 +67,19 @@ impl CaptainPanel {
     }
 
     /// Lays out what the pages say, and reads on when that is not enough.
-    fn show_pages(&mut self, cx: &mut Context<Self>) {
-        let joined = self.pages.joined();
+    pub(super) fn show_pages(&mut self, cx: &mut Context<Self>) {
+        // A visit read on as far as the newest pages is one with them.
+        if let Some(whole) = self
+            .place
+            .visit
+            .as_ref()
+            .and_then(|v| v.joined_with(&self.pages))
+        {
+            self.pages = whole;
+            self.place.visit = None;
+        }
+        let live = self.place.visit.is_none();
+        let joined = self.shown_pages().joined();
         let newest = self.chat.last().map(|(l, _)| l.clone());
         let mut old = VecDeque::from(std::mem::take(&mut self.chat));
         // Unchanged messages keep their laid-out Markdown: new states start empty, and a
@@ -77,8 +88,7 @@ impl CaptainPanel {
             let had = old.iter().position(|(o, _)| o.same_message(&l));
             let md = match had.and_then(|at| old.drain(..=at).next_back()) {
                 Some((_, md)) => md,
-                None => self
-                    .arrived(&l)
+                None => (live.then(|| self.arrived(&l)).flatten())
                     .unwrap_or_else(|| markdown(&l.text, &self.links.known, cx)),
             };
             self.chat.push((l, md));
@@ -87,13 +97,15 @@ impl CaptainPanel {
         self.past = Arc::new(ran::past(&joined, &lines));
         self.made.read(&joined);
         self.sync_made(cx);
-        self.desk.read(joined);
+        self.desk.read(self.pages.joined());
         self.rows = None;
         self.sync_links(cx);
         // Captain answered even if it never reported working.
-        if self.chat.last().is_some_and(|(l, _)| {
-            l.who == Who::Captain && !newest.is_some_and(|before| before.same_message(l))
-        }) {
+        if live
+            && self.chat.last().is_some_and(|(l, _)| {
+                l.who == Who::Captain && !newest.is_some_and(|before| before.same_message(l))
+            })
+        {
             self.sent_at = None;
         }
         self.read_older(cx);
@@ -105,7 +117,7 @@ impl CaptainPanel {
         if self.older_reading.is_some() {
             return;
         }
-        let Some(at) = self.pages.next(self.chat.len()) else {
+        let Some(at) = self.shown_pages().next(self.chat.len()) else {
             return;
         };
         self.older_reading = Some(at.clone());
@@ -118,7 +130,7 @@ impl CaptainPanel {
                 this.older_reading = None;
                 // Asked for again the next time the oldest messages are drawn.
                 if let Ok(page) = reply {
-                    this.pages.older(&at, page);
+                    this.shown_pages_mut().older(&at, page);
                     this.show_pages(cx);
                 }
             });
@@ -128,7 +140,7 @@ impl CaptainPanel {
 
     /// What to do once the person is at the oldest message, unless it is the first one.
     pub(super) fn on_oldest(&self, cx: &Context<Self>) -> Option<OnOldest> {
-        if !self.pages.has_older() || self.older_reading.is_some() {
+        if !self.shown_pages().has_older() || self.older_reading.is_some() {
             return None;
         }
         let me = cx.weak_entity();
@@ -138,7 +150,8 @@ impl CaptainPanel {
             cx.defer(move |cx| {
                 let _ = me.update(cx, |this, cx| {
                     if this.older_reading.is_none() {
-                        this.pages.want_more(this.chat.len());
+                        let messages = this.chat.len();
+                        this.shown_pages_mut().want_more(messages);
                         this.read_older(cx);
                     }
                 });

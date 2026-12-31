@@ -70,6 +70,8 @@ pub struct List {
     /// the history to the next; `None` is Captain's empty bubble.
     items: Vec<Option<EntityId>>,
     still: Still,
+    /// Whether they are of old chat the person went to: its end is not the newest message.
+    visiting: bool,
     /// The way back to the newest message comes and goes with the scrolling.
     _scrolled: Subscription,
 }
@@ -83,6 +85,7 @@ impl List {
             state,
             items: Vec::new(),
             still: Still::default(),
+            visiting: false,
         }
     }
 
@@ -91,12 +94,41 @@ impl List {
     }
 
     /// Back to the newest message, and on with it.
-    pub fn to_end(&self, cx: &mut Context<CaptainPanel>) {
+    pub fn go_to_end(&mut self, cx: &mut Context<CaptainPanel>) {
+        self.visiting = false;
         self.state.update(cx, MessageScrollerState::scroll_to_end);
     }
 
+    /// Item `i` at the top of the view.
+    pub fn go_to(&self, i: usize, cx: &mut Context<CaptainPanel>) {
+        self.state.update(cx, |s, cx| s.scroll_to_item(i, cx));
+    }
+
     /// Tells the state which items came and went, so the ones in view stay where they are.
-    pub fn sync(&mut self, rows: &[Row], thinking: bool, cx: &mut Context<CaptainPanel>) {
+    pub fn sync(
+        &mut self,
+        rows: &[Row],
+        thinking: bool,
+        visiting: bool,
+        cx: &mut Context<CaptainPanel>,
+    ) {
+        // At the end of old chat the list would go on with every message read after it, up to the
+        // newest one.
+        let was_visiting = std::mem::replace(&mut self.visiting, visiting);
+        let state = self.state.read(cx);
+        let hold = (visiting || was_visiting) && state.is_following_tail();
+        let top = hold.then(|| state.logical_scroll_top());
+        let top = top.and_then(|top| Some((*self.items.get(top.item_ix)?, top)));
+        self.follow(rows, thinking, cx);
+        if let Some((item, mut top)) = top
+            && let Some(i) = self.items.iter().position(|i| *i == item)
+        {
+            top.item_ix = i;
+            self.state.update(cx, |s, cx| s.scroll_to_offset(top, cx));
+        }
+    }
+
+    fn follow(&mut self, rows: &[Row], thinking: bool, cx: &mut Context<CaptainPanel>) {
         let items = rows.iter().map(|r| Some(r.md.entity_id()));
         let items: Vec<_> = items.chain(thinking.then_some(None)).collect();
         if items == self.items {
@@ -143,6 +175,7 @@ impl List {
 
     pub fn render(&self, shown: Shown) -> AnyElement {
         let still = self.still();
+        let to_newest = shown.to_newest.clone();
         div()
             .id("captain-chat")
             .test_support()
@@ -169,8 +202,12 @@ impl List {
                 })
                 .with_jump_button_label(t!("回到最新", "Jump to latest"))
                 .with_jump_button_transition(Duration::ZERO)
-                // Else the click also opens the diagram or picture that lies under the button.
-                .with_jump_button_renderer(InteractiveElement::block_mouse_except_scroll)
+                .with_jump_button_renderer(move |button| {
+                    // Else the click also opens the diagram or picture that lies under the button.
+                    button
+                        .block_mouse_except_scroll()
+                        .on_click(move |_, _, cx| to_newest(cx))
+                })
                 // The space between messages depends on who wrote them: the items bring it.
                 .with_row_style(StyleRefinement::default().pb(px(0.)))
                 .with_list_style(StyleRefinement::default().p(px(12.))),

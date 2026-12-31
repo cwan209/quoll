@@ -10,8 +10,8 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _, SharedString,
-    Subscription, TestSupportExt as _, Window, div,
+    AnyElement, App, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _,
+    SharedString, Subscription, TestSupportExt as _, Window, div,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -55,6 +55,9 @@ mod marks;
 mod notice;
 mod run;
 mod send;
+mod visit;
+
+use visit::Place;
 
 #[allow(missing_debug_implementations)] // holds entities
 pub struct CaptainPanel {
@@ -85,6 +88,7 @@ pub struct CaptainPanel {
     pages: Pages,
     /// The cursor an older page on its way was asked at.
     older_reading: Option<String>,
+    place: Place,
     list: List,
     /// What the list shows of `chat` and `pending`, until something changes it: a redraw for a
     /// key typed does not go through the whole conversation.
@@ -221,6 +225,7 @@ impl CaptainPanel {
             chat_reading: None,
             pages: Pages::default(),
             older_reading: None,
+            place: Place::default(),
             connects: 0,
             list: List::new(cx),
             rows: None,
@@ -278,7 +283,7 @@ impl CaptainPanel {
                 self.said_at = Some(cx.background_executor().now());
                 self.show(false, window, cx);
                 self.send_text(&text, window, cx);
-                self.list.to_end(cx);
+                self.go_to_newest(cx);
             }
             None => {}
         }
@@ -374,12 +379,20 @@ impl CaptainPanel {
     }
 
     fn chat_view(&mut self, empty: String, cx: &mut Context<Self>) -> AnyElement {
-        let thinking = self.busy_since.map(|at| Thinking {
+        let visiting = self.place.visit.is_some();
+        // Quoll's answer comes after its newest message, not after old ones.
+        let busy_since = self.busy_since.filter(|_| !visiting);
+        let thinking = busy_since.map(|at| Thinking {
             text: chat::thinking_time(at.elapsed()),
             hint: chat::thinking_hint(at.elapsed()),
         });
         let rows = self.rows(cx);
-        self.list.sync(&rows, thinking.is_some(), cx);
+        self.list.sync(&rows, thinking.is_some(), visiting, cx);
+        if let Some(goal) = self.place.goal.take()
+            && let Some(i) = goal.top(rows.iter().map(|r| &r.line))
+        {
+            self.list.go_to(i, cx);
+        }
         if rows.is_empty() {
             let text = if self.pane.is_some() {
                 t!("还没有对话。在下面说一句话；Quoll 的全部输出在「Quoll 终端」里。", "No conversation yet. Say something below; all of Quoll's output is under “Quoll's terminal”.").to_owned()
@@ -399,9 +412,13 @@ impl CaptainPanel {
         }
         let lines: Vec<&Line> = rows.iter().map(|r| &r.line).collect();
         let back = recall::Recall {
-            at: chat::recallable(&lines, self.thinking(cx)),
+            at: chat::recallable(&lines, self.thinking(cx) && !visiting),
             busy: self.recalling.is_some(),
         };
+        let me = cx.weak_entity();
+        let to_newest = Arc::new(move |cx: &mut App| {
+            let _ = me.update(cx, Self::go_to_newest);
+        });
         self.list.render(Shown {
             marks: self.on_marks(cx),
             rows,
@@ -412,6 +429,8 @@ impl CaptainPanel {
             past: Arc::clone(&self.past),
             on_link: Arc::clone(&self.on_link),
             on_oldest: self.on_oldest(cx),
+            on_newest: self.on_newest(cx),
+            to_newest,
         })
     }
 
