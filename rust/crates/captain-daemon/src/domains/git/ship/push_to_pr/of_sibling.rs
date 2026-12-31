@@ -1,18 +1,15 @@
-//! Commits for the PR of another task of the same tree. A subtask had solved the conflicts of a PR that goes
-//! out from a sibling's branch, and of the one stacked on it. A subtask pushes nowhere, so the person got two
-//! `git push` commands to run (Luke, 12/31).
-//!
-//! Both branches are Quoll's, which pushes them unasked anyway. So the person's words are needed only for
-//! what neither solves a conflict of that PR nor was given out as work on it. Never forced.
+//! Commits for the PR of another task. A subtask had solved the conflicts of a PR that goes out from a
+//! sibling's branch, and of the one stacked on it. It could push to neither, so the person got two `git push`
+//! commands to run (Luke, 12/31). Never forced, and only what belongs to that PR goes.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use captain_core::{Task, TaskIntent};
+use captain_core::Task;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::named::is_named;
-use super::{Outcome, ask_them, pushed, refuse};
+use super::{Outcome, pushed, refuse};
 use crate::domains::captain::pr_words::{forbids_push, is_about, keeps_in};
 use crate::domains::captain::service::lately::written_lately;
 use crate::domains::git::cmd::git;
@@ -39,9 +36,9 @@ enum Fit {
 }
 
 impl ShipTrees {
-    /// Puts `task`'s commits on the open PR at `url` when that goes out from the branch of another task of its
-    /// tree. `None`: it does not.
-    pub(super) async fn to_a_siblings(
+    /// Puts `task`'s commits on the open PR at `url` when that goes out from the branch of another task.
+    /// `None`: it does not.
+    pub(super) async fn to_anothers(
         &self,
         task: &Task,
         url: &str,
@@ -55,15 +52,11 @@ impl ShipTrees {
         let Some(owner) = self.owner(&pr)?.filter(|o| o.id != task.id) else {
             return Ok(None);
         };
-        if pr.state != "OPEN" || self.top_of(&owner)? != self.top_of(task)? {
+        if pr.state != "OPEN" {
             return Ok(None);
         }
         let repo = Path::new(&rec.repo);
         let number = url.rsplit('/').next().unwrap_or_default();
-        if task.intent == TaskIntent::Cancelled {
-            let why = format!("{} is cancelled", short_id(&task.id));
-            return Err(refuse(ErrorCode::Validation, why, "its work goes nowhere"));
-        }
         let branch = pr.head_ref_name.as_str();
         let theirs = self.worktrees.fetch_branch(repo, branch).await?;
         let there = self.commit_at(repo, &theirs).await?;
@@ -89,8 +82,6 @@ impl ShipTrees {
             Fit::Commit(sha) => sha,
             _ => return Err(unfit(number, &there, &main, &fit)),
         };
-        self.may_go_to_siblings(task, repo, url, (&sha, &there, &main))
-            .await?;
         (self.upload_lfs(repo, &self.worktrees.branch_of(&task.id)))
             .await
             .map_err(|why| CaptainError::new(ErrorCode::Conflict, why))?;
@@ -122,7 +113,7 @@ impl ShipTrees {
             task = task.id,
             owner = owner.id,
             url,
-            "commits went to a sibling's PR"
+            "commits went to another task's PR"
         );
         Ok(Some(out(sha, true)))
     }
@@ -141,14 +132,6 @@ impl ShipTrees {
                 tracing::warn!(owner = owner.id, "its branch stays behind its PR: {e}");
             }
         }
-    }
-
-    fn top_of(&self, task: &Task) -> Result<String, CaptainError> {
-        let mut at = task.clone();
-        while let Some(up) = at.parent_id.clone() {
-            at = self.store.query(|c| c.task_get(&up))?.task.task;
-        }
-        Ok(at.id)
     }
 
     /// The newest commit of `mine` that has all of the PR (`theirs`, at `there`) and nothing the tree had made
@@ -207,72 +190,12 @@ impl ShipTrees {
         Ok(out.stdout.lines().map(str::to_owned).collect())
     }
 
-    /// Whether all that `task` has beside its own PR at `url` and the default branch are merges, and the person
-    /// has not said to leave it alone. Reopened to push a conflict that a sibling had solved, its agent was
-    /// refused and asked them (try with real Claude, 12/31).
-    pub(super) async fn solves_its_own(
-        &self,
-        task: &Task,
-        repo: &Path,
-        url: &str,
-    ) -> Result<bool, CaptainError> {
-        let now = self.rt.clock.now_ms();
-        let chat = self.store.query(|c| written_lately(c, url, now))?;
-        if left_alone(&chat, url) {
-            return Ok(false);
-        }
-        let default = self.worktrees.default_branch(repo).await;
-        let main = self.worktrees.fetch_branch(repo, &default).await?;
-        let branch = self.worktrees.branch_of(&task.id);
-        let there = self.worktrees.fetch_branch(repo, &branch).await?;
-        let mine = format!("refs/heads/{branch}");
-        self.only_merges(repo, (&mine, &there, &main)).await
-    }
-
-    async fn only_merges(
-        &self,
-        repo: &Path,
-        (sha, there, main): (&str, &str, &str),
-    ) -> Result<bool, CaptainError> {
-        let own = ["--no-merges", sha, "--not", there, main];
-        Ok(self.listed(repo, &own).await?.is_empty())
-    }
-
-    async fn may_go_to_siblings(
-        &self,
-        task: &Task,
-        repo: &Path,
-        url: &str,
-        (sha, there, main): (&str, &str, &str),
-    ) -> Result<(), CaptainError> {
-        let number = url.rsplit('/').next().unwrap_or_default();
-        let zh = self.in_chinese(task);
+    /// Whether they said, in the chat or for `task`, to keep commits off the PR at `url`.
+    pub(super) fn is_left_alone(&self, task: &Task, url: &str) -> Result<bool, CaptainError> {
         let now = self.rt.clock.now_ms();
         let (chat, said) = (self.store)
             .query(|c| Ok((written_lately(c, url, now)?, c.persons_words(&task.id)?)))?;
-        if left_alone(&chat, url) {
-            return Err(refuse(
-                ErrorCode::Forbidden,
-                format!("the person said to leave #{number} alone for now"),
-                ask_them(number, "Nothing was pushed", zh),
-            ));
-        }
-        let text = format!("{}\n{}", task.title, task.brief);
-        let goes = is_about(&text, url)
-            || self.only_merges(repo, (sha, there, main)).await?
-            || is_named(&chat, url)
-            || is_named(&said, url);
-        if goes {
-            return Ok(());
-        }
-        Err(refuse(
-            ErrorCode::Forbidden,
-            format!(
-                "{} was not given out as work on #{number}",
-                short_id(&task.id)
-            ),
-            ask_them(number, "Its commits do more than solve a conflict", zh),
-        ))
+        Ok(left_alone(&chat, url) || left_alone(&said, url))
     }
 }
 

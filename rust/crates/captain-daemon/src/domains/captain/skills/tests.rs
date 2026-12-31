@@ -43,17 +43,27 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when the daemon checked the person's words before a push (12/31).
+fn old_with_checked_words() -> String {
+    TASK_SIZING_SKILL
+        .replace(
+            "push\nyourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Tell the agent afterwards that\nits commits are there, and the person that it is pushed only once the command has worked.",
+            "push\nyourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Told to do it, the agent is\nrefused: it has not heard them. Tell it afterwards that its commits are there, and the person that it\nis pushed only once the command has worked.",
+        )
+        .replace(
+            "When a task has solved the conflict of another task's PR, its commits go there with\n`capi task push-to-pr <that task> <PR url>`, no word of theirs needed; the PR stacked on it gets the same\ncommand after that. Asked why a PR is still in conflict when that is solved here: run it, then answer. A\nrefusal says what the agent has to do first: when its task is done, reopen it before you send it that, as it\ncan only read until then. Give the person no command.\nNo command checks what they said: when they want nothing pushed to a PR, push nothing there until they ask for\nit, and keep to what the repository's own CLAUDE.md says about pushing.\n",
+            "When a subtask has solved the conflict of another task's PR in the same tree, its commits go there with\n`capi task push-to-pr <that subtask> <PR url>`, no word of theirs needed; the PR stacked on it gets the same\ncommand after that. Asked why a PR is still in conflict when that is solved here: run it, then answer. A\nrefusal says what the agent has to do first: when its task is done, reopen it before you send it that, as it\ncan only read until then. Give the person no command.\n",
+        )
+}
+
 /// The default when a subtask's solved conflict could not reach a sibling's PR (12/31).
 fn old_without_sibling() -> String {
-    let start = TASK_SIZING_SKILL
+    let now = old_with_checked_words();
+    let start = now
         .find("When a subtask has solved the conflict of")
         .unwrap();
-    let end = TASK_SIZING_SKILL.find("Asked to tell others").unwrap();
-    format!(
-        "{}{}",
-        &TASK_SIZING_SKILL[..start],
-        &TASK_SIZING_SKILL[end..]
-    )
+    let end = now.find("Asked to tell others").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
 }
 
 /// The default when a walkthrough of a finished task's PR became a task of its own (12/31).
@@ -519,10 +529,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "59394ec2c266f36a59f517aa8ac7c97f4a9a0ca8219f0501d092068b23029c9e",
+        "a75d12d8a461ef81e13174adf60798ca3b50aa56410de850e6d8bfaaf5413de4",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_with_checked_words(),
         old_without_sibling(),
         old_review_apart(),
         old_without_ready(),

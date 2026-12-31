@@ -34,7 +34,7 @@ pub use push_it::{forbids_push, says_open_pr, says_push, stops_push};
 pub use push_yes::{asks_to_push, is_clear_yes, only_question};
 use ranges::{TWO_OR_MORE, in_full};
 use said_yes::{their_yes, waited_for};
-pub use send_out::{is_about, keeps_in, says_send_out, stops_send_out};
+pub use send_out::{is_about, keeps_in};
 use several::prs_by_number;
 pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;

@@ -114,18 +114,6 @@ async function ordered(author: string) {
   return { w, done, refused, push, pushed };
 }
 
-/** Quoll asks on a card that tells how the conflict goes away; its id. */
-async function planCard(
-  w: World,
-  plan = `解决 #41 的冲突，推到 mara 的分支 notes 上，然后合并 #41 吗？ ${PR}`,
-): Promise<string> {
-  const buttons = "--options '合并 #41' --options '先不动 #41'";
-  const made = await asQuoll(w, `capi ask create '${plan}' --route-to user ${buttons}`);
-  const id = /\b(a_\w+)/.exec(made)?.[1];
-  if (!id) throw new Error(`no card: ${made}`);
-  return id;
-}
-
 describe.skipIf(!realDaemonAvailable())(
   'a conflict in a PR that Quoll did not open, after the order to merge it',
   { timeout: 120_000 },
@@ -153,37 +141,10 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await asQuoll(w, MERGE)).toContain('they wrote since');
     });
 
-    test('nothing goes to a colleague’s unasked', async () => {
+    // What may be pushed is for the repository to say (Luke, 12/31).
+    test('a push to a colleague’s needs no word that a command checks', async () => {
       const { refused, push } = await ordered('mara');
       expect(refused).not.toContain('no card');
-      expect(await push()).toContain('nothing the person said');
-    });
-
-    // Real Claude, 12/29: three of three such clicks cost a second card.
-    test('not before the click on a card that tells of the push, nor after a later hold', async () => {
-      const { w, push } = await ordered('mara');
-      const id = await planCard(w);
-      expect(await push()).toContain('nothing the person said');
-      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
-      await say(w, '先别合');
-      expect(await push()).toContain('nothing the person said');
-    });
-
-    test('the click on that card covers the push', async () => {
-      const { w, push } = await ordered('mara');
-      const id = await planCard(w);
-      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
-      expect(await push()).toMatch(/true/);
-    });
-
-    // Real Claude, 12/30: two of two such pushes cost a card.
-    test('so does the click on one for several that says it of each', async () => {
-      const { w, push } = await ordered('mara');
-      const two = `合并 #41 和 #43 吗？ ${PR} ${PR.replace('41', '43')}`;
-      const each = '如果有冲突，我先解决，推到它们各自的分支上，不再另问。';
-      const id = await planCard(w, `${two} ${each}`);
-      expect(await push()).toContain('nothing the person said');
-      await w.capJson`ask answer ${id} --text ${'合并 #41'}`;
       expect(await push()).toMatch(/true/);
     });
   },

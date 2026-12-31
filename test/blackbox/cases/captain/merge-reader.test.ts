@@ -811,17 +811,6 @@ test.each(['#41 小巴那页可以进，不过太长了，先精简精简', '41 
     w.github?.set([{ ...pr, headSha: old }]);
     await w.capJson`source poll gh-mine`;
 
-    // To look at #41 is no leave to push there.
-    await say(w, '参考 #41 的写法，再做一个库存页');
-    const other = await w.capJson<{
-      task: Task;
-    }>`task new Stock --phase approved --brief ${`A stock page like #41`} --acceptance ok`;
-    await w.capJson`run start ${other.task.id}`;
-    const stock = async () => (await w.capJson<{ task: Task }>`task get ${other.task.id}`).task;
-    await until('the stock page', async () => (await stock()).intent === 'verify');
-    const refused = await w.cap`task push-to-pr ${other.task.id} ${url(41)}`;
-    expect(refused.stderr).toContain('nothing the person said for this task names #41');
-
     await say(w, words);
     const { task } = await w.capJson<{
       task: Task;
@@ -834,9 +823,6 @@ test.each(['#41 小巴那页可以进，不过太长了，先精简精简', '41 
     const tree = `${w.home}/worktrees/${task.id}`;
     git(tree, 'fetch', '-q', 'origin');
     git(tree, 'merge', '-q', '--no-edit', 'origin/bus');
-    // The one that reads the wish for the push.
-    const result = JSON.stringify({ say: 'yes', quote: words });
-    writeFileSync(answer, JSON.stringify({ is_error: false, result }));
     const pushed = await w.cap`task push-to-pr ${task.id} ${url(41)}`;
     expect(pushed.stdout + pushed.stderr).toContain('bus');
     const now = git(tree, 'rev-parse', 'HEAD');
