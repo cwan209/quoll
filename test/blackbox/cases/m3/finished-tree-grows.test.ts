@@ -97,5 +97,39 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await leaders(w)).toBe(0);
       expect((await checkInvariants(w)).violations).toEqual([]);
     });
+
+    test.each(['a tree', 'one task'])(
+      'the one more is taken away again, and %s is done as before',
+      async (kind) => {
+        const w = await start();
+        const alone = kind === 'one task';
+        const { root, kids } = alone
+          ? {
+              root: (
+                await w.capJson<{
+                  task: Task;
+                }>`task new ${'Alone'} --phase approved --brief b --acceptance a`
+              ).task,
+              kids: {},
+            }
+          : await approvedTree(w, ['a']);
+        if (alone) await w.capJson`run start ${root.id}`;
+        else await approve(w, root);
+        const first = Object.values(kids)[0]?.id ?? root.id;
+        release(w, first);
+        await done(w, root.id);
+        const checked = await checks(w, root.id);
+        for (const away of ['archive', 'delete']) {
+          const more = await child(w, root.id, 'more', ['--phase', 'approved']);
+          await until('it to work', () => working(w, more.id));
+          expect((await node(w, root.id)).intent).toBe('todo');
+          await w.capJson`task archive ${more.id} --stop-runs --yes`;
+          if (away === 'delete') await w.capJson`task delete ${more.id} --yes`;
+          await done(w, root.id);
+        }
+        expect(await checks(w, root.id)).toBe(checked);
+        expect((await checkInvariants(w)).violations).toEqual([]);
+      },
+    );
   },
 );
