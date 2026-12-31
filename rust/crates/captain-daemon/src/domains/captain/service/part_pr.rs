@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::Captain;
 use crate::domains::asks::goes_on::still_asked;
+use crate::domains::subscriptions::pr_links::is_put_there;
 
 /// The task and the top-level one, when it is a subtask with its own PR.
 fn part(c: &Core, id: &str) -> Result<Option<(Task, Task)>, CaptainError> {
@@ -37,7 +38,7 @@ fn ready_again(c: &Core, id: &str) -> Result<Option<String>, CaptainError> {
         root_id: None,
         kind: Some("pr".into()),
     })?;
-    let Some(url) = prs.first().map(|a| &a.ref_) else {
+    let Some(url) = prs.iter().find(|a| !is_put_there(a)).map(|a| &a.ref_) else {
         return Ok(None);
     };
     Ok(Some(format!(
@@ -93,6 +94,9 @@ fn part_pr(c: &Core, event: &Value) -> Result<Option<FirstPr>, CaptainError> {
     else {
         return Ok(None);
     };
+    if matches!(artifact("createdBy"), Some("user" | "captain")) {
+        return Ok(None);
+    }
     let Some((task, top)) = part(c, task_id)? else {
         return Ok(None);
     };

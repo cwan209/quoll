@@ -352,7 +352,10 @@ impl Data {
     /// own and arrive as `task` events.
     #[must_use]
     pub fn artifact_news(&self) -> u64 {
-        self.news("artifact.added") + self.news("artifact.updated")
+        ["artifact.added", "artifact.updated", "artifact.removed"]
+            .iter()
+            .map(|kind| self.news(kind))
+            .sum()
     }
 
     /// Keeps the ended runs of `tasks` that `before` had and this newer copy lacks: the store reads

@@ -317,7 +317,9 @@ function pr(
     return 0;
   }
   if (args[1] === 'view') {
-    const seen = state.prs.find((p) => p.repo === repo && url(p.number) === args[2]);
+    const seen = state.prs.find(
+      (p) => p.repo === repo && [url(p.number), String(p.number)].includes(args[2] ?? ''),
+    );
     if (seen === undefined) {
       process.stderr.write('no pull requests found\n');
       return 1;

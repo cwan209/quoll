@@ -433,3 +433,41 @@ fn a_page_full_of_matches_is_searched_at_once() {
     );
     assert!(start.elapsed().as_secs() < 3, "{:?}", start.elapsed());
 }
+
+/// `task.attachPr`: a PR put on a task by hand comes off again, and one that turns out to have the
+/// task's own work becomes the daemon's.
+#[test]
+fn a_pr_put_there_by_hand_comes_off_and_can_become_the_tasks_own() {
+    let mut c = Core::open_in_memory().unwrap();
+    let pr = |n: u32, task_id: &str| ArtifactAddParams {
+        task_id: task_id.to_owned(),
+        kind: "pr".into(),
+        ref_: format!("https://github.com/o/r/pull/{n}"),
+        title: None,
+        state: None,
+    };
+    let t = task(&mut c, "T", None);
+    let one = c.artifact_add(&user(), &pr(1, &t)).unwrap().result.artifact;
+    c.artifact_add(&user(), &pr(2, &t)).unwrap();
+    let system = Ctx::new("system", "2026-12-31T04:00:00.000Z");
+    c.artifact_add(&system, &pr(2, &t)).unwrap();
+    c.artifact_remove(&user(), &one.id).unwrap();
+    assert!(c.artifact_remove(&user(), &one.id).is_err());
+
+    let left = |c: &Core| {
+        let all = c.artifact_list(&ArtifactListParams::default()).unwrap();
+        let what = all.into_iter().map(|a| (a.ref_, a.created_by));
+        what.collect::<Vec<_>>()
+    };
+    let expected = [(pr(2, &t).ref_, "system".to_owned())];
+    assert_eq!(left(&c), expected);
+    let events = c
+        .read_events(&captain_core::ReadEventsParams {
+            limit: Some(1000),
+            ..Default::default()
+        })
+        .unwrap();
+    let mut fresh = Core::open_in_memory().unwrap();
+    fresh.replay(&events).unwrap();
+    assert_eq!(left(&fresh), expected);
+}

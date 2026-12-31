@@ -78,12 +78,7 @@ fn a_task_and_a_pull_request_are_named_by_link(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn an_ordinary_at_never_holds_enter_back(cx: &mut TestAppContext) {
     let app = open(cx, false);
-    for text in [
-        "发给 luke@example.com",
-        "装 @types/node",
-        "@",
-        "@测试 好了吗",
-    ] {
+    for text in ["发给 luke@example.com", "装 @types/node", "@测试 好了吗"] {
         typed(&app, text, cx);
         press(&app, "enter", cx);
         assert_eq!(sent(&app, cx).last().map(String::as_str), Some(text));
@@ -96,6 +91,59 @@ fn an_ordinary_at_never_holds_enter_back(cx: &mut TestAppContext) {
     assert!(list(&app, cx).is_empty());
     press(&app, "enter", cx);
     assert_eq!(sent(&app, cx).last().map(String::as_str), Some("@测试"));
+}
+
+/// It sent a message that was only "@" (Luke 12/31).
+#[gpui_kit::test]
+fn a_bare_at_and_enter_picks_the_marked_row(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    typed(&app, "@", cx);
+    press(&app, "enter", cx);
+    assert!(sent(&app, cx).is_empty(), "Enter picked, it did not send");
+    press(&app, "enter", cx);
+    let text = &sent(&app, cx)[0];
+    assert!(text.starts_with("[重写登录流程](captain://task/"), "{text}");
+    // Esc first: the `@` itself is sent.
+    typed(&app, "@", cx);
+    press(&app, "escape", cx);
+    press(&app, "enter", cx);
+    assert_eq!(sent(&app, cx).last().map(String::as_str), Some("@"));
+}
+
+/// The latest task comes first, but not in a list the person is looking at.
+#[gpui_kit::test]
+fn the_open_list_keeps_its_order_when_tasks_change(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    let mut data = cx.update(|cx| app.store.read(cx).data().clone());
+    let mut other = data
+        .nodes
+        .iter()
+        .find(|n| n.parent_id.is_none())
+        .unwrap()
+        .clone();
+    for n in &mut data.nodes {
+        n.updated_at = Some("2026-01-01".into());
+    }
+    other.id = "t_other".into();
+    other.title = "另一件事".into();
+    other.updated_at = Some("2000-01-01".into());
+    data.nodes.push(other);
+    app.set_data(cx, data.clone());
+    let (input, picker) = app.window(cx, |w, cx| {
+        let input = cx.new(|cx| TextareaState::new(w, cx));
+        let picker = cx.new(|cx| Picker::new(app.store.clone(), input.clone(), cx));
+        input.update(cx, |s, cx| s.insert("@", w, cx));
+        (input, picker)
+    });
+    cx.run_until_parked();
+    let labels = |cx: &mut TestAppContext| cx.update(|cx| picker.read(cx).labels());
+    let before = labels(cx);
+    assert_eq!(before, ["重写登录流程", "另一件事"]);
+    data.nodes.last_mut().unwrap().updated_at = Some("2999-01-01".into());
+    app.set_data(cx, data);
+    cx.update(|cx| input.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    assert_eq!(labels(cx), before);
 }
 
 #[gpui_kit::test]

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use captain_core::domains::asks::DismissParams;
 use captain_core::domains::tasks::LogParams;
-use captain_core::domains::wiki::{ArtifactAddParams, ArtifactListParams};
+use captain_core::domains::wiki::{Artifact, ArtifactAddParams, ArtifactListParams};
 use captain_core::{
     AddWatchParams, AskKind, AskListParams, AskState, Core, CreateAskParams, Task, TaskIntent,
     Watch,
@@ -82,6 +82,13 @@ pub fn record_pr(store: &Store, task_id: &str, url: &str) {
     if let Err(e) = store.command_as("system", |c, ctx| c.artifact_add(ctx, &p)) {
         tracing::warn!(task = task_id, url, error = %e, "could not record the PR as an artifact");
     }
+}
+
+/// Whether the person, or Quoll for them, put the PR on the task (`task.attachPr`). It is shown and
+/// followed there, but says nothing of where the task's own work is.
+#[must_use]
+pub fn is_put_there(a: &Artifact) -> bool {
+    matches!(a.created_by.as_str(), "user" | "captain")
 }
 
 /// The task whose branch `head` is, by its worktree record, or by the name when it has none.
@@ -260,7 +267,7 @@ impl PrLinks {
             ..ArtifactListParams::default()
         };
         let known = self.store.query(|c| c.artifact_list(&known))?;
-        if url.is_empty() || known.iter().any(|a| a.ref_ == url) {
+        if url.is_empty() || (known.iter()).any(|a| a.ref_ == url && !is_put_there(a)) {
             return Ok(false);
         }
         self.record(task, key, url, why)?;

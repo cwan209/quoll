@@ -21,6 +21,11 @@ pub enum Job {
     File(Editor, PathBuf, Option<u32>),
     /// A text file in the system's text editor.
     Text(PathBuf),
+    /// A file in the system's app for its kind; fails when there is none. Only for what
+    /// `ui::file_kind::document` lets through.
+    Document(PathBuf),
+    /// A file, selected in Finder.
+    Reveal(PathBuf),
     /// The `AirDrop` window for a file; returns when it closes.
     AirDrop(PathBuf),
     /// A notification, title and text, from a program that is not in a `.app`.
@@ -81,19 +86,21 @@ fn for_real(job: &Job) -> Result<(), String> {
             .launch_file(file, *line)
             .map(drop)
             .map_err(|e| e.to_string()),
-        Job::Text(file) => text_editor(file),
+        Job::Text(file) => mac_open(Some("-t"), file),
+        Job::Document(file) => mac_open(None, file),
+        Job::Reveal(file) => mac_open(Some("-R"), file),
         Job::AirDrop(file) => airdrop::open(file),
         Job::Notification(title, text) => notification(title, text),
     }
 }
 
-/// macOS `open -t`. No shell: the path is one argument.
-fn text_editor(file: &Path) -> Result<(), String> {
+/// macOS `open`. No shell: the path is one argument.
+fn mac_open(how: Option<&str>, file: &Path) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         return Err("macOS only".to_owned());
     }
     let status = Command::new("open")
-        .arg("-t")
+        .args(how)
         .arg(file)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

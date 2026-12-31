@@ -38,6 +38,7 @@ pub(crate) use unverified::UNVERIFIED_MARK;
 
 pub(super) mod again;
 mod arrived;
+mod attach_pr;
 mod below_first;
 mod below_lands;
 mod borrowed;
@@ -490,6 +491,11 @@ impl Domain for ShipTrees {
         reg.method("task.pushToPr", move |p: push_to_pr::Params, call: Call| {
             let me = Arc::clone(&me);
             async move { me.push_to_pr(call.caller.kind, &p).await }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("task.attachPr", move |p: attach_pr::Params, call: Call| {
+            let me = Arc::clone(&me);
+            async move { me.attach_pr(&call, &p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("task.mergePr", move |p: pr_buttons::Merge, _: Call| {

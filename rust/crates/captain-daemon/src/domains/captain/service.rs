@@ -28,6 +28,7 @@ mod digest_note;
 mod done_news;
 mod inbox;
 mod last_question;
+pub(in crate::domains) mod lately;
 mod launch;
 mod made;
 pub(in crate::domains) mod open_told;
