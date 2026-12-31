@@ -1,6 +1,6 @@
 // M4.5 (#39, TECH_DESIGN §20): the shared browser. A worker opens its dev server, reads the page as
 // text, types and clicks by ref, records a screenshot as evidence; it may not leave loopback and the
-// tree's allowed hosts, never reaches Captain's own port, stops when the person takes over, and
+// tree's allowed hosts (looking is free), never reaches Captain's own port, stops when the person takes over, and
 // cannot touch another tree's tabs. Deleting the tree removes its profile.
 //
 // Needs a Chrome: CAPTAIN_BLACKBOX_CHROME, else Playwright's Chromium, else Google Chrome on PATH.
@@ -188,20 +188,16 @@ describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
         const hist = await w.capJson<{ items: { text: string }[] }>`task history ${leaf.id}`;
         expect(JSON.stringify(hist)).toContain('form works');
 
-        // Hosts: not loopback and not allowed → refused, by goto and by a link the agent clicks.
-        const away = await sh(`browser goto ${b} http://blocked.test:${String(port)}/other`);
-        expect(away.code).toBe(5);
-        expect(away.env.error?.hint).toContain('capi browser allow');
-        await sh(`browser snapshot ${b}`);
-        await sh(`browser click ${b} e3`);
-        const stayed = await sh<{ session: { tabs: Tab[] } }>(`browser list`);
-        expect(stayed.env.data?.session.tabs.find((t) => t.id === b)?.title).not.toBe('Other');
-        // The person allows the host: now the agent may go there.
+        // Hosts: any site may be looked at (Luke 12/31), acting on one takes the person's yes.
+        const away = `http://blocked.test:${String(port)}/other`;
+        const looked = await sh<{ title: string }>(`browser goto ${b} ${away}`);
+        expect(looked.env.data?.title, JSON.stringify(looked.env)).toBe('Other');
+        const act = await sh(`browser press ${b} Tab`);
+        expect(act.code).toBe(5);
+        expect(act.env.error?.hint).toContain('capi browser allow');
         await w.capJson`browser allow ${root.id} blocked.test`;
-        const allowed = await sh<{ title: string }>(
-          `browser goto ${b} http://blocked.test:${String(port)}/other`,
-        );
-        expect(allowed.env.data?.title).toBe('Other');
+        const allowed = await sh(`browser press ${b} Tab`);
+        expect(allowed.code, JSON.stringify(allowed.env)).toBe(0);
 
         // Captain's own port: refused to goto, and blocked for a page's own requests.
         const captain = await sh(`browser goto ${b} http://127.0.0.1:${String(webPort)}/`);
@@ -298,13 +294,13 @@ describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
 
         const opened = await sh<{ tab: Tab }>(`browser open http://127.0.0.1:${String(port)}/`);
         const b = opened.env.data?.tab.id ?? '';
-        const first = await sh(`browser goto ${b} ${away}`);
+        expect((await sh(`browser goto ${b} ${away}`)).code).toBe(0);
+        const first = await sh(`browser press ${b} Tab`);
         expect(first.code).toBe(5);
         expect(first.env.error?.hint).toContain('Needs you');
         expect(first.env.error?.hint).toContain('capi browser allow');
-        // Refused again, by goto and by open: still one ask for this tree and host.
-        expect((await sh(`browser goto ${b} ${away}`)).code).toBe(5);
-        expect((await sh(`browser open ${away}`)).code).toBe(5);
+        // Refused again: still one ask for this tree and host.
+        expect((await sh(`browser press ${b} Tab`)).code).toBe(5);
         const asks = await openAsks();
         expect(asks).toHaveLength(1);
         // The refusal names the ask, and the worker may wait on it.
@@ -326,9 +322,8 @@ describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
           if (!hosts.includes('blocked.test')) await new Promise((r) => setTimeout(r, 200));
         }
         expect(hosts).toContain('blocked.test');
-        const allowed = await sh<{ title: string }>(`browser goto ${b} ${away}`);
+        const allowed = await sh(`browser press ${b} Tab`);
         expect(allowed.code, JSON.stringify(allowed.env)).toBe(0);
-        expect(allowed.env.data?.title).toBe('Other');
         expect(await openAsks()).toHaveLength(0);
         await w.cap`run stop ${run.id} --yes`;
       } finally {

@@ -176,7 +176,10 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
         };
         // The chat agent's stands in its own instructions.
         let prompt = if p.mcp_asks == Some(true) && spec.role != AgentRole::Captain {
-            format!("{prompt}\n\n{}", outside_writes::told(spec.role))
+            format!(
+                "{prompt}\n\n{}",
+                outside_writes::told(spec.role, p.gate_user_mcp == Some(true))
+            )
         } else {
             prompt
         };

@@ -6,7 +6,7 @@
 //! A connector of Quoll's own runs what its settings approve; for the rest the card's yes goes to its
 //! proxy as well.
 //!
-//! What auto mode lets a worker do needs no card. When it refuses a call, Claude waits for this hook, so
+//! What auto mode lets an agent do needs no card. When it refuses a call, Claude waits for this hook, so
 //! the card comes then; told only that it may try again, real agents did not (4 of 4, 12/30).
 
 use std::collections::HashSet;
@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::super::params::SignalParams;
 use super::{Runs, lock};
 use crate::domains::proc::{self, Spec};
+use crate::domains::runs::agent_setup::AgentConfig;
 use crate::domains::text::clip;
 
 const ANSWERS_IN: Duration = Duration::from_secs(15);
@@ -180,10 +181,11 @@ impl Runs {
         });
     }
 
-    /// Nobody watches a leader or a session about a finished task, and the chat agent hears of much
-    /// that the person never asked for.
+    /// Whether each call is a card, without auto mode's word first. A session about a finished task is
+    /// there to answer, not to change something.
     fn asks_each_time(&self, run: &Run) -> bool {
-        run.role != RunRole::Worker || self.is_follow_up(&run.id)
+        let free = || AgentConfig::load(&self.opts.home).leaves_writes_to_auto(run.role);
+        self.is_follow_up(&run.id) || (run.role != RunRole::Worker && !free())
     }
 
     /// Not told apart from other refusals by the agent, so any such rule counts; and so does an

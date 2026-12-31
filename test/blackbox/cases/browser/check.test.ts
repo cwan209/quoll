@@ -140,8 +140,6 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('browser: ready tools
       await w.capJson`browser goto ${tab.id} ${url}/lazy.svg`;
       expect(await now()).toEqual([]);
       expect(await now(' --since 0')).not.toEqual([]);
-
-      expect((await sh(`browser check https://example.com/`)).env.error?.code).toBe('forbidden');
     } finally {
       server.close();
     }

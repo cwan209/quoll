@@ -150,6 +150,7 @@ fn session() -> Arc<Session> {
             startup_blank: false,
         }),
         ports: Vec::new(),
+        anywhere: false,
         front: tokio::sync::Mutex::new(()),
         changed: tokio::sync::Notify::new(),
         now_iso: Arc::new(String::new),

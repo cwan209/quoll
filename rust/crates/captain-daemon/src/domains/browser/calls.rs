@@ -22,7 +22,7 @@ impl Browser {
     fn may_open(&self, call: &Call, root: &str, url: &str) -> Result<(), CaptainError> {
         let ports = self.ports();
         let pre = if is_agent(call) {
-            guards::check_agent_url(url, &self.load_allow(root), &ports)
+            guards::check_agent_url(url, &self.load_allow(root), &ports, self.looks_anywhere())
         } else {
             guards::check_user_url(url, &ports)
         };
@@ -285,7 +285,7 @@ impl Browser {
 
     pub(super) async fn resize(&self, p: ResizeParams, call: &Call) -> Result<Value, CaptainError> {
         let s = self.tab_session(call, &p.tab).await?;
-        self.agent_may_act(call, &s, &p.tab).await?;
+        self.agent_may_act_control(call, &s)?;
         s.resize(&p.tab, p.width, p.height).await?;
         let at = s.where_is(&p.tab).await?;
         Ok(self.acted(call, &s, &p.tab, "resize", at))
@@ -327,12 +327,12 @@ impl Browser {
         let s = self.tab_session(call, &p.tab).await?;
         self.agent_may_act_control(call, &s)?;
         let agent = is_agent(call);
-        let allow = s.allow_hosts();
+        let (allow, anywhere) = (s.allow_hosts(), self.looks_anywhere());
         let ports = s.ports().to_vec();
         let at = s
             .back(&p.tab, |url| {
                 let r = if agent {
-                    guards::check_agent_url(url, &allow, &ports)
+                    guards::check_agent_url(url, &allow, &ports, anywhere)
                 } else {
                     guards::check_user_url(url, &ports)
                 };

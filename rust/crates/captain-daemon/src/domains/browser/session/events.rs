@@ -170,7 +170,7 @@ impl Session {
                 .values()
                 .any(|t| t.session == session && t.target_id == frame);
             if top && s.control == Control::Agent {
-                refusal = guards::check_agent_url(url, &s.allow, &self.ports).err();
+                refusal = guards::check_agent_url(url, &s.allow, &self.ports, self.anywhere).err();
             }
         }
         match refusal {

@@ -142,6 +142,8 @@ pub struct Session {
     cdp: Arc<Cdp>,
     chrome: tokio::sync::Mutex<Option<tokio::process::Child>>,
     state: Mutex<State>,
+    /// Whether agents may look at sites that `State::allow` does not name.
+    anywhere: bool,
     ports: Vec<u16>,
     /// Held while a tab is in front for its picture.
     front: tokio::sync::Mutex<()>,
@@ -206,6 +208,8 @@ pub struct StartSpec<'a> {
     pub dirs: &'a SessionDirs,
     pub headed: bool,
     pub allow: Vec<String>,
+    /// Whether agents may look at sites that are not in `allow`.
+    pub anywhere: bool,
     pub ports: Vec<u16>,
     pub now_iso: Arc<dyn Fn() -> String + Send + Sync>,
 }
@@ -238,6 +242,7 @@ impl Session {
                 startup_blank: !spec.headed,
             }),
             ports: spec.ports,
+            anywhere: spec.anywhere,
             front: tokio::sync::Mutex::new(()),
             changed: Notify::new(),
             now_iso: spec.now_iso,

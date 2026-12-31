@@ -79,7 +79,9 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     }
     let p = &spec.policy;
     let deny: Vec<&String> = p.deny_rules.iter().flatten().collect();
-    let mcp_reads = p.gate_user_mcp == Some(true);
+    // Its hook cannot ask, and no auto mode judges the call: outside a worker's hands, only reads.
+    let mcp_reads = p.gate_user_mcp == Some(true)
+        || (p.no_user_mcp == Some(false) && spec.role != AgentRole::Worker);
     let deny_file =
         (mcp_reads || !deny.is_empty()).then(|| format!("{}/codex-deny.json", spec.run_dir));
     let asks = p.sandbox_escape != Some(false)

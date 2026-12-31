@@ -3,7 +3,8 @@
 //!
 //! - Captain's own local port is blocked for every request,
 //!   whoever drives: a page in this browser must never reach the UI that approves things.
-//! - Agents navigate only to loopback hosts and the tree's `allowHosts`; reading is not limited.
+//! - Agents act only on loopback hosts and the tree's `allowHosts`. Looking is free where commands are
+//!   (`AgentConfig::frees_checks`), else it goes by the same list.
 //! - Only `http`, `https` and `about:blank` load; `file:`, `chrome:`, `devtools:`, `javascript:`
 //!   and `data:` never do.
 
@@ -117,10 +118,17 @@ pub fn agent_may_act_on(u: &Url, allow: &[String]) -> bool {
     })
 }
 
-/// A URL an agent may navigate to: what the person may, on a host it may act on.
-pub fn check_agent_url(url: &str, allow: &[String], captain_ports: &[u16]) -> Result<Url, Refused> {
+/// A URL an agent may navigate to: what the person may, on a host it may act on. With `anywhere` it may
+/// look at every site, and only acting there needs the person's yes (Luke 12/31: a card for each site an
+/// agent wanted to see was too much).
+pub fn check_agent_url(
+    url: &str,
+    allow: &[String],
+    captain_ports: &[u16],
+    anywhere: bool,
+) -> Result<Url, Refused> {
     let u = check_user_url(url, captain_ports)?;
-    if agent_may_act_on(&u, allow) {
+    if anywhere || agent_may_act_on(&u, allow) {
         return Ok(u);
     }
     Err(Refused(format!(
@@ -220,15 +228,18 @@ mod tests {
     #[test]
     fn agents_act_on_loopback_and_allowed_hosts_only() {
         let allow = vec!["staging.example.com".to_owned(), "api.test:8443".to_owned()];
-        assert!(check_agent_url("http://localhost:5173/x", &[], &PORTS).is_ok());
-        assert!(check_agent_url("http://127.0.0.1:3000/", &[], &PORTS).is_ok());
-        assert!(check_agent_url("https://staging.example.com/a", &allow, &PORTS).is_ok());
-        assert!(check_agent_url("https://STAGING.example.com./a", &allow, &PORTS).is_ok());
-        assert!(check_agent_url("https://api.test:8443/", &allow, &PORTS).is_ok());
-        assert!(check_agent_url("https://api.test/", &allow, &PORTS).is_err());
-        assert!(check_agent_url("https://evil.example.com/", &allow, &PORTS).is_err());
-        assert!(check_agent_url("https://example.com/", &allow, &PORTS).is_err());
+        assert!(check_agent_url("http://localhost:5173/x", &[], &PORTS, false).is_ok());
+        assert!(check_agent_url("http://127.0.0.1:3000/", &[], &PORTS, false).is_ok());
+        assert!(check_agent_url("https://staging.example.com/a", &allow, &PORTS, false).is_ok());
+        assert!(check_agent_url("https://STAGING.example.com./a", &allow, &PORTS, false).is_ok());
+        assert!(check_agent_url("https://api.test:8443/", &allow, &PORTS, false).is_ok());
+        assert!(check_agent_url("https://api.test/", &allow, &PORTS, false).is_err());
+        assert!(check_agent_url("https://evil.example.com/", &allow, &PORTS, false).is_err());
+        assert!(check_agent_url("https://example.com/", &allow, &PORTS, false).is_err());
+        assert!(check_agent_url("https://example.com/", &[], &PORTS, true).is_ok());
+        assert!(check_agent_url("file:///etc/passwd", &[], &PORTS, true).is_err());
+        assert!(check_agent_url("http://localhost:4797/", &[], &PORTS, true).is_err());
         // Loopback is allowed, Captain's port on it is not.
-        assert!(check_agent_url("http://localhost:4797/", &allow, &PORTS).is_err());
+        assert!(check_agent_url("http://localhost:4797/", &allow, &PORTS, false).is_err());
     }
 }
