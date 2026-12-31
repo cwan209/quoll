@@ -13,14 +13,16 @@ use gpui_kit::{
 use super::super::fold::folds;
 use super::super::inner::named;
 use super::super::model::{FileStatus, binary};
+use super::super::sections::{Head, Pr};
 use super::super::stack::{Item, squares};
 use super::super::{flipped, stack};
-use super::{Asks, CUT, Stack, WARNING};
+use super::{Asks, CUT, OF, Stack, WARNING};
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::reader::file::is_markdown;
 use crate::views::task::files::is_picture;
+use crate::views::task::prs_view::picture;
 use crate::{t, tf};
 
 /// A picture's place on the page; its own view scrolls and enlarges it.
@@ -29,6 +31,9 @@ const PICTURE: f32 = 420.;
 impl Stack {
     /// The bar over a file: its name, how much of it changed, and what can be done with it.
     fn bar(this: &WeakEntity<Self>, item: &Item, open: bool, cx: &App) -> AnyElement {
+        if let Some(head) = &item.head {
+            return title(&item.task, head, cx);
+        }
         let f = &item.file;
         let name = match f.old_path.as_ref().filter(|old| **old != f.path) {
             Some(old) => format!("{old} → {}", f.path),
@@ -108,6 +113,9 @@ impl Stack {
 
     /// In the place of a file's lines when it has none to show.
     fn instead(&self, item: &Item, this: &WeakEntity<Self>, cx: &mut App) -> AnyElement {
+        if item.head.is_some() {
+            return div().into_any_element();
+        }
         let k = item.key();
         let words = |text: &'static str, cx: &App| {
             div()
@@ -156,7 +164,7 @@ impl Stack {
             );
         }
         let asked = self.asked.contains(&k);
-        let (this, path) = (this.clone(), item.file.path.clone());
+        let (this, task, path) = (this.clone(), item.task.clone(), item.file.path.clone());
         h_flex()
             .px_3()
             .py_2()
@@ -175,13 +183,72 @@ impl Stack {
                     .on_click(move |_, _, cx| {
                         let _ = this.update(cx, |this, cx| {
                             this.asked.insert(k.clone());
-                            cx.emit(Asks::Text(path.clone()));
+                            cx.emit(Asks::Text(task.clone(), path.clone()));
                             cx.notify();
                         });
                     })
             }))
             .into_any_element()
     }
+}
+
+/// Over a subtask's files: its name, its PR and what it did.
+fn title(task: &str, head: &Head, cx: &App) -> AnyElement {
+    let muted = Tone::Muted.hsla(cx);
+    h_flex()
+        .id(gpui_kit::SharedString::from(format!("code-section-{task}")))
+        .test_support()
+        .aria_label(head.title.clone())
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .max_w(relative(0.6))
+                .truncate()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(head.title.clone()),
+        )
+        .children(head.pr.as_ref().map(|pr| pr_link(task, pr, cx)))
+        .children(head.said.clone().map(|said| {
+            div()
+                .id(gpui_kit::SharedString::from(format!("code-said-{task}")))
+                .test_support()
+                .aria_label(said.clone())
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .text_color(muted)
+                .child(said)
+        }))
+        .into_any_element()
+}
+
+/// The PR of a section: a press opens it on GitHub.
+fn pr_link(task: &str, pr: &Pr, cx: &App) -> AnyElement {
+    let (url, hover) = (pr.url.clone(), Tone::Selected.hsla(cx));
+    h_flex()
+        .id(gpui_kit::SharedString::from(format!("code-pr-{task}")))
+        .test_support()
+        .aria_label(pr.number.clone())
+        .flex_none()
+        .px_1()
+        .gap_1()
+        .rounded_sm()
+        .cursor_pointer()
+        .text_sm()
+        .text_color(Tone::Muted.hsla(cx))
+        .hover(|d| d.bg(hover))
+        .child(picture(pr.shape, pr.colour, cx).size_3p5())
+        .child(pr.number.clone())
+        .on_click(move |_, _, cx| {
+            // The bar under it folds the section.
+            cx.stop_propagation();
+            cx.open_url(&url);
+        })
+        .into_any_element()
 }
 
 /// `+9 −2` and five squares in the same share.
@@ -251,14 +318,18 @@ fn warning(item: Option<&Item>, cx: &App) -> AnyElement {
 impl Render for Stack {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.place_notes(cx);
+        for (notes, _) in self.others.values() {
+            // The cards say so again as they are laid out.
+            notes.read(cx).header_cards.borrow_mut().clear();
+        }
         let this = cx.entity().downgrade();
         let find =
             |items: &std::rc::Rc<Vec<Item>>, k: &str| items.iter().find(|i| i.key() == k).cloned();
         let (bars, bar_of) = (self.items.clone(), this.clone());
         let open = self.open.clone();
         let (empty, room_of) = (self.items.clone(), this.clone());
-        let (cards, notes) = (self.items.clone(), self.notes.clone());
-        let (lines, box_in) = (self.items.clone(), self.notes.clone());
+        let (cards, cards_of) = (self.items.clone(), this.clone());
+        let (lines, lines_of) = (self.items.clone(), this.clone());
         let diff = Diff::new(&self.state)
             .line_number(true)
             .sticky_header(true)
@@ -283,7 +354,12 @@ impl Render for Stack {
                 if id.starts_with(WARNING) {
                     return warning(find(&cards, a.path()).as_ref(), cx);
                 }
-                notes.update(cx, |n, cx| n.card(&id, placed, cx))
+                let (task, id) = id.split_once(OF).unwrap_or_default();
+                let notes = cards_of.read_with(cx, |page, _| page.notes_of(task).clone());
+                notes.map_or_else(
+                    |_| div().into_any_element(),
+                    |n| n.update(cx, |n, cx| n.card(id, placed, cx)),
+                )
             })
             .on_add_annotation(move |range, window, cx| {
                 let Some(item) = find(&lines, range.path()) else {
@@ -291,7 +367,16 @@ impl Render for Stack {
                 };
                 let range = stack::plain_range(range, &item.file.path);
                 let text = item.text.unwrap_or_default();
-                box_in.update(cx, |n, cx| n.comment_on(&range, &text, window, cx));
+                let _ = lines_of.update(cx, |page, cx| {
+                    let here = page.notes_of(&item.task).clone();
+                    // One box at a time: the words in another are kept as a comment not sent.
+                    for n in page.all_notes().filter(|n| **n != here) {
+                        n.update(cx, |n, cx| {
+                            n.put_away(cx);
+                        });
+                    }
+                    here.update(cx, |n, cx| n.comment_on(&range, &text, window, cx));
+                });
             });
         div()
             .id("code-diff")

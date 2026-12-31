@@ -89,7 +89,7 @@ fn open_main_window() {
         crate::ui::draft::install(&env.captain_home(), cx);
         crate::views::code::half::take_in(cx);
         let list = crate::views::code::test_files::path(&env.captain_home());
-        cx.set_global(crate::views::code::test_files::HideTests::kept_in(list));
+        cx.set_global(crate::views::code::test_files::ListChoice::kept_in(list));
         let split = crate::views::code::list_size::path(&env.captain_home());
         cx.set_global(crate::views::code::list_edge::ListSize::kept_in(split));
         cx.set_global(closed::File(closed::path(&env.captain_home())));

@@ -13,7 +13,9 @@ use gpui_kit::component::diff::{DiffAnnotation, DiffMode, DiffSide, DiffState};
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, SharedString, Subscription, TestSupportExt as _, div, relative};
+use gpui_kit::{
+    AnyElement, App, Entity, SharedString, Subscription, TestSupportExt as _, div, relative,
+};
 use serde_json::Value;
 
 use super::editor_line::{line_in_view, new_line_for_old};
@@ -50,6 +52,8 @@ mod mode;
 mod page;
 #[path = "view_patch.rs"]
 mod patch;
+#[path = "view_sections.rs"]
+mod sections;
 
 /// Rows the sticky headers hide at the top of the diff when it is scrolled.
 const STICKY_ROWS: u32 = 2;
@@ -106,6 +110,9 @@ pub struct CodeView {
     seen: u64,
     /// The file last clicked: a slower reply for an earlier click must not replace it.
     selected: Option<String>,
+    /// Whose change of it: a file two subtasks changed has a row under each.
+    within: Option<String>,
+    parts: sections::Parts,
     /// The list's folders the person shut; the others are open.
     shut: HashSet<String>,
     /// Diffs built lately, newest last, so going back to a file is instant.
@@ -151,7 +158,7 @@ impl CodeView {
                         this.open_file(path, cx);
                     }
                     this.refresh(false, cx);
-                    this.notes.update(cx, Notes::fetch);
+                    this.fetch_notes(cx);
                 }
             }),
             cx.observe(&notes, |_, _, cx| cx.notify()),
@@ -173,6 +180,8 @@ impl CodeView {
             },
             seen: task_events(store.read(cx)),
             selected: None,
+            within: None,
+            parts: sections::Parts::default(),
             shut: HashSet::new(),
             built: Vec::new(),
             inners: Vec::new(),
@@ -209,6 +218,8 @@ impl CodeView {
             task_id.clone_into(&mut self.task_id);
             self.shown = Shown::Nothing;
             self.selected = None;
+            self.within = None;
+            self.parts = sections::Parts::default();
             self.shut.clear();
             self.page = None;
             self.repo = mode::Repo::default();
@@ -283,6 +294,7 @@ impl CodeView {
                 }
                 if follow {
                     this.follow(cx);
+                    this.ask_parts(cx);
                 }
             }
             if here {
@@ -298,12 +310,18 @@ impl CodeView {
             self.folds.open = false;
             // Opened from elsewhere, its row must still be there to see.
             for dir in FileTree::parents(path) {
-                self.shut.remove(&dir);
+                self.shut
+                    .retain(|k| k.split_once('/').is_none_or(|(_, d)| d != dir));
             }
             self.notes.update(cx, |n, cx| {
                 n.put_away(cx);
             });
         }
+    }
+
+    pub(super) fn fetch_notes(&self, cx: &mut Context<Self>) {
+        self.notes.update(cx, Notes::fetch);
+        self.all.stack.update(cx, |s, cx| s.fetch_notes(cx));
     }
 
     #[must_use]
@@ -508,11 +526,37 @@ impl CodeView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(patch, |d| d.child(self.notes.clone())),
+                    .when(patch, |d| d.children(self.talk(cx))),
             )
             .children(self.all_switch(cx))
             .children(self.fold_switch(cx))
             .child(div().flex_none().child(self.view_switch(cx)))
+    }
+
+    /// What was not sent yet, by who gets it: a subtask's comments go to the agent that did it.
+    fn talk(&self, cx: &App) -> Vec<AnyElement> {
+        let talking = match self.shown {
+            Shown::All => self.all.stack.read(cx).talking(cx),
+            _ => Vec::new(),
+        };
+        let main = self.notes.read(cx);
+        let quiet = main.notice.is_none() && main.drafts(cx).is_empty();
+        let main = (talking.is_empty() || !quiet).then(|| self.notes.clone().into_any_element());
+        let others = talking.into_iter().map(|(title, notes)| {
+            h_flex()
+                .gap_2()
+                .text_sm()
+                .child(
+                    div()
+                        .max_w(relative(0.5))
+                        .truncate()
+                        .text_color(Tone::Muted.hsla(cx))
+                        .child(title),
+                )
+                .child(notes)
+                .into_any_element()
+        });
+        main.into_iter().chain(others).collect()
     }
 
     fn nothing_open(&self, cx: &App) -> &'static str {

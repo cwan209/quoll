@@ -40,7 +40,11 @@ fn unreadable(e: &DiffParseError) -> Shown {
 impl CodeView {
     /// The file's line in the node's last list.
     pub(super) fn sig(&self, path: &str) -> Option<Sig> {
-        self.state.diff(&self.task_id).and_then(|d| sig_in(d, path))
+        self.sig_of(&self.task_id, path)
+    }
+
+    pub(super) fn sig_of(&self, task: &str, path: &str) -> Option<Sig> {
+        self.state.diff(task).and_then(|d| sig_in(d, path))
     }
 
     /// Show a patch, reusing the diff already built for the same text: no parse, and its

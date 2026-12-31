@@ -7,14 +7,19 @@ use std::collections::HashMap;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, SharedString, Stateful, TestSupportExt as _, div, px};
+use gpui_kit::{
+    AnyElement, App, Div, FontWeight, SharedString, Stateful, TestSupportExt as _, div, px,
+};
 
 use super::super::changed::{Line, lines};
 use super::super::list_edge::{Over, sized};
 use super::super::model::Row;
 use super::super::note::diff_note;
 use super::super::review::{counts, gone};
-use super::super::test_files::{HideTests, is_test};
+use super::super::sections::Head;
+use super::super::stack::key;
+use super::super::test_files::{ListChoice, is_test};
+use super::sections::Listed;
 use super::{CodeView, Shown};
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
@@ -26,12 +31,12 @@ use crate::{t, tf};
 impl CodeView {
     /// Whether a file is left out of the list as a test. The open one never is: its diff would
     /// stand there without a row. Nor is one with comments, or an answer to one would go unseen.
-    fn hides(&self, path: &str, commented: &HashMap<String, usize>) -> bool {
+    pub(super) fn hides(&self, path: &str, commented: &HashMap<String, usize>) -> bool {
         is_test(path) && self.selected.as_deref() != Some(path) && !commented.contains_key(path)
     }
 
     /// The files with comments that are not done with, and how many each has.
-    fn commented(&self, cx: &App) -> HashMap<String, usize> {
+    pub(super) fn commented(&self, cx: &App) -> HashMap<String, usize> {
         let notes = self.notes.read(cx);
         counts(notes.threads(), notes.drafts(cx))
     }
@@ -74,7 +79,7 @@ impl CodeView {
     }
 
     fn hide_tests(&mut self, on: bool, cx: &mut Context<Self>) {
-        cx.default_global::<HideTests>().set(on);
+        cx.default_global::<ListChoice>().hide_tests(on);
         let commented = self.commented(cx);
         let goes = |path: &str| is_test(path) && !commented.contains_key(path);
         // The open file goes with its row.
@@ -125,18 +130,25 @@ impl CodeView {
             })
             .collect();
         let (mut dirs, mut files) = (0, 0);
-        let rows: Vec<AnyElement> = lines(self.listed_rows(cx), &|dir| !self.shut.contains(dir))
-            .into_iter()
-            .map(|line| {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for part in self.listed(cx) {
+            if let Some(head) = &part.head {
+                rows.push(self.part_row(&part, head, cx));
+                if self.shut.contains(&key(&part.task, "")) {
+                    continue;
+                }
+            }
+            let open = |dir: &str| !self.shut.contains(&key(&part.task, dir));
+            for line in lines(part.rows.clone(), &open) {
                 let n = if matches!(line, Line::Dir { .. }) {
                     &mut dirs
                 } else {
                     &mut files
                 };
                 *n += 1;
-                self.line(*n - 1, line, plain, &counts, cx)
-            })
-            .collect();
+                rows.push(self.line(*n - 1, line, plain, &part, cx));
+            }
+        }
         let note = self.list_note(plain);
         let column = v_flex().id("code-files").test_support();
         sized(column, self.stacked, Over::Most(0.3), cx.entity_id(), cx)
@@ -158,9 +170,10 @@ impl CodeView {
         i: usize,
         line: Line,
         plain: bool,
-        counts: &HashMap<String, usize>,
+        part: &Listed,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let counts = &part.comments;
         let comments = |n: usize| tf!("{n} 条评论", "comments: {n}");
         match line {
             Line::Dir {
@@ -180,15 +193,13 @@ impl CodeView {
                     meta.extend((hidden > 0).then(|| comments(hidden)));
                 }
                 let arrow = if open { "▾" } else { "▸" };
+                let shut = key(&part.task, &path);
                 Self::row(("code-dir", i), depth, arrow, &name, &meta.join(" · "), cx)
                     .test_support()
                     .aria_label(path.clone())
                     .aria_expanded(open)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.shut.remove(&path) {
-                            this.shut.insert(path.clone());
-                        }
-                        cx.notify();
+                        this.turn(&shut, cx);
                     }))
                     .into_any_element()
             }
@@ -212,7 +223,9 @@ impl CodeView {
                     }),
                 );
                 notes.extend(counts.get(&path).map(|n| comments(*n)));
-                let selected = self.selected.as_ref() == Some(&path);
+                let task = part.task.clone();
+                let selected = self.selected.as_ref() == Some(&path)
+                    && self.within.as_ref().is_none_or(|t| *t == task);
                 Self::row(("code-row", i), depth, mark, &name, &changed, cx)
                     .test_support()
                     // The whole path: read out alone, a name does not say which file it is.
@@ -231,6 +244,7 @@ impl CodeView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // The daemon answers one connection in order: the file first, then the
                         // list asked again (#684), or the diff waits for a whole re-list.
+                        this.within = Some(task.clone());
                         this.open_file(path.clone(), cx);
                         this.relist(false, cx);
                     }))
@@ -242,6 +256,51 @@ impl CodeView {
                 files,
             } => self.pending(i, task_id, &title, files, cx),
         }
+    }
+
+    /// Shuts or opens a folder or a section of the list.
+    fn turn(&mut self, which: &str, cx: &mut Context<Self>) {
+        if !self.shut.remove(which) {
+            self.shut.insert(which.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// The title over a subtask's files, with its PR's number at the right.
+    fn part_row(&self, part: &Listed, head: &Head, cx: &Context<Self>) -> AnyElement {
+        let which = key(&part.task, "");
+        let open = !self.shut.contains(&which);
+        let muted = Tone::Muted.hsla(cx);
+        h_flex()
+            .id(SharedString::from(format!("code-part-{}", part.task)))
+            .test_support()
+            .aria_label(head.title.clone())
+            .aria_expanded(open)
+            .pl_3()
+            .pr_3()
+            .pt_2()
+            .pb_1()
+            .gap_1()
+            .cursor_pointer()
+            .hover(|d| d.bg(Tone::Selected.hsla(cx)))
+            .child(div().text_color(muted).child(if open { "▾" } else { "▸" }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(head.title.clone()),
+            )
+            .children(head.pr.as_ref().map(|pr| {
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(pr.number.clone())
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.turn(&which, cx)))
+            .into_any_element()
     }
 
     /// A subtask that is not merged yet: a click goes to its own changes.
@@ -356,8 +415,9 @@ impl CodeView {
     }
 }
 
-fn hiding(cx: &App) -> bool {
-    cx.try_global::<HideTests>().is_some_and(HideTests::on)
+pub(super) fn hiding(cx: &App) -> bool {
+    cx.try_global::<ListChoice>()
+        .is_some_and(ListChoice::hides_tests)
 }
 
 fn no_repo_note() -> String {

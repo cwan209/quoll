@@ -8,7 +8,6 @@ use gpui_kit::prelude::*;
 
 use super::changed::{Line, lines};
 use super::model::Row;
-use super::notes::Notes;
 use super::view::CodeView;
 use crate::app::nav;
 use crate::store::model::Data;
@@ -43,7 +42,7 @@ impl CodeView {
     pub fn watch(&mut self, watch: Watch, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.watch, watch);
         if before == Watch::Away {
-            self.notes().clone().update(cx, Notes::fetch);
+            self.fetch_notes(cx);
         }
         if watch == Watch::Open || (watch == Watch::Count && before == Watch::Away) {
             self.refresh(true, cx);
@@ -87,7 +86,10 @@ impl CodeView {
     }
 
     fn first_file(&self, cx: &App, fits: impl Fn(&str) -> bool) -> Option<String> {
-        let lines = lines(self.listed_rows(cx), &|_| true);
+        let lines = self
+            .listed(cx)
+            .into_iter()
+            .flat_map(|p| lines(p.rows, &|_| true));
         lines.into_iter().find_map(|l| match l {
             Line::File { path, .. } if fits(&path) => Some(path),
             _ => None,
