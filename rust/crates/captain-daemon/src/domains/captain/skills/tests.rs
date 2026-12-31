@@ -43,9 +43,22 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when Quoll made a task for a conflict that the PR's own agent had already (12/31).
+fn old_with_two_on_a_conflict() -> String {
+    let start = TASK_SIZING_SKILL.find("Any PR that a task made").unwrap();
+    let end = TASK_SIZING_SKILL
+        .find("When you tell them that a PR")
+        .unwrap();
+    format!(
+        "{}{}",
+        &TASK_SIZING_SKILL[..start],
+        &TASK_SIZING_SKILL[end..]
+    )
+}
+
 /// The default when a PR that was there already could not be put on a task (12/31).
 fn old_without_attach() -> String {
-    let now = TASK_SIZING_SKILL;
+    let now = old_with_two_on_a_conflict();
     let start = now.find("### A PR that belongs to a task").unwrap();
     let end = now.find("### A question about a PR").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -466,10 +479,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "3a5b3eeeaf0e09a66b15c0b343a89662c24c67ac3ee83a0abfddec297005ec80",
+        "bd34b2d3edbaa773cb2232f2bc5427ab77ba37995a5a3e883710eea5f9c0db7f",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_with_two_on_a_conflict(),
         old_without_attach(),
         old_holding_every_shop(),
         old_leaving_the_push(),

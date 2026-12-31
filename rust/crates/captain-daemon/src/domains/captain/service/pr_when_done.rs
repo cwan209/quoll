@@ -278,7 +278,9 @@ fn not_yet(now: &Now, ci: bool) -> Option<&'static str> {
     let is = |c: &Check, words: &[&str]| words.contains(&word(c).as_str());
     let good = |c: &Check| is(c, &["SUCCESS", "NEUTRAL", "SKIPPED"]);
     if now.mergeable == "CONFLICTING" {
-        Some("it has conflicts, which Quoll sees to")
+        Some(
+            "it has conflicts, which its task's agent solves without a word from you, so make no task for that",
+        )
     } else if now.review_decision.as_deref() == Some("CHANGES_REQUESTED") {
         Some("a reviewer asked for changes")
     } else if checks.iter().any(|c| is(c, &["", "PENDING", "EXPECTED"]))

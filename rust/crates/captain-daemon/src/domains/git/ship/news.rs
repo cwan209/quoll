@@ -51,6 +51,11 @@ impl ShipTrees {
                 let Some(o) = Observed::of_event(&event) else {
                     return me.news.forget(&key);
                 };
+                if !is_trouble(&o) {
+                    me.heard_merge(&o);
+                } else if !me.is_time_for(&key, &o).await {
+                    return;
+                }
                 let out = if is_trouble(&o) {
                     me.on_trouble(&o).await
                 } else {
