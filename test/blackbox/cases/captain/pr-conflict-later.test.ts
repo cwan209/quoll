@@ -222,6 +222,20 @@ describe.skipIf(!realDaemonAvailable())(
       expect(merges(w)).toBe(before);
     });
 
+    // Real Claude, 12/31: said of another page two hours before, and it cost a card.
+    test('is not held up by a word about the conflict of other work', async () => {
+      const other = '客户详情页';
+      const { w, conflicts, solved, pushed, merge } = await ordered(
+        `${other}那个冲突先停一下，我想再想想要不要这页`,
+      );
+      await w.capJson`task new ${other} --phase approved --brief hi --acceptance ok`;
+      await conflicts();
+      expect(await asQuoll(w, MERGE)).toContain('on no card');
+      await solved();
+      await pushed({ checks: 'SUCCESS' });
+      expect(await merge()).toContain('已合并');
+    });
+
     test('is not covered with other work in it, nor after a "wait"', async () => {
       const { w, head, conflicts, solved, pushed, merge, late, main, seen } = await ordered();
       await conflicts();

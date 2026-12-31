@@ -99,6 +99,30 @@ pub fn wants_a_say<'a>(mine: impl IntoIterator<Item = &'a str>, url: &str) -> bo
     said.unwrap_or(false)
 }
 
+/// Whether all that `words` say of conflicts is about the one of a piece of work among `titles`. "客户详情页那个冲突
+/// 先停一下" was taken for a wish about every PR, and two hours later an ordered one was not merged once its
+/// own conflict was solved (real Claude, 12/31).
+#[must_use]
+pub fn is_conflict_of(words: &str, titles: &[String]) -> bool {
+    let own = own_lines(words);
+    let mut about = own
+        .split(['。', '；', ';', '！', '!', '\n'])
+        .filter(|s| speaks_of_conflicts(s))
+        .peekable();
+    let of = |sentence: &str, title: &str| {
+        let title = regex::escape(title.trim());
+        let named = regex(&format!(
+            r"(?i){title}\s*(?:(?:这|那)(?:个|边|页)的?|的|里的?|PR\s*的?)?\s*(?:合并)?冲突|\bconflicts?\s+(?:in|on|of|with)\s+(?:the\s+)?{title}"
+        ));
+        named.is_some_and(|r| sentence.matches("冲突").count() < 2 && r.is_match(sentence))
+    };
+    about.peek().is_some()
+        && about.all(|s| {
+            let mut long = titles.iter().filter(|t| t.trim().chars().count() > 2);
+            long.any(|t| of(s, t))
+        })
+}
+
 /// Whether the person tells Quoll in `words` to solve the conflicts of the PR at `url`, and names no
 /// other one there.
 #[must_use]
@@ -213,8 +237,8 @@ mod tests {
     use super::super::takes_back;
     use super::super::tests::{PR, ok};
     use super::{
-        Action, keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
-        wants_a_say,
+        Action, is_conflict_of, keeps_off, merges_and_solves, promises_to_solve, says_to_solve,
+        solves_only, wants_a_say,
     };
 
     #[test]
@@ -250,6 +274,27 @@ mod tests {
             "resolve any conflicts",
         ] {
             assert!(!wants_a_say([words], PR), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_word_about_the_conflict_of_other_work_is_about_that_alone() {
+        let titles = ["客户详情页".to_owned(), "Rota page".to_owned()];
+        for words in [
+            "客户详情页那个冲突先停一下，我想再想想要不要这页",
+            "客户详情页的冲突先放着。首页字大一点",
+            "leave the conflict in the rota page, please",
+        ] {
+            assert!(is_conflict_of(words, &titles), "{words}");
+        }
+        for words in [
+            "客户详情页先停一下，有冲突先问我",
+            "客户详情页那个冲突先停一下。别的有冲突也先问我",
+            "客户详情页那个冲突先停一下，别的冲突也先问我",
+            "课程页那个冲突先停一下",
+            "客户详情页先停一下",
+        ] {
+            assert!(!is_conflict_of(words, &titles), "{words}");
         }
     }
 

@@ -2,6 +2,7 @@
 //! allow both steps after that: the task's commits go to the PR, and the PR is merged. Each took one
 //! more click, though a card had said "不再问你" (real Claude, 12/26).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use captain_core::domains::wiki::ArtifactListParams;
@@ -13,7 +14,8 @@ use super::pr::{Given, PrOrder, Seen, conflict, gh, merge, row_of, spoken};
 use super::pr_green::{Green, Kept, said_after, since, unopposed};
 use super::pr_grew::grew;
 use crate::domains::captain::pr_words::{
-    Action, is_the_yes_to_solve, keeps_off, solves_only, speaks_of_conflicts, urls, wants_a_say,
+    Action, is_conflict_of, is_the_yes_to_solve, keeps_off, solves_only, speaks_of_conflicts, urls,
+    wants_a_say,
 };
 use crate::domains::git::ship::pr_buttons::repo_of;
 use crate::domains::git::ship::push_to_pr::{is_opened_by_us, went_by_us};
@@ -43,7 +45,29 @@ fn has_a_say(c: &Core, url: &str) -> Result<bool, CaptainError> {
     let mine = (items.iter().rev())
         .filter(|m| spoken(m, &items))
         .filter(|m| !cards.iter().any(|a| m.body.starts_with(&row_of(&a.id))));
+    let others = titles_elsewhere(c, url)?;
+    let mine = mine.filter(|m| !is_conflict_of(&m.body, &others));
     Ok(wants_a_say(mine.map(|m| m.body.as_str()), url))
+}
+
+/// The titles of the pieces of work that the PR at `url` is none of.
+fn titles_elsewhere(c: &Core, url: &str) -> Result<Vec<String>, CaptainError> {
+    let prs = c.artifact_list(&ArtifactListParams {
+        kind: Some("pr".into()),
+        ..ArtifactListParams::default()
+    })?;
+    let nodes = c.task_nodes()?;
+    let above = |id: &String| nodes.get(id)?.task.parent_id.clone();
+    let here: BTreeSet<String> = (prs.into_iter().filter(|a| a.ref_ == url))
+        .flat_map(|a| std::iter::successors(Some(a.task_id), above))
+        .collect();
+    let tops = nodes.values().map(|n| &n.task);
+    let tops = tops.filter(|t| t.parent_id.is_none());
+    let ours: Vec<&str> = (tops.clone().filter(|t| here.contains(&t.id)))
+        .map(|t| t.title.as_str())
+        .collect();
+    let elsewhere = tops.filter(|t| !ours.iter().any(|o| o.contains(&t.title)));
+    Ok(elsewhere.map(|t| t.title.clone()).collect())
 }
 
 /// Whether the person opened the PR at `url`: to a colleague's nothing goes unasked.
