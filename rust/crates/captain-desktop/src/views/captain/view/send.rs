@@ -94,6 +94,11 @@ impl CaptainPanel {
         self.show(false, window, cx);
     }
 
+    /// A note on a diagram came to the box, or was dropped: the message goes on.
+    pub fn write_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(false, window, cx);
+    }
+
     /// A message back in the box, its images too.
     fn put_back(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
         if marks::given(message).is_some() {

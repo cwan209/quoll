@@ -23,7 +23,9 @@ use super::layout::{Placed, Rect};
 use super::parse::{Dir, Edge, Graph, Shape, Stroke, parse};
 use super::sequence::{self, Sequence};
 use super::sequence_view;
+use super::spots;
 use crate::ui::tone::Tone;
+use crate::{t, tf};
 
 const NAME: &str = "mermaid";
 pub(super) const FONT: f32 = 12.;
@@ -77,6 +79,29 @@ impl Drawing {
         flow.or_else(|_| sequence::parse(src).map(Self::Sequence))
             .or_else(|_| erd::parse(src).map(Self::Erd))
             .ok()
+    }
+
+    /// Which one it is, for the person and for Quoll: its kind and what it starts with.
+    pub(super) fn about(&self) -> String {
+        let first = match self {
+            Self::Flow(g) => g.nodes.first().map(|n| n.label.join(" ")),
+            Self::Sequence(s) => s.people.first().map(|n| n.join(" ")),
+            Self::Erd(e) => e.tables.first().map(|t| t.name.clone()),
+        };
+        tf!(
+            "{}「{}」",
+            "{} “{}”",
+            self.kind(),
+            first.unwrap_or_default()
+        )
+    }
+
+    pub(super) fn kind(&self) -> &'static str {
+        match self {
+            Self::Flow(_) => t!("流程图", "Flowchart"),
+            Self::Sequence(_) => t!("时序图", "Sequence diagram"),
+            Self::Erd(_) => t!("数据模型", "Data model"),
+        }
     }
 
     /// As its author wrote it, however wide.
@@ -210,6 +235,7 @@ fn painted(graph: &Graph, placed: &Placed, pick: Option<(&str, &Pick)>, cx: &App
         width: placed.width,
         height: placed.height,
         parts: frames.chain([lines]).chain(boxes).chain(tags).collect(),
+        spots: spots::flow(graph, placed),
     }
 }
 

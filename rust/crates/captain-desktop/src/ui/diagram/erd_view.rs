@@ -13,6 +13,7 @@ use super::erd_layout::layout;
 use super::fit::{Picture, scale, unit};
 use super::layout::{Placed, Rect};
 use super::parse::{Dir, wrapped};
+use super::spots;
 use super::view::{Colours, FONT, LABEL_FONT, LINE, measure, place, tag};
 
 const HEAD: f32 = 24.;
@@ -32,6 +33,9 @@ pub fn picture(erd: &Erd, dir: Dir, window: &Window, cx: &App) -> Picture {
         .map(|r| Some((measure(r.label.as_deref()?, LABEL_FONT, window) + 8., LINE)))
         .collect();
     let placed = layout(erd, dir, &sizes, &labels);
+    let rows: Vec<Vec<Rect>> = (sheets.iter().zip(&placed.nodes))
+        .map(|(s, r)| s.rows(*r))
+        .collect();
     let c = Colours::of(cx);
     let lines = lines(&erd.relations, &placed, c).into_any_element();
     let tables = (erd.tables.iter().zip(&sheets).zip(&placed.nodes))
@@ -42,6 +46,7 @@ pub fn picture(erd: &Erd, dir: Dir, window: &Window, cx: &App) -> Picture {
         width: placed.width,
         height: placed.height,
         parts: std::iter::once(lines).chain(tables).chain(tags).collect(),
+        spots: spots::erd(erd, &placed, &rows),
     }
 }
 
@@ -84,6 +89,21 @@ impl Sheet {
             columns,
             comments,
         }
+    }
+
+    /// Where its fields are, in a table that stands `at`.
+    fn rows(&self, at: Rect) -> Vec<Rect> {
+        let mut y = at.y + 1. + HEAD;
+        let one = |comment: &Vec<String>| {
+            let r = Rect {
+                y,
+                h: row_height(comment),
+                ..at
+            };
+            y = r.bottom();
+            r
+        };
+        self.comments.iter().map(one).collect()
     }
 
     fn draw(&self, table: &Table, at: Rect, c: &Colours) -> impl IntoElement {
