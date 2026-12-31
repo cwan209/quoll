@@ -21,7 +21,7 @@ use crate::domains::git::land::needs_no_pr;
 use crate::domains::git::ship::{is_offline, waits_for_network};
 use crate::domains::git::worktrees::is_task_branch;
 use crate::domains::sources::pr_checks::last_seen;
-use crate::domains::subscriptions::pr_links::prs_in;
+use crate::domains::subscriptions::pr_links::{is_put_there, prs_in};
 
 /// Begins the note on a task whose turn will not come by itself. Captain reads it.
 const NEVER: &str = "Waits for a merge that will not come: ";
@@ -48,6 +48,7 @@ fn prs_under(c: &Core, task: &str) -> Result<Vec<(String, String)>, CaptainError
     })?;
     Ok(prs
         .iter()
+        .filter(|a| !is_put_there(a))
         .flat_map(|a| {
             prs_in(&a.ref_)
                 .into_iter()

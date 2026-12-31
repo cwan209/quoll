@@ -63,9 +63,17 @@ fn old_review_apart() -> String {
     format!("{}{}", &now[..start], &now[end..])
 }
 
+/// The default when a PR that was there already could not be put on a task (12/31).
+fn old_without_attach() -> String {
+    let now = old_review_apart();
+    let start = now.find("### A PR that belongs to a task").unwrap();
+    let end = now.find("### A question about a PR").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when a slip about one repository held the orders in all of them (12/30).
 fn old_holding_every_shop() -> String {
-    let now = old_review_apart().replace(
+    let now = old_without_attach().replace(
             "and take what nobody is to look at any more\nout of its criteria, or the check stops at it. Then send it to be checked yourself,",
             "then send it to be checked yourself,",
         );
@@ -478,11 +486,12 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "2a3d2b3f0e36435e36dcafb21289f3f90f926757f1e5b844e2d8a4758ad4b92c",
+        "0083c13badc8b332fb6f9605bd257834e74dc3fc9cb0c26453ef611b4fcb24fb",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
         old_review_apart(),
+        old_without_attach(),
         old_holding_every_shop(),
         old_leaving_the_push(),
         old_writing_to_the_worker(),

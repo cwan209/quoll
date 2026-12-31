@@ -56,6 +56,11 @@ async fn settled(h: &Harness, id: &str) {
 
 impl Job {
     async fn new(tests: &str) -> Self {
+        Self::with_quiet(tests, None).await
+    }
+
+    /// `quiet`: the tests of a second part, which is finished by them alone. It may have run none.
+    async fn with_quiet(tests: &str, quiet: Option<&[&str]>) -> Self {
         let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
         let mut ids: Vec<String> = Vec::new();
         for title in ["whole", "part"] {
@@ -69,14 +74,20 @@ impl Job {
         }
         let root = ids[0].clone();
         let whole = PathBuf::from(h.domains.worktrees.ensure(&root).await.unwrap().path);
+        let h = match quiet {
+            Some(lines) => quiet_part(h, &root, lines).await,
+            None => h,
+        };
         let s = seen(h, ids[1].clone()).await;
         commit_file(s.worker.cwd.as_ref(), "f.txt", "ours\n");
         s.runs(tests, true, true, |_| ()).await;
         passes(&s.h, &s.id).await;
-        until(|| whole.join("f.txt").exists()).await;
+        let quiet = quiet.is_none();
+        until(|| whole.join("f.txt").exists() && (quiet || whole.join("g.txt").exists())).await;
         passes(&s.h, &root).await;
         let main = s.h.ws.clone();
         commit_file(&main, "f.txt", "theirs\n");
+        commit_file(&main, "new.txt", "theirs\n");
         Self { s, root, whole }
     }
 
@@ -104,6 +115,24 @@ impl Job {
         until(|| verifiers(h) > before || intent(h, &self.root) == TaskIntent::Done).await;
         verifiers(h) > before
     }
+}
+
+async fn quiet_part(h: Harness, root: &str, lines: &[&str]) -> Harness {
+    let p = json!({"title": "quiet", "brief": "b", "acceptance": "1. it works", "parentId": root});
+    let id = h.ok("task.create", p).await["task"]["id"].clone();
+    let s = seen(h, id.as_str().unwrap().to_owned()).await;
+    commit_file(s.worker.cwd.as_ref(), "g.txt", "quiet\n");
+    for line in lines {
+        s.runs(line, true, true, |_| ()).await;
+    }
+    if lines.is_empty() {
+        passes(&s.h, &s.id).await;
+    } else {
+        set(&s.h, &s.id, "verify").await;
+        until(|| intent(&s.h, &s.id) == TaskIntent::Done).await;
+        assert_eq!(verifiers(&s.h), 0, "on its tests alone");
+    }
+    s.h
 }
 
 fn take_main(at: &Path) {
@@ -220,5 +249,31 @@ async fn new_criteria_beside_such_a_subtask_are_looked_at() {
         json!({"id": j.root, "expectVersion": v, "patch": patch}),
     )
     .await;
+    assert!(j.needs_look().await);
+}
+
+/// The part with the conflict passes, and what came from main breaks another one that no verifier
+/// had looked at by itself (doubt of another thread, 12/31).
+#[tokio::test]
+async fn the_tests_of_every_part_are_run() {
+    let tests = "grep -q ours f.txt # test";
+    let broken = "test ! -e new.txt";
+    let j = Job::with_quiet(tests, Some(&[broken])).await;
+    j.solves().await;
+    assert!(j.needs_look().await, "its only tests");
+
+    let j = Job::with_quiet(tests, Some(&[broken, "grep -q quiet g.txt # test"])).await;
+    j.solves().await;
+    assert!(j.needs_look().await, "not only those it ran last");
+
+    let j = Job::with_quiet(tests, Some(&["grep -q quiet g.txt # test"])).await;
+    j.solves().await;
+    assert!(!j.needs_look().await, "all pass");
+}
+
+#[tokio::test]
+async fn a_part_whose_tests_nobody_saw_brings_a_verifier() {
+    let j = Job::with_quiet("grep -q ours f.txt # test", Some(&[])).await;
+    j.solves().await;
     assert!(j.needs_look().await);
 }

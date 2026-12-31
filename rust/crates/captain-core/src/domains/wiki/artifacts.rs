@@ -73,7 +73,8 @@ pub(crate) fn put_artifact(conn: &Connection, a: &Artifact) -> Result<()> {
         conn,
         "INSERT INTO artifacts (id, kind, ref, title, state, task_id, created_by, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET ref = excluded.ref, title = excluded.title, state = excluded.state",
+         ON CONFLICT(id) DO UPDATE SET ref = excluded.ref, title = excluded.title, state = excluded.state,
+             created_by = excluded.created_by",
         &[
             &a.id,
             &a.kind,
@@ -110,6 +111,17 @@ pub(crate) fn add(
         &format!("SELECT {COLS} FROM artifacts WHERE task_id = ?1 AND kind = ?2 AND ref = ?3"),
         &[&task_id, &kind, &r],
     )? {
+        // A PR put there by hand first (`task.attachPr`) that turns out to have the task's work.
+        let by_hand = matches!(found.created_by.as_str(), "user" | "captain");
+        if kind != "pr" || !by_hand || tx.actor() != "system" {
+            return Ok(found);
+        }
+        let found = Artifact {
+            created_by: "system".to_owned(),
+            ..found
+        };
+        put_artifact(tx.conn, &found)?;
+        emit(tx, "artifact.updated", &found)?;
         return Ok(found);
     }
     let a = Artifact {
@@ -184,6 +196,15 @@ impl Core {
             let state = p.state.as_deref().unwrap_or("final");
             let artifact = add(tx, &task.id, &p.kind, &r, title.as_deref(), state)?;
             Ok(ArtifactResult { artifact })
+        })
+    }
+
+    /// Takes the PR `id` off its task; the PR itself stays.
+    pub fn artifact_remove(&mut self, ctx: &Ctx, id: &str) -> Result<CommandOutput<()>> {
+        self.command("artifact.remove", ctx, &id, |tx| {
+            let a = load(tx.conn, id)?;
+            forget(tx.conn, &a.id)?;
+            emit(tx, "artifact.removed", &a)
         })
     }
 
