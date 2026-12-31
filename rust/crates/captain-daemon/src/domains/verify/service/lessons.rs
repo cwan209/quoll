@@ -10,11 +10,13 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::{RecordParams, Verify};
 use crate::domains::lessons::giving;
 
-/// How the report treats them; [`check`] holds a verdict to it.
+/// How the report treats them; [`check`] holds a verdict to it. A task with all criteria met went back for
+/// one sentence in its worker's report, after the verifier had done that step itself and found it clean:
+/// 98 s, with the check of the whole waiting behind it (real Claude, 12/31).
 const REPORT: &str = "Besides the criteria, check each lesson listed above. They are no criteria: they take no place in --passed and --total, and one that was followed or does not apply gets no `- [...]` line. For each one, decide:\n\
 - does not apply: this change has nothing to do with it. Most do not, so do not look for ways in which one might;\n\
 - set aside: the agent gave a reason in its evidence or a commit message, or the task, the person's words or the code say otherwise. Any reason that is not plainly untrue will do;\n\
-- followed: the work shows it;\n\
+- followed: the work shows it. So does your own check: when a lesson asks for a step (something to run, measure or look at again) or for a line in the report, and the agent left it out or did it for an earlier commit, do it yourself. When you find nothing wrong, the lesson is followed: a report that is short of a sentence is no reason to send the work back;\n\
 - not followed: it applies, the work goes against it, and nobody said why. Only then add the line `- [fail] lesson \"<its title>\": <what goes against it, and that the worker may instead say in its evidence why it does not apply>`. The result is then at most partial, even when every criterion holds.\n\
 When you cannot tell, it counts as set aside.\n\n\
 Under Details, account for each with one line: `Lesson <number>, <its title>: <followed | does not apply | set aside | not followed>, <why, in a few words>`. The summary has these lines also when all criteria hold.";

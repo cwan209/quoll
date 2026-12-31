@@ -67,6 +67,7 @@ async fn a_lesson_nobody_followed_keeps_a_task_from_passing() {
     let (run, brief) = check_of(&h, &id).await;
     assert!(brief.contains("1. **Prices with A$** Write A$, never AUD."));
     assert!(brief.contains("they take no place in --passed and --total"));
+    assert!(brief.contains("short of a sentence is no reason to send the work back"));
     let summary = "- [pass] it works\n- [fail] lesson \"Prices with A$\": the menu says AUD\nDetails: Lesson 1, Prices with A$: not followed";
     let v: Value = json!({"result": "partial", "passed": 1, "total": 1, "summary": summary});
     record(&h, &run, &id, v).await;
