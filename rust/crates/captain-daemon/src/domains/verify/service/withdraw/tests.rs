@@ -62,6 +62,25 @@ async fn a_status_set_during_the_check_drops_it() {
     }
 }
 
+/// Cancelling a job left the check of its part running (real Claude, 12/31).
+#[tokio::test]
+async fn cancelling_a_job_ends_the_checks_under_it_and_reopening_it_starts_them_anew() {
+    let h = Harness::with_vars(&[("CAPTAIN_AUTO_VERIFY", "1")]).await;
+    let (job, other) = (task(&h).await, task(&h).await);
+    let part = child(&h, &job).await;
+    let leaf = child(&h, &part).await;
+    let (run, theirs) = (checking(&h, &leaf).await, checking(&h, &other).await);
+    set(&h, &job, "cancelled").await;
+    until(|| stopped(&h, &run) && dropped_notes(&h, &leaf) == 1).await;
+    assert!(stopped(&h, &run));
+    assert!(!in_flight(&h, &leaf));
+    assert!(!stopped(&h, &theirs));
+    assert_eq!(intent(&h, &leaf), TaskIntent::Verify);
+    set(&h, &job, "todo").await;
+    until(|| in_flight(&h, &leaf)).await;
+    assert!(in_flight(&h, &leaf));
+}
+
 /// The verdict is in and the daemon is stopping the verifier (seconds, for a real one) when the
 /// status changes: nothing has been decided yet, so the person's word counts.
 #[tokio::test]
