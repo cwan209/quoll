@@ -190,6 +190,37 @@ impl ShipTrees {
         Ok(out.stdout.lines().map(str::to_owned).collect())
     }
 
+    /// Whether all that `task` has beside its own PR at `url` and the default branch are merges, and the person
+    /// has not said to leave it alone. Reopened to push a conflict that a sibling had solved, its agent was
+    /// refused and asked them (try with real Claude, 12/31).
+    pub(super) async fn solves_its_own(
+        &self,
+        task: &Task,
+        repo: &Path,
+        url: &str,
+    ) -> Result<bool, CaptainError> {
+        let now = self.rt.clock.now_ms();
+        let chat = self.store.query(|c| written_lately(c, url, now))?;
+        if left_alone(&chat, url) {
+            return Ok(false);
+        }
+        let default = self.worktrees.default_branch(repo).await;
+        let main = self.worktrees.fetch_branch(repo, &default).await?;
+        let branch = self.worktrees.branch_of(&task.id);
+        let there = self.worktrees.fetch_branch(repo, &branch).await?;
+        let mine = format!("refs/heads/{branch}");
+        self.only_merges(repo, (&mine, &there, &main)).await
+    }
+
+    async fn only_merges(
+        &self,
+        repo: &Path,
+        (sha, there, main): (&str, &str, &str),
+    ) -> Result<bool, CaptainError> {
+        let own = ["--no-merges", sha, "--not", there, main];
+        Ok(self.listed(repo, &own).await?.is_empty())
+    }
+
     async fn may_go_to_siblings(
         &self,
         task: &Task,
@@ -202,20 +233,16 @@ impl ShipTrees {
         let now = self.rt.clock.now_ms();
         let (chat, said) = (self.store)
             .query(|c| Ok((written_lately(c, url, now)?, c.persons_words(&task.id)?)))?;
-        let newest = chat.iter().rev().find(|t| is_about(t, url));
-        if newest.is_some_and(|t| keeps_in(t, url) || forbids_push(t))
-            || chat.last().is_some_and(|t| forbids_push(t))
-        {
+        if left_alone(&chat, url) {
             return Err(refuse(
                 ErrorCode::Forbidden,
                 format!("the person said to leave #{number} alone for now"),
                 ask_them(number, "Nothing was pushed", zh),
             ));
         }
-        let own = ["--no-merges", sha, "--not", there, main];
         let text = format!("{}\n{}", task.title, task.brief);
         let goes = is_about(&text, url)
-            || self.listed(repo, &own).await?.is_empty()
+            || self.only_merges(repo, (sha, there, main)).await?
             || is_named(&chat, url)
             || is_named(&said, url);
         if goes {
@@ -232,6 +259,23 @@ impl ShipTrees {
     }
 }
 
+/// Whether they said to keep commits off the PR at `url`. That holds until they ask for them: a question about
+/// the PR afterwards does not lift it.
+fn left_alone(chat: &[String], url: &str) -> bool {
+    if chat.last().is_some_and(|t| forbids_push(t)) {
+        return true;
+    }
+    for said in chat.iter().rev().filter(|t| is_about(t, url)) {
+        if keeps_in(said, url) || forbids_push(said) {
+            return true;
+        }
+        if is_named(std::slice::from_ref(said), url) {
+            return false;
+        }
+    }
+    false
+}
+
 fn unfit(number: &str, there: &str, main: &str, mixed: bool) -> CaptainError {
     let why = if mixed {
         format!("this task's branch also has work of its tree that is not for #{number}")
@@ -245,4 +289,26 @@ fn unfit(number: &str, there: &str, main: &str, mixed: bool) -> CaptainError {
             "make a commit for #{number} alone: `git worktree add --detach \"$TMPDIR/pr-{number}\" {there}`, there `git merge {main}` or your change, commit and test it, then `git merge <that commit>` in the task's own worktree, remove the other one, and run this again: it finds the commit. No need to ask the person, and give them no `git push`"
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "https://github.com/acme/app/pull/9811";
+
+    #[test]
+    fn a_question_does_not_lift_what_they_forbade() {
+        let alone = |said: &[&str]| {
+            let said: Vec<String> = said.iter().map(|s| (*s).to_owned()).collect();
+            left_alone(&said, URL)
+        };
+        let no = "don't push anything to 9811 yet";
+        let ask = "why is 9811 still in conflict?";
+        assert!(!alone(&[]) && !alone(&[ask]));
+        assert!(alone(&[no]) && alone(&[no, ask]) && alone(&[no, "ok", ask]));
+        assert!(alone(&["先别推 9811", "9811 怎么还有冲突？"]));
+        assert!(!alone(&[no, "push it to #9811 now"]));
+        assert!(!alone(&[no, "把修好的推到 #9811"]));
+    }
 }

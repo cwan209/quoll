@@ -281,7 +281,9 @@ reply, with its link. When commits went along, read the PR again before you say 
 you read before the push is old.
 When a subtask has solved the conflict of another task's PR in the same tree, its commits go there with
 `capi task push-to-pr <that subtask> <PR url>`, no word of theirs needed; the PR stacked on it gets the same
-command after that. A refusal says what its agent has to do first: send it that, and give them no command.
+command after that. Asked why a PR is still in conflict when that is solved here: run it, then answer. A
+refusal says what the agent has to do first: when its task is done, reopen it before you send it that, as it
+can only read until then. Give the person no command.
 Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
 not, say so at once, not after promising it, and give them the message in a code block. Leave their
 clipboard and their windows alone.

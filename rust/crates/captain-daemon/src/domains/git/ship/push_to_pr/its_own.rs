@@ -50,7 +50,11 @@ impl ShipTrees {
         let now = self.rt.clock.now_ms();
         let chat = self.store.query(|c| written_lately(c, url, now))?;
         let told = is_named(&chat, url);
-        if !told && !self.may_go_there(task, Path::new(&rec.repo), url).await? {
+        let repo = Path::new(&rec.repo);
+        if !told
+            && !self.may_go_there(task, repo, url).await?
+            && !self.solves_its_own(task, repo, url).await?
+        {
             let number = url.rsplit('/').next().unwrap_or_default();
             return Err(refuse(
                 ErrorCode::Forbidden,

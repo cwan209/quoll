@@ -105,6 +105,30 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(items.map((p) => p.url)).toEqual([url(9811)]);
   });
 
+  test("a conflict solved in the PR's own task needs no word of theirs", async () => {
+    const { w, part, old, there } = await split();
+    const dir = join(w.home, 'worktrees', part.id);
+    git(dir, 'reset', '-q', '--hard', old);
+    const land = () => {
+      git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
+      git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+      git(dir, 'fetch', '-q', 'origin');
+      git(dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
+    };
+    land();
+    const solved = git(dir, 'rev-parse', 'HEAD');
+    const push = `capi task push-to-pr ${part.id} ${url(9811)}`;
+    expect(there()).toBe(old);
+    await say(w, 'why is 9811 still in conflict?', push);
+    expect(there()).toBe(solved);
+
+    // What they forbade holds, also after a question.
+    land();
+    await say(w, "don't push anything to 9811 yet", push);
+    await say(w, 'why is 9811 still in conflict?', push);
+    expect(there()).toBe(solved);
+  });
+
   // The person got two `git push` commands for what a subtask had solved in the PRs of two others (12/31).
   test("a subtask's merges reach the PR of a sibling and the one stacked on it", async () => {
     const { w, part, old, there } = await split();
