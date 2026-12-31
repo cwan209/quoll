@@ -109,6 +109,21 @@ describe.skipIf(!realDaemonAvailable())(
       expect(creates(w)).toHaveLength(1);
     });
 
+    // Real Claude 12/31: three merges in a minute, and agents were started after the first.
+    test('its agent gets a conflict only once merges have stopped', async () => {
+      const { w, task, merge, trouble } = await delivered('commit-more', {
+        CAPTAIN_PR_QUIET_S: '6',
+      });
+      const sent = async () =>
+        (await notes(w, task.id)).filter((t) => t.includes('sent back to its agent')).length;
+      merge(`${task.id}.txt`);
+      await trouble({ mergeable: 'CONFLICTING' });
+      await new Promise((r) => setTimeout(r, 2500));
+      expect(await sent()).toBe(0);
+      await until('its agent to get it', async () => (await sent()) === 1);
+      expect(await openAsks(w)).toEqual([]);
+    });
+
     // Luke 12/30: a failed quality gate was a card. A program reported it, not a person.
     test('a failure that a program reports in a comment goes to the agent, not the person', async () => {
       const { w, task, trouble } = await delivered();

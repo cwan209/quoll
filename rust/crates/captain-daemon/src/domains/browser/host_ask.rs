@@ -39,6 +39,18 @@ fn hint(ask: Option<&str>) -> String {
     )
 }
 
+/// Whether the page is one of GitHub's, which an agent reads without the browser. "Shows well in GitHub's Markdown",
+/// a criterion Quoll wrote itself, made a card about github.com for a README, and "no" changed nothing in the work
+/// (real Claude, 12/31).
+fn is_read_with_gh(host: &str) -> bool {
+    ["github.com", "www.github.com"].contains(&host)
+}
+
+/// For such a page: what to use instead, and how to reach the person when that is not enough.
+const READ_WITH_GH: &str = "nobody was asked: read GitHub with `gh` or `capi source pr`, and check a text file by its own \
+    text; say in your report that you did not look at the page. If the task cannot be done without acting on that page, ask \
+    with `capi ask create` and say what for: the person can run `capi browser allow <task> github.com`.";
+
 fn body(root: &str, host: &str) -> String {
     format!(
         "{PREFIX}{host}{AFTER_HOST} An agent was refused it: agents may act only on localhost and the \
@@ -124,6 +136,9 @@ impl Browser {
     /// After refusing `host` to an agent: one open ask for the person per tree and host. Returns
     /// the refusal's hint.
     pub(super) fn ask_to_allow(&self, call: &Call, root: &str, host: Option<String>) -> String {
+        if host.as_deref().is_some_and(is_read_with_gh) {
+            return READ_WITH_GH.to_owned();
+        }
         hint(self.host_ask(call, root, host).as_deref())
     }
 
