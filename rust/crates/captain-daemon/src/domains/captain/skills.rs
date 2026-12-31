@@ -63,6 +63,7 @@ const EARLIER_DEFAULTS: &[&str] = &[
     "cbf59a6255f2721c2f3bc23f3bca8e0f90276b0da8f07bc7421e862a3009cf6f",
     "e4664eb00fd10ed502e5d92b508a55ed5a798af8d101a942f5df0da92995c2d1",
     "3a5b3eeeaf0e09a66b15c0b343a89662c24c67ac3ee83a0abfddec297005ec80",
+    "bd34b2d3edbaa773cb2232f2bc5427ab77ba37995a5a3e883710eea5f9c0db7f",
 ];
 
 fn sha256_hex(text: &[u8]) -> String {
