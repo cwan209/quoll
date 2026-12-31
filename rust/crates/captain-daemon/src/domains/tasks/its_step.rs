@@ -5,14 +5,15 @@
 
 use std::collections::HashMap;
 
-use captain_core::domains::wiki::ArtifactListParams;
+use captain_core::domains::wiki::{Artifact, ArtifactListParams};
 use captain_core::{Core, TaskCreateParams, TaskIntent, TaskNode, TaskPhase};
 use captain_protocol::{CaptainError, Role};
 
 use super::Tasks;
 use super::named_tree::Words;
 use crate::domain::Call;
-use crate::domains::subscriptions::pr_links::{is_put_there, prs_in};
+use crate::domains::sources::pr_checks::{all_open, last_seen};
+use crate::domains::subscriptions::pr_links::{is_put_there, prs_in, task_of_branch};
 
 /// The tasks from `id` up to the top, itself first.
 fn upwards<'a>(nodes: &'a HashMap<String, TaskNode>, id: &str) -> Vec<&'a TaskNode> {
@@ -26,28 +27,32 @@ fn upwards<'a>(nodes: &'a HashMap<String, TaskNode>, id: &str) -> Vec<&'a TaskNo
     out
 }
 
-/// Each PR under `top` with the task that opened it, the first one to have it on record. One that was
-/// only put somewhere (`task.attachPr`) counts where nothing else is known.
+/// Each PR under `top` with the task that opened it, the first one to have it on record, then those
+/// `made` of branches that a task left. One that was only put somewhere (`task.attachPr`) counts
+/// where nothing else is known.
 fn steps(
     c: &Core,
     nodes: &HashMap<String, TaskNode>,
     top: &str,
+    made: &[(String, String)],
 ) -> Result<Vec<(String, String)>, CaptainError> {
     let mut all = c.artifact_list(&ArtifactListParams {
         kind: Some("pr".into()),
         ..ArtifactListParams::default()
     })?;
-    all.retain(|a| {
-        let above = upwards(nodes, &a.task_id);
-        above.iter().any(|n| n.task.id == top)
-    });
-    all.sort_by_key(|a| (is_put_there(a), a.created_at.clone()));
+    all.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    let (put, own): (Vec<_>, Vec<_>) = all.iter().partition(|a| is_put_there(a));
+    let of = |a: &&Artifact| {
+        let urls = prs_in(&a.ref_).into_iter();
+        urls.map(|(_, url)| (url, a.task_id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let known = own.iter().flat_map(of).chain(made.iter().cloned());
     let mut out: Vec<(String, String)> = Vec::new();
-    for a in all {
-        for (_, url) in prs_in(&a.ref_) {
-            if !out.iter().any(|(u, _)| *u == url) {
-                out.push((url, a.task_id.clone()));
-            }
+    for (url, id) in known.chain(put.iter().flat_map(of)) {
+        let is_below = upwards(nodes, &id).iter().any(|n| n.task.id == top);
+        if is_below && !out.iter().any(|(u, _)| *u == url) {
+            out.push((url, id));
         }
     }
     Ok(out)
@@ -78,9 +83,51 @@ fn shared<'a>(
 }
 
 impl Tasks {
+    /// The open PRs that the words of `p` name and that no task has on record as its own, each with the
+    /// task that made its branch: the person opened it themselves.
+    pub(super) async fn made_by_tasks(
+        &self,
+        p: &TaskCreateParams,
+        now: i64,
+    ) -> Result<Vec<(String, String)>, CaptainError> {
+        let named = self.store.query(|c| {
+            let own = c.artifact_list(&ArtifactListParams {
+                kind: Some("pr".into()),
+                ..ArtifactListParams::default()
+            })?;
+            let own = own.iter().filter(|a| !is_put_there(a));
+            let own: Vec<String> = own.flat_map(|a| prs_in(&a.ref_)).map(|(_, u)| u).collect();
+            let open = all_open(c)?.into_iter().filter(|u| !own.contains(u));
+            let open: Vec<(String, String)> = open.map(|u| (u.clone(), u)).collect();
+            let urls = Words::of(c, p, now)?.prs(&p.title, &open);
+            let mut out = Vec::new();
+            for url in urls {
+                for (key, _) in prs_in(url) {
+                    if let Some(seen) = last_seen(c, &key)? {
+                        // Its own branch: seen a moment ago, the PR is not on record with it yet.
+                        let own = task_of_branch(c, &seen.head_ref)?;
+                        out.push((url.to_owned(), own, seen));
+                    }
+                }
+            }
+            Ok(out)
+        })?;
+        let mut out = Vec::new();
+        for (url, own, seen) in named {
+            let of = if own.is_some() {
+                own
+            } else {
+                let (branch, sha) = (&seen.head_ref, &seen.head_sha);
+                self.worktrees.maker_of_branch(branch, sha).await?
+            };
+            out.extend(of.map(|id| (url, id)));
+        }
+        Ok(out)
+    }
+
     /// Moves Captain's new task from the task it names down to the step whose PR it is about. Not
     /// under one whose worker is still at it: that one would lose its place (`split.rs`).
-    pub(super) fn to_its_step(
+    pub(super) async fn to_its_step(
         &self,
         p: &mut TaskCreateParams,
         call: &Call,
@@ -89,10 +136,11 @@ impl Tasks {
             return Ok(());
         };
         let now = self.rt.clock.now_ms();
+        let made = self.made_by_tasks(p, now).await?;
         let step = self.store.query(|c| {
             let top = c.task_get(top)?.task.task.id;
             let nodes = c.task_nodes_around(&[&top])?;
-            let steps = steps(c, &nodes, &top)?;
+            let steps = steps(c, &nodes, &top, &made)?;
             let named = Words::of(c, p, now)?.prs(&p.title, &steps);
             Ok(shared(&nodes, &top, &named).map(|n| n.task.id.clone()))
         })?;

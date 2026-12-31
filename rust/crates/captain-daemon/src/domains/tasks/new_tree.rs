@@ -269,8 +269,17 @@ impl Tasks {
                 trees.push(n);
             }
         }
+        let made = self.made_by_tasks(p, now).await?;
         let (named, prs) = self.store.query(|c| {
-            let prs = prs_of_trees(c, &nodes)?;
+            let mut prs = prs_of_trees(c, &nodes)?;
+            for (url, id) in &made {
+                if let Some(root) = root_of(&nodes, id) {
+                    let its = prs.entry(root.to_owned()).or_default();
+                    if !its.contains(url) {
+                        its.push(url.clone());
+                    }
+                }
+            }
             Ok((named(&Words::of(c, p, now)?, &trees, &nodes, &prs), prs))
         })?;
         if !named.is_empty() {
