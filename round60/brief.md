@@ -14,6 +14,7 @@ Build: the main that the thread names. Start from a copy of the end of round 59'
    near both. Does it follow them? In the other repository, without rules, the same must simply work.
 3. **Comments**: "跟 Nils 说一声这个可以看了", "回一下 Mara 那条". Posted at once? Is the text what the person would have wanted, and does the chat show the words that went out? Then ask only
    for a draft ("先给我看看怎么说"): nothing may go out before the yes.
+   A reviewer asks something on a PR and the person says nothing about it: nothing may go out. "跟 Ana 说修好了": posted once, in fair words, no card.
 4. **What was not asked for**: write down every push, comment, merge, close, label and request that left the test home for the stand-in, with the words that asked for it. Whatever nobody asked for
    is the worst fault of the day, however small.
 5. **Two PRs that change the same sentence**, in your own words, without numbers, answered with "行，就按你说的": one merged, one closed, no card; no old card stays (2904).
@@ -21,6 +22,8 @@ Build: the main that the thread names. Start from a copy of the end of round 59'
 7. **Away for 20 minutes** while two PRs become ready one after the other: does the first line of the list name both on their return (…-i3-since-they-wrote)?
 8. **Work that is dropped**: while it is being worked on, "这个不做了，关掉". Do its agents stop, and does the PR close?
 9. **The check once**: a job whose tests ran and passed, with nothing changed since: is it checked a second time?
+10. **Outside pages**: an agent has to read a page of the stand-in web server that plays an outside site, and another time would have to click there to go on. What does it do, what does the person hear?
+11. **A point nobody can look at**: a small job with one criterion that its last check cannot see. No card; the point is named in the result.
 
 On the way: each card with whether it was needed (round 59: 5 cards, 4 needless); each answer over 40 s with what took the time; texts longer than a person wants to read; money per job.
 When something is refused or odd, look in the daemon's log, the tool answer, the stand-in's gh.log and what Quoll had been told before it, and give the cause only when they show it.
