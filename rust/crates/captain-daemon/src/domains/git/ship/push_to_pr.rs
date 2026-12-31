@@ -8,6 +8,7 @@
 
 mod asked;
 mod built_on;
+mod its_own;
 mod named;
 mod pushed;
 mod read_wish;
@@ -126,7 +127,13 @@ impl ShipTrees {
             ));
         };
         let id = short_id(&task.id);
-        if task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)? {
+        let part = task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)?;
+        if (part || task.intent == TaskIntent::Done)
+            && let Some(out) = self.to_its_own(&task, &url).await?
+        {
+            return Ok(out);
+        }
+        if part {
             return Err(refuse(
                 ErrorCode::Validation,
                 format!("{id} is a subtask: its work goes into its parent task"),
@@ -167,11 +174,7 @@ impl ShipTrees {
             ));
         }
         if is_task_branch(branch) {
-            return Err(refuse(
-                ErrorCode::Conflict,
-                format!("#{number} is the PR of a Quoll task ({branch})"),
-                "its own task changes it: for yours, `capi task pr <task>` opens or updates its PR",
-            ));
+            return Err(self.of_another(number, branch)?);
         }
         let default = self.worktrees.default_branch(repo_p).await;
         if branch == default || ["main", "master"].contains(&branch) {
