@@ -10,6 +10,8 @@ use super::{
 };
 use crate::domains::app_language::app_language;
 use crate::domains::captain::chat::{Pending, wire_text};
+use crate::domains::captain::lively;
+use crate::domains::captain::prompt_rev::with_lively;
 use crate::domains::captain::skills::{ensure_task_sizing_skill, task_sizing_block};
 use crate::domains::policies::reply_style::Language;
 use crate::domains::policies::service::captain_reply_language;
@@ -57,6 +59,9 @@ impl Captain {
             task_sizing_block(&path, &self.rt.config.default_model).await,
             drafts_pointer(&drafts, p.confine.is_some())
         ));
+        if lively::is_on(&self.opts.home) {
+            p = with_lively(p);
+        }
         p
     }
 

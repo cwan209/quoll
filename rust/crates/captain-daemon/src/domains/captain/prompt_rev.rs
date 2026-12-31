@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::checkpoint::hex_prefix;
+use super::lively;
 
 /// The instructions a Captain session started now would get: what launch.rs passes as
 /// `--append-system-prompt` for this policy.
@@ -37,33 +38,72 @@ pub fn captain_prompt(p: &RunPolicy) -> String {
     }
 }
 
-/// Which instructions these are: a hash of all but the language chosen in the app, then that.
+/// The policy with lively mode on. It stands last, so [`prompt_mark`] can take it off again.
+#[must_use]
+pub fn with_lively(mut p: RunPolicy) -> RunPolicy {
+    p.append_prompt = Some(match p.append_prompt {
+        Some(extra) => format!("{extra}\n\n{}", lively::ON),
+        None => lively::ON.to_owned(),
+    });
+    p
+}
+
+/// Which instructions these are: a hash of all but the language and the lively mode chosen in the
+/// app, then those.
 #[must_use]
 pub fn prompt_mark(p: &RunPolicy) -> String {
-    let mut in_english = p.clone();
-    in_english.reply_language = p.reply_language.map(|_| ReplyLanguage::En);
-    let hash = hex_prefix(&Sha256::digest(captain_prompt(&in_english).as_bytes()), 8);
-    match p.reply_language {
-        None => hash,
-        Some(ReplyLanguage::En) => format!("{hash}-en"),
-        Some(ReplyLanguage::Zh) => format!("{hash}-zh"),
-    }
+    let mut plain = p.clone();
+    plain.reply_language = p.reply_language.map(|_| ReplyLanguage::En);
+    let text = captain_prompt(&plain);
+    let calm = text.strip_suffix(lively::ON);
+    let hash = hex_prefix(
+        &Sha256::digest(calm.map_or(&*text, str::trim_end).as_bytes()),
+        8,
+    );
+    let language = match p.reply_language {
+        None => "",
+        Some(ReplyLanguage::En) => "-en",
+        Some(ReplyLanguage::Zh) => "-zh",
+    };
+    let mode = if calm.is_some() { LIVELY } else { "" };
+    format!("{hash}{language}{mode}")
+}
+
+const LIVELY: &str = "-lively";
+
+/// A mark taken apart: the hash, the language, whether lively mode is on.
+fn parts(mark: &str) -> (&str, &str, bool) {
+    let calm = mark.strip_suffix(LIVELY);
+    let (hash, language) = calm
+        .unwrap_or(mark)
+        .split_once('-')
+        .unwrap_or((calm.unwrap_or(mark), ""));
+    (hash, language, calm.is_some())
 }
 
 /// The note for a session that has the instructions marked `seen`. After a switch of the app's
-/// language it holds only that: each one cost a reading of all 40,000 characters (12/24).
+/// language or of lively mode it holds only that: each one cost a reading of all 40,000
+/// characters (12/24).
 #[must_use]
 pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
     let mark = prompt_mark(p);
-    if let (Some(language), Some((had, _)), Some((hash, _))) = (
-        p.reply_language,
-        seen.and_then(|s| s.split_once('-')),
-        mark.split_once('-'),
-    ) && had == hash
+    let (hash, language, lively) = parts(&mark);
+    if let Some((had, had_language, was_lively)) = seen.map(parts)
+        && had == hash
+        && had_language.is_empty() == language.is_empty()
     {
+        let mut new = Vec::new();
+        if let Some(l) = p.reply_language
+            && had_language != language
+        {
+            new.push(captain_language(l));
+        }
+        if was_lively != lively {
+            new.push(if lively { lively::ON } else { lively::OFF });
+        }
         return format!(
-            "{NOTE_HEAD}: the person set the app to another language, nothing else is new. This replaces what they say about it; do not mention it to the person. {}",
-            captain_language(language)
+            "{NOTE_HEAD}: the person changed a setting of the app (its language, or lively mode), nothing else is new. This replaces what they say about it; do not mention it to the person. {}",
+            new.join("\n\n")
         );
     }
     update_note(&captain_prompt(p))
@@ -163,5 +203,35 @@ mod tests {
         }
         p.append_prompt = Some("OTHER".to_owned());
         assert!(changed_note(&p, Some(&english)).contains("OTHER"));
+    }
+
+    #[test]
+    fn a_switch_of_lively_mode_brings_only_that() {
+        for language in [None, Some(ReplyLanguage::Zh)] {
+            let calm = RunPolicy {
+                append_prompt: Some("EXTRA".to_owned()),
+                reply_language: language,
+                ..RunPolicy::default()
+            };
+            let lively = with_lively(calm.clone());
+            assert!(captain_prompt(&lively).ends_with(lively::ON));
+            let (was, is) = (prompt_mark(&calm), prompt_mark(&lively));
+            assert_eq!(format!("{was}-lively"), is);
+            let on = changed_note(&lively, Some(&was));
+            assert!(on.ends_with(lively::ON) && !on.contains("EXTRA"), "{on}");
+            assert!(!on.contains("用中文回复") && fits_beside(&on));
+            let off = changed_note(&calm, Some(&is));
+            assert!(off.ends_with(lively::OFF) && !off.contains("EXTRA"));
+            // Both at once.
+            let mut english = lively.clone();
+            english.reply_language = language.map(|_| ReplyLanguage::En);
+            if language.is_some() {
+                let both = changed_note(&english, Some(&was));
+                assert!(both.contains("English") && both.contains(lively::ON));
+            }
+            // New instructions come whole, the mode with them.
+            let whole = changed_note(&lively, Some("older-lively"));
+            assert!(whole.contains("EXTRA") && whole.contains(lively::ON));
+        }
     }
 }
