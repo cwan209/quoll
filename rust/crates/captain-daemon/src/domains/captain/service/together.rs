@@ -93,7 +93,7 @@ fn one_message(news: &[Ready], late: &[String], before: &[String]) -> String {
         )
     };
     format!(
-        "Tasks from one message of the person's are done:\n{}{before}{late}\nTell the person of all of them in one single message: one short line for each, and what none of them did although it was asked or is the custom of the repository.",
+        "Tasks from one message of the person's are done:\n{}{before}{late}\nTell the person of all of them in one single message: one short line for each, at most one thing shown for all, and what none of them did although it was asked or is the custom of the repository.",
         lines.join("\n")
     )
 }
