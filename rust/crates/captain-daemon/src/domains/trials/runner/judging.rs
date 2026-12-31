@@ -106,6 +106,12 @@ impl Trials {
                         };
                     }
                 }
+                // Stopped since the look above, which saw no verifier yet.
+                if self.started_too_late(&trial_id, &v.id).await {
+                    self.forget_saved(&trial_id, k);
+                    self.forget(&trial_id, k);
+                    return Ok(());
+                }
                 if let Ok(now) = self.store.query(|c| c.run_get(&v.id)).map(|g| g.run) {
                     self.on_run_changed(&now);
                 }

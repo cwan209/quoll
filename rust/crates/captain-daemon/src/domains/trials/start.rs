@@ -344,14 +344,24 @@ impl Trials {
         });
         match self.rt.run_control().start_run(req, "system").await {
             Ok(run) => {
-                if !self.started_too_late(trial_id, &run.id).await {
-                    self.follow(trial_id, k, &run);
-                }
+                self.take_on(trial_id, k, &run).await;
             }
             Err(e) => {
                 tracing::error!(trial_id, variant = k, error = %e, "a trial variant failed to start");
                 self.end_unstarted(trial_id, k, &e.to_string()).await;
             }
+        }
+    }
+
+    /// `run`, just started, is the variant's worker, unless the trial was stopped meanwhile: looked
+    /// at again once the stop could see it (hourly run, 12/31: a checker stayed for good).
+    pub(super) async fn take_on(self: &Arc<Self>, trial_id: &str, k: i64, run: &Run) {
+        if self.started_too_late(trial_id, &run.id).await {
+            return;
+        }
+        self.follow(trial_id, k, run);
+        if self.started_too_late(trial_id, &run.id).await {
+            self.forget(trial_id, k);
         }
     }
 

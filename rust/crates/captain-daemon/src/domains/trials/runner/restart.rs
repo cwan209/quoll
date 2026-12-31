@@ -216,9 +216,7 @@ impl Trials {
         };
         match self.rt.run_control().resume_variant(&last.id, policy).await {
             Ok(run) => {
-                if !self.started_too_late(id, &run.id).await {
-                    self.follow(id, k, &run);
-                }
+                self.take_on(id, k, &run).await;
                 Ok(())
             }
             Err(e) if cut_off(&e) || self.rt.shutdown.is_cancelled() => Ok(()),
