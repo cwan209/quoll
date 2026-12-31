@@ -172,13 +172,32 @@ pub fn holds_another_number(text: &str, url: &str) -> bool {
     !speaks_of(text, url, &known) && holds_only(text, url, &|_| true)
 }
 
-/// Whether `text` has a number that is the one of the PR at `url` but for one digit: "499 先别合" may well mean #419.
+/// Whether `text` has a number that is the one of the PR at `url` but for one slip: "499 先别合" may well mean #419,
+/// and so may "49", "4119" and "491" (exploratory TQ185, 12/30).
 #[must_use]
 pub fn may_mean_it(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
+    let without = |n: &str, at: usize| format!("{}{}", &n[..at], &n[at + 1..]);
+    let one_more = |long: &str, short: &str| {
+        long.len() == short.len() + 1
+            && short.len() > 1
+            && (0..long.len()).any(|at| without(long, at) == short)
+    };
     let is_close = |n: &str| {
-        let other = n.chars().zip(number.chars()).filter(|(a, b)| a != b);
-        n.len() == number.len() && other.count() == 1
+        let differ: Vec<usize> = (n.bytes().zip(number.bytes()).enumerate())
+            .filter_map(|(at, (a, b))| (a != b).then_some(at))
+            .collect();
+        let swapped = |at: usize, next: usize| {
+            let (n, number) = (n.as_bytes(), number.as_bytes());
+            next == at + 1 && n[at] == number[next] && n[next] == number[at]
+        };
+        let as_long = n.len() == number.len()
+            && match differ[..] {
+                [_] => true,
+                [at, next] => swapped(at, next),
+                _ => false,
+            };
+        as_long || one_more(n, number) || one_more(number, n)
     };
     text.split(|c: char| !c.is_ascii_digit()).any(is_close)
 }
@@ -446,7 +465,14 @@ mod tests {
             assert!(!holds_another_number(t, PR), "{t}");
         }
         assert!(may_mean_it("49 先别合", PR) && may_mean_it("夜校 11 先别合", PR));
-        assert!(!may_mean_it("499 先别合", PR) && !may_mean_it("14 先别合", PR));
+        assert!(!may_mean_it("499 先别合", PR) && !may_mean_it("4 先别合", PR));
+        let long = "https://github.com/acme/app/pull/454";
+        for t in ["445 先别合", "45 先别合", "4544 先别合", "夜校 544 先别合"] {
+            assert!(may_mean_it(t, long), "{t}");
+        }
+        for t in ["499 先别合", "4 先别合", "45444 先别合", "5 先别合"] {
+            assert!(!may_mean_it(t, long), "{t}");
+        }
     }
 
     #[test]
