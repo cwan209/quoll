@@ -385,6 +385,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_task_of_the_same_message_is_not_named_by_it() {
+        let h = Harness::new(true).await;
+        let small = |title: &str| json!({"title": title, "verify": "tests"});
+        says(&h, "do these: backup, and make it less slow");
+        h.rt.clock.advance(5_000);
+        captain(&h, small("Backup")).await.unwrap();
+        captain(&h, small("Slow")).await.unwrap();
+        // Said again later, it is the one they mean.
+        h.rt.clock.advance(5_000);
+        says(&h, "a walkthrough of the backup");
+        assert!(captain(&h, small("Walkthrough")).await.is_err());
+    }
+
+    #[tokio::test]
     async fn small_tasks_of_one_message_are_not_asked_about() {
         let h = Harness::new(true).await;
         let small = |title: &str| json!({"title": title, "verify": "tests"});

@@ -26,6 +26,8 @@ pub(super) const TITLE_NAMED: &str = "its title";
 pub(super) struct Words {
     /// The person's newest message.
     said: String,
+    /// When they said it.
+    at: Option<i64>,
     /// Its title, brief and criteria.
     written: String,
 }
@@ -43,6 +45,7 @@ impl Words {
         let parts = [Some(&p.title), p.brief.as_ref(), p.acceptance.as_ref()];
         let parts: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
         Ok(Self {
+            at: last.as_ref().and_then(|m| ms_from_iso(&m.created_at)),
             said: last.map_or_else(String::new, |m| m.body),
             written: parts.join("\n"),
         })
@@ -50,6 +53,12 @@ impl Words {
 
     /// What in the words names the tree of `root`, whose tasks are `ids` and PRs `prs`.
     pub(super) fn name(&self, root: &TaskNode, ids: &[&str], prs: &[String]) -> Option<String> {
+        // Made since they spoke, so for this very message: the first of two tasks has its title from
+        // the words that ask for the second.
+        let made = ms_from_iso(&root.task.created_at);
+        if self.at.zip(made).is_some_and(|(said, made)| made > said) {
+            return None;
+        }
         let known: BTreeSet<String> = prs.iter().cloned().collect();
         let both = [self.said.as_str(), self.written.as_str()];
         for url in prs {
