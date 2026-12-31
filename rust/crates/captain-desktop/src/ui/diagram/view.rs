@@ -16,30 +16,21 @@ use gpui_kit::{
 };
 
 use super::compound::layout;
-use super::erd::{self, Erd};
+use super::drawing::{Drawing, What};
 use super::erd_view;
 use super::fit::{Fit, Open, Picture, scale, unit};
 use super::layout::{Placed, Rect};
-use super::parse::{Dir, Edge, Graph, Shape, Stroke, parse};
-use super::sequence::{self, Sequence};
+use super::parse::{Dir, Edge, Graph, Shape, Stroke};
+use super::redrawn;
 use super::sequence_view;
-use super::spots;
+use super::spots::{self, Area};
 use crate::ui::tone::Tone;
-use crate::{t, tf};
 
 const NAME: &str = "mermaid";
 pub(super) const FONT: f32 = 12.;
 pub(super) const LINE: f32 = 16.;
 pub(super) const LABEL_FONT: f32 = 11.;
 const ARROW: f32 = 8.;
-
-/// What a Mermaid block says, read.
-#[derive(Debug)]
-pub enum Drawing {
-    Flow(Graph),
-    Sequence(Sequence),
-    Erd(Erd),
-}
 
 /// A click on a diagram.
 pub type OnOpen = Arc<dyn Fn(Arc<Drawing>, &mut App) + Send + Sync>;
@@ -70,57 +61,31 @@ fn read(node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNod
     let source = cx.node_source(node).unwrap_or(&code.value).to_owned();
     let drawing = Drawing::read(&code.value)?;
     let node = MarkdownNode::new(NAME, Arc::new(drawing));
-    Some(node.text(code.value.clone()).markdown(source))
+    let plain = redrawn::plain;
+    Some(node.text(plain(&code.value)).markdown(plain(&source)))
 }
 
 impl Drawing {
-    fn read(src: &str) -> Option<Self> {
-        let flow = parse(src).map(Self::Flow);
-        flow.or_else(|_| sequence::parse(src).map(Self::Sequence))
-            .or_else(|_| erd::parse(src).map(Self::Erd))
-            .ok()
-    }
-
-    /// Which one it is, for the person and for Quoll: its kind and what it starts with.
-    pub(super) fn about(&self) -> String {
-        let first = match self {
-            Self::Flow(g) => g.nodes.first().map(|n| n.label.join(" ")),
-            Self::Sequence(s) => s.people.first().map(|n| n.join(" ")),
-            Self::Erd(e) => e.tables.first().map(|t| t.name.clone()),
-        };
-        tf!(
-            "{}「{}」",
-            "{} “{}”",
-            self.kind(),
-            first.unwrap_or_default()
-        )
-    }
-
-    pub(super) fn kind(&self) -> &'static str {
-        match self {
-            Self::Flow(_) => t!("流程图", "Flowchart"),
-            Self::Sequence(_) => t!("时序图", "Sequence diagram"),
-            Self::Erd(_) => t!("数据模型", "Data model"),
-        }
-    }
-
     /// As its author wrote it, however wide.
     pub(super) fn picture(&self, window: &Window, cx: &App) -> Picture {
-        match self {
-            Self::Flow(graph) => picture(graph, window, cx),
-            Self::Sequence(seq) => sequence_view::picture(seq, window, cx),
-            Self::Erd(erd) => erd_view::picture(erd, erd.across(), window, cx),
-        }
+        self.marked(
+            match &self.what {
+                What::Flow(graph) => picture(graph, window, cx),
+                What::Sequence(seq) => sequence_view::picture(seq, window, cx),
+                What::Erd(erd) => erd_view::picture(erd, erd.across(), window, cx),
+            },
+            cx,
+        )
     }
 
     /// A row of boxes that is too wide for a narrow panel still fits as a column.
     fn turned(&self, window: &Window, cx: &App) -> Option<Picture> {
-        let graph = match self {
-            Self::Flow(graph) => graph,
-            Self::Erd(erd) if erd.across().sideways() => {
-                return Some(erd_view::picture(erd, Dir::Down, window, cx));
+        let graph = match &self.what {
+            What::Flow(graph) => graph,
+            What::Erd(erd) if erd.across().sideways() => {
+                return Some(self.marked(erd_view::picture(erd, Dir::Down, window, cx), cx));
             }
-            Self::Erd(_) | Self::Sequence(_) => return None,
+            What::Erd(_) | What::Sequence(_) => return None,
         };
         let dir = match graph.dir {
             Dir::Right => Dir::Down,
@@ -131,7 +96,16 @@ impl Drawing {
             dir,
             ..graph.clone()
         };
-        Some(picture(&graph, window, cx))
+        Some(self.marked(picture(&graph, window, cx), cx))
+    }
+
+    /// With what changed in green, over the parts as they are.
+    fn marked(&self, mut picture: Picture, cx: &App) -> Picture {
+        let green = Tone::Success.hsla(cx);
+        let changed = (picture.spots.iter()).filter(|s| self.changed.contains(&s.what));
+        let marks: Vec<AnyElement> = changed.map(|s| in_colour(&s.area, green)).collect();
+        picture.parts.extend(marks);
+        picture
     }
 }
 
@@ -319,6 +293,41 @@ pub(super) fn place(r: Rect) -> gpui_kit::Div {
         .top(unit(r.y))
         .w(unit(r.w))
         .h(unit(r.h))
+}
+
+/// A part of the picture in another colour, laid over it.
+fn in_colour(area: &Area, colour: Hsla) -> AnyElement {
+    let around = |r: Rect| {
+        place(r)
+            .rounded(px(4.))
+            .border_2()
+            .border_color(colour)
+            .bg(colour.opacity(0.14))
+            .into_any_element()
+    };
+    let (points, words) = match area {
+        Area::Box(r) | Area::Frame(r) => return around(*r),
+        Area::Line(points, words) => (spots::around_words(points, *words), words.map(around)),
+    };
+    let line = canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let k = scale(window);
+            let mut b = PathBuilder::stroke(px(2.));
+            let at = |(x, y): (f32, f32)| bounds.origin + point(px(x * k), px(y * k));
+            for (from, to) in &points {
+                b.move_to(at(*from));
+                b.line_to(at(*to));
+            }
+            if let Ok(path) = b.build() {
+                window.paint_path(path, colour);
+            }
+        },
+    );
+    let all = div().absolute().top_0().left_0().size_full();
+    all.child(line.absolute().size_full())
+        .children(words)
+        .into_any_element()
 }
 
 fn frame(title: &str, r: Rect, c: &Colours) -> impl IntoElement {

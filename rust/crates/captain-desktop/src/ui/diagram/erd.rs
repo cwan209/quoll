@@ -124,7 +124,6 @@ fn closing(line: &str) -> Option<usize> {
 
 impl Erd {
     /// Which way the tables run: beside each other, unless the author says otherwise.
-    #[cfg(any(target_os = "macos", captain_desktop_linux))]
     pub(super) fn across(&self) -> Dir {
         self.dir.unwrap_or(Dir::Right)
     }

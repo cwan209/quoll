@@ -40,6 +40,7 @@ pub mod ran;
 mod read_again;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod recall;
+pub mod redrawn;
 pub mod refs;
 pub mod rich;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
