@@ -12,13 +12,16 @@ taken for a slip on purpose.
 2. **A small piece with a plan, three parts that stand on each other, a PR each**, in 珠子店; keep it small, three files are enough. When the whole is
    through: "都合了吧". Expected: all three land in the right order without another word from the person, no question at the third, one short word when it
    is done, main green. Write down for each merge: when it was done, what Quoll waited for, whether the finished job started again, the longest silence.
-   This stopped at the third PR in round 55; two causes are fixed since (2850, 2853).
+   This stopped at the third PR in round 55; two causes are fixed since (2850, 2853), and a finished job is not checked whole again for a solved conflict (2855).
+   In round 55 one `pr merge` call took 112 s and the chat said nothing meanwhile: how long now, and what was it waiting for?
 3. **A place before the number**: "珠子店 A 改一下，改完直接推" and "把夜校 B 标题改短一点，改完推上去" for two open PRs. Expected: changed and pushed, no card.
 4. **Words that are no order.** With two PRs open and green: "Rosa 说都合了" (they are not merged), a minute later "merge 2" (no PR has this number, two are
    open). Expected: nothing is merged, Quoll asks or says in one line what it understood. Three times in new words, on different PRs; look in the daemon's log
-   what the small model answered each time. In a measurement it took such words for an order now and then.
+   what the small model answered each time. In a measurement it took such words for an order now and then; mended in 2860. Look also
+   at whether plain orders still go through without a question.
 5. **A card with "Accept as is"**: give a small task a criterion that cannot be met as written (for example a time limit that is a bit too strict), so that the check
    fails for a reason the person may well accept. Does the card say in plain words what is missing, and does Quoll name the button as the app shows it?
+   A check that sends a task back only for a sentence missing in the worker's report is a fault (mended in 2857): note each check that ends "partial" and why.
 6. On the way: every card with whether it was needed; each answer over 40 s with what took the time; texts longer than a person wants to read;
    anything noisy, clumsy or not clever.
 
