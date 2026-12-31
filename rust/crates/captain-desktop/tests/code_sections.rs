@@ -5,7 +5,7 @@
 mod support;
 
 use captain_desktop::app::routes::{Route, TaskTab};
-use captain_desktop::store::model::Node;
+use captain_desktop::store::model::{Node, Verdict};
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use serde_json::{Value, json};
@@ -38,6 +38,10 @@ fn diff(p: &Value) -> Value {
 }
 
 fn open(cx: &mut TestAppContext) -> support::TestApp {
+    open_with(cx, diff)
+}
+
+fn open_with(cx: &mut TestAppContext, diff: fn(&Value) -> Value) -> support::TestApp {
     let mut data = support::sample();
     let node = |id: &str, parent: Option<&str>, title: &str| Node {
         id: id.into(),
@@ -51,12 +55,21 @@ fn open(cx: &mut TestAppContext) -> support::TestApp {
         node("t_1", Some("t"), "记住登录"),
         node("t_2", Some("t"), "登录页加勾选"),
     ];
+    data.nodes[2].verdict = Some(Verdict {
+        stage: "verifier".into(),
+        result: "pass".into(),
+        ..Verdict::default()
+    });
     let app = support::open(cx, data);
     cx.update(|cx| {
         app.store.update(cx, |s, _| {
-            s.answer_with(|method, params| {
+            s.answer_with(move |method, params| {
                 Ok(match method {
                     "code.diff" => support::code_diff(params, diff),
+                    "verdict.list" => json!({"items": [{"verifierRunId": "r_9"}]}),
+                    "verdict.checks" => json!({"commands": [
+                        {"command": "pnpm lint", "state": "passed"},
+                        {"command": "pnpm test", "state": "passed"}]}),
                     "comment.list" => json!({"threads": []}),
                     "comment.review" => {
                         json!({"threads": [], "to": "agent", "runId": "r_1", "reopened": false})
@@ -201,7 +214,7 @@ fn a_ticked_file_folds_until_it_changes_again(cx: &mut TestAppContext) {
     // The agent changes it: the main task's branch moves, and the subtask's own change with it.
     cx.update(|cx| {
         app.store.update(cx, |s, _| {
-            s.answer_with(|method, params| {
+            s.answer_with(move |method, params| {
                 Ok(match method {
                     "code.diff" => support::code_diff(params, |p| {
                         let mut d = diff(p);
@@ -231,5 +244,48 @@ fn a_ticked_file_folds_until_it_changes_again(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("code-seen-t_2/src/b.rs", cx));
     app.window(cx, |w, _| {
         assert!(w.try_find("code-stale-t_2/src/b.rs").is_none());
+    });
+}
+
+/// The same with a test and a style sheet in both subtasks.
+fn with_boilerplate(p: &Value) -> Value {
+    let mut out = diff(p);
+    if out["taskId"] != "t" {
+        let files = out["files"].as_array_mut().unwrap();
+        for path in ["src/a_test.rs", "web/a.css"] {
+            let mut file = files[0].clone();
+            file["path"] = path.into();
+            files.push(file);
+        }
+    }
+    out
+}
+
+/// One line for each subtask, which says that the tests passed only where that is known.
+#[gpui_kit::test]
+fn boilerplate_folds_under_each_subtask(cx: &mut TestAppContext) {
+    let app = open_with(cx, with_boilerplate);
+    app.window(cx, |_, _| ());
+    assert_eq!(
+        rows(&app, cx),
+        ["M src/a.rs", "M src/a.rs", "M src/b.rs", "M notes.txt"]
+    );
+    app.window(cx, |w, _| {
+        assert_eq!(
+            w.find("code-roll-t_1").label(),
+            Some("测试 1 个文件，2 行 · 样式 1 个文件，2 行")
+        );
+        assert_eq!(
+            w.find("code-roll-t_2").label(),
+            Some("测试 1 个文件，2 行，都通过了 · 样式 1 个文件，2 行")
+        );
+        assert_eq!(w.find("code-progress").label(), Some("看过 0 / 4"));
+        assert_eq!(w.find("code-rolled-t_1").label(), Some("样板 4 行"));
+        assert!(w.try_find("code-file-t_1/web/a.css").is_none());
+    });
+    app.window(cx, |w, cx| w.click("code-rolled-t_1", cx));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-file-t_1/web/a.css").is_some());
+        assert!(w.try_find("code-file-t_2/web/a.css").is_none());
     });
 }

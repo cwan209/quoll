@@ -2,6 +2,7 @@
 //! changed files, a side-by-side diff, and a read-only file browser for a tree without a repository
 //! or for reading around a change.
 
+pub mod boilerplate;
 pub mod changed;
 pub mod editor_line;
 pub mod flipped;

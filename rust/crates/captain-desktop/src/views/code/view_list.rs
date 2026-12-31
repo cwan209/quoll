@@ -4,8 +4,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Div, FontWeight, SharedString, Stateful, TestSupportExt as _, div, px,
@@ -18,13 +17,10 @@ use super::super::note::diff_note;
 use super::super::review::{counts, gone};
 use super::super::sections::Head;
 use super::super::stack::key;
-use super::super::test_files::{ListChoice, is_test};
 use super::sections::Listed;
 use super::{CodeView, Shown};
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
-use crate::ui::glyph::Glyph;
-use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::task::repo;
 use crate::{t, tf};
@@ -33,72 +29,10 @@ use crate::{t, tf};
 const DONE: &str = "✓";
 
 impl CodeView {
-    /// Whether a file is left out of the list as a test. The open one never is: its diff would
-    /// stand there without a row. Nor is one with comments, or an answer to one would go unseen.
-    pub(super) fn hides(&self, path: &str, commented: &HashMap<String, usize>) -> bool {
-        is_test(path) && self.selected.as_deref() != Some(path) && !commented.contains_key(path)
-    }
-
     /// The files with comments that are not done with, and how many each has.
     pub(super) fn commented(&self, cx: &App) -> HashMap<String, usize> {
         let notes = self.notes.read(cx);
         counts(notes.threads(), notes.drafts(cx))
-    }
-
-    /// The rows the list shows. [`CodeView::rows`] has the hidden tests too.
-    pub(in crate::views::code) fn listed_rows(&self, cx: &App) -> Vec<Row> {
-        let mut rows = self.rows();
-        if hiding(cx) && !self.is_plain() {
-            let commented = self.commented(cx);
-            rows.retain(|r| !matches!(r, Row::File { path, .. } if self.hides(path, &commented)));
-        }
-        rows
-    }
-
-    /// Nothing without a test among the changes. While they are hidden it says how many, so that
-    /// nobody takes the change for smaller than it is.
-    pub(super) fn tests_switch(&self, cx: &Context<Self>) -> Option<Button> {
-        let rows = self.rows();
-        let tests = rows.iter().filter_map(|r| match r {
-            Row::File { path, .. } if is_test(path) => Some(path),
-            _ => None,
-        });
-        let tests: Vec<&String> = tests.collect();
-        if tests.is_empty() {
-            return None;
-        }
-        let on = hiding(cx);
-        if !on {
-            let name = t!("隐藏测试文件", "Hide test files");
-            let hide = parts::icon("code-hide-tests", Glyph::NoTests, name, cx).small();
-            return Some(hide.on_click(cx.listener(|this, _, _, cx| this.hide_tests(true, cx))));
-        }
-        let label = {
-            let commented = self.commented(cx);
-            let n = tests.iter().filter(|p| self.hides(p, &commented)).count();
-            tf!("已隐藏测试文件：{n}", "Test files hidden: {n}")
-        };
-        Some(
-            parts::toggle("code-hide-tests", label, true, cx)
-                .small()
-                .on_click(cx.listener(|this, _, _, cx| this.hide_tests(false, cx))),
-        )
-    }
-
-    fn hide_tests(&mut self, on: bool, cx: &mut Context<Self>) {
-        cx.default_global::<ListChoice>().hide_tests(on);
-        let commented = self.commented(cx);
-        let goes = |path: &str| is_test(path) && !commented.contains_key(path);
-        // The open file goes with its row.
-        if on && self.selected.as_deref().is_some_and(goes) {
-            self.selected = None;
-            self.page = None;
-            if !matches!(self.shown, Shown::All) {
-                self.shown = Shown::Nothing;
-            }
-        }
-        self.feed(cx);
-        cx.notify();
     }
 
     /// The line above the file list: the load error, the no-repo note, or the diff's own note.
@@ -146,7 +80,15 @@ impl CodeView {
                 }
             }
             let open = |dir: &str| !self.shut.contains(&key(&part.task, dir));
-            for line in lines(part.rows.clone(), &open) {
+            let mut rolled_row = self.roll_row(&part, cx);
+            let more = (self.all.stack.read(cx).unrolled(&part.task)).then(|| part.rolled.clone());
+            let own = lines(part.rows.clone(), &open).into_iter().map(Some);
+            let more = lines(more.unwrap_or_default(), &open).into_iter().map(Some);
+            for line in own.chain([None]).chain(more) {
+                let Some(line) = line else {
+                    rows.extend(rolled_row.take());
+                    continue;
+                };
                 let n = if matches!(line, Line::Dir { .. }) {
                     &mut dirs
                 } else {
@@ -326,6 +268,38 @@ impl CodeView {
             .into_any_element()
     }
 
+    /// In the place of a section's boilerplate: how much of it there is.
+    fn roll_row(&self, part: &Listed, cx: &Context<Self>) -> Option<AnyElement> {
+        if part.roll.is_empty() {
+            return None;
+        }
+        let open = self.all.stack.read(cx).unrolled(&part.task);
+        let lines = part.roll.lines();
+        let said = tf!("样板 {lines} 行", "Boilerplate: lines {lines}");
+        let task = part.task.clone();
+        Some(
+            h_flex()
+                .id(SharedString::from(format!("code-rolled-{task}")))
+                .test_support()
+                .aria_label(said.clone())
+                .aria_expanded(open)
+                .px_3()
+                .gap_1()
+                .cursor_pointer()
+                .text_sm()
+                .text_color(Tone::Muted.hsla(cx))
+                .hover(|d| d.bg(Tone::Selected.hsla(cx)))
+                .child(div().min_w(px(14.)).child(if open { "▾" } else { "▸" }))
+                .child(said)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let stack = this.all.stack.clone();
+                    stack.update(cx, |s, cx| s.go_to_roll(&task, !open, cx));
+                    cx.notify();
+                }))
+                .into_any_element(),
+        )
+    }
+
     /// A subtask that is not merged yet: a click goes to its own changes.
     fn pending(
         &self,
@@ -441,11 +415,6 @@ impl CodeView {
                 cx.notify();
             }))
     }
-}
-
-pub(super) fn hiding(cx: &App) -> bool {
-    cx.try_global::<ListChoice>()
-        .is_some_and(ListChoice::hides_tests)
 }
 
 fn no_repo_note() -> String {

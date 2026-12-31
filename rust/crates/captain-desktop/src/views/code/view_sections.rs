@@ -7,6 +7,7 @@ use gpui_kit::App;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 
+use super::super::boilerplate::Roll;
 use super::super::model::{ChangedFile, DiffResult, Row, rows};
 use super::super::review::counts;
 use super::super::sections::{Head, Pr, Section, first_sentence, sections};
@@ -27,6 +28,8 @@ pub(super) struct Parts {
     read: HashMap<String, Option<String>>,
     prs: Prs,
     said: HashMap<String, String>,
+    /// Whether the tests of a finished task passed, and what its branch was then.
+    pub(super) tested: HashMap<String, (Option<String>, bool)>,
 }
 
 /// A run of rows in the list: a section, or all of it when there are none.
@@ -36,6 +39,9 @@ pub(in crate::views::code) struct Listed {
     pub from: String,
     pub head: Option<Head>,
     pub rows: Vec<Row>,
+    /// The boilerplate among its files, and the line that stands for it.
+    pub rolled: Vec<Row>,
+    pub roll: Roll,
     /// The files that are ticked as read.
     pub seen: HashSet<String>,
     /// How many comments each file has that are not done with.
@@ -63,7 +69,7 @@ impl CodeView {
         }
     }
 
-    /// The list as it is on screen: hidden tests are left out.
+    /// The list as it is on screen, with the boilerplate of each section apart.
     pub(in crate::views::code) fn listed(&self, cx: &App) -> Vec<Listed> {
         let sections = if by_folder(cx) {
             Vec::new()
@@ -71,14 +77,18 @@ impl CodeView {
             self.sections(cx)
         };
         if sections.is_empty() {
-            return vec![Listed {
+            let mut all = Listed {
                 task: self.task_id.clone(),
                 from: self.task_id.clone(),
                 head: None,
-                rows: self.listed_rows(cx),
+                rows: self.rows(),
+                rolled: Vec::new(),
+                roll: Roll::default(),
                 seen: self.seen_in(&self.task_id, cx),
                 comments: self.commented(cx),
-            }];
+            };
+            self.roll_up(std::slice::from_mut(&mut all), cx);
+            return vec![all];
         }
         let mut main = self.commented(cx);
         let mut out: Vec<Listed> = Vec::new();
@@ -96,16 +106,11 @@ impl CodeView {
                 }
             }
             let head = self.head(&s, cx);
-            let mut rows = rows(&DiffResult {
+            let rows = rows(&DiffResult {
                 task_id: s.task.clone(),
                 files: s.files,
                 ..DiffResult::default()
             });
-            if super::list::hiding(cx) {
-                rows.retain(
-                    |r| !matches!(r, Row::File { path, .. } if self.hides(path, &comments)),
-                );
-            }
             if !rows.is_empty() {
                 out.push(Listed {
                     seen: self.seen_in(&s.task, cx),
@@ -113,11 +118,14 @@ impl CodeView {
                     from: s.from,
                     head: Some(head),
                     rows,
+                    rolled: Vec::new(),
+                    roll: Roll::default(),
                     comments,
                 });
             }
         }
         out.reverse();
+        self.roll_up(&mut out, cx);
         // The subtasks not merged yet come last, as they do in the plain list.
         let waiting = self.rows().into_iter();
         if let Some(last) = out.last_mut() {
@@ -175,6 +183,7 @@ impl CodeView {
     /// Reads each subtask's own change, once for each state of the branch they are merged into, and
     /// what their titles say of them. A main task has up to a dozen.
     pub(super) fn ask_parts(&mut self, cx: &mut Context<Self>) {
+        self.ask_tested(cx);
         let sections = self.sections(cx);
         if sections.is_empty() || by_folder(cx) {
             return;
@@ -189,6 +198,7 @@ impl CodeView {
             Self::ask_page(&s.task, cx, move |this, reply, cx| {
                 this.state.on_diff(&child, reply);
                 if this.task_id == main {
+                    this.ask_tested(cx);
                     this.feed(cx);
                 }
             });

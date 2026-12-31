@@ -126,54 +126,57 @@ fn the_changed_files_stand_under_their_folders(cx: &mut TestAppContext) {
     });
 }
 
-/// Luke 12/24: "add a hide test file toggle".
+/// Luke 12/31: a switch that folds boilerplate. It is on until someone turns it off.
 #[gpui_kit::test]
-fn test_files_can_be_hidden(cx: &mut TestAppContext) {
+fn tests_fold_into_one_line(cx: &mut TestAppContext) {
     let app = open(cx, 3, 1280.);
     let row = |w: &mut gpui_kit::Window, i: usize| {
         let row = w.try_find(("code-row", i))?;
         Some(row.label()?.to_owned())
     };
-    app.window(cx, |w, cx| {
-        assert_eq!(w.find("code-hide-tests").label(), Some("隐藏测试文件"));
-        assert_eq!(row(w, 1).as_deref(), Some("M src/a_test.rs"));
-        w.click(("code-row", 1usize), cx);
-    });
-    // The open test's diff goes with it, and what is hidden stays counted.
-    app.window(cx, |w, cx| w.click("code-hide-tests", cx));
     app.window(cx, |w, _| {
-        let switch = w.find("code-hide-tests");
-        assert_eq!(switch.label(), Some("已隐藏测试文件：1"));
-        assert_eq!(switch.selected(), Some(true));
-        assert_eq!(w.find("side-code").label(), Some("代码 3"));
-        assert_eq!(w.find(("code-row", 0usize)).selected(), Some(true));
         assert_eq!(row(w, 1).as_deref(), Some("M src/b.rs"));
         assert_eq!(row(w, 2), None);
+        assert_eq!(w.find("side-code").label(), Some("代码 3"));
+        assert!(
+            w.find("code-rolled-t_a")
+                .label()
+                .is_some_and(|l| l.starts_with("样板 "))
+        );
     });
-    app.window(cx, |w, cx| w.click("code-hide-tests", cx));
-    app.window(cx, |w, _| assert!(row(w, 2).is_some()));
+    // Its line in the list opens it, there and on the page.
+    app.window(cx, |w, cx| w.click("code-rolled-t_a", cx));
+    app.window(cx, |w, _| {
+        assert_eq!(row(w, 2).as_deref(), Some("M src/a_test.rs"));
+        assert!(w.try_find("code-file-t_a/src/a_test.rs").is_some());
+    });
+    app.window(cx, |w, cx| w.click("code-rolled-t_a", cx));
+    app.window(cx, |w, _| assert_eq!(row(w, 2), None));
+    app.window(cx, |w, cx| w.click("code-boilerplate", cx));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-rolled-t_a").is_none());
+        assert_eq!(row(w, 1).as_deref(), Some("M src/a_test.rs"));
+    });
 }
 
 /// Exploratory TQ79 (12/24): the comments went with the file, and so did the agent's answers.
 #[gpui_kit::test]
-fn a_test_with_comments_is_not_hidden(cx: &mut TestAppContext) {
+fn a_test_with_comments_is_not_folded(cx: &mut TestAppContext) {
     let threads = json!({"threads": [{"id": "ct_1", "field": "code", "quote": "new",
         "state": "open", "comments": [{"author": "user", "body": "why"}],
         "code": {"path": "src/a_test.rs", "side": "new", "line": 2, "endLine": 2}}]});
     let app = open_with(cx, 3, 1280., threads);
-    app.window(cx, |w, cx| w.click("code-hide-tests", cx));
     app.window(cx, |w, _| {
         let row = w.find(("code-row", 1usize));
         assert_eq!(row.label(), Some("M src/a_test.rs"));
-        let switch = w.find("code-hide-tests");
-        assert_eq!(switch.label(), Some("已隐藏测试文件：0"));
+        assert!(w.try_find("code-rolled-t_a").is_none());
     });
 }
 
 #[gpui_kit::test]
-fn without_tests_there_is_nothing_to_hide(cx: &mut TestAppContext) {
+fn without_boilerplate_there_is_no_switch(cx: &mut TestAppContext) {
     let app = open(cx, 2, 1280.);
-    app.window(cx, |w, _| assert!(w.try_find("code-hide-tests").is_none()));
+    app.window(cx, |w, _| assert!(w.try_find("code-boilerplate").is_none()));
 }
 
 /// The 代码 tab is the same view with the room to put the list at the left.

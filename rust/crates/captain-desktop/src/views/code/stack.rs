@@ -9,6 +9,7 @@ use std::sync::Arc;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 use gpui_kit::component::diff::DiffLineRange;
 
+use super::boilerplate::Roll;
 use super::model::{ChangedFile, FileStatus};
 use super::sections::Head;
 use super::ticks;
@@ -24,24 +25,52 @@ pub struct Item {
     /// The end of the patch is missing.
     pub cut: bool,
     pub head: Option<Head>,
+    /// The line that stands for the boilerplate after it.
+    pub roll: Option<Roll>,
+    /// One of the files such a line stands for.
+    pub rolled: bool,
 }
 
 /// The diff draws files only, so a section's title is one too, under a name no file has.
 const HEAD: &str = "/section";
+const ROLL: &str = "/boilerplate";
 
 impl Item {
     #[must_use]
     pub fn heading(task: &str, head: Head) -> Self {
         Self {
+            head: Some(head),
+            ..Self::line(task, HEAD)
+        }
+    }
+
+    #[must_use]
+    pub fn boilerplate(task: &str, roll: Roll) -> Self {
+        Self {
+            roll: Some(roll),
+            ..Self::line(task, ROLL)
+        }
+    }
+
+    fn line(task: &str, path: &str) -> Self {
+        Self {
             task: task.to_owned(),
             file: ChangedFile {
-                path: HEAD.to_owned(),
+                path: path.to_owned(),
                 ..ChangedFile::default()
             },
             text: None,
             cut: false,
-            head: Some(head),
+            head: None,
+            roll: None,
+            rolled: false,
         }
+    }
+
+    /// Whether it is a file, not a line about some.
+    #[must_use]
+    pub const fn is_file(&self) -> bool {
+        self.head.is_none() && self.roll.is_none()
     }
 
     #[must_use]
@@ -139,6 +168,8 @@ mod tests {
             text: text.map(Into::into),
             cut: false,
             head: None,
+            roll: None,
+            rolled: false,
         }
     }
 
