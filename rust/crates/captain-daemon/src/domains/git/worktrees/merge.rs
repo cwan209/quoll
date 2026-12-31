@@ -188,7 +188,7 @@ impl Worktrees {
                 None if self.task(&child.task_id)?.intent != TaskIntent::Done => continue,
                 None => {
                     let failed = self
-                        .merge_child(parent_id, parent_path, &child.branch)
+                        .merge_below(parent_id, parent_path, &child.branch)
                         .await?;
                     let conflict = failed.as_ref().is_some_and(|(files, _)| !files.is_empty());
                     if conflict && self.over_landed(parent_id, &child, &units).await? {

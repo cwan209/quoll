@@ -113,6 +113,7 @@ impl Worktrees {
             .is_ancestor(repo, &commit, &format!("refs/heads/{}", parent.branch))
             .await
         {
+            self.back_on_branch(&parent_id).await?;
             let failed = self.merge_child(&parent_id, parent_path, &rec.branch);
             if let Some((files, why)) = failed.await? {
                 let what = if files.is_empty() {
