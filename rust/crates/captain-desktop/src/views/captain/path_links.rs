@@ -115,7 +115,6 @@ impl<'a> Line<'a> {
 }
 
 /// Every path in `text` that could become a link, as written there, with where it may lead.
-#[cfg(any(target_os = "macos", captain_desktop_linux, test))]
 #[must_use]
 pub fn paths_in(text: &str) -> Vec<(String, paths::PathRef)> {
     let spans = text.split('`').map(str::trim);

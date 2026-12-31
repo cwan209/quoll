@@ -48,6 +48,7 @@ use crate::ui::typing::sends;
 use crate::ui::{open_path, parts};
 use crate::views::failed;
 use crate::views::problem::was_offline;
+use crate::views::video::cover;
 
 mod history;
 mod marks;
@@ -196,12 +197,14 @@ impl CaptainPanel {
         let dictation =
             cx.new(|cx| Dictation::new(store.clone(), input.clone(), picker.clone(), window, cx));
         let quote = cx.new(|_| QuoteBar::default());
+        let covers = cover::covers(cx);
         subs.extend([
             cx.observe(&input, |this, _, cx| this.keep_draft(cx)),
             cx.observe(&tray, |this, _, cx| this.keep_draft(cx)),
             cx.observe(&quote, |this, _, cx| this.keep_draft(cx)),
             // Its button is drawn here.
             cx.observe(&dictation, |_, _, cx| cx.notify()),
+            cx.observe(&covers, |_, _, cx| cx.notify()),
         ]);
         let mut this = Self {
             store,
