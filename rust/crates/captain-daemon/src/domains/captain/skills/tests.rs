@@ -43,9 +43,17 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when a PR that was there already could not be put on a task (12/31).
+fn old_without_attach() -> String {
+    let now = TASK_SIZING_SKILL;
+    let start = now.find("### A PR that belongs to a task").unwrap();
+    let end = now.find("### A question about a PR").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when a slip about one repository held the orders in all of them (12/30).
 fn old_holding_every_shop() -> String {
-    let now = TASK_SIZING_SKILL.replace(
+    let now = old_without_attach().replace(
             "and take what nobody is to look at any more\nout of its criteria, or the check stops at it. Then send it to be checked yourself,",
             "then send it to be checked yourself,",
         );
@@ -458,10 +466,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "e4664eb00fd10ed502e5d92b508a55ed5a798af8d101a942f5df0da92995c2d1",
+        "3a5b3eeeaf0e09a66b15c0b343a89662c24c67ac3ee83a0abfddec297005ec80",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_without_attach(),
         old_holding_every_shop(),
         old_leaving_the_push(),
         old_writing_to_the_worker(),

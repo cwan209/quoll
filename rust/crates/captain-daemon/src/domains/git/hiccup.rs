@@ -19,14 +19,16 @@ pub(super) const PAUSES: [Duration; 3] = [
 ];
 
 /// Commands that change nothing, so that running one twice is safe.
-const READERS: [&str; 18] = [
+const READERS: [&str; 20] = [
     "cat-file",
     "check-attr",
     "check-ignore",
+    "cherry",
     "diff",
     "diff-index",
     "diff-tree",
     "for-each-ref",
+    "grep",
     "hash-object",
     "log",
     "ls-files",
@@ -39,6 +41,10 @@ const READERS: [&str; 18] = [
     "status",
     "var",
 ];
+
+/// These change something, but the same once more changes nothing further: Quoll never forces a push.
+/// One push that the system killed made a card for the person (exploratory 276, 12/31).
+const ONCE_MORE: [&str; 2] = ["commit-tree", "push"];
 
 /// A lock, mostly of a git that was killed. Git says which file to remove; Captain does not.
 pub(super) const LOCKED: &str = "another git process seems to be running";
@@ -69,7 +75,27 @@ pub(super) fn only_reads(args: &[&str]) -> bool {
         // Without one of these the same command writes.
         "config" => args.iter().any(|a| a.starts_with("--get")),
         "symbolic-ref" => args.contains(&"--quiet") || args.contains(&"--short"),
+        "remote" => args.contains(&"get-url") || args.last() == Some(&"remote"),
+        "worktree" => args.windows(2).any(|w| w == ["worktree", "list"]),
         c => READERS.contains(&c),
+    }
+}
+
+/// Whether git may be run again after `out`. A push that ran out of time talks to a network that is slow
+/// or away, and has had five minutes.
+pub(super) fn again(args: &[&str], out: &Output) -> bool {
+    let sets = matches!(args, ["update-ref", name, _] if !name.starts_with('-'));
+    only_reads(args) || ((sets || ONCE_MORE.contains(&command_of(args))) && !out.timed_out)
+}
+
+/// What a killed git would have said: a card named no reason (exploratory 276, 12/31).
+pub(super) fn say_killed(args: &[&str], out: &mut Output) {
+    let signal = out.code - proc::KILLED_BY;
+    if signal > 0 && out.stderr.trim().is_empty() {
+        out.stderr = format!(
+            "the system stopped `git {}` before it was done (signal {signal})",
+            command_of(args)
+        );
     }
 }
 
@@ -91,11 +117,11 @@ pub(super) fn looked(cwd: &Path, out: &Output) -> Result<(), CaptainError> {
     if !is_hiccup(cwd, out) {
         return Ok(());
     }
-    let why = match out.stderr.trim() {
-        "" => format!("git was killed ({})", out.code),
-        why => why.to_owned(),
-    };
-    let what = format!("git could not work in {}: {why}", cwd.display());
+    let what = format!(
+        "git could not work in {}: {}",
+        cwd.display(),
+        out.stderr.trim()
+    );
     Err(CaptainError::new(ErrorCode::Internal, what)
         .with_hint("nothing is wrong with the files there; the machine is short of something"))
 }
@@ -161,8 +187,34 @@ mod tests {
         let opts = flaky(p, 1);
         assert_eq!(git(p, &["rev-parse", "HEAD"], &opts).await.stdout, "yes\n");
         std::fs::remove_file(p.join("calls")).unwrap();
-        assert_eq!(git(p, &["push", "origin"], &opts).await.code, 128);
+        assert_eq!(git(p, &["commit", "-m", "a"], &opts).await.code, 128);
         assert_eq!(std::fs::read_to_string(p.join("calls")).unwrap(), "x\n");
+        std::fs::remove_file(p.join("calls")).unwrap();
+        assert_eq!(git(p, &["push", "origin"], &opts).await.code, 0);
+    }
+
+    #[test]
+    fn a_push_that_took_too_long_is_not_sent_again() {
+        let mut o = out(proc::TIMED_OUT, "");
+        assert!(again(&["push", "origin"], &o));
+        o.timed_out = true;
+        assert!(!again(&["push", "origin"], &o));
+        assert!(again(&["status"], &o));
+        // With the value it should have now, it fails once it was done.
+        o.timed_out = false;
+        assert!(again(&["update-ref", "refs/captain/x", "abc"], &o));
+        assert!(!again(&["update-ref", "refs/heads/x", "abc", "def"], &o));
+        assert!(!again(&["update-ref", "-d", "refs/heads/x"], &o));
+    }
+
+    #[test]
+    fn a_killed_git_has_a_reason() {
+        let mut o = out(proc::KILLED_BY + 9, "\n");
+        say_killed(&["-c", "a=b", "merge", "x"], &mut o);
+        assert!(o.stderr.contains("`git merge`") && o.stderr.contains("signal 9"));
+        let mut o = out(1, "");
+        say_killed(&["diff"], &mut o);
+        assert_eq!(o.stderr, "");
     }
 
     #[test]
@@ -173,5 +225,9 @@ mod tests {
         assert!(!only_reads(&["config", "x", "y"]));
         assert!(!only_reads(&["commit", "-m", "status"]));
         assert!(!only_reads(&["push"]));
+        assert!(only_reads(&["worktree", "list", "--porcelain"]));
+        assert!(!only_reads(&["worktree", "add", "list"]));
+        assert!(only_reads(&["remote", "get-url", "--push", "origin"]));
+        assert!(!only_reads(&["remote", "add", "x", "y"]));
     }
 }

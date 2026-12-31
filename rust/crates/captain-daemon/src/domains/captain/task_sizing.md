@@ -266,6 +266,14 @@ all and ask that in your reply, with their numbers and on no card. Their answer 
 When it names a repository ("夜校 479 先别合"), the orders in every other one go on, also when no PR there
 has that number: ask which one they meant, and hold back only what waits in the one they named.
 
+### A PR that belongs to a task
+
+"9811 should be under that task", "把 #9811 也挂到登录那个任务上", "why does it not show 9811?": the PR is
+there already, often one they pushed themselves. Run `capi task attach-pr <task> <PR url or number>` at
+once, no question and no card, and say in a few words that it is there now. The task then shows it and
+you follow it. It stays theirs: no agent changes it, and it is not merged with the task's own. Put on
+the wrong one, or asked to take it off: the same with `--off`. Never say that this cannot be done.
+
 ### A question about a PR
 
 Praise ("#81 我看了，写得挺清楚", "#81 reads well") is neither an order nor a question: 👍, and no card.

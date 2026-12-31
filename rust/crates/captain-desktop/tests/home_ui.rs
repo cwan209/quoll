@@ -361,7 +361,7 @@ fn a_path_in_a_captain_message_opens_beside_it_or_in_the_editor(cx: &mut TestApp
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/foo.rs"), "x").unwrap();
-    std::fs::write(dir.path().join("src/logo.icns"), [0, 1]).unwrap();
+    std::fs::write(dir.path().join("src/logo.bin"), [0, 1]).unwrap();
     let mut data = support::sample();
     let run = Run {
         id: "r_cap".into(),
@@ -376,7 +376,7 @@ fn a_path_in_a_captain_message_opens_beside_it_or_in_the_editor(cx: &mut TestApp
             "kind": "assistant_text", "body": body, "ok": null, "createdAt": "2026-12-22T00:00:00Z"})
     };
     let page = serde_json::json!({"nextCursor": null, "items": [
-        item("t1", "`src/logo.icns` is not text"),
+        item("t1", "`src/logo.bin` is not text"),
         item("t2", "src/gone.rs is not there now"),
         item("t3", "https://a.b/c is the pull request"),
         item("t4", "[run this now](vscode://x) for a look"),
@@ -384,6 +384,7 @@ fn a_path_in_a_captain_message_opens_beside_it_or_in_the_editor(cx: &mut TestApp
         item("t5", "[the file that went away](src/gone.rs)"),
     ]});
     cx.update(|cx| {
+        cx.set_global(captain_desktop::ui::launch::Launcher::new(|_| Ok(())));
         cx.set_global(OpenWith(std::sync::Arc::new(|f| {
             let name = f.file.file_name().unwrap().to_string_lossy();
             (format!("opened {name} {:?}", f.line), Tone::Muted)
@@ -405,12 +406,12 @@ fn a_path_in_a_captain_message_opens_beside_it_or_in_the_editor(cx: &mut TestApp
     let mut click = |id| click_message(cx, &app, id);
     assert_eq!(
         click("captain-msg-0").as_deref(),
-        Some("opened logo.icns None")
+        Some("没有能直接打开 logo.bin 的应用，已在访达里选中它")
     );
     // Named in passing and nowhere to be found: not a link, so the old notice stays.
     assert_eq!(
         click("captain-msg-1").as_deref(),
-        Some("opened logo.icns None")
+        Some("没有能直接打开 logo.bin 的应用，已在访达里选中它")
     );
     assert_eq!(
         click("captain-msg-5").as_deref(),

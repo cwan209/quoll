@@ -12,6 +12,7 @@
 1.52.0（12/23）：加 `browser.press`（按一个有名字的键，可带 `shift`）和 `browser.resize`（标签页的宽和高，CSS 像素）。权限同 `browser.click`。
 1.73.0（12/25）：加 `plan.setMockup`（`capi plan mockup`：计划里网页的样子，一个自带样式和脚本的 HTML 文件，每页一个 `#名字`；不需要时写 `without` 说为什么）和 `plan.mockupFile`（文件在哪里）。`plan` 加可选 `mockup`，算在计划的 `version` 里，所以批准的就是看到的那一版。decision 和它的选项加可选 `page`（选这个会是什么样子，指 mockup 的一页）。
 1.108.0（12/30）：`code.copy` 加可选 `pr`（一个 PR 的网址）和 `repo`（本机上那个仓库的文件夹，不写就在工作区里找）：任何 PR 都能得到同样的副本。
+1.110.0（12/31）：加 `task.attachPr`（`capi task attach-pr <任务> <PR 网址或编号>`）：把一个已有的 PR 挂到任务上，比如人自己推的；`--off` 摘下来。只有用户和 Quoll 能用。挂上的 PR 只显示和跟进，不算任务自己的产出。加事件 `artifact.removed`。
 1.109.0（12/30）：`task.pushToPr` 主控也能用了：人在聊天里说“推吧”，主控自己推，不用再让干活的 agent 去推（它没听到人说话，Claude Code 会拦下）。
 1.107.0（12/30）：加 `code.copy`：给人看改动用的一份代码副本，任务的全部改动都是未提交的状态，编辑器自己就能标出来。任务自己的工作区不动。只有用户和 Quoll 能用。
 1.106.0（12/29）：加 `task.allPrs`：每个没归档的主任务的 `task.prs`，一次读完，给桌面版左边的任务列表用。没有 PR 的任务不在里面。

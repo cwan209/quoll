@@ -11,7 +11,7 @@ use crate::error::{CaptainError, ErrorCode};
 use crate::version::PROTOCOL_VERSION;
 
 /// The snapshot `pnpm protocol:api` wrote for [`PROTOCOL_VERSION`]. Never edited by hand.
-pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.109.0.json");
+pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.110.0.json");
 
 /// Who is calling (TECH_DESIGN §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -382,7 +382,8 @@ pub fn pattern_rule(pattern: &str) -> Option<&'static str> {
 /// Commands on a task that act outside the core: on GitHub, in git, or by running checks. Neither a dry run nor a
 /// key stops them: `task push-to-pr --dry-run` pushed, twice, and answered "nothing was changed" (real Claude,
 /// 12/30).
-const OUTSIDE: [&str; 6] = [
+const OUTSIDE: [&str; 7] = [
+    "task.attachPr",
     "task.handOn",
     "task.openPr",
     "task.pushToPr",
