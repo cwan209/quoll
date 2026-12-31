@@ -119,8 +119,8 @@ impl ShipTrees {
             )?,
             Past::Needs(None) => {}
         }
-        if let Some(pr) = self.stands_in(repo_p, branch, &base.branch).await? {
-            let all_its_own = self.is_all_its_own(task, repo_p, branch, &pr).await?;
+        if let Some((pr, anothers)) = self.stands_in(task, repo_p, branch, &base.branch).await? {
+            let all_its_own = !anothers && self.is_all_its_own(task, repo_p, branch, &pr).await?;
             let (url, state) = (pr.url, pr.state.to_lowercase());
             self.note(&task.id, elsewhere::none_of_its_own(branch, &url, &state))?;
             if all_its_own {
