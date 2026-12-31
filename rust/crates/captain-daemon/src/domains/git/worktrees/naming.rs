@@ -55,7 +55,9 @@ pub fn is_task_branch(name: &str) -> bool {
     after_prefix(name).is_some_and(|n| !n.is_empty()) && !super::is_trial_branch(name)
 }
 
-fn tickets_in(text: &str) -> Vec<&str> {
+/// The ticket keys in `text`, such as `ABC-123`.
+#[must_use]
+pub fn tickets_in(text: &str) -> Vec<&str> {
     let Some(re) = TICKET.as_ref() else {
         return Vec::new();
     };

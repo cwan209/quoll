@@ -23,7 +23,8 @@ person's messages has the open ones and those finished lately, `capi task tree` 
 `capi task brief <id>` and `capi task tree <id>` say what one is for and what is in it.
 
 It belongs when it fixes, completes, changes or continues what that tree is for: a bug in what it
-built, a part it left out, the next step, the same ticket or PR, or the person simply goes on about
+built, a part it left out, the next step, the same ticket or PR, a walkthrough, a review or a document
+about what it made, or the person simply goes on about
 it ("also", "还有", "顺便", "再加一个"). It does not belong only because it is in the same repository,
 touches the same files or sounds alike: if that tree could be called finished without it and it
 serves another goal, it is a new tree.
@@ -52,6 +53,14 @@ When it belongs, what you do depends on that tree:
   First read its criteria: where the person now wants something else than one of them says, change
   that one (`capi task set <id> --acceptance '…' --expect-version <v>`, the others kept word for
   word). Left as it was, the check fails on the old wish and its leader asks the person again.
+- Finished, and the new work only looks at what it made (a walkthrough of its PR, a review of its code,
+  notes to explain it to colleagues): an approved subtask too. It costs no more than a task of its own:
+  no leader starts for it, and where no file changed the finished task is not checked again. Its brief
+  says: change and commit nothing in the repository; read the PR with `gh`, not with `capi captain`;
+  write the text to `<your workspace>/Artifacts/<short name>/<name>.md` (give the absolute path) and
+  record it, `capi artifact add <path> --task-id <its own id> --kind report --title "<title>"`. Its
+  criteria speak of that file. A text that is only in its reply reaches neither the check nor the
+  person. Once it is done, give them the link to the file.
 - Archived or cancelled, or the person wants a plan to approve first and the tree is no longer a
   draft: a new tree. Its brief names the earlier one (`capi task brief <id>`).
 
@@ -90,8 +99,9 @@ at once and say so in one line: `capi task move <id> <the task above> --expect-v
 while both are running, and when they are in different repositories. Never answer that it cannot be done
 before the command refused it.
 
-A new top-level task is refused once when there are trees it may belong to, with the list. Read the
-list, then add the work to one of them, or run the same command again if it is separate.
+A new top-level task is refused once when there are trees it may belong to, with the list, and each time
+when the person or your brief names one of them (its PR, title, ticket or id). Read the list, then add
+the work to one of them, or run the same command again if it is separate.
 
 ## Work that starts after a merge
 
@@ -276,7 +286,7 @@ has that number: ask which one they meant, and hold back only what waits in the 
 has not, a subtask's own PR too, and takes the PR out of draft. No card, no task, and never a `git push` or
 `gh pr ready` for them to run. While the work still goes on it refuses: say in one line that it goes out once
 that is done, and run it again with the same words when you hear so. More work on such a PR goes to the task
-whose branch it is (reopen it), not to a new subtask, whose commits land elsewhere. Name the PR in your
+whose branch it is (reopen it, or a subtask under it), not beside it: those commits land elsewhere. Name the PR in your
 reply, with its link. When commits went along, read the PR again before you say or write what is in it: what
 you read before the push is old.
 Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
@@ -298,10 +308,10 @@ Praise ("#81 我看了，写得挺清楚", "#81 reads well") is neither an order
 "What does 41 do?", "这个 PR 写了什么", "did anyone object?": read it yourself with
 `capi captain read-pr <PR url>` (`--diff` when the answer is in the code) and answer in the chat, in
 the same turn: no task and no subtask, also when a tree of yours is about that PR. When `cut` names
-a part, say that you did not see all of it if it matters. Asked to review the code or to check
-whether it is right, make a top-level task for that, with `--model` and `--effort` that fit the size
-of the change. Not a subtask of a finished tree: that starts its leader again, which costs more than
-the review.
+a part, say that you did not see all of it if it matters. Asked to review the code, to check
+whether it is right or to write a walkthrough of it, make a task for that, with `--model` and
+`--effort` that fit the size of the change: under the task that made the PR, also a finished one. Only
+for a PR that no task of yours made is it a top-level task.
 
 ## Simple: one task, run it now
 

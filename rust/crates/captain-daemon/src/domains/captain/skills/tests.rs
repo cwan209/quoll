@@ -43,9 +43,33 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when a walkthrough of a finished task's PR became a task of its own (12/31).
+fn old_review_apart() -> String {
+    let now = TASK_SIZING_SKILL
+        .replace(
+            "the same ticket or PR, a walkthrough, a review or a document\nabout what it made, or",
+            "the same ticket or PR, or",
+        )
+        .replace(
+            "Asked to review the code, to check\nwhether it is right or to write a walkthrough of it, make a task for that, with `--model` and\n`--effort` that fit the size of the change: under the task that made the PR, also a finished one. Only\nfor a PR that no task of yours made is it a top-level task.\n",
+            "Asked to review the code or to check\nwhether it is right, make a top-level task for that, with `--model` and `--effort` that fit the size\nof the change. Not a subtask of a finished tree: that starts its leader again, which costs more than\nthe review.\n",
+        )
+        .replace(
+            "with the list, and each time\nwhen the person or your brief names one of them (its PR, title, ticket or id). Read the list, then add\nthe work to one of them, or run",
+            "with the list. Read the\nlist, then add the work to one of them, or run",
+        )
+        .replace(
+            "(reopen it, or a subtask under it), not beside it: those commits land elsewhere.",
+            "(reopen it), not to a new subtask, whose commits land elsewhere.",
+        );
+    let start = now.find("- Finished, and the new work only looks").unwrap();
+    let end = now.find("- Archived or cancelled, or").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when only the person could send a PR out for review (12/31).
 fn old_without_ready() -> String {
-    let now = TASK_SIZING_SKILL;
+    let now = old_review_apart();
     let start = now.find("### Send a PR out for review").unwrap();
     let end = now.find("### A PR that belongs to a task").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -482,10 +506,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "aa44d7a37f6aa1dd63cb8169f852af145f6b8b3f46856eb8982ec57bb064b712",
+        "7a7f3da673d251cab19c3442b48b24fa3d14add4a3ffeb29d83ab0f9b2c457f4",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_review_apart(),
         old_without_ready(),
         old_with_two_on_a_conflict(),
         old_without_attach(),
