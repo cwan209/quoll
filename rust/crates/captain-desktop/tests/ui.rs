@@ -106,6 +106,8 @@ mod reader_ui;
 mod reconnect_ui;
 #[path = "redraws_ui.rs"]
 mod redraws_ui;
+#[path = "related_links_ui.rs"]
+mod related_links_ui;
 #[path = "repo_code_ui.rs"]
 mod repo_code_ui;
 #[path = "repo_ui.rs"]

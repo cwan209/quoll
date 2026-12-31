@@ -12,6 +12,7 @@ pub mod menu;
 pub mod pick;
 pub mod pr_track;
 pub mod prs;
+pub mod related;
 pub mod replay;
 pub mod repo;
 pub mod requests;
@@ -52,6 +53,8 @@ pub mod prs_buttons;
 pub mod prs_failed;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod prs_view;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod related_view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod repo_view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
