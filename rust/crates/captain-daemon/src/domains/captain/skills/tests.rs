@@ -63,9 +63,17 @@ fn old_review_apart() -> String {
     format!("{}{}", &now[..start], &now[end..])
 }
 
+/// The default when Quoll made a task for a conflict that the PR's own agent had already (12/31).
+fn old_with_two_on_a_conflict() -> String {
+    let now = old_review_apart();
+    let start = now.find("Any PR that a task made").unwrap();
+    let end = now.find("When you tell them that a PR").unwrap();
+    format!("{}{}", &now[..start], &now[end..])
+}
+
 /// The default when a PR that was there already could not be put on a task (12/31).
 fn old_without_attach() -> String {
-    let now = old_review_apart();
+    let now = old_with_two_on_a_conflict();
     let start = now.find("### A PR that belongs to a task").unwrap();
     let end = now.find("### A question about a PR").unwrap();
     format!("{}{}", &now[..start], &now[end..])
@@ -486,11 +494,12 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "0083c13badc8b332fb6f9605bd257834e74dc3fc9cb0c26453ef611b4fcb24fb",
+        "d35769daea33f7f1f3e0c352f828849b298133e79e0e9d9b3c1f76f3180ddcaa",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
         old_review_apart(),
+        old_with_two_on_a_conflict(),
         old_without_attach(),
         old_holding_every_shop(),
         old_leaving_the_push(),

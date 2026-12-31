@@ -22,30 +22,8 @@ impl Host {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(Self, Receiver<Event>), String> {
-        use crate::app::{nav, shell, tab_keys, task_keys, window_keys};
         let (page, events) = captain_web::WebPage::open(file, window, cx)?;
-        // The keys that lead away from a page work in it too, whatever it does with keys.
-        page.keep_key::<nav::GoHome>();
-        page.keep_key::<nav::GoBack>();
-        page.keep_key::<nav::GoForward>();
-        page.keep_key::<tab_keys::ShowTab>();
-        page.keep_key::<task_keys::TaskAbove>();
-        page.keep_key::<task_keys::TaskBelow>();
-        page.keep_key::<task_keys::LastTask>();
-        page.keep_key::<task_keys::LastTaskBack>();
-        page.keep_key::<shell::NewTask>();
-        page.keep_key::<shell::Search>();
-        page.keep_key::<shell::Settings>();
-        page.keep_key::<shell::ToggleTerminal>();
-        page.keep_key::<shell::Quit>();
-        page.keep_key::<window_keys::CloseWindow>();
-        page.keep_key::<window_keys::Minimize>();
-        page.keep_key::<window_keys::FullScreen>();
-        page.keep_key::<window_keys::HideApp>();
-        page.keep_key::<window_keys::HideOthers>();
-        page.keep_key::<shell::LargerText>();
-        page.keep_key::<shell::SmallerText>();
-        page.keep_key::<shell::NormalText>();
+        super::keep_keys(&page.element());
         Ok((Self(page), events))
     }
 

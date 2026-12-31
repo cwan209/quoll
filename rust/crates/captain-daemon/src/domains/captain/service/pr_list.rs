@@ -194,7 +194,9 @@ pub(super) fn how(pr: &PrStatus) -> &'static str {
     ) {
         ("MERGED", ..) => MERGED,
         ("CLOSED", ..) => CLOSED,
-        (_, "CONFLICTING", _) => "has conflicts, so it cannot be merged yet; Quoll sees to them",
+        (_, "CONFLICTING", _) => {
+            "has conflicts, so it cannot be merged yet; if a task of yours made it, that task's agent solves them without a word from you: make no task for it"
+        }
         (.., Some("SUCCESS")) => PASSED,
         (.., Some("FAILURE" | "ERROR")) => "its checks failed, so it is not to be merged yet",
         (.., Some(_)) => "its checks still run",

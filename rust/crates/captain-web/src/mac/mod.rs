@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use async_channel::Receiver;
 use block2::RcBlock;
-use gpui_kit::{Action, App, FocusHandle, Focusable as _, NativeView, Window};
+use gpui_kit::{App, FocusHandle, Focusable as _, NativeView, Window};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly as _, msg_send, sel};
@@ -101,11 +101,6 @@ impl WebPage {
     #[must_use]
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.native.focus_handle(cx)
-    }
-
-    /// The app's key for `A` works while the page has the keyboard, whatever the page does with it.
-    pub fn keep_key<A: Action>(&self) {
-        self.native.reserve_action::<A>();
     }
 
     /// Text and all else this many times its size.
