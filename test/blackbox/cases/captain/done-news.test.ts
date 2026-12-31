@@ -45,6 +45,8 @@ async function delivered(
       task: Task;
     }>`task new Shop --phase approved --brief go --acceptance ok --pr-per-subtask`;
     greeting.push('--parent', whole.id);
+    // Still to be made: the PR of the last part waits for the check of the whole.
+    await w.capJson`task new Mail --parent ${whole.id} --phase approved --brief go --acceptance ok`;
   }
   const made = JSON.parse((await w.capArgv(greeting)).stdout) as { data: { task: Task } };
   const { task } = made.data;
