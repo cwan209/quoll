@@ -1,0 +1,18 @@
+# A leader that is told something during its tree's last check and commits in that turn, once the
+# test makes the file gates/leader.
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases:
+              - contains: 'tidy up'
+                steps:
+                  - sh: |
+                      set -e
+                      echo tidy > leader.txt
+                      git add -A
+                      git -c user.name=fake -c user.email=fake@example.com commit -q -m "tidy up"
+                      for _ in $(seq 600); do [ -e "$FAKE_AGENT_LOG_DIR/../gates/leader" ] && break; sleep 0.1; done
+                  - stop: 'Tidied.'
+            default:
+              - stop: 'Nothing to do.'

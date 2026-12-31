@@ -94,9 +94,10 @@ describe.skipIf(!realDaemonAvailable())('captain plans', { timeout: 90_000 }, ()
     const captain = w.agentLog().find((e) => e.t === 'start' && e['runId'] === cap?.id);
     const args = (captain?.['args'] ?? []) as string[];
     expect(args[args.indexOf('--append-system-prompt') + 1]).toContain(skill);
-    // It does small things itself, a commit the person asks for too, but pushes through capi (12/29).
+    // It does small things itself, a commit or a push the person asks for too (12/31); a merge goes through capi.
     const denied = args.slice(args.indexOf('--disallowedTools'));
-    expect(denied).toEqual(expect.arrayContaining(['Bash(git push*)', 'Bash(gh pr merge*)']));
+    expect(denied).toContain('Bash(gh pr merge*)');
+    expect(denied).not.toContain('Bash(git push*)');
     expect(denied).not.toContain('Bash(git commit*)');
     expect(args[args.indexOf('--tools') + 1]?.split(',')).toContain('Edit');
     const report = await checkInvariants(w);

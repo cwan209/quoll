@@ -53,6 +53,10 @@ async fn checked() -> Checked {
 }
 
 fn commit(dir: &str, file: &str) {
+    commit_at(dir, file, None);
+}
+
+fn commit_at(dir: &str, file: &str, at: Option<&str>) {
     std::fs::write(Path::new(dir).join(file), "x").unwrap();
     for args in [
         vec!["add", "-A"],
@@ -71,6 +75,9 @@ fn commit(dir: &str, file: &str) {
             if k.to_string_lossy().starts_with("GIT_") {
                 git.env_remove(k);
             }
+        }
+        if let Some(at) = at {
+            git.env("GIT_COMMITTER_DATE", at);
         }
         assert!(git.args(args).current_dir(dir).status().unwrap().success());
     }
@@ -266,4 +273,73 @@ async fn a_neighbours_file_in_the_shared_folder_voids_no_check() {
             );
         }
     }
+}
+
+/// A task with a leader and no worker, as a tree's own task is at its last check.
+async fn led() -> Checked {
+    let h = Harness::new(true).await;
+    let id = task(&h).await;
+    let leader = live_run(&h.store, Some(&id), RunRole::Leader).id;
+    let dir = h.domains.worktrees.ensure(&id).await.unwrap().path;
+    hand_over(&h, &id).await;
+    let out = h.ok("task.verify", json!({"id": id})).await;
+    let verifier = out["verifierRunId"].as_str().unwrap().to_owned();
+    Checked {
+        h,
+        id,
+        worker: leader,
+        verifier,
+        dir,
+    }
+}
+
+impl Checked {
+    fn checks(&self) -> usize {
+        let starts = |c: &RunCall| matches!(c, RunCall::Start(r) if r.role == RunRole::Verifier);
+        self.h.runs.calls().iter().filter(|c| starts(c)).count()
+    }
+}
+
+/// Real Claude, 12/31: the verdict was void, the person got a card and nobody checked again.
+#[tokio::test]
+async fn a_leader_s_commit_during_the_check_has_it_checked_again() {
+    let c = led().await;
+    state(&c.h, &c.worker, "working");
+    // The harness's clock stands still at that second.
+    commit_at(&c.dir, "more.txt", Some("@1797000000 +0000"));
+    state(&c.h, &c.worker, "idle");
+    c.passes().await;
+    until(|| c.checks() == 2).await;
+    assert_eq!(c.checks(), 2);
+    assert_eq!(intent(&c.h, &c.id), TaskIntent::Verify);
+    assert!(asks(&c.h, &c.id).is_empty());
+}
+
+#[tokio::test]
+async fn a_leader_still_at_work_ends_its_turn_before_the_next_check() {
+    let c = led().await;
+    state(&c.h, &c.worker, "working");
+    std::fs::write(Path::new(&c.dir).join("more.txt"), "x").unwrap();
+    c.passes().await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(c.checks(), 1, "it is still at work");
+    assert!(c.h.domains.verify.is_checking(&c.id));
+    state(&c.h, &c.worker, "idle");
+    until(|| c.checks() == 2).await;
+    assert_eq!(c.checks(), 2);
+    assert!(asks(&c.h, &c.id).is_empty());
+    assert!(Path::new(&c.dir).join("more.txt").exists());
+}
+
+/// Nobody's turn explains it: it may be the verifier's.
+#[tokio::test]
+async fn a_commit_after_the_leader_s_turn_is_still_asked_about() {
+    let c = led().await;
+    state(&c.h, &c.worker, "working");
+    state(&c.h, &c.worker, "idle");
+    commit(&c.dir, "more.txt");
+    c.passes().await;
+    until(|| !asks(&c.h, &c.id).is_empty()).await;
+    assert_eq!(asks(&c.h, &c.id).len(), 1);
+    assert_eq!(c.checks(), 1);
 }

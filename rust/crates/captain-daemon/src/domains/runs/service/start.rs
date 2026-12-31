@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::super::policy::{
     with_follow_up_rules, with_looser_verifier, with_open_reads, with_role_rules, with_trial_rules,
-    without_worker_limits,
+    without_leader_limits, without_worker_limits,
 };
 use crate::domains::app_language::app_language;
 use crate::domains::git::land::how_to_push;
@@ -429,7 +429,16 @@ impl Runs {
             }
         } else if req.role == RunRole::Leader {
             if let Some(confine) = agent_config.reader_confine(&spec.policy) {
-                spec.policy = with_open_reads(spec.policy, confine);
+                // Only where something judges what it runs instead (Luke 12/31).
+                if adapter.capabilities().auto_judges == Judged::Every {
+                    spec.policy =
+                        without_leader_limits(spec.policy, captain_adapters::Confine::Nothing);
+                    if let Some(s) = spec.sandbox.as_mut() {
+                        s.ssh_agent_socket = self.ssh_agent();
+                    }
+                } else {
+                    spec.policy = with_open_reads(spec.policy, confine);
+                }
             }
         } else if adapter.capabilities().auto_judges == Judged::LeavingSandbox {
             // Nothing would judge what runs inside its sandbox: that and the refusals stay whole.
@@ -458,7 +467,7 @@ impl Runs {
         }
         if spec.policy.confine.is_some() && spec.sandbox.is_some() {
             lock(&self.st).asks_only_here.insert(id.clone());
-            if req.role == RunRole::Worker {
+            if matches!(req.role, RunRole::Worker | RunRole::Leader) {
                 self.start_gpg_agent().await;
             }
         }

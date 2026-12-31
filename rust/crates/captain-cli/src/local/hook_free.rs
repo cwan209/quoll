@@ -1,22 +1,14 @@
 //! `capi hook PreToolUse --plain-bash --free`: Quoll's chat agent runs commands on the person's
 //! computer itself (Luke 12/29: "Captain应该能做一些不需要创建task的小事"). Claude's auto mode judges each
-//! one. Refused here is only what a model's judgement is too little for: a push or a change to a
-//! pull request goes through `capi`, which checks the person's words, and what throws uncommitted
-//! work away is the person's own to run.
+//! one. Pushes, branches and pull requests are for the repository's own rules to limit (Luke 12/31:
+//! "guardrail靠repo本身来specify"). Refused here is a merge, which goes through `capi`, and `rm` of what
+//! nothing makes again.
 
 use super::hook_bash::{NO_WAIT, REFUSED, substitutes};
 use super::hook_shell::{Call, calls, program};
 
-const LANDS: &str = "Refused: pushes and changes to a PR go through `capi`, which checks that the person \
-said so. `capi task pr` pushes a task's work, `capi captain open-pr` opens a PR from their branch, \
-`capi captain ready-pr` sends a PR out for review, what is not pushed yet with it, `capi captain pr` \
-approves, merges, closes, labels or comments. For anything else, a push of their \
-own branch too, give the person the command in its own ```bash block. Do not try it another way.";
-
-const LOSES: &str = "Refused: this can throw away work of the person that is committed nowhere. Do \
-not try it another way. To change the branch use `git switch <branch>`, to look at another one \
-`git worktree add <new folder> <branch>`, which leaves their checkout as it is. If they asked for exactly this, give them the command in its \
-own ```bash block and say in a few words what it deletes.";
+const MERGES: &str = "Refused: a merge goes through `capi captain pr merge <PR url> --words '<their words>'`, \
+which checks that the person said so. Do not try it another way.";
 
 /// "Throw away my changes" removed a new file for good, twice out of two (real Claude, 12/30).
 const TRASH: &str = "Refused: `rm` cannot be undone. Move it to the Trash instead: \
@@ -39,33 +31,6 @@ const MADE_AGAIN: &[&str] = &[
 
 const IDENTITY: &str = "Refused: you speak to Quoll as yourself. Leave its CAPTAIN_* variables and \
 its key file alone.";
-
-const LOSING_GIT: &[&str] = &["restore", "rm", "checkout-index", "read-tree", "update-ref"];
-/// Flags of git that take the next word.
-const GIT_TAKES_WORD: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
-
-/// `gh` commands that change no pull request, release, repository or sign-in. A new issue or a job
-/// run again is left to auto mode.
-const GH_LOOKS: &[(&str, &[&str])] = &[
-    (
-        "pr",
-        &["view", "list", "diff", "checks", "status", "checkout"],
-    ),
-    (
-        "issue",
-        &[
-            "view", "list", "status", "create", "edit", "comment", "close", "reopen",
-        ],
-    ),
-    (
-        "run",
-        &["view", "list", "watch", "download", "rerun", "cancel"],
-    ),
-    ("workflow", &["view", "list", "run"]),
-    ("release", &["view", "list", "download"]),
-    ("repo", &["view", "list", "clone"]),
-    ("auth", &["status"]),
-];
 
 /// Why the chat agent may not run `command`, or `None` to leave it to auto mode.
 pub(super) fn refusal(command: &str) -> Option<&'static str> {
@@ -92,27 +57,10 @@ fn judge(words: &[String]) -> Option<&'static str> {
             judge(&program(&behind.cloned().collect::<Vec<_>>()))
         }
         ["capi" | "quoll", "wait", ..] => Some(NO_WAIT),
-        ["git", args @ ..] => git(args),
         ["rm", args @ ..] => (!only_made_again(args)).then_some(TRASH),
-        ["patch", args @ ..] => (args.contains(&"--reverse")
-            || flags(args, "pdirBDzFVYg").contains('R'))
-        .then_some(LOSES),
-        ["gh", args @ ..] => (!gh_looks(args)).then_some(LANDS),
+        ["gh", args @ ..] => gh_merges(args).then_some(MERGES),
         _ => None,
     }
-}
-
-/// The one-letter flags in `args`, `-qf` as well as `-q -f`; the rest of a word behind one of
-/// `takes` is its value (`-bfix`).
-fn flags(args: &[&str], takes: &str) -> String {
-    args.iter()
-        .take_while(|w| **w != "--")
-        .filter_map(|w| w.strip_prefix('-').filter(|f| !f.starts_with('-')))
-        .flat_map(|f| {
-            let value = f.find(|c| takes.contains(c));
-            f.chars().take(value.map_or(usize::MAX, |at| at + 1))
-        })
-        .collect()
 }
 
 fn only_made_again(args: &[&str]) -> bool {
@@ -131,63 +79,28 @@ fn only_made_again(args: &[&str]) -> bool {
         })
 }
 
-fn git(args: &[&str]) -> Option<&'static str> {
-    let mut args = args.iter().copied();
-    let sub = loop {
-        let word = args.next()?;
-        if GIT_TAKES_WORD.contains(&word) {
-            args.next();
-        } else if !word.starts_with('-') {
-            break word;
-        }
-    };
-    let rest: Vec<&str> = args.collect();
-    let long = |names: &[&str]| rest.iter().any(|w| names.contains(w));
-    let short = |letters: &str, takes: &str| flags(&rest, takes).contains(|c| letters.contains(c));
-    let first = rest.first().copied();
-    if matches!(sub, "push" | "send-pack") || (sub == "subtree" && first == Some("push")) {
-        return Some(LANDS);
-    }
-    let force = long(&["--force"]);
-    let loses = LOSING_GIT.contains(&sub)
-        || match sub {
-            // `git checkout a.js` puts the file back, and only git knows a file from a branch.
-            "checkout" => {
-                let to_branch = long(&["--track", "--detach"]) || short("btd", "bB");
-                !to_branch || force || short("f", "bB")
-            }
-            "clean" => !(long(&["--dry-run"]) || short("n", "e")),
-            // The files and what is staged stay as they are.
-            "reset" => !long(&["--soft"]) || long(&["--hard", "--merge", "--keep"]),
-            "apply" => long(&["--reverse"]) || short("R", "pC"),
-            "switch" => {
-                force || long(&["--discard-changes", "--force-create"]) || short("fC", "cC")
-            }
-            "branch" => force || short("DfMC", "u"),
-            "worktree" => first == Some("remove") && (force || short("f", "")),
-            "stash" => !matches!(first, Some("list" | "show")),
-            "reflog" => matches!(first, Some("expire" | "delete")),
-            _ => false,
-        };
-    loses.then_some(LOSES)
-}
-
-fn gh_looks(args: &[&str]) -> bool {
+/// `gh pr merge`, and the same through `gh api`.
+fn gh_merges(args: &[&str]) -> bool {
     match args {
-        [] | ["search" | "status" | "browse" | "--version" | "help", ..] => true,
-        // `gh api` posts as soon as it is given a field.
-        ["api", rest @ ..] => !rest.iter().any(|w| {
-            w.starts_with("-X")
-                || w.starts_with("-f")
-                || w.starts_with("-F")
-                || ["--method", "--field", "--raw-field", "--input"]
-                    .iter()
-                    .any(|f| w.starts_with(f))
+        // `gh pr -R o/r merge 5`.
+        ["pr", rest @ ..] => {
+            let mut words = rest
+                .iter()
+                .filter(|w| !w.starts_with('-') && !w.contains('/'));
+            words.next() == Some(&"merge")
+        }
+        ["api", rest @ ..] => (rest.iter()).any(|w| {
+            let path = w.split('?').next().unwrap_or_default();
+            path.contains("/pulls/") && path.ends_with("/merge")
+                || [
+                    "mergePullRequest",
+                    "enablePullRequestAutoMerge",
+                    "enqueuePullRequest",
+                ]
+                .iter()
+                .any(|m| w.contains(m))
         }),
-        [group, verb, ..] => GH_LOOKS
-            .iter()
-            .any(|(g, verbs)| g == group && verbs.contains(verb)),
-        [_] => true,
+        _ => false,
     }
 }
 
@@ -235,67 +148,42 @@ mod tests {
         }
     }
 
+    /// Luke 12/31: "全部放开". The repository says what may be pushed, and auto mode judges the rest.
     #[test]
-    fn pushes_and_pull_requests_go_through_capi() {
+    fn pushes_branches_and_pull_requests_run() {
         for cmd in [
             "git push",
-            "git -C /r push origin HEAD",
-            "git -c user.name=x --no-pager push -u origin dev",
-            "cd /r && (GIT_EDITOR=true git push origin main)",
-            "if true; then /usr/bin/git push; fi",
-            "bash -lc 'cd /r && git push'",
-            "timeout 60 git push",
-            "echo main | xargs -n 1 git push origin",
-            "out=$(git push origin HEAD 2>&1); echo \"$out\"",
-            "GIT_SSH_COMMAND=\"ssh -i ~/.ssh/k\" git push",
-            "git -C \"/Users/l/My Repos/app\" push",
-            "git \\\n  push origin main",
-            "git push>/dev/null",
-            "bash -ec 'git push'",
-            "bash <<EOF\ngit push\nEOF",
-            "git subtree push --prefix=x origin main",
-            "url=$(gh pr create --fill)",
-            "GH_TOKEN=\"$(gh auth token)\" gh pr merge 1",
-            "gh pr merge 12",
+            "git push origin main",
+            "git -C /r push origin 1a2b3c:refs/heads/quoll/x",
+            "git push --force-with-lease",
             "gh pr create --fill",
-            "gh api -X PUT repos/a/b/pulls/1/merge",
+            "gh pr edit 12 --title 'Fix login' --add-reviewer rosa",
+            "gh pr comment 12 --body 'merge it when green'",
+            "gh pr ready 12",
             "gh api repos/a/b/issues -f title=x",
-            "gh release delete v1",
+            "gh api graphql -f query='{viewer{login}}'",
+            "git reset --hard",
+            "git checkout -- src/a.rs",
+            "git stash",
+            "git clean -fd",
+            "git branch -D dev",
+            "git merge main && git push",
         ] {
-            assert_eq!(refusal(cmd), Some(LANDS), "{cmd}");
+            assert_eq!(refusal(cmd), None, "{cmd}");
         }
     }
 
     #[test]
-    fn uncommitted_work_is_not_thrown_away() {
+    fn a_merge_goes_through_capi() {
         for cmd in [
-            "git reset --hard",
-            "git checkout -- src/a.rs",
-            "git checkout .",
-            "git checkout a.js",
-            "git checkout HEAD a.js",
-            "git diff | git apply -R",
-            "sh -c 'git reset --hard'",
-            "git switch --discard-changes main",
-            "git stash",
-            "git clean -fd",
-            "git worktree remove --force /r/x",
-            "git worktree remove -ff /r/x",
-            "git -C '/Users/l/My Repos/app' reset --hard",
-            "git switch -qf main",
-            "git switch --force-create dev main",
-            "git checkout --track -qf origin/dev",
-            "git checkout -qb x -f",
-            "git branch -qD dev",
-            "git branch -C main dev",
-            "git diff | patch -p1 -R",
-            "git update-ref -d refs/stash",
-            "git reflog expire --expire=now --all",
-            "eval 'git reset --hard'",
-            "nice -n 5 git reset --hard",
-            "sudo git reset --hard",
+            "gh pr merge 12",
+            "gh pr -R a/b merge 12 --squash",
+            "bash -c 'gh pr merge 1'",
+            "GH_TOKEN=\"$(gh auth token)\" gh pr merge 1",
+            "gh api -X PUT repos/a/b/pulls/1/merge",
+            "gh api graphql -f query='mutation{mergePullRequest(input:{})}'",
         ] {
-            assert_eq!(refusal(cmd), Some(LOSES), "{cmd}");
+            assert_eq!(refusal(cmd), Some(MERGES), "{cmd}");
         }
     }
 

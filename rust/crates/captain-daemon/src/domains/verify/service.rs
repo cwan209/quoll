@@ -35,6 +35,7 @@ mod handed_early;
 mod held;
 pub(crate) mod judge;
 mod leader;
+mod leader_wrote;
 mod left_out;
 mod lessons;
 mod light;
@@ -571,6 +572,9 @@ impl Verify {
                 return Ok(());
             }
             if self.handed_early(task_id, &place, &flight, &state).await? {
+                return Ok(());
+            }
+            if self.leader_wrote(task_id, &place, &flight, &state).await? {
                 return Ok(());
             }
             // Undo it and check once more; a second offence, or a change that can't be undone
