@@ -36,6 +36,7 @@ pub(crate) fn with_fix(e: &CaptainError) -> String {
 }
 
 pub(crate) mod goes_on;
+pub(crate) mod not_yet;
 mod route;
 mod untold;
 
@@ -500,8 +501,14 @@ impl Domain for Asks {
             Ok(serde_json::json!({ "ask": me.create(call, p)? }))
         })?;
         let me = Arc::clone(&self);
-        reg.sync("ask.list", move |p: AskListParams, _: &Call| {
-            me.store.query(|c| c.ask_list(&p))
+        reg.sync("ask.list", move |p: AskListParams, call: &Call| {
+            me.store.query(|c| {
+                let mut page = c.ask_list(&p)?;
+                if call.caller.kind == Role::Captain {
+                    not_yet::marked(c, &mut page.items)?;
+                }
+                Ok(page)
+            })
         })?;
         let me = Arc::clone(&self);
         reg.sync("ask.trees", move |p: TreesParams, _: &Call| {

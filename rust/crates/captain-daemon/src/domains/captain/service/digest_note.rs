@@ -4,6 +4,7 @@ use captain_core::{AskListParams, AskState};
 use sha2::{Digest as _, Sha256};
 
 use super::Captain;
+use crate::domains::asks::not_yet::is_not_yet;
 use crate::domains::captain::{checkpoint::hex_prefix, digest::task_digest};
 
 /// `<session>|<hash>` of the digest Captain's session was given last. Kept across restarts: the
@@ -18,13 +19,15 @@ impl Captain {
         let note = self
             .store
             .query(|c| {
-                let asks = c
-                    .ask_all(&AskListParams {
-                        state: Some(AskState::Open),
-                        route_to: Some("user".into()),
-                        ..AskListParams::default()
-                    })?
-                    .len();
+                let open = c.ask_all(&AskListParams {
+                    state: Some(AskState::Open),
+                    route_to: Some("user".into()),
+                    ..AskListParams::default()
+                })?;
+                let mut asks = 0;
+                for ask in &open {
+                    asks += usize::from(!is_not_yet(c, ask)?);
+                }
                 let nodes = c.task_nodes_live()?;
                 Ok(task_digest(&nodes, asks, now))
             })
