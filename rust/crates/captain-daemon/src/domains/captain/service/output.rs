@@ -182,6 +182,7 @@ async fn files_of(code: &Code, task_id: &str) -> Result<(PathBuf, Vec<String>), 
             task_id: task_id.to_owned(),
             path: None,
             max_bytes: Some(1),
+            whole: None,
         };
         let added = |s: FileStatus| matches!(s, FileStatus::Added | FileStatus::Untracked);
         let files = code.diff(&list).await?.files.into_iter();
