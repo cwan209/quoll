@@ -281,9 +281,12 @@ impl Leaders {
             // m3/journey, 12/17).
             for mid in &below {
                 let own = kids.get(&mid.task.id).map_or(&[][..], Vec::as_slice);
+                if mid.task.intent != TaskIntent::Todo || mid.task.phase != TaskPhase::Approved {
+                    continue;
+                }
+                // A leaf is its worker's, but for one whose check a subtask broke off that is gone.
                 if own.is_empty()
-                    || mid.task.intent != TaskIntent::Todo
-                    || mid.task.phase != TaskPhase::Approved
+                    && !(self.store).query(|c| c.opened_by_work_that_left(&mid.task.id))?
                 {
                     continue;
                 }
