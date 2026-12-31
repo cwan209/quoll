@@ -36,6 +36,9 @@ pub use domains::comments::{
     AddCommentParams, CodeCommentInput, CommentListParams, ReviewParams, ReviewResult,
     locate as locate_quote,
 };
+pub use domains::look_back::{
+    CaptainDay, CaptainDays, CaptainFindParams, CaptainFound, CaptainSinceParams,
+};
 pub use domains::meta::DaemonStart;
 pub use domains::plans::{PlanView, plan_markdown};
 pub use domains::pr_moved::PrMoved;

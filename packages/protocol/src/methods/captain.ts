@@ -290,6 +290,49 @@ export const captainMethods = defineMethods('captain', {
     cli: { examples: ['capi captain history --limit 50 --json'] },
   }),
 
+  /** 1.112. */
+  find: method({
+    summary:
+      'Search the whole chat, also from before a checkpoint: the turns in which the person or Quoll wrote these words, oldest first, without tool calls.',
+    params: z.object({ text: z.string().min(1).max(500) }),
+    /** more: only the newest 500 messages with the words were looked at. */
+    result: z.object({ items: z.array(CaptainMessageSchema), more: z.boolean() }),
+    mutates: false,
+    perm: DOCK_READERS,
+    cli: { positional: ['text'], examples: ["capi captain find 'login by text message' --json"] },
+  }),
+
+  /** 1.112. */
+  days: method({
+    summary: 'The days with talk in the chat, oldest first, each with its first message.',
+    params: z.object({}),
+    result: z.object({
+      items: z.array(
+        z.object({
+          /** YYYY-MM-DD in the daemon's time zone. */
+          day: z.string(),
+          id: CaptainMessageSchema.shape.id,
+        }),
+      ),
+    }),
+    mutates: false,
+    perm: DOCK_READERS,
+    cli: { examples: ['capi captain days --json'] },
+  }),
+
+  /** 1.112. */
+  since: method({
+    summary: 'The chat from one message on, that one first. `more`: newer ones follow.',
+    params: z.object({
+      id: CaptainMessageSchema.shape.id,
+      limit: PageParamsSchema.shape.limit,
+    }),
+    result: z.object({ items: z.array(CaptainMessageSchema), more: z.boolean() }),
+    mutates: false,
+    perm: DOCK_READERS,
+    cli: { positional: ['id'], examples: ['capi captain since m_01 --limit 50 --json'] },
+  }),
+
   raw: method({
     summary: "Quoll's raw stream events from its run logs, newest last (the dock's escape hatch).",
     params: z.object({

@@ -30,6 +30,7 @@ mod inbox;
 mod last_question;
 pub(in crate::domains) mod lately;
 mod launch;
+pub(super) mod look_back;
 mod made;
 pub(in crate::domains) mod open_told;
 mod options;
