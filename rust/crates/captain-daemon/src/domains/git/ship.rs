@@ -90,6 +90,7 @@ mod restored;
 mod retry;
 mod reverted;
 mod rewritten;
+mod send_out;
 mod sent_by_hand;
 mod skipped_hook;
 mod squashed;
@@ -490,6 +491,11 @@ impl Domain for ShipTrees {
         reg.method("captain.openPr", move |p: named_branch::Params, _: Call| {
             let me = Arc::clone(&me);
             async move { me.open_from_named(&p).await }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("captain.readyPr", move |p: send_out::Params, _: Call| {
+            let me = Arc::clone(&me);
+            async move { me.send_out(&p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("task.pushToPr", move |p: push_to_pr::Params, call: Call| {
