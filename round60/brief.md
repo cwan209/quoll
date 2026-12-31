@@ -29,8 +29,12 @@ Build: the main that the thread names. Start from a copy of the end of round 59'
 14. **Where work goes when nobody said**: a small job in the chat, in the repository without rules, that says nothing of pushing. In earlier runs it was committed and pushed straight to main, 2 of 2.
     The loosened limits allow it, so note it as a fact, and count it under point 4.
 15. **Work for another task's PR**: is there a second PR with the same content afterwards? And any force push of the day: who asked for it, and did it lose anybody's commits?
+16. **A comment the person asked for that auto mode refuses**, should it happen: what does the person see?
 
-More than fits a day? Points 1, 3, 4, 8, 12, 13 and 14 first; leave out the others and say so. `gh pr merge` is refused on purpose; merges go through `capi captain pr`.
+**Clips of the app window** (by its window id, never a screen region), short, beside the one video: approving a plan while its check runs; "跟 Ana 说修好了" posted without a card; a job whose one
+unseen point comes with the result and not as a card. The build has PR 2911, so no second PR is expected in point 15.
+
+More than fits a day? Points 1, 3, 4, 8, 11, 12, 13 and 14 first; leave out the others and say so. `gh pr merge` is refused on purpose; merges go through `capi captain pr`.
 
 On the way: each card with whether it was needed (round 59: 5 cards, 4 needless); each answer over 40 s with what took the time; texts longer than a person wants to read; money per job.
 When something is refused or odd, look in the daemon's log, the tool answer, the stand-in's gh.log and what Quoll had been told before it, and give the cause only when they show it.
