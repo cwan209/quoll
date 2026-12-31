@@ -187,7 +187,8 @@ impl Leaders {
     /// Whether a task whose subtasks are all finished is left to a worker of its own, which hands it
     /// over itself: one resolving a merge conflict (D14), or one kept here that is still at work.
     /// Not one that ended its turn while subtasks were open: its hand-over was held back or never
-    /// asked for, it does not come again, and the task was never checked (12/23).
+    /// asked for, it does not come again, and the task was never checked (12/23). Nor one that had
+    /// handed over when a subtask came that is gone again: no check for good (random walk, 12/31).
     pub(super) fn worker_hands_over(&self, task_id: &str) -> Result<bool, CaptainError> {
         let rc = self.rt.run_control();
         for r in self.runs_of(task_id)? {
@@ -197,8 +198,9 @@ impl Leaders {
             let through = r.state == RunState::Idle
                 && !rc.has_background_work(&r.id)
                 && self.store.query(|c| {
-                    Ok(c.subtask_ended_since_idle(task_id, &r.id)?
-                        && !has_open_question(c, &r, task_id)?)
+                    let through = c.subtask_ended_since_idle(task_id, &r.id)?
+                        || c.opened_by_work_that_left(task_id)?;
+                    Ok(through && !has_open_question(c, &r, task_id)?)
                 })?;
             if !through {
                 return Ok(true);
@@ -272,6 +274,46 @@ mod tests {
         h.store
             .command_as("system", |c, ctx| c.run_transition(ctx, &p))
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_worker_whose_check_was_dropped_for_a_subtask_that_left_is_through() {
+        let h = Harness::new(true).await;
+        let a = create(&h, "a", None).await;
+        let run = h.agent(RunRole::Worker, Some(&a)).run.unwrap().id;
+        let leaders = Leaders::new(Arc::clone(&h.rt), Arc::clone(&h.store), None);
+        to(&h, &run, "idle");
+        crate::testkit::set_intent(&h.store, &a, TaskIntent::Verify);
+        let more = create(&h, "more", Some(&a)).await;
+        assert!(leaders.worker_hands_over(&a).unwrap());
+        h.ok("task.delete", json!({"id": more})).await;
+        assert!(!leaders.worker_hands_over(&a).unwrap());
+        to(&h, &run, "working");
+        assert!(leaders.worker_hands_over(&a).unwrap(), "at work again");
+    }
+
+    /// The same for a subtask, whose leader is there and heard nothing.
+    #[tokio::test]
+    async fn a_subtask_whose_check_was_dropped_for_one_that_left_is_checked_again() {
+        let h = Harness::new(true).await;
+        let root = create(&h, "root", None).await;
+        let a = create(&h, "a", Some(&root)).await;
+        create(&h, "b", Some(&root)).await;
+        h.agent(RunRole::Leader, Some(&root));
+        let run = h.agent(RunRole::Worker, Some(&a)).run.unwrap().id;
+        to(&h, &run, "idle");
+        let verify = Some(Arc::clone(&h.domains.verify));
+        let leaders = Leaders::new(Arc::clone(&h.rt), Arc::clone(&h.store), verify);
+        let intent = || h.store.query(|c| c.task_row(&a)).unwrap().intent;
+        leaders.pass().await.unwrap();
+        assert_eq!(intent(), TaskIntent::Todo, "its worker's to hand over");
+        crate::testkit::set_intent(&h.store, &a, TaskIntent::Verify);
+        let more = create(&h, "more", Some(&a)).await;
+        h.ok("task.delete", json!({"id": more})).await;
+        assert_eq!(intent(), TaskIntent::Todo);
+        leaders.pass().await.unwrap();
+        crate::testkit::settle().await;
+        assert_ne!(intent(), TaskIntent::Todo);
     }
 
     /// 12/23: a worker kept beside its subtasks had handed over early and sat idle; the task was
