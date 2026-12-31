@@ -236,7 +236,7 @@ impl Shown {
         let at = line.at.unwrap_or(now);
         let quote = quote::button(i, line, hover_group(i), &self.marks.on_quote, cx);
         let mark = self.marks.of(i, row, cx);
-        let back = self.back.button(i, hover_group(i), cx);
+        let back = self.back.hint(i, hover_group(i), cx);
         let foot = foot(line.who, stamp(i, at, now, cx), mark, quote, back);
         let bubble = v_flex()
             .w_full()
@@ -312,8 +312,8 @@ pub fn text_style(cx: &App) -> TextViewStyle {
         .with_blockquote_style(StyleRefinement::default().border_color(Tone::Muted.hsla(cx)))
 }
 
-/// Under a bubble: its time at the sender's edge, then its marks, 引用 and 撤回, which comes and goes
-/// and so is where it moves none of the others.
+/// Under a bubble: its time at the sender's edge, then its marks, 引用 and the key that takes it back,
+/// which comes and goes and so is where it moves none of the others.
 fn foot(
     who: Who,
     time: AnyElement,

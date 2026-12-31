@@ -31,7 +31,7 @@ use super::pages::Pages;
 use super::picker::Picker;
 use super::quote::QuoteBar;
 use super::ran;
-use super::recall::{self, OnRecall};
+use super::recall;
 use super::run_block::OnRun;
 use super::title::{State, empty_text, title};
 use super::tray::Tray;
@@ -103,9 +103,10 @@ pub struct CaptainPanel {
     /// The commands run from a ▶ before the app was started, as the history has them.
     past: Arc<HashMap<ran::Key, Ran>>,
     on_run: OnRun,
-    on_recall: OnRecall,
     /// The message being taken back, until the daemon answers.
     recalling: Option<String>,
+    /// When one last came back.
+    recalled_at: Option<Instant>,
     /// The person's messages Captain is on: 👀.
     desk: Desk,
     /// The tasks those led to: ✅.
@@ -121,7 +122,8 @@ pub struct CaptainPanel {
 /// (no OSC 7501) must not think forever, and a new one takes a few seconds to start.
 const SENT_GRACE: Duration = Duration::from_secs(15);
 
-/// How long ⌘↵ sends nothing after a new task was handed over with it.
+/// How long ⌘↵ sends nothing after a new task was handed over with it, and Esc takes nothing more
+/// back after a message.
 const SETTLE: Duration = Duration::from_millis(1000);
 
 /// Captain's live run, if it has one.
@@ -185,10 +187,6 @@ impl CaptainPanel {
         let on_run: OnRun = Arc::new(move |key, cmd, window, cx| {
             let _ = me.update(cx, |this, cx| this.start_run(key, &cmd, window, cx));
         });
-        let me = cx.weak_entity();
-        let on_recall: OnRecall = Arc::new(move |text, window, cx| {
-            let _ = me.update(cx, |this, cx| this.recall(text, window, cx));
-        });
         let tray = cx.new(|cx| Tray::new(store.read(cx).is_live()));
         let me = cx.weak_entity();
         let on_link: OnLink = Arc::new(move |url, cx| {
@@ -231,8 +229,8 @@ impl CaptainPanel {
             busy_since: None,
             past: Arc::default(),
             on_run,
-            on_recall,
             recalling: None,
+            recalled_at: None,
             desk: Desk::default(),
             made: Made::default(),
             on_link,
@@ -397,12 +395,9 @@ impl CaptainPanel {
                 .into_any_element();
         }
         let lines: Vec<&Line> = rows.iter().map(|r| &r.line).collect();
-        let at = chat::recallable(&lines, self.thinking(cx));
         let back = recall::Recall {
-            at: at.map(|i| (i, lines[i].text.clone())),
-            messages: lines.len(),
+            at: chat::recallable(&lines, self.thinking(cx)),
             busy: self.recalling.is_some(),
-            on: Arc::clone(&self.on_recall),
         };
         self.list.render(Shown {
             marks: self.on_marks(cx),

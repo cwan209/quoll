@@ -8,11 +8,34 @@ use std::time::Instant;
 use super::super::chat::{self, Line, Sent, Who};
 use super::super::{marks, picker, recall, trust};
 use super::history::markdown;
-use super::{CaptainPanel, SENT_GRACE, captain_run};
+use super::{CaptainPanel, SENT_GRACE, SETTLE, captain_run};
 use crate::t;
 use crate::views::failed;
 
 impl CaptainPanel {
+    /// Esc that nothing open wanted: takes back the person's newest message, if Captain has not
+    /// answered it. Says whether there was one.
+    pub fn take_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // In the terminal Esc is Claude's, and an input method drops its letters with it.
+        if self.terminal || self.input.read(cx).is_composing() {
+            return false;
+        }
+        // Pressed twice in a hurry: the message before this one is next by then, and Captain may be
+        // at work on it.
+        let now = cx.background_executor().now();
+        let just_did = (self.recalled_at).is_some_and(|at| now.duration_since(at) < SETTLE);
+        if just_did || self.recalling.is_some() {
+            return true;
+        }
+        let rows = self.rows(cx);
+        let lines: Vec<&Line> = rows.iter().map(|r| &r.line).collect();
+        let Some(i) = chat::recallable(&lines, self.thinking(cx)) else {
+            return false;
+        };
+        self.recall(lines[i].text.clone(), window, cx);
+        true
+    }
+
     /// Takes the message back from Captain and puts its text in the input box, in front of what
     /// the person has typed since.
     pub(super) fn recall(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -33,6 +56,7 @@ impl CaptainPanel {
                 this.recalling = None;
                 this.notice = match reply {
                     Ok(_) => {
+                        this.recalled_at = Some(cx.background_executor().now());
                         this.sent_at = None;
                         this.drop_pending(&text);
                         this.put_back(&text, window, cx);

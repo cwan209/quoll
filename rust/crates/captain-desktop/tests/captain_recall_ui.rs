@@ -6,8 +6,8 @@
 mod support;
 
 use captain_desktop::store::model::Run;
+use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{SharedString, TestAppContext};
 use serde_json::{Value, json};
 
 fn row(turn: &str, kind: &str, body: &str) -> Value {
@@ -45,18 +45,26 @@ fn history(cx: &mut TestAppContext, app: &support::TestApp, rows: &[Value], bump
     cx.run_until_parked();
 }
 
-/// 撤回 shows once the pointer is on its message.
-fn take_back(app: &support::TestApp, i: usize, cx: &mut TestAppContext) {
+/// Esc in the message box.
+fn take_back(app: &support::TestApp, cx: &mut TestAppContext) {
     app.window(cx, |w, cx| {
-        w.hover(SharedString::from(format!("captain-msg-{i}")), cx);
-        w.click("captain-recall", cx);
+        w.click("captain-input", cx);
+        w.press("escape", cx);
     });
     cx.run_until_parked();
 }
 
+/// The messages taken back.
+fn recalled(app: &support::TestApp, cx: &mut TestAppContext) -> Vec<String> {
+    let calls = app.calls(cx);
+    let back = calls.iter().filter(|c| c.method == "captain.recall");
+    back.filter_map(|c| c.params["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
 /// It had a row of its own, and the chat jumped as it came and went (Luke 12/29).
 #[gpui_kit::test]
-fn the_button_moves_nothing_as_it_comes_and_goes(cx: &mut TestAppContext) {
+fn the_hint_moves_nothing_as_it_comes_and_goes(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());
     let rows = [
         row("t_1", "user_text", "先做这个"),
@@ -74,9 +82,9 @@ fn the_button_moves_nothing_as_it_comes_and_goes(cx: &mut TestAppContext) {
     history(cx, &app, &rows, 1);
     let with = places(cx);
     app.window(cx, |w, _| {
-        let button = w.find("captain-recall").bounds();
+        let hint = w.find("captain-recall").bounds();
         let message = w.find("captain-msg-1").bounds();
-        assert!(button.bottom() <= message.bottom());
+        assert!(hint.bottom() <= message.bottom());
     });
     // Quoll is done: there is nothing to take back any more.
     cx.update(|cx| {
@@ -91,21 +99,61 @@ fn the_button_moves_nothing_as_it_comes_and_goes(cx: &mut TestAppContext) {
     assert_eq!(places(cx), with);
 }
 
+/// There is no button: the pointer on the message shows which key does it.
 #[gpui_kit::test]
-fn the_keyboard_gets_to_the_button_and_shows_it(cx: &mut TestAppContext) {
+fn the_message_says_which_key_takes_it_back(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());
     history(cx, &app, &[row("t_1", "user_text", "先做这个")], 1);
-    let seen = |cx: &mut TestAppContext| app.window(cx, |w, _| w.find("captain-recall").visible());
-    app.window(cx, |w, cx| w.click("captain-input", cx));
-    assert!(!seen(cx));
-    // One step back from the box, where the keyboard is right after sending.
-    app.window(cx, |w, cx| w.press("shift-tab", cx));
+    app.window(cx, |w, _| assert!(!w.find("captain-recall").visible()));
+    app.window(cx, |w, cx| {
+        w.hover("captain-msg-0", cx);
+        w.click("captain-recall", cx);
+    });
+    app.window(cx, |w, _| {
+        assert!(w.find("captain-recall").visible());
+        assert_eq!(w.find("captain-recall").label(), Some("Esc 撤回"));
+    });
+    assert!(recalled(&app, cx).is_empty());
+}
+
+/// Esc closes the `@` list first, and what was typed since stays behind the message.
+#[gpui_kit::test]
+fn esc_is_first_for_what_is_open_and_keeps_what_is_typed(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    history(cx, &app, &[row("t_1", "user_text", "先做这个")], 1);
+    app.window(cx, |w, cx| {
+        w.click("captain-input", cx);
+        w.input("看 @", cx);
+    });
     cx.run_until_parked();
-    assert!(seen(cx));
-    app.window(cx, |w, cx| w.press("enter", cx));
+    app.window(cx, |w, _| assert!(w.try_find("captain-at-0").is_some()));
+    app.window(cx, |w, cx| w.press("escape", cx));
+    cx.run_until_parked();
+    app.window(cx, |w, _| assert!(w.try_find("captain-at-0").is_none()));
+    assert!(recalled(&app, cx).is_empty());
+    app.window(cx, |w, cx| w.press("escape", cx));
+    cx.run_until_parked();
+    assert_eq!(recalled(&app, cx), ["先做这个"]);
+    app.window(cx, |w, cx| {
+        w.input(" 好", cx);
+        w.press("enter", cx);
+    });
     cx.run_until_parked();
     let calls = app.calls(cx);
-    assert!(calls.iter().any(|c| c.method == "captain.recall"));
+    let sent = calls.last().expect("a call");
+    assert_eq!(sent.params["text"], "先做这个 看 @ 好", "{}", sent.method);
+}
+
+#[gpui_kit::test]
+fn esc_after_the_answer_takes_nothing_back(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    let rows = [
+        row("t_1", "user_text", "你好"),
+        row("t_1", "assistant_text", "你好！"),
+    ];
+    history(cx, &app, &rows, 1);
+    take_back(&app, cx);
+    assert!(recalled(&app, cx).is_empty());
 }
 
 #[gpui_kit::test]
@@ -122,10 +170,8 @@ fn a_message_goes_back_into_the_box_and_shows_once_when_sent_again(cx: &mut Test
     app.window(cx, |w, cx| w.input("再说一句", cx));
     app.window(cx, |w, cx| w.press("enter", cx));
     cx.run_until_parked();
-    take_back(&app, 2, cx);
-    let calls = app.calls(cx);
-    let last = calls.iter().rfind(|c| c.method == "captain.recall");
-    assert_eq!(last.expect("a call").params["text"], "再说一句");
+    take_back(&app, cx);
+    assert_eq!(recalled(&app, cx), ["再说一句"]);
     app.window(cx, |w, _| {
         assert!(w.try_find("captain-msg-2").is_none());
         assert!(w.try_find("captain-recall").is_none());
@@ -142,7 +188,7 @@ fn a_message_goes_back_into_the_box_and_shows_once_when_sent_again(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn a_waiting_message_keeps_its_button_in_sight_and_its_lines(cx: &mut TestAppContext) {
+fn a_waiting_message_keeps_its_lines(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());
     let rows = [
         row("t_1", "user_text", "先做这个"),
@@ -150,15 +196,8 @@ fn a_waiting_message_keeps_its_button_in_sight_and_its_lines(cx: &mut TestAppCon
         row("t_1", "assistant_text", "做完了。"),
     ];
     history(cx, &app, &rows, 1);
-    // Also with the answer to the message before it, for a long one hides the message itself.
-    app.window(cx, |w, cx| {
-        assert_eq!(w.find("captain-recall").label(), Some("撤回"));
-        let below = w.find("captain-recall-below");
-        assert_eq!(below.label(), Some("撤回「第一行…」"));
-        w.hover("captain-msg-2", cx);
-        w.click("captain-recall-below", cx);
-    });
-    cx.run_until_parked();
+    // Below it stands the answer to the message before it.
+    take_back(&app, cx);
     // The cursor is after the text, and Shift+Enter starts a line instead of sending.
     app.window(cx, |w, cx| w.press("shift-enter", cx));
     app.window(cx, |w, cx| w.input("第三行", cx));
@@ -204,7 +243,7 @@ fn every_message_sent_while_captain_is_held_up_shows(cx: &mut TestAppContext) {
     history(cx, &app, &rows, 2);
     assert_eq!(shown(cx), all);
     // The newest is the one to take back.
-    take_back(&app, 3, cx);
+    take_back(&app, cx);
     assert_eq!(shown(cx), all[..3]);
 }
 
@@ -230,25 +269,26 @@ fn a_message_on_its_way_is_not_taken_for_an_older_one_with_its_words(cx: &mut Te
     });
 }
 
-/// The message before it has the button by the second click, and Captain may be at work on that
-/// one: it was stopped (12/23).
+/// The message before it is next by the second press, and Captain may be at work on that one: it was
+/// stopped (12/23).
 #[gpui_kit::test]
-fn a_double_click_takes_back_one_message(cx: &mut TestAppContext) {
+fn esc_twice_in_a_hurry_takes_back_one_message(cx: &mut TestAppContext) {
     let app = support::open(cx, support::sample());
-    let rows = [
+    let mut rows = vec![
         row("t_1", "user_text", "先做这个"),
         row("t_2", "user_text", "再做那个"),
     ];
     history(cx, &app, &rows, 1);
-    app.window(cx, |w, cx| {
-        w.hover("captain-msg-1", cx);
-        w.double_click("captain-recall", cx);
-    });
-    cx.run_until_parked();
-    let calls = app.calls(cx);
-    let back = calls.iter().filter(|c| c.method == "captain.recall");
-    let texts: Vec<_> = back.filter_map(|c| c.params["text"].as_str()).collect();
-    assert_eq!(texts, ["再做那个"]);
+    take_back(&app, cx);
+    rows.push(row("t_2", "event", "recalled m_t_2_user_text withdrawn"));
+    history(cx, &app, &rows, 2);
+    take_back(&app, cx);
+    assert_eq!(recalled(&app, cx), ["再做那个"]);
+    // Later it is meant.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    take_back(&app, cx);
+    assert_eq!(recalled(&app, cx), ["再做那个", "先做这个"]);
 }
 
 /// Two messages waited for a daemon that hung, and came back in reverse order (real Claude, 12/24).
