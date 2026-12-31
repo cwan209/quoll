@@ -190,6 +190,24 @@ async fn a_branch_only_rebased_on_origin_asks_nobody() {
     assert!(said.contains("Somebody rebased"), "{said}");
 }
 
+/// The same with a merge in the branch, as every tree with subtasks has, which a rebase leaves out.
+/// The person has not pulled main.
+#[tokio::test]
+async fn a_tree_only_rebased_on_origin_asks_nobody() {
+    let r = reviewed().await;
+    sh_git(&r.dir, &["checkout", "-q", "-b", "kid", "HEAD~1"]);
+    commit_file(&r.dir, "kid.txt", "kid\n");
+    sh_git(&r.dir, &["checkout", "-q", &r.branch]);
+    sh_git(&r.dir, &["merge", "-q", "--no-ff", "--no-edit", "kid"]);
+    assert!(r.push().await, "{:?}", r.s.asks());
+    r.rebased();
+    commit_file(&r.dir, "c.txt", "more\n");
+    assert!(r.push().await, "{:?}", r.s.asks());
+    for file in ["b.txt", "kid.txt", "c.txt", "main.txt"] {
+        assert!(!r.origin_has(file).is_empty(), "{file}");
+    }
+}
+
 /// Rebased, and then a commit of the task's taken back: that one stays out.
 #[tokio::test]
 async fn what_was_reverted_after_a_rebase_stays_out() {
