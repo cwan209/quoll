@@ -630,3 +630,26 @@ fn what_is_told_as_done_in_a_question_is_no_order() {
     assert!(yes("四个都合了吧，冲突你能处理吗"));
     assert!(yes("四个都合了，冲突你处理一下"));
 }
+
+/// Real Claude, 12/31: a colleague's PR, held up by its number without a `#`, cost a card once Rosa had agreed.
+#[test]
+fn a_hold_by_a_bare_number_ends_with_what_it_waits_for() {
+    let hold = (
+        "p",
+        "41 先别合，要 Rosa 看过。42 想让 Mara 瞄一眼，你想怎么跟她说？先给我看看",
+    );
+    let yes = ("p", "Rosa 说可以了，合吧");
+    let list = (
+        "q",
+        "只剩填电话还在收尾。#41 下面还没有给 Rosa 的留言，#42 等 Mara。",
+    );
+    let between = ("p", "店里 88 合了");
+    let of = |rows: &[(&str, &str)], came: &str| ends(rows, "Rosa 说可以了，合吧", came, false);
+    assert!(of(&[hold, list, between, yes], "Rosa 说可以了"));
+    assert!(!of(&[hold, list, between, yes], ""));
+    // Of the other one, which waits for Mara.
+    let mara = ("p", "42 先别合，要 Rosa 看过");
+    assert!(!of(&[mara, list, between, yes], "Rosa 说可以了"));
+    let other = ("p", "41 先别合，要 Ines 看过");
+    assert!(!of(&[other, list, between, yes], "Rosa 说可以了"));
+}

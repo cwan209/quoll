@@ -126,3 +126,14 @@ pub fn is_the_yes(question: &str, options: &[String], answer: &str, url: &str, t
 pub fn is_card_of(question: &str, url: &str) -> bool {
     urls(question) == BTreeSet::from([url.to_owned()])
 }
+
+/// Whether one of the choices of `card` is an order that `captain pr` would carry out for the PR at `url`.
+#[must_use]
+pub fn offers_to_do(card: &str, options: &[String], url: &str) -> bool {
+    let orders = |option: &String| {
+        [Action::Merge, Action::Approve, Action::Close]
+            .into_iter()
+            .any(|a| card_refusal(card, option, a, url, None).is_none())
+    };
+    options.iter().any(orders)
+}

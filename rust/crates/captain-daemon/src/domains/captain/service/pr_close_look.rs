@@ -12,6 +12,7 @@ use regex::Regex;
 
 use super::Captain;
 use super::pr::{FRESH_MS, Given, PrOrder, is_used, row_of, spoken, squeezed};
+use super::pr_agreed::shown_before;
 use super::pr_green::since;
 use super::pr_second_look::{Open, bare, has_twin};
 use super::push_second_look::{Going, Rules};
@@ -70,8 +71,32 @@ fn is_told(text: &str, url: &str, known: &BTreeSet<String>) -> bool {
     speaks_of(listed.as_deref().unwrap_or(text), url, known)
 }
 
-/// The person's newest message with `words`, when it names the PR at `url` and nothing they wrote in it or
-/// since may be against closing it.
+/// Whether Quoll asked right before `said` to close the PR at `url`, and `said` names no PR of its own:
+/// "要合并 #880、关掉 #873 吗？", "有道理，那就你那句" cost a card for #873 (real Claude, 12/31).
+fn asked_before(
+    items: &[CaptainMessage],
+    said: &CaptainMessage,
+    url: &str,
+    known: &BTreeSet<String>,
+) -> bool {
+    let number = |u: &str| u.rsplit('/').next().map(str::to_owned);
+    let asks = |line: &str| {
+        let closes = line.contains('关') || line.to_lowercase().contains("clos");
+        line.contains(['?', '？']) && closes && speaks_of(line, url, known)
+    };
+    let own = |c: char| c.is_ascii_digit() || matches!(c, '?' | '？');
+    !said.body.contains(own)
+        && !takes_back(&said.body)
+        && shown_before(items, said, url).is_some_and(|m| {
+            let shown = urls(&m.body);
+            shown.contains(url)
+                && shown.iter().filter(|u| number(u) == number(url)).count() == 1
+                && m.body.lines().any(asks)
+        })
+}
+
+/// The person's newest message with `words`, when it names the PR at `url` or answers a question about it,
+/// and nothing they wrote in it or since may be against closing it.
 fn ordering<'a>(
     items: &'a [CaptainMessage],
     words: &str,
@@ -85,7 +110,8 @@ fn ordering<'a>(
     };
     let at = mine.iter().rposition(has).filter(|_| !words.is_empty())?;
     let later = &mine[at + 1..];
-    let clear = is_told(&mine[at].body, url, known)
+    let named = is_told(&mine[at].body, url, known) || asked_before(items, mine[at], url, known);
+    let clear = named
         && !mine[at..].iter().any(|m| holds(&m.body))
         && !leaves_out(&mine[at].body, url)
         && !later
@@ -279,6 +305,32 @@ mod tests {
         ] {
             assert!(!found(all), "{all:?}");
         }
+    }
+
+    #[test]
+    fn a_yes_to_the_question_whether_to_close_it_is_read() {
+        let of = |repo: &str, n: u32| format!("https://github.com/acme/{repo}/pull/{n}");
+        let (keep, drop) = (of("school", 880), of("school", 873));
+        let known = BTreeSet::from([keep.clone(), drop.clone(), of("shop", 873)]);
+        let asked = format!(
+            "[#873]({drop}) 和 [#880]({keep}) 改的是同一句。\n\n要合并 #880、关掉 #873 吗？"
+        );
+        let found = |asked: &str, said: &str, later: &str| {
+            let mut quoll = row(1, asked);
+            quoll.kind = captain_core::CaptainMessageKind::AssistantText;
+            quoll.origin = captain_core::Origin::CaptainSay;
+            ordering(&[quoll, row(2, said), row(3, later)], said, &drop, &known).is_some()
+        };
+        let yes = "有道理，那就你那句";
+        assert!(found(&asked, yes, "首页改一下"));
+        assert!(!found(&asked, yes, "等一下") && !found(&asked, yes, "873 还有用"));
+        for no in ["880 合了吧", "算了", "先别关", "关了会怎样？"] {
+            assert!(!found(&asked, no, "首页改一下"), "{no}");
+        }
+        let merge = asked.replace("、关掉 #873", "");
+        assert!(!found(&merge, yes, "首页改一下"), "not asked");
+        let twin = format!("{asked} {}", of("shop", 873));
+        assert!(!found(&twin, yes, "首页改一下"), "of two repositories");
     }
 
     #[test]

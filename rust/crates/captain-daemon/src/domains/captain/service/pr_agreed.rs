@@ -2,7 +2,9 @@
 //! clicking (`pr_words/agreed.rs`).
 
 use captain_core::domains::asks::DismissParams;
-use captain_core::{Ask, AskListParams, AskState, CaptainMessage, CaptainMessageKind, Origin};
+use captain_core::{
+    Ask, AskKind, AskListParams, AskState, CaptainMessage, CaptainMessageKind, Origin,
+};
 use captain_protocol::CaptainError;
 
 use super::Captain;
@@ -10,8 +12,9 @@ use super::pr::{DONE, FRESH_MS, PrOrder, spoken, squeezed};
 use super::pr_list::PR_LIST;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Action, about, agrees_in_chat, agrees_to, is_aside, offers, only_merges, urls,
+    Action, about, agrees_in_chat, agrees_to, is_aside, offers, offers_to_do, only_merges, urls,
 };
+use crate::domains::subscriptions::answered::close_answered;
 
 /// Whether the person reads `m`, which Quoll wrote. Told of news, it speaks with `capi captain say`
 /// and then ends the turn with "ok": the chat leaves that out, and here it stood between a draft and
@@ -118,15 +121,49 @@ impl Captain {
         })
     }
 
+    /// What `p` ordered is done: no card asks for it any more.
+    pub(super) fn close_cards_of(
+        &self,
+        p: &PrOrder,
+        merged: bool,
+        text: &str,
+    ) -> Result<(), CaptainError> {
+        match p.action {
+            Action::Comment => {
+                self.close_cards_for(&p.url, text)?;
+                close_answered(&self.store, &p.url)
+            }
+            Action::Close => self.close_offers_for(&p.url),
+            Action::Merge if merged => self.close_offers_for(&p.url),
+            _ => Ok(()),
+        }
+    }
+
     /// `text` stands on the PR now: a card that still asks for it would post it twice.
-    pub(super) fn close_cards_for(&self, url: &str, text: &str) -> Result<(), CaptainError> {
+    fn close_cards_for(&self, url: &str, text: &str) -> Result<(), CaptainError> {
+        let shows = |a: &Ask| about(&a.body, url, text).is_some();
+        self.close_cards(shows, "the person said so in the chat, and it is posted")
+    }
+
+    /// The PR at `url` is merged or closed on their word in the chat: a card that asks whether to do it
+    /// stood there for 16 minutes more (real Claude, 12/31). One that asks about two PRs stays.
+    fn close_offers_for(&self, url: &str) -> Result<(), CaptainError> {
+        let offers = |a: &Ask| {
+            a.kind == AskKind::Question
+                && urls(&a.body).iter().eq([url])
+                && offers_to_do(&a.body, &a.options, url)
+        };
+        self.close_cards(offers, "the person said so in the chat, and it is done")
+    }
+
+    fn close_cards(&self, over: impl Fn(&Ask) -> bool, why: &str) -> Result<(), CaptainError> {
         for a in self.open_cards()? {
-            if a.author != "captain" || about(&a.body, url, text).is_none() {
+            if a.author != "captain" || !over(&a) {
                 continue;
             }
             let p = DismissParams {
                 id: a.id.clone(),
-                reason: Some("the person said so in the chat, and it is posted".into()),
+                reason: Some(why.to_owned()),
             };
             self.store
                 .command_as("system", |c, ctx| c.ask_dismiss(ctx, &p))?;

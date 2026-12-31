@@ -4,7 +4,7 @@
 use captain_core::{Ask, AskKind, Core};
 use captain_protocol::CaptainError;
 
-use crate::domains::captain::pr_words::{Action, card_refusal};
+use crate::domains::captain::pr_words::offers_to_do;
 use crate::domains::sources::pr_checks::last_seen;
 use crate::domains::subscriptions::pr_links::prs_in;
 
@@ -15,12 +15,7 @@ pub(super) fn offered(ask: &Ask) -> Option<String> {
         return None;
     }
     let (key, url) = prs_in(&ask.body).into_iter().next()?;
-    let orders = |option: &String| {
-        [Action::Merge, Action::Approve, Action::Close]
-            .into_iter()
-            .any(|a| card_refusal(&ask.body, option, a, &url, None).is_none())
-    };
-    ask.options.iter().any(orders).then_some(key)
+    offers_to_do(&ask.body, &ask.options, &url).then_some(key)
 }
 
 /// Why the card about the PR `key` has nothing left to ask, if so. Not for one that is closed: it
