@@ -1,7 +1,6 @@
 // #18 acceptance: create a task → run it with the fake agent → the task is finished. Drives only the capi CLI.
 // Runs with CAPTAIN_BLACKBOX_REAL=1 (set in CI).
 import type { Run, Task } from '@captain/protocol';
-import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, test } from 'vitest';
 import { checkInvariants } from '../../invariants.ts';
 import { closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
@@ -34,7 +33,7 @@ describe.skipIf(!realDaemonAvailable())('runs: fake agent completes a task', () 
     const start = log.find((e) => e.t === 'start' && e['runId'] === run.id);
     expect(start).toBeDefined();
     // No blanket yes for Bash, which would switch auto mode's check off (Luke 12/23: auto mode checks
-    // workers, not a list of ours); only the rules about how work lands stay refused.
+    // workers, not a list of ours). Where it may push is for the repository to say (Luke 12/31).
     const args = (start?.['args'] ?? []) as string[];
     const allowAt = args.indexOf('--allowedTools');
     const denyAt = args.indexOf('--disallowedTools');
@@ -42,9 +41,8 @@ describe.skipIf(!realDaemonAvailable())('runs: fake agent completes a task', () 
     expect(denyAt).toBeGreaterThan(-1);
     expect(args).not.toContain('Bash');
     expect(args).not.toContain('Bash(*--no-verify*)');
-    for (const rule of ['Bash(git push * main)', 'Bash(git push *:**)', 'Bash(gh pr merge*)']) {
-      expect(args.indexOf(rule)).toBeGreaterThan(denyAt);
-    }
+    expect(args.indexOf('Bash(gh pr merge*)')).toBeGreaterThan(denyAt);
+    expect(args.filter((a) => a.startsWith('Bash(git '))).toEqual([]);
     // A trailing `:*` is Claude Code's old prefix form: such a rule never matches what it says (#147).
     expect(args.filter((a) => /^Bash\(.*:\*\)$/.test(a))).toEqual([]);
     expect(log.filter((e) => e.t === 'hook').map((e) => e['event'])).toEqual(
@@ -58,25 +56,5 @@ describe.skipIf(!realDaemonAvailable())('runs: fake agent completes a task', () 
     expect(stopped.outcome).toBe('met');
     const report = await checkInvariants(w);
     expect(report.violations).toEqual([]);
-  });
-
-  // Only `main` and `master` were refused by name.
-  test('no agent may push to the default branch, whatever it is called', async () => {
-    const w = await world({ agents: { worker: 'complete-task' } });
-    for (const args of [
-      ['branch', '-m', 'main', 'trunk'],
-      ['push', '-q', 'origin', 'trunk'],
-      ['remote', 'set-head', 'origin', 'trunk'],
-    ]) {
-      execFileSync('git', args, { cwd: w.repo, env: { PATH: process.env['PATH'] } });
-    }
-    const { task } = await w.capJson<{ task: Task }>`task new ${'Add login page'}`;
-    const { run } = await w.capJson<{ run: Run }>`run start ${task.id}`;
-    await w.capJson`wait --any ${run.id}:idle,exited --timeout 60s`;
-    const start = w.agentLog().find((e) => e.t === 'start' && e['runId'] === run.id);
-    const args = (start?.['args'] ?? []) as string[];
-    expect(args.indexOf('Bash(git push * trunk)')).toBeGreaterThan(
-      args.indexOf('--disallowedTools'),
-    );
   });
 });

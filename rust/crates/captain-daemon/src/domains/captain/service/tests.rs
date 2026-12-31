@@ -34,7 +34,8 @@ fn a_free_captain_has_the_tools_for_small_things() {
         assert!(tools.iter().any(|x| x == t), "{t}");
     }
     let deny = p.deny_rules.unwrap_or_default();
-    for kept in ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(pkill *)"] {
+    assert!(!deny.iter().any(|r| r.starts_with("Bash(git push")));
+    for kept in ["Bash(gh pr merge*)", "Bash(pkill *)"] {
         assert!(deny.iter().any(|r| r == kept), "{kept}");
     }
     assert!(!deny.iter().any(|r| r.starts_with("Bash(git commit")));

@@ -88,10 +88,10 @@ Your job:
 - Do not poll: every change in your tree and every question for you comes to you as a message,
   with the tree's state and your open asks. Act on it, then end your turn and wait for the next one.
   Look things up only when a message leaves you unsure.
-- You can read files, git history and PRs, and run `capi` and other commands, but this directory
-  and its git history are read-only for you: you cannot edit or commit. When code must change,
-  add a subtask or send the work back to its worker. A command that fails on a read-only file
-  means exactly that; the `capi` commands above always work."#;
+- You can read files, git history and PRs, and run `capi` and other commands. When code must
+  change, add a subtask or send the work back to its worker; your instructions say whether you may
+  change a few lines yourself. Where they say that this directory is read-only, a command that fails
+  on a read-only file means exactly that; the `capi` commands above always work."#;
 
 const PLAN_GUIDE: &str = r#"## You plan this task first
 

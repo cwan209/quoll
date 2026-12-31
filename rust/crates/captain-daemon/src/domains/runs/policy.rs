@@ -7,29 +7,16 @@ use crate::run_control::git_writes;
 
 /// Bash an agent may never run, whatever else it is allowed (Luke 12/16: allow by default inside
 /// the sandbox, deny only what is dangerous). The sandbox is the real boundary for files and
-/// network; this list covers what it does not: rewriting or deleting shared history, merging,
-/// skipping hooks, the keychain (Seatbelt leaves it open, §22.8), and taking the daemon down.
+/// network; this list covers what it does not: merging, skipping hooks, the keychain (Seatbelt
+/// leaves it open, §22.8), and taking the daemon down.
 /// Claude Code checks each part of a compound command, so `curl … | sh` is stopped at `sh`.
+/// Where a push may go is not in it: that is for the repository to say, with its own rules and
+/// branch protection (Luke 12/31: "guardrail靠repo本身来specify").
 pub const DANGEROUS_BASH: &[&str] = &[
     "Bash(*--no-verify*)",
     "Bash(git commit -n *)",
     "Bash(git commit * -n *)",
     "Bash(git commit * -n)",
-    "Bash(git push *--force*)",
-    "Bash(git push -f*)",
-    "Bash(git push * -f*)",
-    "Bash(git push *+*)",
-    "Bash(git push *--delete*)",
-    "Bash(git push * -d *)",
-    "Bash(git push *--mirror*)",
-    "Bash(git push *--all*)",
-    // Any refspec (`:branch` deletes it, `HEAD:main` writes main). Not `*:*`: Claude Code reads a
-    // trailing `:*` as its old prefix form and the rule never matched (#147).
-    "Bash(git push *:**)",
-    // A trial variant's branch (§21.2) stays local whoever tries to push it.
-    "Bash(git push *-try-*)",
-    "Bash(git push * main)",
-    "Bash(git push * master)",
     "Bash(gh pr merge*)",
     "Bash(gh repo delete*)",
     "Bash(gh repo edit*)",
@@ -66,15 +53,9 @@ pub const DANGEROUS_BASH: &[&str] = &[
     "Bash(quoll upgrade*)",
 ];
 
-/// The part of [`DANGEROUS_BASH`] that is about how work lands, not about what is safe to run: only
-/// Captain merges, and a task's work leaves on its own branch. It holds without a sandbox too.
-const LANDING_BASH: &[&str] = &[
-    "Bash(git push *--mirror*)",
-    "Bash(git push *--all*)",
-    "Bash(git push *:**)",
-    "Bash(git push *-try-*)",
-    "Bash(git push * main)",
-    "Bash(git push * master)",
+/// The part of [`DANGEROUS_BASH`] that holds without a sandbox too: a merge goes through
+/// `capi captain pr`, and no agent stops or replaces the daemon it runs under.
+const ALWAYS_REFUSED: &[&str] = &[
     "Bash(gh pr merge*)",
     "Bash(capi daemon *)",
     "Bash(quoll daemon *)",
@@ -86,31 +67,14 @@ const LANDING_BASH: &[&str] = &[
     "Bash(quoll upgrade*)",
 ];
 
-/// What the chat agent may not run even without a sandbox. Its hook (`hook_free.rs`) refuses more,
-/// and knows `git -C <dir> push` too; these hold where the hook does not run.
+/// What the chat agent may not run even without a sandbox. Its hook (`hook_free.rs`) refuses more;
+/// these hold where the hook does not run.
 #[must_use]
 pub fn chat_denies() -> Vec<String> {
-    let mut deny = owned(LANDING_BASH);
+    let mut deny = owned(ALWAYS_REFUSED);
     deny.extend(owned(BY_NAME));
     deny.extend(owned(STOP_DOCKER));
-    deny.push("Bash(git push*)".to_owned());
     deny
-}
-
-/// A task's work never goes straight to the repository's default branch, whatever it is called: the
-/// lists above can only name `main` and `master`.
-pub fn refuse_push_to(policy: &mut RunPolicy, default_branch: &str) {
-    let deny = policy.deny_rules.get_or_insert_default();
-    for rule in [
-        format!("Bash(git push * {default_branch})"),
-        // `git push origin main --tags`, `git push origin main x`.
-        format!("Bash(git push * {default_branch} *)"),
-        format!("Bash(git push *heads/{default_branch})"),
-    ] {
-        if !deny.contains(&rule) {
-            deny.push(rule);
-        }
-    }
 }
 
 /// Every role but Captain: Bash runs without asking, except [`DANGEROUS_BASH`].
@@ -179,27 +143,13 @@ pub const WORKER_TOOLS: &[&str] = &[
 
 const EDIT_TOOLS: &[&str] = &["Edit", "Write", "NotebookEdit"];
 
-/// A worker's worktree and branch are the task's: the daemon merges and attaches by that branch.
-/// A worker that followed Luke's global CLAUDE.md made a worktree of its own, out of the task's
-/// sight (Mac mini, PR 120 round 2), so workers and verifiers may not. The stash is one for all
-/// worktrees: `git stash` with nothing to put there, then `pop`, took the person's own out of it.
-pub const STAY_ON_TASK_BRANCH: &[&str] = &[
-    "Bash(git worktree *)",
-    "Bash(git switch *)",
-    "Bash(git checkout -b*)",
-    "Bash(git checkout -B*)",
-    "Bash(git checkout --orphan*)",
-    "Bash(git stash)",
-    "Bash(git stash *)",
-];
-
 fn owned(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
 /// The role's own rules merged with the run's: a caller's policy adds to a worker's or verifier's,
 /// never drops the deny list. A leader's lock (no Edit or Write, read-only worktree, dontAsk) wins
-/// over whatever the caller passed (Luke 12/16: "lock it").
+/// over whatever the caller passed (Luke 12/16: "lock it"), until [`without_leader_limits`].
 #[must_use]
 pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
     let mut p = policy.unwrap_or_default();
@@ -223,7 +173,6 @@ pub fn with_role_rules(role: RunRole, policy: Option<RunPolicy>) -> RunPolicy {
             let mut deny = owned(DANGEROUS_BASH);
             deny.extend(owned(BY_NAME));
             deny.extend(owned(STOP_DOCKER));
-            deny.extend(owned(STAY_ON_TASK_BRANCH));
             deny.extend(p.deny_rules.take().unwrap_or_default());
             if role == RunRole::Worker && p.allowed_tools.is_none() {
                 p.allowed_tools = Some(owned(WORKER_TOOLS));
@@ -276,8 +225,8 @@ pub fn with_trial_rules(policy: RunPolicy) -> RunPolicy {
 }
 
 /// A worker without Captain's limits (Luke 12/23: "Remove the restrictions on workers , rely on
-/// auto mode for checking"): `confine` is what is left of the sandbox, and of the refused commands only those about how
-/// work lands. Bash loses its blanket allow: auto mode ignores it, and where Claude cannot run in
+/// auto mode for checking"): `confine` is what is left of the sandbox, and of the refused commands only
+/// [`ALWAYS_REFUSED`]. Bash loses its blanket allow: auto mode ignores it, and where Claude cannot run in
 /// auto mode it would leave every command unchecked.
 #[must_use]
 pub fn without_worker_limits(policy: RunPolicy, confine: Confine) -> RunPolicy {
@@ -287,31 +236,27 @@ pub fn without_worker_limits(policy: RunPolicy, confine: Confine) -> RunPolicy {
     }
     if let Some(deny) = p.deny_rules.as_mut() {
         deny.retain(|r| {
-            !DANGEROUS_BASH.contains(&r.as_str()) || LANDING_BASH.contains(&r.as_str())
+            !DANGEROUS_BASH.contains(&r.as_str()) || ALWAYS_REFUSED.contains(&r.as_str())
         });
     }
     p.confine = Some(confine);
     p
 }
 
-/// A verifier in the workers' looser sandbox: it can fill build caches and fetch dependencies. It
-/// keeps every refused command and stays without the edit tools. Outside the sandbox it runs only
-/// the repository's own commands, such as tests that need a cloud sign-in: closed in, it failed work
-/// whose tests it could not run (Luke 12/24). The daemon refuses it the rest (`allow_unasked`),
-/// so it never asks the person.
+/// A verifier under the workers' setting: it can fill build caches and fetch dependencies, and auto
+/// mode judges its commands as it does theirs. It stays without the edit tools. Outside the sandbox it
+/// runs only the repository's own commands, such as tests that need a cloud sign-in: closed in, it
+/// failed work whose tests it could not run (Luke 12/24). The daemon refuses it the rest
+/// (`allow_unasked`), so it never asks the person.
 #[must_use]
 pub fn with_looser_verifier(policy: RunPolicy, confine: Confine) -> RunPolicy {
-    let mut p = policy;
-    if let Some(allow) = p.allow_rules.as_mut() {
-        allow.retain(|r| r != "Bash");
-    }
-    p.confine = Some(confine);
+    let mut p = without_worker_limits(policy, confine);
     p.sandbox_escape = Some(true);
     p
 }
 
-/// A leader that may look anywhere and write nothing of the repository. A yes could not
-/// change that, so it cannot ask to leave the sandbox either.
+/// The leader of an agent program without an auto mode: it may look anywhere and write
+/// nothing of the repository. A yes could not change that, so it cannot ask to leave the sandbox either.
 #[must_use]
 pub fn with_open_reads(policy: RunPolicy, confine: Confine) -> RunPolicy {
     let mut p = policy;
@@ -320,6 +265,22 @@ pub fn with_open_reads(policy: RunPolicy, confine: Confine) -> RunPolicy {
     }
     p.sandbox_escape = Some(false);
     p.confine = Some(confine);
+    p
+}
+
+/// A leader as free as the worker, where the person's settings free that one (Luke 12/31: "全部放开").
+/// It hands work out because its instructions say so, no longer because it can do nothing else.
+#[must_use]
+pub fn without_leader_limits(policy: RunPolicy, confine: Confine) -> RunPolicy {
+    let mut p = without_worker_limits(policy, confine);
+    let writes = git_writes();
+    if let Some(deny) = p.deny_rules.as_mut() {
+        deny.retain(|r| !writes.contains(r));
+    }
+    if let Some(tools) = p.allowed_tools.as_mut() {
+        tools.extend(owned(EDIT_TOOLS));
+    }
+    p.read_only_cwd = None;
     p
 }
 
@@ -349,15 +310,25 @@ pub fn with_follow_up_rules(policy: RunPolicy) -> RunPolicy {
 mod tests {
     use super::*;
 
+    /// Luke 12/31: what may be pushed where is for the repository to say.
     #[test]
-    fn the_default_branch_is_refused_whatever_its_name() {
-        let mut p = with_role_rules(RunRole::Worker, None);
-        let before = p.deny_rules.clone().unwrap_or_default().len();
-        refuse_push_to(&mut p, "main");
-        refuse_push_to(&mut p, "develop");
-        let deny = p.deny_rules.unwrap_or_default();
-        assert_eq!(deny.len(), before + 5);
-        assert!(deny.contains(&"Bash(git push * develop)".to_owned()));
+    fn no_role_has_a_push_or_a_branch_refused_by_its_form() {
+        let free = |role| without_worker_limits(with_role_rules(role, None), Confine::Nothing);
+        for p in [
+            with_role_rules(RunRole::Worker, None),
+            with_role_rules(RunRole::Verifier, None),
+            free(RunRole::Worker),
+            without_leader_limits(with_role_rules(RunRole::Leader, None), Confine::Nothing),
+        ] {
+            let deny = p.deny_rules.unwrap_or_default();
+            assert!(!deny.iter().any(|r| r.starts_with("Bash(git push")));
+            assert!(
+                !deny
+                    .iter()
+                    .any(|r| r.contains("worktree") || r.contains("stash"))
+            );
+            assert!(deny.contains(&"Bash(gh pr merge*)".to_owned()));
+        }
     }
 
     #[test]
@@ -385,12 +356,7 @@ mod tests {
     fn trial_variant_cannot_push_or_open_a_pr() {
         let p = with_trial_rules(with_role_rules(RunRole::Worker, None));
         let deny = p.deny_rules.unwrap_or_default();
-        for r in [
-            "Bash(git push*)",
-            "Bash(gh pr *)",
-            "Bash(*--no-verify*)",
-            "Bash(git worktree *)",
-        ] {
+        for r in ["Bash(git push*)", "Bash(gh pr *)", "Bash(*--no-verify*)"] {
             assert!(deny.contains(&r.to_owned()), "{r}");
         }
         assert_eq!(p.sandbox_escape, Some(false));
@@ -423,14 +389,7 @@ mod tests {
     fn worker_keeps_the_deny_list_and_may_escape() {
         let p = with_role_rules(RunRole::Worker, None);
         let deny = p.deny_rules.unwrap();
-        for r in [
-            "git worktree *",
-            "git stash",
-            "git stash *",
-            "*--no-verify*",
-        ] {
-            assert!(deny.contains(&format!("Bash({r})")), "{r}");
-        }
+        assert!(deny.contains(&"Bash(*--no-verify*)".to_owned()));
         // A cache outside the worktree is the person's call, on a card.
         let rm: Vec<_> = deny.iter().filter(|r| r.contains("rm -rf")).collect();
         assert!(
@@ -468,10 +427,12 @@ mod tests {
     #[test]
     fn a_looser_verifier_still_changes_nothing_and_never_asks() {
         let before = with_role_rules(RunRole::Verifier, None);
-        let p = with_looser_verifier(before.clone(), Confine::Personal);
+        let p = with_looser_verifier(before, Confine::Personal);
         assert_eq!(p.confine, Some(Confine::Personal));
         assert_eq!(p.sandbox_escape, Some(true));
-        assert_eq!(p.deny_rules, before.deny_rules);
+        let deny = p.deny_rules.unwrap_or_default();
+        assert!(EDIT_TOOLS.iter().all(|t| deny.iter().any(|d| d == t)));
+        assert!(!deny.contains(&"Bash(sudo *)".to_owned()));
         let mut allow = owned(&["Read", "Grep", "Glob"]);
         allow.extend(owned(VERDICT_BASH));
         assert_eq!(
@@ -493,11 +454,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_free_leader_edits_and_commits_like_a_worker() {
+        let p = with_role_rules(RunRole::Leader, None);
+        let p = without_leader_limits(p, Confine::Nothing);
+        let tools = p.allowed_tools.unwrap_or_default();
+        assert!(EDIT_TOOLS.iter().all(|t| tools.iter().any(|x| x == t)));
+        assert_eq!(p.allow_rules, Some(owned(&["Read", "Grep", "Glob"])));
+        assert_eq!((p.confine, p.read_only_cwd), (Some(Confine::Nothing), None));
+        let deny = p.deny_rules.unwrap_or_default();
+        assert!(!deny.iter().any(|r| r.starts_with("Bash(git ")));
+        assert!(deny.contains(&"Bash(pkill *)".to_owned()));
+    }
+
     /// `quoll` is the same command since 12/24, and only these rules keep an agent from stopping
     /// the daemon.
     #[test]
     fn what_capi_may_not_do_quoll_may_not_either() {
-        for list in [DANGEROUS_BASH, LANDING_BASH, TRIAL_DENY] {
+        for list in [DANGEROUS_BASH, ALWAYS_REFUSED, TRIAL_DENY] {
             let named = |name: &str| -> Vec<String> {
                 let start = format!("Bash({name} ");
                 let rules = list.iter().filter_map(|r| r.strip_prefix(&start));
@@ -517,8 +491,8 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_without_limits_keeps_only_the_rules_about_landing_and_names() {
-        assert!(LANDING_BASH.iter().all(|r| DANGEROUS_BASH.contains(r)));
+    fn a_worker_without_limits_keeps_only_merges_the_daemon_and_names() {
+        assert!(ALWAYS_REFUSED.iter().all(|r| DANGEROUS_BASH.contains(r)));
         let mut p = with_role_rules(RunRole::Worker, None);
         p.deny_rules
             .get_or_insert_default()
@@ -526,8 +500,7 @@ mod tests {
         let p = without_worker_limits(p, Confine::Personal);
         assert_eq!(p.confine, Some(Confine::Personal));
         assert_eq!(p.allow_rules, Some(owned(&["Read", "Grep", "Glob"])));
-        let mut want = owned(LANDING_BASH);
-        want.extend(owned(STAY_ON_TASK_BRANCH));
+        let mut want = owned(ALWAYS_REFUSED);
         want.extend(owned(BY_NAME));
         want.extend(owned(STOP_DOCKER));
         want.push("Bash(mine *)".into());

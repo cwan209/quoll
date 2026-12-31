@@ -222,6 +222,6 @@ mod tests {
     #[test]
     fn free_it_runs_work_too() {
         assert_eq!(output(&bash("open -a GoLand /r"), true), None);
-        assert!(output(&bash("git push"), true).is_some_and(|o| o.contains("deny")));
+        assert!(output(&bash("gh pr merge 5"), true).is_some_and(|o| o.contains("deny")));
     }
 }
