@@ -119,7 +119,7 @@ fn a_file_opens_its_diff_and_an_unmerged_subtask_opens_that_task(cx: &mut TestAp
     assert_eq!(
         params,
         vec![
-            json!({"taskId": "t_a", "path": "src/a.rs"}),
+            json!({"taskId": "t_a", "path": "src/a.rs", "whole": true}),
             json!({"taskId": "t_a"})
         ]
     );
@@ -183,7 +183,7 @@ fn files_are_fetched_ahead_so_a_click_shows_the_diff_at_once(cx: &mut TestAppCon
     let ahead = app
         .calls(cx)
         .iter()
-        .filter(|c| c.params == json!({"taskId": "t_a", "path": "src/a.rs"}))
+        .filter(|c| c.params == json!({"taskId": "t_a", "path": "src/a.rs", "whole": true}))
         .count();
     assert_eq!(ahead, 1);
     // The click shows the kept patch in the same frame, before any reply is handled.

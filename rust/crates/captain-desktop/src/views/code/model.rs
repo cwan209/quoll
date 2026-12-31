@@ -233,6 +233,13 @@ pub fn diff_call(task_id: &str, path: Option<&str>) -> Call {
     Call::new("code.diff", params)
 }
 
+/// One file's patch with the whole file around its changes: the diff folds what did not change.
+#[must_use]
+pub fn patch_call(task_id: &str, path: &str) -> Call {
+    let params = json!({"taskId": task_id, "path": path, "whole": true});
+    Call::new("code.diff", params)
+}
+
 #[must_use]
 pub fn tree_call(task_id: &str) -> Call {
     Call::new("code.tree", json!({"taskId": task_id}))

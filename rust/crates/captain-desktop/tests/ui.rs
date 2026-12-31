@@ -58,6 +58,8 @@ mod captain_voice_ui;
 mod check_ui;
 #[path = "code_comments.rs"]
 mod code_comments;
+#[path = "code_fold.rs"]
+mod code_fold;
 #[path = "code_inner.rs"]
 mod code_inner;
 #[path = "code_view.rs"]
