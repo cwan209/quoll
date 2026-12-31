@@ -408,6 +408,7 @@ impl CaptainPanel {
         {
             self.list.go_to(i, cx);
         }
+        self.mark_words(&rows, cx);
         if rows.is_empty() {
             let text = if self.pane.is_some() {
                 t!("还没有对话。在下面说一句话；Quoll 的全部输出在「Quoll 终端」里。", "No conversation yet. Say something below; all of Quoll's output is under “Quoll's terminal”.").to_owned()

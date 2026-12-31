@@ -1,12 +1,16 @@
-//! ⌘F: the box over the chat, going to what it finds.
+//! ⌘F: the box over the chat, going to what it finds and marking the words there.
 
 use gpui_kit::component::h_flex;
+use gpui_kit::component::text::{RangeHighlight, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Entity, SharedString, Subscription, TestSupportExt as _, Window, div,
+    AnyElement, Context, Entity, EntityId, SharedString, Subscription, TestSupportExt as _, Window,
+    div,
 };
 
 use super::super::find::{Do, Find};
+use super::super::list::Row;
+use super::super::words;
 use super::CaptainPanel;
 use crate::app::shell;
 use crate::t;
@@ -18,6 +22,11 @@ use crate::ui::tone::Tone;
 #[derive(Default)]
 pub(super) struct Finding {
     pub(super) open: Option<(Entity<Find>, Subscription)>,
+    /// The words marked in the messages, the one the person is at and the messages there were.
+    marked: Option<(String, String, Vec<EntityId>)>,
+    with_marks: Vec<Entity<TextViewState>>,
+    /// The message whose words are still to be brought into view.
+    reveal: Option<String>,
 }
 
 impl CaptainPanel {
@@ -55,7 +64,10 @@ impl CaptainPanel {
         cx: &mut Context<Self>,
     ) {
         match what {
-            Do::Go(goal) => self.go_to(goal.clone(), cx),
+            Do::Go(goal) => {
+                self.go_to(goal.clone(), cx);
+                self.finding.reveal = Some(goal.id().to_owned());
+            }
             // The chat stays where the person found something.
             Do::Close => {
                 self.finding.open = None;
@@ -64,6 +76,51 @@ impl CaptainPanel {
             Do::Failed(text) => self.notice = Some((text.clone(), true)),
         }
         cx.notify();
+    }
+
+    /// Marks the words found in the messages, stronger in the one the person is at, and brings
+    /// that one's first into view: a long message is taller than the window.
+    pub(super) fn mark_words(&mut self, rows: &[Row], cx: &mut Context<Self>) {
+        let found = self.finding.open.as_ref().and_then(|(f, _)| {
+            let (words, at) = f.read(cx).found()?;
+            Some((words.to_owned(), at.to_owned()))
+        });
+        let shown = rows.iter().map(|r| r.md.entity_id());
+        let what = found.map(|(words, at)| (words, at, shown.collect::<Vec<_>>()));
+        if self.finding.marked == what {
+            return;
+        }
+        // Tried again as each finishes: that redraws the panel.
+        if what.is_some() && rows.iter().any(|r| r.md.read(cx).is_parsing()) {
+            return;
+        }
+        for md in std::mem::take(&mut self.finding.with_marks) {
+            md.update(cx, TextViewState::clear_range_highlights);
+        }
+        if let Some((words, at, _)) = &what {
+            let mark = Tone::Mark.hsla(cx);
+            for row in rows {
+                let here = row.line.id == *at;
+                let ground = mark.opacity(if here { 0.7 } else { 0.3 });
+                let reveal = here && self.finding.reveal.take_if(|id| id == at).is_some();
+                let marked = row.md.update(cx, |md, cx| {
+                    let places = words::places(md.rendered_text().as_str(), words);
+                    let Some(first) = places.first().cloned() else {
+                        return false;
+                    };
+                    let marks = places.into_iter().map(|r| RangeHighlight::new(r, ground));
+                    let marked = md.set_range_highlights(marks, cx).is_ok();
+                    if reveal {
+                        let _ = md.reveal_range(first, cx);
+                    }
+                    marked
+                });
+                if marked {
+                    self.finding.with_marks.push(row.md.clone());
+                }
+            }
+        }
+        self.finding.marked = what;
     }
 
     /// The line over the chat: model and cost, or the box in their place, whose words need the room.

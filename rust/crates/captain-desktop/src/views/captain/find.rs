@@ -96,6 +96,12 @@ impl Find {
         self.typed(cx);
     }
 
+    /// The words found, and the message the person is at.
+    #[must_use]
+    pub fn found(&self) -> Option<(&str, &str)> {
+        Some((&self.words, self.hits.get(self.at)?))
+    }
+
     fn wanted(&self, cx: &Context<Self>) -> String {
         self.input.read(cx).value().trim().to_owned()
     }

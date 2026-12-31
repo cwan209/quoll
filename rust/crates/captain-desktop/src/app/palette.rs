@@ -16,6 +16,7 @@ use crate::store::Changed;
 use crate::store::model::Data;
 use crate::ui::tone::Tone;
 use crate::views::archive;
+use crate::views::captain::mode;
 use crate::views::library::{self, Shelf};
 use crate::{t, tf};
 
@@ -55,7 +56,7 @@ fn page_hits(query: &str) -> impl Iterator<Item = Hit> {
         })
 }
 
-/// The id of the last hit, which looks for the words in the archive. The tasks here leave archived
+/// The id of the hit that looks for the words in the archive. The tasks here leave archived
 /// ones out, and "nothing found" read as if the task were gone.
 const IN_ARCHIVE: &str = "in archive";
 
@@ -64,6 +65,18 @@ fn in_archive(query: &str) -> Option<Hit> {
     (!words.is_empty()).then(|| Hit {
         id: IN_ARCHIVE.to_owned(),
         title: tf!("在归档里找「{words}」", "Search the archive for “{words}”"),
+        path: String::new(),
+    })
+}
+
+/// The same for the chat with Quoll, old and new.
+const IN_CHAT: &str = "in chat";
+
+fn in_chat(query: &str) -> Option<Hit> {
+    let words = query.trim();
+    (!words.is_empty()).then(|| Hit {
+        id: IN_CHAT.to_owned(),
+        title: tf!("在聊天里找「{words}」", "Search the chat for “{words}”"),
         path: String::new(),
     })
 }
@@ -118,6 +131,7 @@ impl Palette {
             self.found.hits.extend(page_hits(&query));
         }
         self.found.hits.extend(in_archive(&query));
+        self.found.hits.extend(in_chat(&query));
     }
 
     /// The tasks changed: the choice stays on its task, wherever that is in the list now.
@@ -142,6 +156,11 @@ impl Palette {
         if let Some(hit) = self.found.hits.get(i) {
             if hit.id == IN_ARCHIVE {
                 archive::page::find(&self.input.read(cx).value(), cx);
+                window.close_dialog(cx);
+                return;
+            }
+            if hit.id == IN_CHAT {
+                mode::find_words(self.input.read(cx).value().to_string(), cx);
                 window.close_dialog(cx);
                 return;
             }
@@ -220,7 +239,12 @@ impl Render for Palette {
                     ),
             );
         }
-        if self.found.hits.iter().all(|h| h.id == IN_ARCHIVE) {
+        if self
+            .found
+            .hits
+            .iter()
+            .all(|h| h.id == IN_ARCHIVE || h.id == IN_CHAT)
+        {
             let data = nav::store(cx).read(cx).data();
             let why = if data.loaded {
                 t!("没有找到", "Nothing found")
