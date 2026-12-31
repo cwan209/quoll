@@ -83,17 +83,17 @@ fn only_comments(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
 }
 
 /// The subtasks without parts of their own, on every level, that came or moved since the task was
-/// done, when they are all that anybody asked of it since. Empty: there are none, or there is more.
-fn only_new_parts(c: &Core, task_id: &str) -> Result<Vec<Task>, CaptainError> {
+/// done, when they are all that anybody asked of it since. `None`: there is more.
+fn only_new_parts(c: &Core, task_id: &str) -> Result<Option<Vec<Task>>, CaptainError> {
     let Some(done) = since_done(c, task_id)? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
     let nodes = c.task_nodes_around(&[task_id])?;
     let mut new = Vec::new();
     let mut open = vec![task_id.to_owned()];
     while let Some(id) = open.pop() {
         if more_asked(c, &id, &done)? {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         for n in nodes.values() {
             let t = &n.task;
@@ -108,11 +108,11 @@ fn only_new_parts(c: &Core, task_id: &str) -> Result<Vec<Task>, CaptainError> {
             } else if t.intent == TaskIntent::Done {
                 open.push(t.id.clone());
             } else {
-                return Ok(Vec::new());
+                return Ok(None);
             }
         }
     }
-    Ok(new)
+    Ok(Some(new))
 }
 
 /// Whether the person told the task anything since `done`, or its words changed.
@@ -125,6 +125,26 @@ fn more_asked(c: &Core, task_id: &str, done: &Event) -> Result<bool, CaptainErro
     let mut answers = answered(c, task_id)?.into_iter();
     let told = answers.any(|a| a.answered_at.is_some_and(|t| t >= done.ts));
     Ok(asked || told || reworded_since(c, task_id, done.seq)?)
+}
+
+/// Whether it was work under the task that opened it again after it was done, and nobody's word.
+fn opened_by_work(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
+    let Some(done) = since_done(c, task_id)? else {
+        return Ok(false);
+    };
+    let since = c.read_events(&ReadEventsParams {
+        since: done.seq,
+        limit: Some(10_000),
+        entity: Some("task".into()),
+        entity_id: Some(task_id.to_owned()),
+        ..ReadEventsParams::default()
+    })?;
+    let was_done = |e: &&Event| {
+        let was = e.payload.get("before").and_then(|t| t.get("intent"));
+        was.is_some_and(|i| i == "done")
+    };
+    let opened = since.iter().find(was_done);
+    Ok(opened.is_some_and(|e| e.payload.contains_key("by")))
 }
 
 /// Whether the task was made after event `seq`, or its status changed since.
@@ -143,9 +163,12 @@ fn moved_after(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> 
 }
 
 impl Verify {
-    /// Whether subtasks that changed no file are all that is new under the task since it was done.
+    /// Whether subtasks that changed no file, or are gone again, are all that is new under the task
+    /// since it was done.
     async fn only_looked(&self, task_id: &str) -> Result<bool, CaptainError> {
-        let new = self.store.query(|c| only_new_parts(c, task_id))?;
+        let Some(new) = self.store.query(|c| only_new_parts(c, task_id))? else {
+            return Ok(false);
+        };
         for t in &new {
             if t.intent == TaskIntent::Cancelled {
                 continue;
@@ -163,7 +186,7 @@ impl Verify {
                 return Ok(false);
             }
         }
-        Ok(!new.is_empty())
+        Ok(!new.is_empty() || self.store.query(|c| opened_by_work(c, task_id))?)
     }
 
     /// Finishes the task on the check it passed before. `None`: it is to be checked.

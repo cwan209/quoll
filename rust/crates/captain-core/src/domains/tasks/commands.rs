@@ -62,16 +62,26 @@ fn cas_load(conn: &Connection, r: &str, expect_version: i64) -> Result<Task> {
 }
 
 pub(crate) fn write_change(tx: &mut Tx<'_>, kind: &str, before: &Task, after: &Task) -> Result<()> {
+    write_change_by(tx, kind, before, after, None)
+}
+
+/// The same, brought about by the task `by`.
+fn write_change_by(
+    tx: &mut Tx<'_>,
+    kind: &str,
+    before: &Task,
+    after: &Task,
+    by: Option<&str>,
+) -> Result<()> {
     let Some((b, a)) = diff(&to_obj(before)?, &to_obj(after)?) else {
         return Ok(());
     };
     write_task(tx.conn, &before.id, &a)?;
-    tx.emit(
-        kind,
-        "task",
-        &before.id,
-        object(json!({ "before": b, "after": a })),
-    )?;
+    let mut payload = object(json!({ "before": b, "after": a }));
+    if let Some(by) = by {
+        payload.insert("by".into(), by.into());
+    }
+    tx.emit(kind, "task", &before.id, payload)?;
     Ok(())
 }
 
@@ -103,7 +113,7 @@ fn reopen_ancestors(tx: &mut Tx<'_>, task: &Task) -> Result<()> {
             updated_at: tx.now().to_owned(),
             ..before.clone()
         };
-        write_change(tx, "task.updated", &before, &after)?;
+        write_change_by(tx, "task.updated", &before, &after, Some(&task.id))?;
     }
     Ok(())
 }
