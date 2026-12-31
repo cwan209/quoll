@@ -51,6 +51,24 @@ impl Words {
         })
     }
 
+    /// The tasks whose PRs the new one is about: those its title names, else those the person
+    /// named, else those in its brief. `known` has each PR with its task.
+    pub(super) fn prs<'a>(&self, title: &str, known: &'a [(String, String)]) -> Vec<&'a str> {
+        let all: BTreeSet<String> = known.iter().map(|(url, _)| url.clone()).collect();
+        let of = |words: &str, bare: bool| {
+            let named = known.iter().filter(|(url, _)| {
+                names(words, url, &all)
+                    || bare && (says_number(words, url) || has_number(words, url))
+            });
+            named.map(|(_, id)| id.as_str()).collect::<Vec<_>>()
+        };
+        [(title, true), (&self.said, true), (&self.written, false)]
+            .into_iter()
+            .map(|(words, bare)| of(words, bare))
+            .find(|n| !n.is_empty())
+            .unwrap_or_default()
+    }
+
     /// What in the words names the tree of `root`, whose tasks are `ids` and PRs `prs`.
     pub(super) fn name(&self, root: &TaskNode, ids: &[&str], prs: &[String]) -> Option<String> {
         // Made since they spoke, so for this very message: the first of two tasks has its title from
@@ -85,6 +103,14 @@ impl Words {
         }
         None
     }
+}
+
+/// Whether a long number of a PR stands in `text` by itself, whatever follows it: "Draw 9811 three
+/// ways". Only for the PRs of one tree: a shorter one counts things as well.
+fn has_number(text: &str, url: &str) -> bool {
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let mut words = text.split(|c: char| !(c.is_ascii_alphanumeric() || "_.:%$/-".contains(c)));
+    number.len() >= 3 && words.any(|w| w.trim_end_matches(['.', ':']) == number)
 }
 
 /// `#41` of a PR's address.

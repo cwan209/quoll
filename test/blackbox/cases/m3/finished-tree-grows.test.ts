@@ -96,6 +96,14 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await checks(w, task.id)).toBe(checked);
       expect(await leaders(w)).toBe(0);
       expect((await checkInvariants(w)).violations).toEqual([]);
+      // The same under a finished part: neither the part nor the whole is looked at again.
+      const seen = [await checks(w, task.id), await checks(w, look.id)];
+      const drawing = await child(w, look.id, 'drawing', ['--phase', 'approved']);
+      expect((await node(w, look.id)).intent).toBe('todo');
+      for (const id of [drawing.id, look.id, task.id]) await done(w, id);
+      expect([await checks(w, task.id), await checks(w, look.id)]).toEqual(seen);
+      expect(await leaders(w)).toBe(0);
+      expect((await checkInvariants(w)).violations).toEqual([]);
     });
 
     test.each(['a tree', 'one task'])(

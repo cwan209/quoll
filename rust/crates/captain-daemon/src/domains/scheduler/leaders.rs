@@ -234,7 +234,7 @@ impl Leaders {
             }
             if !is_alive {
                 self.check_without_leader(root, &below, &kids).await?;
-                if self.is_one_more(root, &open)? {
+                if self.is_one_more(root, &below)? {
                     continue;
                 }
             }
