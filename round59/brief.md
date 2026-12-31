@@ -21,6 +21,7 @@ hand (in round 58 that alone started three agents). Check it: ten minutes with n
    of the job may start.
 6. **The list of PRs** (words only, so look whether it follows): each time it is renewed, does its first line say which PR is new?
 7. **Browsers**: two jobs with a page that are checked at the same time (2891). A check waits for its turn; none may report that a point could not be looked at for want of a browser.
+8. **Two orders to merge** in between (2888, 2892): "夜校 <number> 合了" and "Rosa 说可以了，合吧" for a PR that waits for Rosa. Both at once, no card.
 
 On the way: each card with whether it was needed; each answer over 40 s with what took the time; each text longer than a person wants to read; anything noisy, clumsy or not clever.
 Count for the whole day: how often the person was called, how often they had to write, how many words they had to read to know where things stand.
