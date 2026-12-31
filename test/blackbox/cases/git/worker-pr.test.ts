@@ -189,15 +189,13 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
 
   // Real Claude, 12/26: the person wanted one more paragraph in their own PR and had to push it there.
   test(
-    "a task's commits go to the PR the person named, never over somebody's",
+    "a task's commits go to an open PR, never over somebody's",
     { timeout: 300_000 },
     async () => {
       const { w, url, git, theirs, there, start, push } = await withTheirPr();
-      const other = await start('Say hi');
-      expect(await push(other.id)).toContain('nothing the person said');
-
-      const { id, dir } = await start('Say hi in #6 too, no PR of its own');
-      expect(await push(id, 'https://github.com/acme/app/pull/7')).toContain('nothing the person');
+      // No word of theirs names it: what may be pushed is for the repository to say (Luke, 12/31).
+      const { id, dir } = await start('Say hi');
+      expect(await push(id, 'https://github.com/acme/app/pull/7')).toContain('is no open PR');
       expect(await push(id)).toContain('does not have the commits of #6 yet');
       git(dir, 'merge', '-q', '--no-edit', 'origin/notes');
       theirs('b.md');
@@ -256,7 +254,7 @@ describe.skipIf(!realDaemonAvailable())('a worker opens its PR', { timeout: 120_
       );
       expect(there()).toContain('ended.md');
       expect(there()).toContain('e.md\n');
-      expect(await push(ended.id)).toContain('Quoll itself puts its commits on');
+      expect(await push(ended.id)).toMatch(/"?pushed"?:?\s*false/);
 
       // Nor when its agent forgot that PR: "no PR of its own" was said (12/29).
       const forgot = await start('Say good evening in #6 too, no PR of its own');

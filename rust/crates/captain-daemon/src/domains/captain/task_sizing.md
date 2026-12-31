@@ -79,9 +79,8 @@ back to add your words, and the check begins anew.
 to push nothing before their yes.
 
 An agent waits with a card for their yes to a push, and they give it in the chat ("这句可以，推吧"): push
-yourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Told to do it, the agent is
-refused: it has not heard them. Tell it afterwards that its commits are there, and the person that it
-is pushed only once the command has worked.
+yourself, `capi task push-to-pr <task> <PR url>`, which closes the card. Tell the agent afterwards that
+its commits are there, and the person that it is pushed only once the command has worked.
 
 When it changes something an approved plan says, correct the plan in the same turn, or its page goes
 on showing the old rule and every agent goes on reading it: `capi plan show <the task with the plan>
@@ -289,11 +288,13 @@ that is done, and run it again with the same words when you hear so. More work o
 whose branch it is (reopen it, or a subtask under it), not beside it: those commits land elsewhere. Name the PR in your
 reply, with its link. When commits went along, read the PR again before you say or write what is in it: what
 you read before the push is old.
-When a subtask has solved the conflict of another task's PR in the same tree, its commits go there with
-`capi task push-to-pr <that subtask> <PR url>`, no word of theirs needed; the PR stacked on it gets the same
+When a task has solved the conflict of another task's PR, its commits go there with
+`capi task push-to-pr <that task> <PR url>`, no word of theirs needed; the PR stacked on it gets the same
 command after that. Asked why a PR is still in conflict when that is solved here: run it, then answer. A
 refusal says what the agent has to do first: when its task is done, reopen it before you send it that, as it
 can only read until then. Give the person no command.
+No command checks what they said: when they want nothing pushed to a PR, push nothing there until they ask for
+it, and keep to what the repository's own CLAUDE.md says about pushing.
 Asked to tell others about it in Teams, Slack or the like: do it when you have a tool that posts there. If
 not, say so at once, not after promising it, and give them the message in a code block. Leave their
 clipboard and their windows alone.

@@ -3,8 +3,9 @@
 //! push was refused, since the task was finished (real Claude, 12/29). "不另开 PR" stood in its text.
 
 use std::path::Path;
+use std::sync::PoisonError;
 
-use captain_core::{Task, TaskIntent};
+use captain_core::Task;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::{Stand, WENT, is_named, refuse, speaks_of};
@@ -51,30 +52,29 @@ impl ShipTrees {
         Ok(None)
     }
 
-    /// What the agent of the finished `task` hears that wants to push its commits to the PR at `url`.
-    pub(super) async fn over(
+    /// What the agent of the finished `task` hears when Quoll itself puts its commits on the PR at `url` now.
+    pub(super) async fn goes_by_itself(
         &self,
         task: &Task,
         repo_p: &Path,
         url: &str,
-    ) -> Result<CaptainError, CaptainError> {
-        let id = short_id(&task.id);
-        let goes = task.intent == TaskIntent::Done
+    ) -> Result<Option<CaptainError>, CaptainError> {
+        let sending = (self.in_flight.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&task.id);
+        let goes = sending
             && (self.went_to(&task.id)?.as_deref() == Some(url)
                 || self.built_on(task, repo_p).await?.as_deref() == Some(url));
-        Ok(if goes {
+        Ok(goes.then(|| {
             refuse(
                 ErrorCode::Conflict,
-                format!("{id} is finished: Quoll itself puts its commits on {url} now"),
+                format!(
+                    "{} is finished: Quoll itself puts its commits on {url} now",
+                    short_id(&task.id)
+                ),
                 "nothing is left to do: do not reopen it, and ask nothing",
             )
-        } else {
-            refuse(
-                ErrorCode::Validation,
-                format!("{id} is finished"),
-                "reopen the task to change it",
-            )
-        })
+        }))
     }
 
     /// Notes that `task`'s commits went to the PR at `url`, for [`super::is_opened_by_us`] and later pushes.

@@ -59,10 +59,10 @@ const git = (at: string, ...args: string[]) =>
   execFileSync('git', ['-C', at, ...who, ...args], { encoding: 'utf8' }).trim();
 
 /** The person's own open PR #41, from the branch `over`. */
-async function withPr(checks: string, worker = 'commit-once'): Promise<World> {
+async function withPr(checks: string, worker = 'commit-once', verifier?: string): Promise<World> {
   const w = await world({
     github: { viewer: 'luke' },
-    agents: { captain: 'captain-exec', worker },
+    agents: { captain: 'captain-exec', worker, ...(verifier ? { verifier } : {}) },
     env: {
       CAPTAIN_AUTO_VERIFY: '1',
       CAPTAIN_AUTO_PR: '1',
@@ -98,35 +98,29 @@ async function worked(w: World): Promise<{ task: Task; tree: string }> {
 }
 
 describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_000 }, () => {
-  test("goes into the person's own PR once a model read that they want it there", async () => {
-    const w = await withPr('SUCCESS');
-    await say(w, `${PR} 这个是我的`);
-    const words = '#41 进，over 首字母大写一下';
-    await say(w, words);
-    const { task, tree } = await worked(w);
-    const push = async () => {
-      const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
-      return r.stdout + r.stderr;
-    };
-
-    reads('no', '');
-    expect(await push()).toContain('nothing the person said');
-    expect(await push()).toContain('nothing the person said');
-    expect(questions()).toHaveLength(1);
-    expect(questions()[0]).toContain('# The PR\n#41 Past evenings\n');
-    expect(questions()[0]).toContain(`PERSON: ${words}\n`);
-
-    // Work below it is a part of the change.
-    await w.capJson`task new Bigger --parent ${task.id} --brief ${'With a capital O'} --acceptance ok`;
-    await say(w, '辛苦了');
-    reads('yes', '推到 #41');
-    expect(await push()).toContain('nothing the person said');
-    expect(questions().at(-1)).toContain('A part of it: Bigger\n  With a capital O\n');
-    await say(w, '不急');
-    reads('yes', 'over 首字母大写一下');
-    expect(await push()).toContain('over');
-    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
-  });
+  // Quoll sends a finished task's commits there by itself only when it reads that they want it there: an agent
+  // that asks for the push is not held against their words (Luke, 12/31).
+  test.each(['yes', 'no'] as const)(
+    "goes by itself into the person's own PR when a model reads %s",
+    async (answered) => {
+      rmSync(asked, { force: true });
+      const w = await withPr('SUCCESS', 'commit-once', 'verify-pass');
+      await say(w, `${PR} 这个是我的`);
+      const words = '#41 进，over 首字母大写一下';
+      await say(w, words);
+      reads(answered, answered === 'yes' ? 'over 首字母大写一下' : '');
+      const { task, tree } = await worked(w);
+      await w.cap`task verify ${task.id}`;
+      const said = answered === 'yes' ? 'gets no PR of its own' : 'PR attached';
+      await until('it to ship', async () =>
+        JSON.stringify(await w.capJson`task history ${task.id}`).includes(said),
+      );
+      expect(questions()[0]).toContain('# The PR\n#41 Past evenings\n');
+      expect(questions()[0]).toContain(`PERSON: ${words}\n`);
+      const there = git(w.remote, 'rev-parse', 'over');
+      expect(there === git(tree, 'rev-parse', 'HEAD')).toBe(answered === 'yes');
+    },
+  );
 
   // Real Claude, 12/30: four tasks, four cards, though Quoll had asked about these very PRs.
   test('"mend it, then merge" is about the PRs in the question it answers', async () => {
@@ -172,34 +166,6 @@ describe.skipIf(!realDaemonAvailable())('a change in new words', { timeout: 120_
     expect(r.stdout + r.stderr).toContain('over');
     expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
     expect(questions()).toHaveLength(0);
-  });
-
-  // Real Claude, 12/30: on the PR for 3 min before they saw it, after "改好先给我看".
-  // "改好我过一眼" was pushed at once (exploratory testing, 12/30).
-  test.each(['改好先给我看', '改好我过一眼'])('"%s" waits for their yes', async (first) => {
-    rmSync(asked, { force: true });
-    const w = await withPr('FAILURE');
-    await say(w, `${PR} 这个是我的`);
-    await say(w, `#41 能进，不过标题先改短，${first}`);
-    const { task, tree } = await worked(w);
-    const push = async () => {
-      const r = await w.cap`task push-to-pr ${task.id} ${PR}`;
-      return r.stdout + r.stderr;
-    };
-    reads('no', '');
-    expect(await push()).toContain('nothing the person said');
-    expect(questions()).toHaveLength(1);
-    await say(w, '41 这句可以，推吧');
-    reads('yes', '41 这句可以，推吧');
-    // What they write while the model reads counts too.
-    writeFileSync(slow, '');
-    const late = push();
-    await until('the question', async () => Promise.resolve(questions().length === 2));
-    await say(w, '等等，我再想想');
-    rmSync(slow);
-    expect(await late).toContain('nothing the person said');
-    expect(await push()).toContain('over');
-    expect(git(w.remote, 'rev-parse', 'over')).toBe(git(tree, 'rev-parse', 'HEAD'));
   });
 
   // Real Claude, 12/30: passed on to the worker, the push was refused by Claude Code, and the card had to be clicked.
