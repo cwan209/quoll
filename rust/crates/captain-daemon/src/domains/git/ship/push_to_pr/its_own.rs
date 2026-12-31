@@ -265,6 +265,9 @@ impl ShipTrees {
         if self.worktrees.is_ancestor(repo, &mine, &there).await {
             return Ok((there, false));
         }
+        if finished && !done && task.archived_at.is_some() {
+            return Err(put_away(&short_id(&task.id)));
+        }
         if finished && !done {
             return Err(not_done(&short_id(&task.id)));
         }
@@ -294,6 +297,17 @@ impl ShipTrees {
             .await?;
         Ok((mine, self.commit_at(repo, &theirs).await?))
     }
+}
+
+/// Nobody goes on with an archived task, so "once it is done" would be a promise that nothing keeps.
+fn put_away(id: &str) -> CaptainError {
+    CaptainError::new(
+        ErrorCode::Conflict,
+        format!("Not sent out: {id} was archived before its new commits were checked"),
+    )
+    .with_hint(format!(
+        "nobody goes on with it, so do not say that it goes out later. Say that these commits were never checked and ask whether to finish the task first: on their yes `capi task unarchive {id}`, and run this again with the same words once it is done"
+    ))
 }
 
 fn not_done(id: &str) -> CaptainError {
