@@ -114,9 +114,10 @@ describe.skipIf(!realDaemonAvailable())(
       await show(together('PENDING'));
       expect(await asQuoll(w, MERGE)).toContain('its checks have passed, and they have not yet');
       await show(together('SUCCESS'));
+      const passed = 'acme/app#1 have passed, and the person waits for that.';
       const news = async () =>
-        (await rows(w)).some((m) => m.body.includes('The checks of acme/app#1 have passed'));
-      await until('the news that they passed', news);
+        (await rows(w)).filter((m) => m.kind === 'user_text' && m.body.includes(passed)).length;
+      await until('the news that they passed', async () => (await news()) === 1);
 
       // A third one came in while they ran.
       await show(together('SUCCESS'), [...landed, came(6, 'one.js')]);
@@ -124,7 +125,11 @@ describe.skipIf(!realDaemonAvailable())(
       expect([updates(w), merges(w)]).toEqual([2, 0]);
       const again = together('SUCCESS', `${OLD}22`, 7);
       const known = { earlier: [{ sha: `${OLD}2`, at: '2026-01-01T00:05:00Z' }, ...again.earlier] };
-      await show({ ...again, ...known }, [...landed, came(6, 'one.js')]);
+      const all = [...landed, came(6, 'one.js')];
+      await show({ ...again, ...known, checks: 'PENDING' }, all);
+      await show({ ...again, ...known }, all);
+      // Said once for the order, it was never merged (real Claude, 12/31).
+      await until('the same news again', async () => (await news()) === 2);
       expect(await asQuoll(w, MERGE)).toContain('已合并');
       expect([updates(w), merges(w)]).toEqual([2, 1]);
       const cards = await w.capJson<{ items: Ask[] }>`ask list --state open`;

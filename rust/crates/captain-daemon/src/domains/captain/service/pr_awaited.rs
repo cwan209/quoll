@@ -105,6 +105,8 @@ pub(in crate::domains) fn is_waited_for(
 /// the person asked in the chat to hear it. Passed or over is told once for each time they ask, and
 /// failed once before that: nobody said so, and they went on waiting (exploratory test, 12/25).
 /// `None` when they did not ask.
+/// They may pass twice for one order, when main went into the PR in between: said once, it was never merged, and
+/// the PR on top of it neither (real Claude, 12/31). So a kept order hears of each time.
 /// `kept`: the message or card with an order kept for then, whether or not it names the PR.
 pub(super) fn asked_for(
     c: &Core,
@@ -121,7 +123,7 @@ pub(super) fn asked_for(
         cursor: None,
     })?;
     let (passed, failed) = (passed(key), failed(key));
-    let (mut told_failed, mut by_quoll) = (false, false);
+    let (mut told_failed, mut ran_again, mut by_quoll) = (false, false, false);
     for m in page.items.iter().rev() {
         if m.kind == CaptainMessageKind::Event {
             by_quoll |= m.body.starts_with(DONE) && prs_in(&m.body).iter().any(|(k, _)| k == key);
@@ -130,11 +132,12 @@ pub(super) fn asked_for(
             continue;
         }
         let ended = m.body.contains(WAITS) && m.body.contains(&format!("{key} is "));
-        if m.body.contains(&passed) || ended {
+        let before = ms_from_iso(&m.created_at).is_some_and(|said| said < at);
+        if ended || m.body.contains(&passed) && !(before && kept.is_some()) {
             return Ok(None);
         }
-        told_failed |= m.body.contains(&failed);
-        let before = ms_from_iso(&m.created_at).is_some_and(|said| said < at);
+        ran_again |= m.body.contains(&passed);
+        told_failed |= !ran_again && m.body.contains(&failed);
         if m.origin != Origin::User || !before || !(awaits_checks(&m.body, key) || ordered(m)) {
             continue;
         }
