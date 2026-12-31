@@ -61,6 +61,12 @@ glyphs! {
     Check = "check",
     OpenAll = "unfold-vertical",
     CloseAll = "fold-vertical",
+    /// Whose page a link leads to (`icons/LICENSE-SIMPLE-ICONS`); [`Glyph::Link`] for any other.
+    Jira = "jira",
+    Confluence = "confluence",
+    GitHub = "github",
+    Figma = "figma",
+    Link = "link",
     PullRequest = "git-pull-request",
     PullRequestDraft = "git-pull-request-draft",
     PullRequestClosed = "git-pull-request-closed",
@@ -84,7 +90,7 @@ mod tests {
         for g in Glyph::ALL {
             let svg = String::from_utf8_lossy(g.svg());
             assert!(svg.starts_with("<svg"), "{g:?}");
-            assert!(svg.contains(r#"stroke="currentColor""#), "{g:?}");
+            assert!(svg.contains(r#"="currentColor""#), "{g:?}");
         }
     }
 }
