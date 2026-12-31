@@ -166,7 +166,7 @@ impl SendBack<'_> {
 /// minutes for the solution and all tests, 11 more for the browser (real use, 12/25).
 pub(super) fn after_conflict(id: &str) -> String {
     format!(
-        "Then check only what the merge could have broken: what you showed before it still counts, so do not go through the whole task again. Run the repository's own tests and build once, and look again only at what the conflicted files decide (for a page: open it once, at that place; when the tests show it, not at all). The work you merged in was checked where it was made: do not try it out here. Log that as evidence with the files you solved, and hand it over: `capi task set {id} --intent verify --expect-version <version from capi task get>`."
+        "What both sides need beyond the conflicted lines to work together belongs into that merge commit too (`git commit --amend --no-edit` before you hand over, never after a push): a commit of its own on top counts as new work, and the person who ordered the merge is asked once more. Then check only what the merge could have broken: what you showed before it still counts, so do not go through the whole task again. Run the repository's own tests and build once, and look again only at what the conflicted files decide (for a page: open it once, at that place; when the tests show it, not at all). The work you merged in was checked where it was made: do not try it out here. Log that as evidence with the files you solved, and hand it over: `capi task set {id} --intent verify --expect-version <version from capi task get>`."
     )
 }
 

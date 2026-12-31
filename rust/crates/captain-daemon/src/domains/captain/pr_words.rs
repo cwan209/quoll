@@ -40,7 +40,7 @@ pub use several::{is_named, is_of_others};
 pub use since_green::undoes_green;
 use solve::{as_order, without_solving};
 pub use solve::{
-    keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
+    is_conflict_of, keeps_off, merges_and_solves, promises_to_solve, says_to_solve, solves_only,
     speaks_of_conflicts, wants_a_say,
 };
 pub use theirs::NOT_YOURS;
