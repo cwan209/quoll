@@ -70,7 +70,7 @@ impl Browser {
         }
         if p.page.starts_with("b_") && !p.page.contains(['.', '/', ':']) {
             let s = self.tab_session(call, &p.page).await?;
-            self.agent_may_act(call, &s, &p.page).await?;
+            self.agent_may_act_control(call, &s)?;
             return Ok((Source::Tab, s, p.page.clone()));
         }
         let url = guards::address(&p.page);

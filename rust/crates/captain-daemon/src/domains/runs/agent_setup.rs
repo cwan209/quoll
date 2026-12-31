@@ -199,6 +199,13 @@ impl AgentConfig {
         self.mode == AgentMode::Auto && self.worker_limits == WorkerLimits::Auto
     }
 
+    /// Whether auto mode alone judges what a run of `role` changes through the person's MCP tools. Not a
+    /// verifier's: it has nothing to change.
+    #[must_use]
+    pub fn leaves_writes_to_auto(&self, role: RunRole) -> bool {
+        self.frees_checks() && matches!(role, RunRole::Leader | RunRole::Captain)
+    }
+
     fn checked(&mut self, m: McpSection) -> Option<McpSection> {
         if let Some(bad) = m.servers.keys().find(|n| !valid_name(n)) {
             self.errors.push(format!(
@@ -355,9 +362,10 @@ pub fn apply(
         None => cfg.mode.permission_mode(),
     });
     // The person's MCP tools in an unattended role: lookups run, writes are refused. dontAsk would
-    // refuse them all; auto's classifier would judge a sent mail or a changed Drive file with
-    // nobody watching, and those can't be taken back. A worker's are left to its mode.
-    if user_mcp && unattended {
+    // refuse them all. A worker's are left to its mode, and so are a leader's and the chat agent's
+    // where auto mode judges their commands too (Luke 12/31): it had made a card for each ticket that
+    // the person had just asked for.
+    if user_mcp && unattended && !cfg.leaves_writes_to_auto(role) {
         policy.gate_user_mcp = Some(true);
     }
     // A verifier has nobody to ask, and the chat agent asks where it does small things itself.
@@ -552,11 +560,7 @@ mod tests {
         assert_eq!(p.claude_ai_connectors, Some(true));
         assert_eq!(p.allowed_tools.unwrap(), ["Bash", "Skill", "ToolSearch"]);
         assert_eq!(p.permission_mode, Some(PermissionMode::Auto));
-        assert_eq!(
-            p.gate_user_mcp,
-            Some(true),
-            "auto keeps the MCP write guard"
-        );
+        assert_eq!(p.gate_user_mcp, None, "auto mode judges its writes");
         assert_eq!(p.mcp_asks, Some(true), "and the person may allow a call");
 
         // Auto mode's classifier judges a worker's MCP calls: no blanket allow.
@@ -588,6 +592,7 @@ mod tests {
             ["Bash", "Skill", "ToolSearch", "WebFetch", "WebSearch"]
         );
         assert_eq!(p.mcp_asks, None, "it has nobody to ask");
+        assert_eq!(p.gate_user_mcp, Some(true));
 
         // A trial variant keeps the skills but not the tools that reach outside.
         let p = apply(

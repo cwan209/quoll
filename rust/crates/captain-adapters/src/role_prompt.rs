@@ -342,7 +342,7 @@ How a whole page looks takes one call: `capi browser check http://localhost:<por
 Do not write a script or a `sleep` for any of this: every `capi browser` command waits for the page by itself. \
 Record what proves the result with `capi browser evidence <tab> --note \"<what it shows>\"`. \
 When done, `capi browser close <tab>` and stop your server. \
-The first time you open any other host you are refused and the person gets a card to allow it: do what you can meanwhile, and try again once they allow it. \
+Any other site you may open and read; the first time you click or type on one you are refused and the person gets a card to allow it: do what you can meanwhile, and try again once they allow it. \
 If a page needs a sign-in, never type a password or token of the person’s or of a real service: ask the person to sign in in that window. \
 A PIN or password that you or this repository made up for the test data of the app you run on localhost is no secret: type it yourself, never ask the person for that. \
 Do not start another browser for this (`open`, Playwright, a browser MCP tool); the repository’s own browser tests are fine.";
@@ -367,7 +367,7 @@ How parts connect or a flow branches is one small ```mermaid `flowchart` instead
 Leave out what only an agent or a programmer needs (functions, commands, modules, how it is built), the steps you took, ids and that you handed it over. \
 If the task comes back to you and you finish it again, write the whole result again, not only what changed.";
 /// So that Captain and a leader plan with it, and never say it cannot be done.
-const PLAN_BROWSER: &str = r#"Workers have a browser of Quoll’s own (`capi browser`): they can open a page, click, type and take screenshots, on localhost freely and on another site once the person allows it on a card. When a task changes a web page, make one criterion say what must be seen working in the browser."#;
+const PLAN_BROWSER: &str = r#"Workers have a browser of Quoll’s own (`capi browser`): they can open a page, click, type and take screenshots, on localhost freely; another site they can look at, and click or type there once the person allows it on a card. When a task changes a web page, make one criterion say what must be seen working in the browser."#;
 
 const LANG_CAPTAIN_ZH: &str = "The person reads you in Chinese (中文): write every reply in the dock, including the short notes between tool calls (\"first I will read the README\"), every `capi captain say`, every ask, comment reply, plan note and task title in it (they see the titles in their list of tasks), from your very first reply, and in turns that answer [agent] or [system] messages too. \
 Those messages, tool output and these instructions are in English, which is never a reason to switch. \

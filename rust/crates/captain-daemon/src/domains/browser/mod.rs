@@ -43,6 +43,7 @@ use serde_json::{Value, json};
 
 use self::session::{Control, Session, SessionDirs, StartSpec};
 use crate::domain::{BoxFuture, Call, Domain, Registry};
+use crate::domains::runs::agent_setup::AgentConfig;
 use crate::events::Committed;
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -393,6 +394,7 @@ impl Browser {
             dirs: &dirs,
             headed: self.opts.headed_env.unwrap_or(cfg.headed),
             allow: self.load_allow(root),
+            anywhere: self.looks_anywhere(),
             ports: self.ports(),
             now_iso: Arc::new(move || clock.now_iso()),
         })
@@ -423,6 +425,11 @@ impl Browser {
         }
         s.touch();
         Ok(s)
+    }
+
+    /// Whether agents may look at any site: where nothing but auto mode holds their commands, `curl` can.
+    fn looks_anywhere(&self) -> bool {
+        AgentConfig::load(&self.opts.home).frees_checks()
     }
 
     /// Before an agent acts: the person has not taken over, and the page is one it may act on.
@@ -462,7 +469,7 @@ impl Browser {
 
     fn check_url(&self, call: &Call, s: &Session, url: &str) -> Result<(), CaptainError> {
         let r = if is_agent(call) {
-            guards::check_agent_url(url, &s.allow_hosts(), s.ports())
+            guards::check_agent_url(url, &s.allow_hosts(), s.ports(), self.looks_anywhere())
         } else {
             guards::check_user_url(url, s.ports())
         };

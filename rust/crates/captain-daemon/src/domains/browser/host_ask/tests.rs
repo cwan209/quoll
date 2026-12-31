@@ -25,6 +25,9 @@ struct World {
 
 async fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
+    // Here an address alone is refused; where commands are free only acting on a page is.
+    let strict = r#"{"agents":{"workerLimits":"sandbox"}}"#;
+    std::fs::write(dir.path().join("config.json"), strict).unwrap();
     let rt = testkit::runtime_at(dir.path());
     let store = testkit::store(&rt);
     let runs = FakeRuns::new(&store);
