@@ -1,5 +1,5 @@
 {
-  "protocol": "1.111.0",
+  "protocol": "1.112.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -267,6 +267,20 @@
       ],
       "hidden": false
     },
+    "captain.days": {
+      "summary": "The days with talk in the chat, oldest first, each with its first message.",
+      "examples": [
+        "capi captain days --json"
+      ],
+      "hidden": false
+    },
+    "captain.find": {
+      "summary": "Search the whole chat, also from before a checkpoint: the turns in which the person or Quoll wrote these words, oldest first, without tool calls.",
+      "examples": [
+        "capi captain find 'login by text message' --json"
+      ],
+      "hidden": false
+    },
     "captain.history": {
       "summary": "Dock messages, oldest first. Pages go backwards: the cursor gives older messages.",
       "examples": [
@@ -351,6 +365,13 @@
       "summary": "Talk to Quoll from the dock. Starts Quoll (or resumes its session) if it isn't running.",
       "examples": [
         "capi captain send \"what is blocked right now?\""
+      ],
+      "hidden": false
+    },
+    "captain.since": {
+      "summary": "The chat from one message on, that one first. `more`: newer ones follow.",
+      "examples": [
+        "capi captain since m_01 --limit 50 --json"
       ],
       "hidden": false
     },

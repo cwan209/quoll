@@ -16,6 +16,11 @@ interface Status {
   pendingTurns: number;
 }
 
+interface Chat {
+  items: CaptainMessage[];
+  more: boolean;
+}
+
 const rows = async (w: World) =>
   (await w.capJson<{ items: CaptainMessage[] }>`captain history`).items.map(
     (m) => `${m.origin}/${m.kind}: ${m.body}`,
@@ -108,6 +113,14 @@ describe.skipIf(!realDaemonAvailable())('captain dock', () => {
     const answered = await answers();
     await w.capJson`captain send ${'still there?'}`;
     await until(async () => (await answers()) > answered, 'answer after resume');
+
+    // 1.112: a place in the old chat is found by its words or its day, and the chat reads on there.
+    const found = await w.capJson<Chat>`captain find ${'STILL there'}`;
+    expect(found.items.map((m) => m.body)).toContain('still there?');
+    expect(found.items.map((m) => m.body)).not.toContain('hello');
+    const { items: days } = await w.capJson<{ items: { day: string; id: string }[] }>`captain days`;
+    const since = await w.capJson<Chat>`captain since ${days[0]?.id ?? ''} --limit 1`;
+    expect([since.items.map((m) => m.body), since.more]).toEqual([['hello'], true]);
     // A terminal Captain has no stream to read: the message was typed into the resumed process.
     const resumedPid = w.agentLog().find((e) => e.t === 'start' && e['runId'] === resumed.id)?.pid;
     expect(

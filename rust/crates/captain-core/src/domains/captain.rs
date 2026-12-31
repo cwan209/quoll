@@ -27,7 +27,7 @@ pub(crate) const MESSAGE_COLUMNS: &[&str] = &[
 pub(crate) const CHECKPOINT_COLUMNS: &[&str] =
     &["id", "created_at", "run_id", "note", "digest", "rotate"];
 
-const MESSAGE_SELECT: &str =
+pub(crate) const MESSAGE_SELECT: &str =
     "SELECT id, run_id, turn_id, origin, kind, body, ok, created_at FROM captain_messages";
 const CHECKPOINT_SELECT: &str =
     "SELECT id, created_at, run_id, note, digest, rotate FROM checkpoints";
@@ -80,7 +80,7 @@ pub struct Page<T> {
 }
 
 /// `ok` is a nullable boolean: the shared bool mapping would turn NULL into false.
-fn message_from_row(r: &rusqlite::Row<'_>) -> Result<CaptainMessage> {
+pub(crate) fn message_from_row(r: &rusqlite::Row<'_>) -> Result<CaptainMessage> {
     let mut o = camel_row(r)?;
     let ok = match o.get("ok") {
         Some(serde_json::Value::Number(n)) => json!(n.as_i64() == Some(1)),

@@ -174,6 +174,7 @@ impl Domain for CaptainDomain {
             "captain.history",
             move |p: CaptainHistoryParams, _: &Call| c.history(&p),
         )?;
+        service::look_back::register(reg, &self.captain)?;
         handler!(reg, self, "captain.raw", |c, p: RawParams, _call| c
             .raw(p.run_id.as_deref(), p.limit)
             .await);

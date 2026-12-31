@@ -11,7 +11,7 @@ use crate::error::{CaptainError, ErrorCode};
 use crate::version::PROTOCOL_VERSION;
 
 /// The snapshot `pnpm protocol:api` wrote for [`PROTOCOL_VERSION`]. Never edited by hand.
-pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.111.0.json");
+pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.112.0.json");
 
 /// Who is calling (TECH_DESIGN §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -355,6 +355,7 @@ pub fn pattern_rule(pattern: &str) -> Option<&'static str> {
         "^[a-z]{1,2}_[0-9a-f]{4,32}$" => "an id such as t_1a2b (prefix, _, 4 to 32 hex digits)",
         "^t_[0-9a-f]{32}$" => "a full task id (t_ and 32 hex digits)",
         "^r_[0-9a-f]{32}$" => "a full run id (r_ and 32 hex digits)",
+        "^m_[0-9a-f]{32}$" => "a full message id (m_ and 32 hex digits)",
         "^leader:r_[0-9a-f]{32}$" => "leader:<full run id>",
         "^run:r_[0-9a-f]{32}$" => "run:<full run id>",
         "^token:tk_[0-9a-f]{32}$" => "token:<full token id>",
