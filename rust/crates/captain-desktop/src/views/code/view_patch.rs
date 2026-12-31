@@ -156,6 +156,9 @@ impl CodeView {
         if let Some(inner) = self.inner() {
             return inner.has_selection(cx);
         }
+        if matches!(self.shown, Shown::All) {
+            return self.all.stack.read(cx).has_selection(cx);
+        }
         matches!(&self.shown, Shown::Patch { state, .. } if {
             let s = state.read(cx);
             s.selected_lines().is_some() || !s.selected_text(cx).is_empty()
@@ -293,7 +296,6 @@ impl CodeView {
     pub(super) fn fetch_patch(&mut self, path: String, quiet: bool, cx: &mut Context<Self>) {
         let task = self.task_id.clone();
         let sig = self.sig(&path);
-        self.state.patches.unqueue(&task, &path);
         Self::ask_patch(&task.clone(), &path.clone(), cx, move |this, reply, cx| {
             let got = reply
                 .and_then(|v| parse::<DiffResult>("code.diff", v))
@@ -301,11 +303,15 @@ impl CodeView {
             if let Ok(Some(p)) = &got {
                 this.state.patches.put(&task, &path, sig, p.clone());
             }
-            if this.task_id != task || this.selected.as_deref() != Some(path.as_str()) {
+            let gone_back = matches!(this.shown, Shown::All);
+            if this.task_id != task || this.selected.as_deref() != Some(&path) || gone_back {
                 return;
             }
             match got {
-                Ok(Some(p)) => this.show_patch(&path, p, cx),
+                Ok(Some(p)) => {
+                    this.show_patch(&path, p, cx);
+                    this.read_page(cx);
+                }
                 Ok(None) => {
                     if !matches!(&this.shown, Shown::Picture(p) if p.is(&path)) {
                         this.shown = Shown::Error(binary().into());
@@ -351,27 +357,5 @@ impl CodeView {
             .size_full()
             .child(diff)
             .into_any_element()
-    }
-
-    /// Fetch the next queued patch ahead, one at a time so the daemon stays free for clicks.
-    pub(super) fn prefetch(&mut self, cx: &mut Context<Self>) {
-        if self.prefetching {
-            return;
-        }
-        let Some((task, path)) = self.state.patches.take_next() else {
-            return;
-        };
-        let sig = self.state.diff(&task).and_then(|d| sig_in(d, &path));
-        self.prefetching = true;
-        Self::ask_patch(&task.clone(), &path.clone(), cx, move |this, reply, cx| {
-            this.prefetching = false;
-            if let Ok(Some(p)) = reply
-                .and_then(|v| parse::<DiffResult>("code.diff", v))
-                .map(Patch::of)
-            {
-                this.state.patches.put(&task, &path, sig, p);
-            }
-            this.prefetch(cx);
-        });
     }
 }

@@ -100,9 +100,9 @@ fn is_folded(cx: &mut TestAppContext, h: WindowHandle<Root>) -> bool {
 fn unchanged_lines_are_folded_and_one_button_shows_the_whole_file(cx: &mut TestAppContext) {
     let (_app, h) = open(cx, None, false);
     assert!(is_folded(cx, h));
-    with(cx, h, |w, cx| w.click("code-unfold", cx));
+    with(cx, h, |w, cx| w.click("code-unfold-t_a/src/a.rs", cx));
     assert!(!is_folded(cx, h));
-    with(cx, h, |w, cx| w.click("code-unfold", cx));
+    with(cx, h, |w, cx| w.click("code-unfold-t_a/src/a.rs", cx));
     assert!(is_folded(cx, h));
     // A part of it: the lines right over the change, the rest stays away.
     with(cx, h, |w, cx| w.click(("expand-up", 0usize), cx));
@@ -123,8 +123,8 @@ fn a_comment_is_never_folded_away(cx: &mut TestAppContext) {
         assert!(w.try_find("code-note-thread:c_1").is_some());
     });
     // Folded by hand it is still there.
-    with(cx, h, |w, cx| w.click("code-unfold", cx));
-    with(cx, h, |w, cx| w.click("code-unfold", cx));
+    with(cx, h, |w, cx| w.click("code-unfold-t_a/src/a.rs", cx));
+    with(cx, h, |w, cx| w.click("code-unfold-t_a/src/a.rs", cx));
     assert!(!is_folded(cx, h));
 }
 
@@ -133,7 +133,10 @@ fn a_daemon_from_before_still_gives_its_usual_diff(cx: &mut TestAppContext) {
     let (app, h) = open(cx, None, true);
     with(cx, h, |w, _| {
         assert!(w.try_find("code-diff").is_some());
-        assert!(w.try_find("code-unfold").is_none(), "nothing to unfold");
+        assert!(
+            w.try_find("code-unfold-t_a/src/a.rs").is_none(),
+            "nothing to unfold"
+        );
     });
     let asked = app.calls(cx).iter().any(|c| {
         c.method == "code.diff" && c.params == json!({"taskId": "t_a", "path": "src/a.rs"})

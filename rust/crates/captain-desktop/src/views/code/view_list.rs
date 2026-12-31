@@ -77,19 +77,15 @@ impl CodeView {
         cx.default_global::<HideTests>().set(on);
         let commented = self.commented(cx);
         let goes = |path: &str| is_test(path) && !commented.contains_key(path);
-        // The open diff goes with its row, to the first file left.
+        // The open file goes with its row.
         if on && self.selected.as_deref().is_some_and(goes) {
             self.selected = None;
             self.page = None;
-            self.shown = Shown::Nothing;
-            self.notes.update(cx, |n, cx| {
-                n.put_away(cx);
-            });
-            if let Some(path) = self.top_file(cx) {
-                self.open_file(path, cx);
+            if !matches!(self.shown, Shown::All) {
+                self.shown = Shown::Nothing;
             }
         }
-        self.open_first(cx);
+        self.feed(cx);
         cx.notify();
     }
 

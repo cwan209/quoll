@@ -1,17 +1,11 @@
-//! One-file patches the code tab already has, so switching files shows a diff at once instead of
-//! waiting for a daemon round trip (a `code.diff` with a path re-lists the whole node first).
-//! A patch is kept with the file's line in the list it came from; when that line changes (new
-//! commits, other counts, another base) the patch is stale and fetched again. No GPUI here.
+//! The patches of files opened alone, so that one opened again is there at once. A patch is kept
+//! with the file's line in the list it came from; when that line changes (new commits, other
+//! counts, another base) the patch is stale and fetched again. No GPUI here.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use super::model::{ChangedFile, DiffResult, FileStatus};
-
-/// Patches fetched ahead after a list arrives: the first files a person is likely to open.
-/// Each one costs the daemon a re-list plus one `git diff`, so a huge change set is not fetched
-/// whole.
-pub const PREFETCH_MAX: usize = 40;
 
 /// Kept patches across nodes; past this the oldest node's go first.
 pub const KEEP_MAX: usize = 300;
@@ -93,8 +87,6 @@ pub struct Patches {
     entries: HashMap<(String, String), Entry>,
     /// Nodes in the order their patches were first kept, for [`KEEP_MAX`].
     order: VecDeque<String>,
-    /// Patches still to fetch ahead: (node, path).
-    queue: VecDeque<(String, String)>,
 }
 
 impl Patches {
@@ -119,33 +111,5 @@ impl Patches {
                 self.entries.retain(|(t, _), _| t != &old);
             }
         }
-    }
-
-    /// A new list for a node: queue the patches it lacks or that went stale, in list order, and
-    /// drop the queue of any other node (the person left it).
-    pub fn plan(&mut self, d: &DiffResult) {
-        self.queue.clear();
-        let wanted = d
-            .files
-            .iter()
-            .filter(|f| !f.binary)
-            .filter(|f| {
-                self.fresh(&d.task_id, &f.path, Some(&Sig::of(d, f)))
-                    .is_none()
-            })
-            .take(PREFETCH_MAX)
-            .map(|f| (d.task_id.clone(), f.path.clone()))
-            .collect::<Vec<_>>();
-        self.queue.extend(wanted);
-    }
-
-    /// The next patch to fetch ahead.
-    pub fn take_next(&mut self) -> Option<(String, String)> {
-        self.queue.pop_front()
-    }
-
-    /// The person opened a file: no need to fetch it ahead too.
-    pub fn unqueue(&mut self, task: &str, path: &str) {
-        self.queue.retain(|(t, p)| !(t == task && p == path));
     }
 }

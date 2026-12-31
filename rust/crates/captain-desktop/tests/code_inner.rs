@@ -49,12 +49,14 @@ fn open(cx: &mut TestAppContext, path: &str, status: &str, diff: &str, text: &st
             s.answer_with(move |method, params| {
                 let (diff, text) = from.borrow().clone();
                 Ok(match method {
-                    "code.diff" => json!({"taskId": "t_a", "view": view, "base": null,
+                    "code.diff" => support::code_diff(params, |params| {
+                        json!({"taskId": "t_a", "view": view, "base": null,
                         "head": null, "truncated": false, "note": null, "pending": [],
                         "overlaps": [], "patch": params["path"].as_str().map(|_| &diff),
                         "files": [{"path": file, "oldPath": null, "status": status,
                             "additions": diff.len(), "deletions": 0, "binary": false,
-                            "tasks": ["t_a"]}]}),
+                            "tasks": ["t_a"]}]})
+                    }),
                     "code.tree" => json!({"root": {}, "truncated": false, "files": [file]}),
                     "code.read" => json!({"taskId": "t_a", "path": file, "content": text,
                         "size": text.len(), "binary": false, "truncated": false}),

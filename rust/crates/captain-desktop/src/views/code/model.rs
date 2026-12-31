@@ -87,6 +87,12 @@ pub struct Overlap {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct FilePatch {
+    pub path: String,
+    pub patch: std::sync::Arc<str>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DiffResult {
     pub task_id: String,
@@ -98,6 +104,8 @@ pub struct DiffResult {
     pub pending: Vec<Pending>,
     pub overlaps: Vec<Overlap>,
     pub patch: Option<String>,
+    /// Every file's patch, but for those too long; `None` from a daemon before protocol 1.114.
+    pub patches: Option<Vec<FilePatch>>,
     pub truncated: bool,
     pub note: Option<String>,
 }
@@ -238,6 +246,12 @@ pub fn diff_call(task_id: &str, path: Option<&str>) -> Call {
 pub fn patch_call(task_id: &str, path: &str) -> Call {
     let params = json!({"taskId": task_id, "path": path, "whole": true});
     Call::new("code.diff", params)
+}
+
+/// The node's files, each with its patch.
+#[must_use]
+pub fn page_call(task_id: &str) -> Call {
+    Call::new("code.diff", json!({"taskId": task_id, "patches": true}))
 }
 
 #[must_use]

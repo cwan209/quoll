@@ -7,7 +7,7 @@ use gpui_kit::App;
 use gpui_kit::prelude::*;
 
 use super::changed::{Line, lines};
-use super::model::{ChangedFile, Row};
+use super::model::Row;
 use super::notes::Notes;
 use super::view::CodeView;
 use crate::app::nav;
@@ -65,7 +65,7 @@ impl CodeView {
         Some(rows)
     }
 
-    /// Beside the terminal: the list over the diff, and the first file open without a click.
+    /// Beside the terminal: the list over the diff.
     pub fn set_stacked(&mut self, stacked: bool, cx: &mut Context<Self>) {
         if self.stacked == stacked {
             return;
@@ -73,25 +73,7 @@ impl CodeView {
         self.stacked = stacked;
         self.shape_repo(cx);
         self.mode_again(cx);
-        self.open_first(cx);
         cx.notify();
-    }
-
-    /// Opens the first changed file when the code is beside the terminal and none is open yet: one
-    /// with changed lines, if there is any.
-    pub(super) fn open_first(&mut self, cx: &mut Context<Self>) {
-        if !self.stacked || self.open_path().is_some() || self.is_plain() {
-            return;
-        }
-        let lines = |f: &ChangedFile| f.additions.unwrap_or(0) + f.deletions.unwrap_or(0);
-        let without: Vec<&str> = self.state.diff(self.task()).map_or_else(Vec::new, |d| {
-            let files = d.files.iter().filter(|f| f.binary || lines(f) == 0);
-            files.map(|f| f.path.as_str()).collect()
-        });
-        let text = self.first_file(cx, |path| !without.contains(&path));
-        if let Some(path) = text.or_else(|| self.top_file(cx)) {
-            self.open_file(path, cx);
-        }
     }
 
     /// Whether anything changed here, shown or not.

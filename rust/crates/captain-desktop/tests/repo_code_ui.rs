@@ -48,7 +48,7 @@ fn open(cx: &mut TestAppContext, content: &'static str, view: &'static str) -> s
                 Ok(match method {
                     "code.diff" => {
                         let patch = if content.is_empty() { NO_LINES } else { PATCH };
-                        diff(params, view, patch)
+                        support::code_diff(params, |p| diff(p, view, patch))
                     }
                     "code.tree" => {
                         let mut files = vec!["README.md", "docs/a.md", "src/main.rs"];
@@ -152,7 +152,7 @@ fn a_list_cut_short_says_so_and_holds_the_changes(cx: &mut TestAppContext) {
         app.store.update(cx, |s, _| {
             s.answer_with(|method, params| {
                 Ok(match method {
-                    "code.diff" => diff(params, "worktree", PATCH),
+                    "code.diff" => support::code_diff(params, |p| diff(p, "worktree", PATCH)),
                     "code.tree" => json!({"root": {}, "truncated": true, "files": ["README.md"]}),
                     _ => json!({}),
                 })

@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::diff::DiffMode;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::*;
@@ -210,6 +211,23 @@ impl CodeView {
         .size_full()
     }
 
+    fn pick_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
+        self.picked = Some((self.stacked, mode));
+        self.set_mode(mode, cx);
+    }
+
+    /// Back to the page of all files.
+    pub(super) fn all_switch(&self, cx: &Context<Self>) -> Option<Button> {
+        if self.is_plain() || matches!(self.shown, Shown::All | Shown::Nothing) {
+            return None;
+        }
+        let label = t!("所有文件", "All files");
+        Some(
+            parts::secondary("code-all", label, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.show_all(cx))),
+        )
+    }
+
     /// Side by side, unified, or for Markdown rendered; a file without a diff: rendered or source.
     pub(super) fn view_switch(&self, cx: &Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
@@ -227,6 +245,13 @@ impl CodeView {
                 .child(rendered)
                 .child(choice("code-source", t!("源码", "Source"), false))
                 .into_any_element(),
+            Shown::All => {
+                let mode = Some(self.mode);
+                diff_mode::switch(["code-split", "code-unified"], mode, cx, move |mode, cx| {
+                    let _ = view.update(cx, |this, cx| this.pick_mode(mode, cx));
+                })
+                .into_any_element()
+            }
             Shown::Patch { path, .. } | Shown::Text { path, .. } => {
                 let drawn = self.held_diff().is_some();
                 let raw = drawn && !self.pages.patches;
@@ -242,8 +267,7 @@ impl CodeView {
                     let _ = view.update(cx, |this, cx| {
                         this.pages.diffs = false;
                         this.pages.patches = true;
-                        this.picked = Some((this.stacked, mode));
-                        this.set_mode(mode, cx);
+                        this.pick_mode(mode, cx);
                     });
                 })
                 .when(is_markdown(Path::new(path)), |d| d.child(rendered))

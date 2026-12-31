@@ -21,7 +21,7 @@ pub struct CodeState {
     failed: HashMap<String, String>,
     /// A no-repo node's files (code.tree): it has no diff.
     plain: HashMap<String, TreeResult>,
-    /// One-file patches already fetched, and those to fetch ahead.
+    /// The patches of files opened alone.
     pub patches: Patches,
 }
 
@@ -44,9 +44,6 @@ impl CodeState {
             Ok(d) => {
                 self.failed.remove(task_id);
                 let plain = d.view == DiffView::None;
-                if !plain {
-                    self.patches.plan(&d);
-                }
                 self.diffs.insert(task_id.to_owned(), d);
                 plain.then(|| tree_call(task_id))
             }
