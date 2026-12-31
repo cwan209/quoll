@@ -138,7 +138,7 @@ impl Worktrees {
         !sha.is_empty() && under.take(MOST).any(|s| s == at.trim())
     }
 
-    pub(in crate::domains::git) async fn is_ancestor(
+    pub(in crate::domains) async fn is_ancestor(
         &self,
         repo: &Path,
         older: &str,

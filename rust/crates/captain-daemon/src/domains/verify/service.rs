@@ -32,6 +32,7 @@ mod elsewhere;
 pub(crate) mod findings;
 pub(crate) mod forewarned;
 mod handed_early;
+mod held;
 pub(crate) mod judge;
 mod leader;
 mod left_out;
