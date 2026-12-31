@@ -205,6 +205,7 @@ impl Tasks {
     ) -> Result<Value, CaptainError> {
         input::new_task(&mut p, call.caller.kind)?;
         self.to_its_step(&mut p, call).await?;
+        self.say_where_to_write(&mut p, call).await;
         // A repository that is not there fails now, not when the first worker starts.
         if let Some(repo) = &p.repo {
             self.guard_repo(call, None, repo).await?;
@@ -630,6 +631,7 @@ pub mod role_models;
 mod title_length;
 mod too_early;
 mod tree;
+mod where_to_write;
 
 #[cfg(test)]
 mod tests;
