@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::tests::{intent, record, started, until};
 use super::new_items;
-use crate::testkit::{Harness, commit_file, sh_git};
+use crate::testkit::{Harness, commit_file, set_intent_as, sh_git};
 
 const TITLE: &str = "## Passed before";
 const TWO: &str = "1. the list\n2. the page fits";
@@ -91,6 +91,44 @@ async fn a_check_that_was_dropped_changes_nothing() {
     let again = started(&h).pop().unwrap().brief;
     assert!(told(&again).contains(&sha), "{again}");
     assert!(told(&again).contains("new words:\n- offline"), "{first}");
+}
+
+/// The task was done on its tests in between, which no verifier saw: what it was asked for then is
+/// new to the next one (exploratory round 289).
+#[tokio::test]
+async fn a_wish_that_was_done_on_its_tests_is_named() {
+    let h = Harness::new(true).await;
+    let (id, at, sha) = passed(&h).await;
+    let more = json!({"intent": "todo", "acceptance": format!("{TWO}\n3. it prints")});
+    set(&h, &id, more).await;
+    commit_file(&at, "a.txt", "two\n");
+    set_intent_as(&h.store, "system", &id, TaskIntent::Done);
+    let (_, again) = check(&h, &id).await;
+    assert!(told(&again).contains(&sha), "{again}");
+    assert!(told(&again).contains("new words:\n- it prints"), "{again}");
+}
+
+/// A small task is done on its tests, and its verifier comes after that: the same for the next wish.
+#[tokio::test]
+async fn a_wish_after_a_check_of_done_work_is_named() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    let check_done = async || {
+        set_intent_as(&h.store, "system", &id, TaskIntent::Done);
+        let out = h.ok("task.verify", json!({"id": id})).await;
+        let run = out["verifierRunId"].as_str().unwrap().to_owned();
+        (run, started(&h).pop().unwrap().brief)
+    };
+    let (run, first) = check_done().await;
+    assert!(!first.contains(TITLE), "{first}");
+    passes(&h, &id, &run).await;
+    let kept = format!("refs/captain/passed/{id}");
+    until(|| sh_git(&at, &["for-each-ref"]).contains(&kept)).await;
+    let more = json!({"intent": "todo", "acceptance": format!("{TWO}\n3. it prints")});
+    set(&h, &id, more).await;
+    commit_file(&at, "a.txt", "two\n");
+    let (_, again) = check_done().await;
+    assert!(told(&again).contains("new words:\n- it prints"), "{again}");
 }
 
 #[tokio::test]
