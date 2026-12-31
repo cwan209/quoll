@@ -48,7 +48,12 @@ impl Integration {
             return Ok(());
         };
         let parent = self.store.query(|c| c.task_row(parent))?;
-        let mut left = self.worktrees.left_out(&parent.id).await?;
+        // What it delivered is what counts there; an open one takes in what is on main too.
+        let mut left = if parent.intent == TaskIntent::Done {
+            self.worktrees.left_out(&parent.id).await?
+        } else {
+            self.worktrees.not_here(&parent.id).await?
+        };
         left.retain(|l| l.task_id == task.id);
         let Some(lost) = left.first() else {
             return Ok(());
@@ -75,7 +80,7 @@ impl Integration {
             }
             TaskIntent::Todo | TaskIntent::Blocked => {
                 self.integrate(&parent.id).await;
-                let mut still = self.worktrees.left_out(&parent.id).await?;
+                let mut still = self.worktrees.not_here(&parent.id).await?;
                 still.retain(|l| l.task_id == task.id);
                 // A conflict has been taken up already, as for any finished subtask.
                 if !still.is_empty() {
@@ -109,7 +114,7 @@ mod tests {
     use super::Integration;
     use crate::domains::asks::Asks;
     use crate::domains::git::worktrees::tests::{Fx, fx};
-    use crate::testkit::{commit_file, create, set_intent};
+    use crate::testkit::{commit_file, create, set_intent, sh_git};
 
     /// A finished subtask with one commit, moved under a task of `intent`.
     async fn moved_under(f: &Fx, intent: TaskIntent) -> (Task, String) {
@@ -169,5 +174,21 @@ mod tests {
             "{}",
             asks.items[0].body
         );
+    }
+
+    #[tokio::test]
+    async fn work_that_is_on_main_already_needs_no_card() {
+        let f = fx();
+        let (new, kid) = moved_under(&f, TaskIntent::Done).await;
+        let branch = f.wt.branch_of(&kid);
+        let ws = f.tmp.path().join("ws");
+        sh_git(&ws, &["merge", "--ff-only", &branch]);
+        integration(&f).moved(&kid).await.unwrap();
+        let asks = f.store.query(|c| c.ask_list(&AskListParams::default()));
+        assert!(asks.unwrap().items.is_empty());
+        // An open one still takes it in: the ones after it may build on it.
+        set_intent(&f.store, &new.id, TaskIntent::Todo);
+        integration(&f).moved(&kid).await.unwrap();
+        assert!(Path::new(&f.wt.path_for(&new.id)).join("kid.txt").exists());
     }
 }

@@ -35,11 +35,11 @@ impl Worktrees {
             if !self.branch_exists(repo, &c.branch).await {
                 continue;
             }
-            if landed_whole(self, repo, &c.branch).await == Some(true) {
+            let tip = format!("refs/heads/{}", c.branch);
+            if landed_whole(self, repo, &c.branch, &tip).await == Some(true) {
                 landed = true;
                 continue;
             }
-            let tip = format!("refs/heads/{}", c.branch);
             open.push((c.branch.clone(), self.g(repo, &["rev-parse", &tip]).await?));
         }
         if !landed || !open.iter().any(|(b, _)| *b == child.branch) {

@@ -10,7 +10,7 @@ use captain_protocol::CaptainError;
 
 use super::Worktrees;
 use crate::domains::git::land::{git_in, has_no_origin};
-use crate::domains::git::ship::again::delivered;
+use crate::domains::git::ship::again::{delivered, landed_whole};
 use crate::run_control::short_id;
 
 /// A finished task under another whose branch lacks its commits.
@@ -85,7 +85,23 @@ fn not_merged(task: &Task, branch: &str, left: &[&LeftOut]) -> String {
 impl Worktrees {
     /// Finished tasks under `task_id`, at any depth, whose commits are not on its branch. One
     /// under another of them is not listed: it comes with that one.
+    ///
+    /// Nor is one whose work went out by itself before it was moved here: a tree said for good that
+    /// it lacked what main had already (random walk, 12/31).
     pub async fn left_out(&self, task_id: &str) -> Result<Vec<LeftOut>, CaptainError> {
+        self.lacking(task_id, false).await
+    }
+
+    /// The same with what is on the default branch already, which the ones after it may build on.
+    pub async fn not_here(&self, task_id: &str) -> Result<Vec<LeftOut>, CaptainError> {
+        self.lacking(task_id, true).await
+    }
+
+    async fn lacking(
+        &self,
+        task_id: &str,
+        with_landed: bool,
+    ) -> Result<Vec<LeftOut>, CaptainError> {
         let task = self.task(task_id)?;
         let Some(own) = self.record_of(&task.id)? else {
             return Ok(Vec::new());
@@ -115,6 +131,10 @@ impl Worktrees {
                 self.gone(repo, &w, &into).await?
             };
             if gone.is_some() || (there && !self.is_ancestor(repo, &from, &into).await) {
+                let tip = gone.as_ref().map_or(from.as_str(), |g| &g.sha);
+                if !with_landed && self.went_out(repo, &w.branch, tip).await? {
+                    continue;
+                }
                 let t = self.task(&w.task_id)?;
                 let left = LeftOut {
                     task_id: w.task_id,
@@ -164,6 +184,18 @@ impl Worktrees {
             self.integrate(&parent).await?;
         }
         Ok(())
+    }
+
+    /// Whether everything up to `tip`, the end of `branch`, is delivered without the tree above it.
+    async fn went_out(&self, repo: &Path, branch: &str, tip: &str) -> Result<bool, CaptainError> {
+        let default = if has_no_origin(self, repo).await? {
+            self.local_default_ref(repo).await
+        } else {
+            let name = self.default_branch(repo).await;
+            self.remote_ref(repo, &name).await
+        };
+        Ok(self.is_ancestor(repo, tip, &default).await
+            || landed_whole(self, repo, branch, tip).await == Some(true))
     }
 
     /// `w`'s branch is not there: what it had last, unless that is in `into`.
@@ -248,6 +280,32 @@ mod tests {
         assert_eq!(left().await, std::slice::from_ref(&part.id));
         set_intent(&f.store, &group.id, TaskIntent::Cancelled);
         assert!(left().await.is_empty(), "dropped with its group");
+    }
+
+    /// Random walk, 12/31: its own card said for good that the code was missing.
+    #[tokio::test]
+    async fn work_that_went_out_before_it_came_here_is_not_missing() {
+        let f = fx();
+        let root = create(&f.store, json!({"title": "root"}));
+        let group = create(&f.store, json!({"title": "group", "parentId": root.id}));
+        let part = create(&f.store, json!({"title": "part", "parentId": group.id}));
+        let repo = f.tmp.path().join("ws");
+        for t in [&root, &group] {
+            f.wt.ensure(&t.id).await.unwrap();
+        }
+        let w = f.wt.ensure(&part.id).await.unwrap();
+        let dir = std::path::Path::new(&w.path);
+        commit_file(dir, "p.txt", "p");
+        for t in [&part, &group] {
+            set_intent(&f.store, &t.id, TaskIntent::Done);
+        }
+        assert_eq!(f.wt.left_out(&root.id).await.unwrap().len(), 1);
+        sh_git(&repo, &["merge", "--ff-only", &w.branch]);
+        assert!(f.wt.left_out(&root.id).await.unwrap().is_empty());
+        assert_eq!(f.wt.not_here(&root.id).await.unwrap().len(), 1);
+        // Only what is on main: a later commit is not.
+        commit_file(dir, "p2.txt", "p");
+        assert_eq!(f.wt.left_out(&root.id).await.unwrap().len(), 1);
     }
 
     /// Exploratory MR42 (12/23): the branches were cleaned up between two subtasks; the first

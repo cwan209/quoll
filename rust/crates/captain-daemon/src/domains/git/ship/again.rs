@@ -75,12 +75,13 @@ pub(in crate::domains::git) async fn delivered(
     Ok(last.is_some_and(|p| p.state == "MERGED"))
 }
 
-/// Whether everything on `branch` was in its newest PR when that was merged. `None`: it was not
+/// Whether everything on `branch`, up to `tip`, was in its newest PR when that was merged. `None`: it was not
 /// merged, or GitHub cannot say now.
 pub(in crate::domains::git) async fn landed_whole(
     worktrees: &Worktrees,
     repo: &Path,
     branch: &str,
+    tip: &str,
 ) -> Option<bool> {
     let gh = GhOptions {
         cwd: Some(repo),
@@ -90,12 +91,7 @@ pub(in crate::domains::git) async fn landed_whole(
     };
     let last = newest_pr(branch, &gh).await.ok().flatten();
     let merged = last.filter(|p| p.state == "MERGED")?;
-    let tip = format!("refs/heads/{branch}");
-    Some(
-        worktrees
-            .is_ancestor(repo, &tip, &merged.head_ref_oid)
-            .await,
-    )
+    Some(tip == merged.head_ref_oid || worktrees.is_ancestor(repo, tip, &merged.head_ref_oid).await)
 }
 
 async fn newest_pr(branch: &str, gh: &GhOptions<'_>) -> Result<Option<Pr>, CaptainError> {
