@@ -65,6 +65,11 @@ pub struct BrowserConfig {
 
 /// How long a Chrome without tabs keeps its place when another tree needs one.
 const SPARE_AFTER: Duration = Duration::from_secs(15);
+/// How long an agent's call waits for a place, longer than a browser that is just done keeps its own. Two of
+/// three were free 4 and 12 s after a refusal, but the verifier had judged a page it never saw (real Claude, 12/31).
+const TURN_WITHIN: Duration = Duration::from_secs(60);
+const FULL: &str = "browsers are running already";
+const NO_TURN: &str = "other tasks use them; this call waited a minute for one. Do what needs no page, then run it again: do not judge a page you could not open";
 
 const fn headed_default() -> bool {
     true
@@ -321,6 +326,21 @@ impl Browser {
         }
     }
 
+    /// The tree's browser. An agent waits for its turn where all places are taken; the person hears of it at once.
+    async fn session_in_turn(&self, call: &Call, root: &str) -> Result<Arc<Session>, CaptainError> {
+        let until = tokio::time::Instant::now() + TURN_WITHIN;
+        loop {
+            let e = match self.session(root).await {
+                Err(e) if is_agent(call) && e.body.message.contains(FULL) => e,
+                r => return r,
+            };
+            if tokio::time::Instant::now() >= until || call.cancel.is_cancelled() {
+                return Err(e.with_hint(NO_TURN));
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
     /// The tree's browser, started if needed.
     async fn session(&self, root: &str) -> Result<Arc<Session>, CaptainError> {
         let mut map = self.sessions.lock().await;
@@ -354,7 +374,7 @@ impl Browser {
             let trees: Vec<&str> = map.keys().map(String::as_str).collect();
             return Err(err(
                 ErrorCode::Conflict,
-                format!("{} browsers are running already ({})", map.len(), trees.join(", ")),
+                format!("{} {FULL} ({})", map.len(), trees.join(", ")),
             )
             .with_hint("capi browser stop <task> closes one; config.json browser.maxRunning raises the limit"));
         }

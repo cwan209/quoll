@@ -113,6 +113,13 @@ interface Tab {
   title: string;
 }
 
+function configOf(home: string): Record<string, unknown> {
+  const file = join(home, 'config.json');
+  return existsSync(file)
+    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+    : {};
+}
+
 describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
   'browser: shared Chrome per tree',
   () => {
@@ -388,11 +395,10 @@ describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
         const w = await world({
           env: { CAPTAIN_CHROME: CHROME ?? '', CAPTAIN_BROWSER_HEADED: '0' },
         });
-        const file = join(w.home, 'config.json');
-        const old = existsSync(file)
-          ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
-          : {};
-        writeFileSync(file, JSON.stringify({ ...old, browser: { maxRunning: 1 } }));
+        writeFileSync(
+          join(w.home, 'config.json'),
+          JSON.stringify({ ...configOf(w.home), browser: { maxRunning: 1 } }),
+        );
         const site = `http://127.0.0.1:${String(port)}/`;
         const { task: first } = await w.capJson<{ task: Task }>`task new ${'First'}`;
         const { task: second } = await w.capJson<{ task: Task }>`task new ${'Second'}`;
@@ -406,6 +412,32 @@ describe.skipIf(!realDaemonAvailable() || !RUST || CHROME === null)(
           session: { state: string };
         }>`browser list --task-id ${first.id}`;
         expect(session.state).toBe('stopped');
+      } finally {
+        server.close();
+      }
+    }, 120_000);
+
+    test('an agent waits for its turn when every browser is in use', async () => {
+      const { server, port } = await devServer(() => 1);
+      try {
+        const w = await world({
+          agents: { worker: 'captain-exec' },
+          env: { CAPTAIN_CHROME: CHROME ?? '', CAPTAIN_BROWSER_HEADED: '0' },
+        });
+        writeFileSync(
+          join(w.home, 'config.json'),
+          JSON.stringify({ ...configOf(w.home), browser: { maxRunning: 1 } }),
+        );
+        const site = `http://127.0.0.1:${String(port)}/`;
+        const { task: first } = await w.capJson<{ task: Task }>`task new ${'First'}`;
+        const { task: second } = await w.capJson<{ task: Task }>`task new ${'Second'}`;
+        const { run } = await w.capJson<{ run: Run }>`run start ${second.id}`;
+        await w.capJson`wait --any ${run.id}:idle --timeout 60s`;
+        const { tab } = await w.capJson<{ tab: Tab }>`browser open ${site} --task-id ${first.id}`;
+        const opened = workerShell(w, run)<{ tab: Tab }>(`browser open ${site}`);
+        await new Promise((r) => setTimeout(r, 2_000));
+        await w.capJson`browser close ${tab.id}`;
+        expect((await opened).env.ok).toBe(true);
       } finally {
         server.close();
       }

@@ -46,7 +46,7 @@ impl Browser {
     ) -> Result<(Arc<Session>, TabInfo), CaptainError> {
         self.may_open(call, root, url)?;
         self.is_own_page(call, url).await?;
-        let mut s = self.session(root).await?;
+        let mut s = self.session_in_turn(call, root).await?;
         if is_agent(call) && s.control() == Control::User {
             return Err(taken_over());
         }
@@ -67,7 +67,7 @@ impl Browser {
             Err(e) if unanswered(&e) => {
                 if s.is_sick().await {
                     s.give_up();
-                    s = self.session(root).await?;
+                    s = self.session_in_turn(call, root).await?;
                 }
                 s.new_tab(run_id, front).await?
             }
