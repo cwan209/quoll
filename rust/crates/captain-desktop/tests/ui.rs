@@ -124,6 +124,8 @@ mod sidebar_done_ui;
 mod sidebar_ui;
 #[path = "strip_ui.rs"]
 mod strip_ui;
+#[path = "subtask_prs_ui.rs"]
+mod subtask_prs_ui;
 #[path = "tab_keys_ui.rs"]
 mod tab_keys_ui;
 #[path = "task_detail_ui.rs"]

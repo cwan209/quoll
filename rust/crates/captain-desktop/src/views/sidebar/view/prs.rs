@@ -48,6 +48,7 @@ impl Sidebar {
                 cx.background_executor().timer(LOOK).await;
                 let looked = this.update(cx, |this, cx| {
                     this.store.update(cx, crate::store::Store::look_at_prs);
+                    this.read_parts(true, cx);
                 });
                 if looked.is_err() {
                     return;
@@ -75,6 +76,7 @@ impl Sidebar {
                         this.prs.known = known;
                         this.store.update(cx, |s, cx| s.set_deliveries(marks, cx));
                         this.sort_done(cx);
+                        this.read_parts(false, cx);
                         cx.notify();
                     }
                 });
@@ -87,7 +89,7 @@ impl Sidebar {
         }));
     }
 
-    /// None under a subtask, whose PRs are its main task's, and none under one that is over and
+    /// None under a subtask, whose PR is at the end of its row, and none under one that is over and
     /// folded away at the bottom.
     pub(super) fn pr_line(&self, d: &Data, n: &Node, depth: usize) -> Option<Line> {
         (depth == 0 && !self.rows.done.ids.contains(&n.id))
