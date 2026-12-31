@@ -149,7 +149,7 @@ export const taskMethods = defineMethods('task', {
   /** 1.92; captain since 1.109. */
   pushToPr: method({
     summary:
-      "Push a task's commits to the branch of an open PR that no Quoll task made, for a task that is to change that PR. Never forced: the task's branch must hold everything the PR has. Refused unless the person's own words name the PR, for a PR from a fork, and when somebody pushed there meanwhile.",
+      "Push a task's commits to an open PR that is there already. A PR of this task or of another one in its tree takes a conflict that was solved here with no word from the person: run it, do not ask them. It picks the commits that belong to that PR itself and leaves out those of a PR stacked on it; of stacked PRs, push the lower one first. For new changes, or a PR that no Quoll task made, the person's own words must name the PR. Never forced: the commits must hold everything the PR has. A refusal says what to do next.",
     params: z.object({
       id: IdRefSchema,
       /** The PR's full URL. */

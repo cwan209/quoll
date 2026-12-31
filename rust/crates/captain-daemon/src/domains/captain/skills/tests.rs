@@ -43,9 +43,22 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The default when a subtask's solved conflict could not reach a sibling's PR (12/31).
+fn old_without_sibling() -> String {
+    let start = TASK_SIZING_SKILL
+        .find("When a subtask has solved the conflict of")
+        .unwrap();
+    let end = TASK_SIZING_SKILL.find("Asked to tell others").unwrap();
+    format!(
+        "{}{}",
+        &TASK_SIZING_SKILL[..start],
+        &TASK_SIZING_SKILL[end..]
+    )
+}
+
 /// The default when a walkthrough of a finished task's PR became a task of its own (12/31).
 fn old_review_apart() -> String {
-    let now = TASK_SIZING_SKILL
+    let now = old_without_sibling()
         .replace(
             "the same ticket or PR, a walkthrough, a review or a document\nabout what it made, or",
             "the same ticket or PR, or",
@@ -506,10 +519,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "7a7f3da673d251cab19c3442b48b24fa3d14add4a3ffeb29d83ab0f9b2c457f4",
+        "59394ec2c266f36a59f517aa8ac7c97f4a9a0ca8219f0501d092068b23029c9e",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_without_sibling(),
         old_review_apart(),
         old_without_ready(),
         old_with_two_on_a_conflict(),

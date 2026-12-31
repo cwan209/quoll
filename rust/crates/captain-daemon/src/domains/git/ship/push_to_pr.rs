@@ -10,6 +10,7 @@ mod asked;
 mod built_on;
 mod its_own;
 mod named;
+mod of_sibling;
 mod pushed;
 mod read_wish;
 
@@ -133,12 +134,14 @@ impl ShipTrees {
         {
             return Ok(out);
         }
+        if task.parent_id.is_some()
+            && let Some(out) = self.to_a_siblings(&task, &url).await?
+        {
+            self.close_the_question(by, &task.id, &url)?;
+            return Ok(out);
+        }
         if part {
-            return Err(refuse(
-                ErrorCode::Validation,
-                format!("{id} is a subtask: its work goes into its parent task"),
-                "commit and hand it over; the top-level task's leader pushes to the PR once every part is in",
-            ));
+            return Err(self.not_a_subtasks(&task, &url).await);
         }
         let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
             return Err(refuse(

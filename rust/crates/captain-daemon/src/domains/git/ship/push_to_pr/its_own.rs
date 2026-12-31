@@ -25,8 +25,8 @@ pub(in crate::domains::git::ship) struct Seen {
     pub state: String,
     pub title: String,
     pub is_draft: bool,
-    head_ref_name: String,
-    head_ref_oid: String,
+    pub head_ref_name: String,
+    pub head_ref_oid: String,
     #[serde(default)]
     is_cross_repository: bool,
 }
@@ -50,7 +50,11 @@ impl ShipTrees {
         let now = self.rt.clock.now_ms();
         let chat = self.store.query(|c| written_lately(c, url, now))?;
         let told = is_named(&chat, url);
-        if !told && !self.may_go_there(task, Path::new(&rec.repo), url).await? {
+        let repo = Path::new(&rec.repo);
+        if !told
+            && !self.may_go_there(task, repo, url).await?
+            && !self.solves_its_own(task, repo, url).await?
+        {
             let number = url.rsplit('/').next().unwrap_or_default();
             return Err(refuse(
                 ErrorCode::Forbidden,
@@ -93,6 +97,24 @@ impl ShipTrees {
             format!("#{number} is the PR of a Quoll task ({branch})"),
             hint,
         ))
+    }
+
+    /// Why a subtask's commits do not go to the PR at `url`.
+    pub(super) async fn not_a_subtasks(&self, task: &Task, url: &str) -> CaptainError {
+        let hand_over = "commit and hand it over: a subtask's work goes into its parent task, whose leader pushes";
+        let why = match self.seen(Some(&task.id), url).await {
+            Ok(pr) if pr.state != "OPEN" => {
+                format!(
+                    "{url} is {}: it takes no more commits",
+                    pr.state.to_lowercase()
+                )
+            }
+            _ => format!(
+                "{} is a subtask: its work goes into its parent task",
+                short_id(&task.id)
+            ),
+        };
+        refuse(ErrorCode::Validation, why, hand_over)
     }
 
     pub(in crate::domains::git::ship) async fn gh_of(
