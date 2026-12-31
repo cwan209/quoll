@@ -253,6 +253,9 @@ impl Core {
     /// checked (real Claude, 12/26). One that was finished elsewhere and moved in later doesn't
     /// count, nor does a tree the person took up again with nothing new done in it.
     pub fn news_since_last_status(&self, task_id: &str) -> Result<bool> {
+        if self.opened_by_work_that_left(task_id)? {
+            return Ok(true);
+        }
         let v = crate::sql::scalar(
             &self.conn,
             "WITH ev AS (
@@ -280,6 +283,27 @@ impl Core {
                AND e.seq >= coalesce((SELECT max(seq) FROM ev o WHERE o.entity_id = ?1
                                      AND o.type = 'task.updated' AND o.was <> o.now), 0)
              LIMIT 1",
+            &[&task_id],
+        )?;
+        Ok(!v.is_null())
+    }
+
+    /// Whether the task is open only because work came under it when it was done or being checked,
+    /// and that work was deleted, archived or moved away since. Nobody had it checked again, and a
+    /// finished task stood there as unfinished for good (exploratory 278, 12/31).
+    pub fn opened_by_work_that_left(&self, task_id: &str) -> Result<bool> {
+        let v = crate::sql::scalar(
+            &self.conn,
+            "SELECT 1 FROM (
+                 SELECT seq, json_extract(payload, '$.by') AS opener FROM events
+                 WHERE entity = 'task' AND entity_id = ?1 AND type = 'task.updated'
+                   AND coalesce(json_extract(payload, '$.before.intent'), '')
+                       <> coalesce(json_extract(payload, '$.after.intent'), '')
+                 ORDER BY seq DESC LIMIT 1) o
+             WHERE o.opener IS NOT NULL
+               AND (NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = o.opener AND t.archived_at IS NULL)
+                    OR EXISTS (SELECT 1 FROM events m WHERE m.entity = 'task' AND m.entity_id = o.opener
+                                 AND m.type = 'task.moved' AND m.seq > o.seq))",
             &[&task_id],
         )?;
         Ok(!v.is_null())
