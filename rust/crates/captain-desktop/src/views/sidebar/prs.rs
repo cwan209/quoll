@@ -71,6 +71,17 @@ impl Known {
         Self(trees.collect())
     }
 
+    /// The PRs of one task in the tree of `root`, without its subtasks', the most pressing first.
+    #[must_use]
+    pub fn own(&self, root: &str, task: &str) -> Vec<Row> {
+        let items = self.0.get(root).into_iter().flat_map(|p| &p.items);
+        let own = Prs {
+            items: items.filter(|p| p.task_id == task).cloned().collect(),
+            failed: Vec::new(),
+        };
+        prs::rows(&own, task, &|_| None, &Look::default(), 0)
+    }
+
     #[must_use]
     pub fn line(&self, d: &Data, root: &str) -> Option<Line> {
         let title = |id: &str| d.node(id).map(|n| n.title.clone());
@@ -140,23 +151,8 @@ fn line(rows: &[Row]) -> Option<Line> {
         .collect();
     let not_in = rows.iter().filter(|r| !r.ended()).count();
     let count = (not_in, rows.len());
-    let whole = |which: Option<&String>, words: &str| match which {
-        Some(which) => format!("{which} · {words}"),
-        None => words.to_owned(),
-    };
-    if let [one] = rows {
-        let number = one.number.as_ref().map_or("PR".into(), |n| format!("#{n}"));
-        let which = matches!(one.act, Act::Open(_)).then_some(number);
-        let (state, tone) = &one.state;
-        let on_it = one.brief.map(|who| format!(" · {who}"));
-        let words = format!("{state}{}", on_it.unwrap_or_default());
-        return Some(Line {
-            marks,
-            open: count,
-            text: whole(which.as_ref(), &words),
-            which: which.map(|w| (w, one.colour)),
-            said: (!one.plain).then_some((words, *tone)),
-        });
+    if let [pr] = rows {
+        return Some(one(pr));
     }
     let open: Vec<&Row> = rows.iter().filter(|r| !r.ended()).collect();
     let (words, tone) = if open.is_empty() {
@@ -179,10 +175,29 @@ fn line(rows: &[Row]) -> Option<Line> {
     Some(Line {
         marks,
         open: count,
-        text: whole(Some(&which), &words),
+        text: format!("{which} · {words}"),
         which: Some((which, Tone::Muted)),
         said: told.then_some((words, tone)),
     })
+}
+
+/// The line for a single PR.
+pub(super) fn one(pr: &Row) -> Line {
+    let number = pr.number.as_ref().map_or("PR".into(), |n| format!("#{n}"));
+    let which = matches!(pr.act, Act::Open(_)).then_some(number);
+    let (state, tone) = &pr.state;
+    let on_it = pr.brief.map(|who| format!(" · {who}"));
+    let words = format!("{state}{}", on_it.unwrap_or_default());
+    Line {
+        marks: vec![(pr.shape, pr.colour)],
+        open: (usize::from(!pr.ended()), 1),
+        text: match &which {
+            Some(which) => format!("{which} · {words}"),
+            None => words.clone(),
+        },
+        which: which.map(|w| (w, pr.colour)),
+        said: (!pr.plain).then_some((words, *tone)),
+    }
 }
 
 fn most_pressing(open: &[&Row]) -> Words {

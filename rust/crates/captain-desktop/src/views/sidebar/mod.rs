@@ -4,6 +4,7 @@
 pub mod prs;
 pub mod rollup;
 pub mod rows;
+pub mod subtask_prs;
 pub mod unseen;
 
 #[cfg(test)]
