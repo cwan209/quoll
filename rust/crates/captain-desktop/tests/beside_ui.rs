@@ -189,6 +189,29 @@ fn esc_closes_the_file_from_the_message_box(cx: &mut TestAppContext) {
     assert!(sends(&app, cx));
 }
 
+/// The message on its way comes back with the second Esc, not with the one that closes the file.
+#[gpui_kit::test]
+fn esc_closes_the_file_before_it_takes_a_message_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.md");
+    std::fs::write(&file, "words\n").unwrap();
+    let app = open(cx, &file, 1280.);
+    app.window(cx, |w, cx| w.click("captain-input", cx));
+    typed(&app, cx);
+    assert!(sends(&app, cx));
+    click_words(&app, "the report", cx);
+    assert!(has(&app, "beside", cx));
+    for back in [0, 1] {
+        app.window(cx, |w, cx| w.press("escape", cx));
+        settle(&app, cx);
+        cx.run_until_parked();
+        assert!(!has(&app, "beside", cx));
+        let calls = app.calls(cx);
+        let recalls = calls.iter().filter(|c| c.method == "captain.recall");
+        assert_eq!(recalls.count(), back);
+    }
+}
+
 fn resize(app: &support::TestApp, width: f32, cx: &mut TestAppContext) {
     cx.simulate_window_resize(app.handle.into(), size(px(width), px(820.)));
     cx.run_until_parked();

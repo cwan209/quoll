@@ -133,11 +133,21 @@ impl Home {
         }
     }
 
-    /// Esc that nothing in the chat or the file wanted closes the file.
-    fn key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if ev.keystroke.key == "escape" && self.beside.read(cx).is_open() {
+    /// Esc that nothing in the chat or the file wanted closes the file, and with none open takes
+    /// the newest message to Quoll back.
+    fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if ev.keystroke.key != "escape" {
+            return;
+        }
+        if self.beside.read(cx).is_open() {
             cx.stop_propagation();
             self.beside.update(cx, Beside::close);
+        } else if !ev.is_held
+            && !ev.keystroke.modifiers.modified()
+            && !self.shell.read(cx).has_keys(window, cx)
+            && self.captain.update(cx, |c, cx| c.take_back(window, cx))
+        {
+            cx.stop_propagation();
         }
     }
 
