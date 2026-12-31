@@ -616,6 +616,7 @@ mod fewer_checks;
 pub mod inherit;
 pub mod input;
 mod moves;
+pub mod named_tree;
 mod new_tree;
 mod orphans;
 mod put_away;

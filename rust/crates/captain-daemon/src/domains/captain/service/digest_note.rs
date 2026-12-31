@@ -6,6 +6,7 @@ use sha2::{Digest as _, Sha256};
 use super::Captain;
 use crate::domains::asks::not_yet::is_not_yet;
 use crate::domains::captain::{checkpoint::hex_prefix, digest::task_digest};
+use crate::domains::tasks::named_tree::prs_of_trees;
 
 /// `<session>|<hash>` of the digest Captain's session was given last. Kept across restarts: the
 /// same list again put a multi-line note under the person's first message after each one, and
@@ -29,7 +30,8 @@ impl Captain {
                     asks += usize::from(!is_not_yet(c, ask)?);
                 }
                 let nodes = c.task_nodes_live()?;
-                Ok(task_digest(&nodes, asks, now))
+                let prs = prs_of_trees(c, &nodes)?;
+                Ok(task_digest(&nodes, &prs, asks, now))
             })
             .ok()?;
         let hash = hex_prefix(&Sha256::digest(note.as_bytes()), 8);
