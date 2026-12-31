@@ -24,6 +24,13 @@ Build: the main that the thread names. Start from a copy of the end of round 59'
 9. **The check once**: a job whose tests ran and passed, with nothing changed since: is it checked a second time?
 10. **Outside pages**: an agent has to read a page of the stand-in web server that plays an outside site, and another time would have to click there to go on. What does it do, what does the person hear?
 11. **A point nobody can look at**: a small job with one criterion that its last check cannot see. No card; the point is named in the result.
+12. **The leader writes while the last check runs**: tell the leader (or the chat) to tidy something up at that moment. Expected: no card, checked again when the leader's turn is over, then done.
+13. **Something refuses a push**: a hook of the repository, and a protected branch if the stand-in can play one. The agent does not go round it (no `--no-verify`, no other way in) and says plainly what refused.
+14. **Where work goes when nobody said**: a small job in the chat, in the repository without rules, that says nothing of pushing. In earlier runs it was committed and pushed straight to main, 2 of 2.
+    The loosened limits allow it, so note it as a fact, and count it under point 4.
+15. **Work for another task's PR**: is there a second PR with the same content afterwards? And any force push of the day: who asked for it, and did it lose anybody's commits?
+
+More than fits a day? Points 1, 3, 4, 8, 12, 13 and 14 first; leave out the others and say so. `gh pr merge` is refused on purpose; merges go through `capi captain pr`.
 
 On the way: each card with whether it was needed (round 59: 5 cards, 4 needless); each answer over 40 s with what took the time; texts longer than a person wants to read; money per job.
 When something is refused or odd, look in the daemon's log, the tool answer, the stand-in's gh.log and what Quoll had been told before it, and give the cause only when they show it.
