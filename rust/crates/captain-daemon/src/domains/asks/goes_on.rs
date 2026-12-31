@@ -17,6 +17,20 @@ pub(crate) fn as_it_went(ask: &Ask) -> bool {
         && ask.answer.as_deref().map(str::trim) == ask.goes_on_with.as_deref()
 }
 
+/// Whether nobody can go on with `answer`: a push to the person's PR takes their yes (`git/ship/push_to_pr.rs`).
+/// The card said "推到 #481（先按这个做了）", nothing had been pushed, and it stood among those that hold nothing up
+/// (real Claude, 12/30).
+fn takes_their_yes(answer: &str) -> bool {
+    let to = ["推到 #", "Push them to #"];
+    let number = to.iter().find_map(|t| answer.trim().strip_prefix(t));
+    number.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The answer that an asker goes on with, when it can.
+pub(super) fn possible(answer: Option<String>) -> Option<String> {
+    answer.filter(|a| !takes_their_yes(a))
+}
+
 /// What the asker is reminded of beside an answer that differs.
 pub(super) fn note(ask: &Ask) -> String {
     ask.goes_on_with.as_ref().map_or_else(String::new, |went| {
@@ -137,6 +151,16 @@ mod tests {
     use super::*;
     use crate::domain::CallOptions;
     use crate::testkit::{Harness, RunCall, settle};
+
+    #[test]
+    fn a_push_to_their_pr_waits_for_them() {
+        for yes in ["推到 #481", " Push them to #7"] {
+            assert_eq!(possible(Some(yes.into())), None, "{yes}");
+        }
+        for went in ["One PR", "另开一个 PR", "推到 #481 之前先改名", "推到 #"] {
+            assert_eq!(possible(Some(went.into())).as_deref(), Some(went));
+        }
+    }
 
     #[tokio::test]
     async fn another_answer_is_too_late_once_the_task_is_done() {

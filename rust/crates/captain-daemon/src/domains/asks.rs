@@ -20,6 +20,7 @@ use serde::Deserialize;
 use crate::bus::Subscription;
 use crate::caller::Caller;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
+use crate::domains::app_language::app_language;
 use crate::domains::verify::in_flight::InFlightFile;
 use crate::events::Committed;
 use crate::run_control::short_id;
@@ -181,7 +182,7 @@ impl Asks {
             kind: None,
             route_to: Some(route_to),
             options: p.options,
-            goes_on_with: p.goes_on_with,
+            goes_on_with: goes_on::possible(p.goes_on_with),
             request_id: None,
         };
         Ok(self
@@ -505,7 +506,7 @@ impl Domain for Asks {
             me.store.query(|c| {
                 let mut page = c.ask_list(&p)?;
                 if call.caller.kind == Role::Captain {
-                    not_yet::marked(c, &mut page.items)?;
+                    not_yet::marked(c, &mut page.items, app_language(&me.rt.config.home))?;
                 }
                 Ok(page)
             })
