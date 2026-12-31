@@ -79,6 +79,15 @@ static FAILED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+/// "481 改一下，改完直接推，别再问我" names the PR and wants the push, so it takes no word of Quoll's about its checks: they
+/// said it twice, and then clicked (real Claude, 12/30).
+fn wants_the_push(text: &str) -> bool {
+    static PUSH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"[改修弄][好完](?:了)?[\s，,]*(?:你|就|直接)*直接推(?:上去|过去|进去)?(?:吧|就行|就好)?\s*(?:$|[，,。.；;！!\n])").ok()
+    });
+    PUSH.as_ref().is_some_and(|re| re.is_match(text))
+}
+
 /// Whether `text` says that the checks of the PR at `url`, and of no other, failed and are to be mended.
 fn mends_it(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
@@ -130,7 +139,8 @@ pub(super) fn mend_first(
             && !done
             && m.created_at.as_str() <= made
             && (says_to_mend(&m.body) && of_it
-                || by_number && (of_it || told_of_checks(&items[..at], url))
+                || by_number
+                    && (of_it || wants_the_push(&m.body) || told_of_checks(&items[..at], url))
                 || mends_it(&m.body, url))
     };
     let at = (0..items.len()).rev().find(|i| answers((*i, &items[*i])))?;
@@ -250,6 +260,18 @@ mod tests {
             &URL.replace("41", "42")
         ));
         assert!(!after("好", "41 改一下", URL));
+        let more = "41 改一下，改完直接推，别再问我。对了夜校人员页搜不到人那句改成 No one by that name，珠子店客户页标题后面带上有几个客户";
+        assert!(after("好", more, URL));
+        assert!(after("好", "41 修一下，修好了就直接推", URL));
+        for no in [
+            "42 改一下，改完直接推",
+            "41 改一下，改完别直接推",
+            "41 改一下，改完直接推到新 PR",
+            "41 改一下，改完直接推吗？",
+            "41 我改一下，改完直接推",
+        ] {
+            assert!(!after("好", no, URL), "{no}");
+        }
         assert!(!after(&told, "41 改一下首页", URL));
     }
 
