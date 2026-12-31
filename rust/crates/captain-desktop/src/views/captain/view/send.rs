@@ -1,16 +1,19 @@
 //! What the person sends to Captain, and what of it comes back into the input box.
 
 use captain_client::CallOptions;
-use gpui_kit::{Context, ExternalPaths, Window};
+use gpui_kit::{AppContext as _, Context, ExternalPaths, Window};
 use serde_json::json;
+use std::path::PathBuf;
 use std::time::Instant;
 
+use super::super::attach::{self, Saved};
 use super::super::chat::{self, Line, Sent, Who};
 use super::super::picker::{self, Picker};
 use super::super::{marks, recall, trust};
 use super::history::markdown;
 use super::{CaptainPanel, SENT_GRACE, SETTLE, captain_run};
 use crate::t;
+use crate::ui::diagram::burn;
 use crate::views::failed;
 
 impl CaptainPanel {
@@ -130,7 +133,10 @@ impl CaptainPanel {
         if message.is_empty() {
             return;
         }
-        let message = self.quote.update(cx, |q, cx| q.put_back(message, cx));
+        // The numbered copies are made anew.
+        let noted = burn::dir(self.tray.read(cx).dir());
+        let (message, _) = attach::split(message, &noted);
+        let message = self.quote.update(cx, |q, cx| q.put_back(&message, cx));
         let message = self.notes.update(cx, |n, cx| {
             cx.notify();
             n.put_back(message)
@@ -170,6 +176,7 @@ impl CaptainPanel {
         let Some(text) = self.tray.update(cx, |t, cx| t.take(&text, cx)) else {
             return;
         };
+        let noted = self.notes.read(cx).pictures();
         let text = self.notes.update(cx, |n, cx| {
             cx.notify();
             n.take(&text)
@@ -180,8 +187,38 @@ impl CaptainPanel {
         let text = self.quote.update(cx, |q, cx| q.take(&text, cx));
         self.not_sent.clear();
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.send_text(&text, window, cx);
+        self.send_noted(noted, text, window, cx);
         self.go_to_newest(cx);
+    }
+
+    /// Sends it with a copy of each picture that has notes, their numbers on it. A picture that
+    /// cannot be read has none; the text says where its notes are.
+    fn send_noted(
+        &mut self,
+        noted: Vec<(PathBuf, Vec<(usize, String)>)>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if noted.is_empty() {
+            return self.send_text(&text, window, cx);
+        }
+        let dir = burn::dir(self.tray.read(cx).dir());
+        let copies = cx.background_spawn(async move {
+            let one = |(from, places): (PathBuf, Vec<_>)| {
+                let path = burn::copy(&from, &places, &dir)?;
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                Some(Saved { name, path })
+            };
+            noted.into_iter().filter_map(one).collect::<Vec<_>>()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let copies = copies.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.send_text(&attach::message(&text, &copies), window, cx);
+            });
+        })
+        .detach();
     }
 
     /// Clears the thinking bubble of a Captain that never reports working.

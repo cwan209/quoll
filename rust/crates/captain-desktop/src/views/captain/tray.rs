@@ -1,7 +1,7 @@
 //! The images waiting in Captain's input box: pasted with ⌘V, dropped on the panel or picked with
 //! the button, each a thumbnail that can be taken out again before sending.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use captain_client::Env;
 use gpui_kit::component::{Sizable as _, h_flex};
@@ -178,6 +178,12 @@ impl Tray {
     pub fn message(&self, text: &str) -> String {
         let images: Vec<Saved> = self.items.iter().map(|i| i.image.clone()).collect();
         attach::message(text, &images)
+    }
+
+    /// Where the images are.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// A message back in the box: its images return here, its words to the caller.

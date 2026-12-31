@@ -3,7 +3,9 @@
 //! and in Quoll's terminal.
 
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
+use super::regions;
 use crate::tf;
 use crate::ui::language::english;
 
@@ -61,7 +63,24 @@ impl Notes {
         message(&self.items, text)
     }
 
-    /// The same, and the notes are gone.
+    /// The picture files with notes, each with its notes' numbers and places.
+    #[must_use]
+    pub fn pictures(&self) -> Vec<(PathBuf, Vec<(usize, String)>)> {
+        let mut all: Vec<(PathBuf, Vec<(usize, String)>)> = Vec::new();
+        for (i, n) in self.items.iter().enumerate() {
+            let Some(path) = regions::path_of(&n.about) else {
+                continue;
+            };
+            let place = (i + 1, n.what.clone());
+            match all.iter_mut().find(|(p, _)| p == Path::new(path)) {
+                Some((_, places)) => places.push(place),
+                None => all.push((path.into(), vec![place])),
+            }
+        }
+        all
+    }
+
+    /// [`Self::message`], and the notes are gone.
     pub fn take(&mut self, text: &str) -> String {
         message(&std::mem::take(&mut self.items), text)
     }

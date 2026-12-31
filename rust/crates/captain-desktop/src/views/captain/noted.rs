@@ -7,6 +7,7 @@ use gpui_kit::{AnyElement, App, Entity, FontWeight, SharedString, TestSupportExt
 
 use crate::t;
 use crate::ui::diagram::notes::{Note, Notes};
+use crate::ui::diagram::regions::shown;
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -26,7 +27,11 @@ fn row(i: usize, note: &Note, notes: &Entity<Notes>, cx: &App) -> AnyElement {
     h_flex()
         .id(SharedString::from(format!("captain-note-{i}")))
         .test_support()
-        .aria_label(SharedString::from(format!("{} {}", note.what, note.words)))
+        .aria_label(SharedString::from(format!(
+            "{} {}",
+            shown(&note.what),
+            note.words
+        )))
         .w_full()
         .px_2()
         .py_1()
@@ -54,7 +59,7 @@ fn row(i: usize, note: &Note, notes: &Entity<Notes>, cx: &App) -> AnyElement {
                 .max_w_1_2()
                 .truncate()
                 .text_color(blue)
-                .child(SharedString::from(note.what.clone())),
+                .child(SharedString::from(shown(&note.what).to_owned())),
         )
         .child(
             div()
