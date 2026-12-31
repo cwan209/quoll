@@ -62,6 +62,11 @@ impl Worktrees {
         self.brought_in.set(new, before);
     }
 
+    /// The commit under `sha` when `sha` is one that only put the default branch on it.
+    pub(super) fn under_main(&self, sha: &str) -> Option<String> {
+        self.brought_in.get(sha).map(|b| b.sha)
+    }
+
     /// Notes that `new` is `old` with `onto` merged in, if that is the default branch and it is
     /// `done`: another branch would bring in work that the person has not seen there.
     pub(super) async fn note_brought_in(

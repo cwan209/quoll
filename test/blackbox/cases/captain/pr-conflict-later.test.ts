@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { FakePr } from '../../../fake-gh/state.ts';
+import type { FakePr, Landed } from '../../../fake-gh/state.ts';
 import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 
 afterEach(closeAllWorlds);
@@ -82,8 +82,8 @@ async function ordered(before?: string) {
   };
   const old = head();
   const pr: FakePr = { repo: 'acme/app', number: 1, headRef: branchOf(task), title: 'Greeting' };
-  const show = async (now: Partial<FakePr>, landed: FakePr[] = []) => {
-    w.github?.set([{ ...pr, ...now }, ...landed]);
+  const show = async (now: Partial<FakePr>, others: FakePr[] = [], landed: Landed[] = []) => {
+    w.github?.set([{ ...pr, ...now }, ...others], { landed });
     await w.capJson`source poll gh-mine`;
   };
   await show({ headSha: old, checks: 'SUCCESS' });
@@ -105,7 +105,7 @@ async function ordered(before?: string) {
   const seen = { sha: old, at: '2026-01-01T00:00:00Z' };
   const landed: FakePr[] = [{ repo: 'acme/app', number: 2, state: 'MERGED', mergeSha: main }];
   /** GitHub has the solution, and `now` besides. */
-  const pushed = (now: Partial<FakePr>) =>
+  const pushed = (now: Partial<FakePr>, onMain?: Landed[]) =>
     show(
       {
         headSha: head(),
@@ -116,6 +116,7 @@ async function ordered(before?: string) {
         ...now,
       },
       landed,
+      onMain,
     );
   const merge = async () => {
     let out = '';
@@ -151,6 +152,30 @@ describe.skipIf(!realDaemonAvailable())(
       expect(merges(w)).toBe(before + 1);
       const cards = await w.capJson<{ items: Ask[] }>`ask list --state open`;
       expect(cards.items).toEqual([]);
+    });
+
+    // Real Claude, 12/31: a card asked about the commit that Quoll itself had made by putting main in.
+    test('and again tested together with what came into main after it', async () => {
+      const { w, head, conflicts, solved, pushed, merge, main, seen } = await ordered();
+      await conflicts();
+      await asQuoll(w, MERGE);
+      await solved();
+      const [solution, made] = [head(), new Date().toISOString()];
+      const at = { headAt: made, pushedAt: made };
+      const files = [{ filename: 'one.js' }];
+      const later = new Date(Date.now() + 1000).toISOString();
+      const third = { sha: '3'.repeat(40), at: later, files: ['one.js'] };
+      await pushed({ ...at, checks: 'SUCCESS', files: { [solution]: files } }, [third]);
+      expect(await merge()).toContain('changed one.js too');
+      const before = merges(w);
+      const under = { sha: solution, at: made, parents: [seen.sha, main] };
+      const together = `${solution}2`;
+      await pushed({
+        ...{ headAt: later, pushedAt: later, checks: 'SUCCESS', headSha: together },
+        ...{ parents: [solution, third.sha], earlier: [under, seen], files: { [together]: files } },
+      });
+      expect(await merge()).toContain('已合并');
+      expect(merges(w)).toBe(before + 1);
     });
 
     test('also when nobody tried to merge while it conflicted', async () => {
