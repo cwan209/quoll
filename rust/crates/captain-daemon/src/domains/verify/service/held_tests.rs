@@ -237,6 +237,43 @@ async fn a_subtask_that_changed_nothing_brings_no_second_look_at_the_whole() {
     assert!(j.needs_look().await);
 }
 
+/// Round 58 of the daily use, 12/31: PRs of the job had been merged since its check, and after a
+/// walkthrough Opus went over all of it for 11 minutes.
+#[tokio::test]
+async fn nor_does_it_beside_what_was_merged_since() {
+    let tests = "grep -q ours f.txt # test";
+    let j = Job::new(tests).await;
+    j.solves().await;
+    one_more(&j, None).await;
+    assert!(!j.needs_look().await);
+
+    let j = Job::new(tests).await;
+    j.solves().await;
+    one_more(&j, Some("g.txt")).await;
+    assert!(j.needs_look().await, "nobody knows what tests that file");
+}
+
+/// The same day: its three PRs were on main, and the job's branch had last moved before that. It took
+/// main in with the walkthrough, and had the same files as main then.
+#[tokio::test]
+async fn nor_does_it_once_all_of_the_job_is_on_main() {
+    let j = Job::new("exit 1 # test").await;
+    let (h, main) = (&j.s.h, j.s.h.ws.clone());
+    commit_file(&main, "f.txt", "ours\n");
+    one_more(&j, None).await;
+    sh_git(
+        &j.whole,
+        &["-c", "alias.take=merge -q --no-edit main", "take"],
+    );
+    assert!(!j.needs_look().await);
+    let past = h.ok("task.history", json!({"id": j.root})).await;
+    assert!(past.to_string().contains("changed no file"), "{past}");
+
+    commit_file(&j.whole, "more.txt", "not on main\n");
+    one_more(&j, None).await;
+    assert!(j.needs_look().await);
+}
+
 #[tokio::test]
 async fn new_criteria_beside_such_a_subtask_are_looked_at() {
     let j = Job::new("exit 1 # test").await;

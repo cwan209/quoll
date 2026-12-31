@@ -173,20 +173,23 @@ impl Verify {
             if t.intent == TaskIntent::Cancelled {
                 continue;
             }
-            let TaskPlace::Git { path, .. } = self.worktrees.place(&t.id).await? else {
-                return Ok(false);
-            };
-            let own = self.worktrees.own_work_of(&t.id).await?;
-            let Some(own) = own.filter(|o| o.landed.is_empty()) else {
-                return Ok(false);
-            };
-            if t.intent != TaskIntent::Done
-                || !self.worktrees.same_as(Path::new(&path), &own.base).await
-            {
+            if t.intent != TaskIntent::Done || !self.changed_nothing(&t.id).await? {
                 return Ok(false);
             }
         }
         Ok(!new.is_empty() || self.store.query(|c| opened_by_work(c, task_id))?)
+    }
+
+    /// Whether the branch of a task holds no change of a file. False when that is not known.
+    pub(super) async fn changed_nothing(&self, id: &str) -> Result<bool, CaptainError> {
+        let TaskPlace::Git { path, .. } = self.worktrees.place(id).await? else {
+            return Ok(false);
+        };
+        let own = self.worktrees.own_work_of(id).await?;
+        let Some(own) = own.filter(|o| o.landed.is_empty()) else {
+            return Ok(false);
+        };
+        Ok(self.worktrees.same_as(Path::new(&path), &own.base).await)
     }
 
     /// Finishes the task on the check it passed before. `None`: it is to be checked.
@@ -200,9 +203,13 @@ impl Verify {
             return Ok(None);
         };
         let worded = self.log_head();
+        let mut on_main = false;
         let why = if self.store.query(|c| only_comments(c, &task.id))? {
             "the comments on its code were answered, and nothing changed since it passed."
         } else if self.only_looked(&task.id).await? {
+            // All of it was merged on GitHub since, and nothing here differs from there: only its
+            // branch moved, as it took in what others merged.
+            on_main = self.changed_nothing(&task.id).await?;
             "what was added under it changed no file, and neither did anything else since it passed."
         } else {
             return Ok(None);
@@ -213,7 +220,8 @@ impl Verify {
         };
         let left = self.worktrees.left_uncommitted(Path::new(path)).await?;
         let state = self.worktrees.state_of(place).await?;
-        if !left.is_empty() || state.lines().next().map(str::trim) != Some(passed.as_str()) {
+        let moved = state.lines().next().map(str::trim) != Some(passed.as_str());
+        if !left.is_empty() || (moved && !on_main) {
             return Ok(None);
         }
         // The task moved on while git looked.
