@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use captain_web::video::Cover;
 use gpui_kit::{AnyElement, App, FocusHandle, Window};
 
 #[cfg(target_os = "macos")]
@@ -67,5 +68,16 @@ impl Host {
 
     pub fn pause(&self) {
         match *self {}
+    }
+}
+
+/// Not for the UI thread.
+pub fn cover(file: &Path, most: (u32, u32)) -> Option<Cover> {
+    #[cfg(target_os = "macos")]
+    return captain_web::cover(file, most);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (file, most);
+        None
     }
 }
