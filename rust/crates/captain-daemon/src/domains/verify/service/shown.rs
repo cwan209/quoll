@@ -94,7 +94,7 @@ fn about_using_it(text: &str) -> bool {
 }
 
 /// The words that a run of what a criterion names must have; without any, any run will do.
-type Wanted = Vec<String>;
+pub(super) type Wanted = Vec<String>;
 
 /// The command a quoted piece of a criterion is.
 fn command(quoted: &str) -> Option<Wanted> {
@@ -153,14 +153,25 @@ fn behind_turn(part: &str) -> &str {
         .map_or(part, |(_, command)| command)
 }
 
+/// The commands that criteria name.
+pub(super) fn named(acceptance: &str) -> Vec<Wanted> {
+    let all = acceptance.lines().flat_map(wanted);
+    all.filter(|w| !w.is_empty()).collect()
+}
+
 /// Whether `line` of a shell starts `wanted`, not only reads it.
 fn runs(line: &str, wanted: &Wanted) -> bool {
+    part_that_runs(line, wanted).is_some()
+}
+
+/// The command of `line` that starts `wanted`.
+pub(super) fn part_that_runs<'a>(line: &'a str, wanted: &Wanted) -> Option<&'a str> {
     // What a verdict says of a command is no run of it: refused once, the same verdict passed.
     let line = ["capi verdict", "quoll verdict"]
         .iter()
         .fold(line, |l, v| l.split(v).next().unwrap_or(l));
-    line.split(['\n', ';', '|', '&']).any(|part| {
-        let part = behind_turn(part);
+    let parts = line.split(['\n', ';', '|', '&']).map(behind_turn);
+    parts.map(str::trim).find(|part| {
         let mut words = part
             .split_whitespace()
             .skip_while(|w| w.contains('=') || *w == "(");

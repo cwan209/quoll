@@ -21,6 +21,7 @@ pub mod answers;
 mod breaks;
 mod brief;
 mod by_tests;
+mod by_worker;
 mod came_back;
 mod careful;
 mod changed;

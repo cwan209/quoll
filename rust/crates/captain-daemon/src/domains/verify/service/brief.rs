@@ -4,7 +4,7 @@ use std::path::Path;
 
 pub(super) mod decided;
 
-use super::{Verify, findings, lessons, person, proven, told};
+use super::{Verify, by_worker, findings, lessons, person, proven, told};
 use crate::domains::git::ship::auto_pr;
 use crate::domains::git::worktrees::OwnWork;
 use crate::domains::runs::service::posts::told_to_a_check;
@@ -160,7 +160,8 @@ impl Verify {
                     // The person and Captain ask what stands behind a worker's word, too.
                     self.note(&task.id, &proven::noted(&seen))?;
                 }
-                proven::section(&seen)
+                let theirs = self.worker_ran(task, Path::new(path)).await?;
+                proven::section(&seen) + &by_worker::lines(&theirs)
             }
             // The task changed no file, so it needs no checks of the repository's.
             None => String::new(),
