@@ -23,7 +23,7 @@ fn shows_values_and_defaults_never_secrets(cx: &mut TestAppContext) {
         r#"{"git": {"pullRequest": "ready"}, "mcp": {"servers": {"db": {"env": {"PW": "hunter2"}}}}}"#,
     );
     let handle = cx.open_window(
-        size(px(1280.), px(1400.)),
+        size(px(1280.), px(1500.)),
         |window, cx: &mut Context<Root>| {
             let view = cx.new(|_| SettingsPage::new(s));
             Root::new(view, window, cx)
@@ -73,7 +73,7 @@ fn a_narrow_window_scrolls_to_the_line(cx: &mut TestAppContext) {
             "mcp": {"servers": {"db": {}}}}"#,
     );
     let handle = cx.open_window(
-        size(px(900.), px(700.)),
+        size(px(900.), px(900.)),
         |window, cx: &mut Context<Root>| {
             let view = cx.new(|_| SettingsPage::new(s));
             Root::new(view, window, cx)
@@ -233,6 +233,32 @@ fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
         let programs = w.find("agent-leader-programs").bounds();
         assert!(programs.top() >= w.find("agent-leader-now").bounds().bottom());
         assert!(programs.right() <= px(440.));
+    })
+    .unwrap();
+}
+
+/// Lively mode is off until it is clicked on, and the daemon finds the choice in Captain's home.
+#[gpui_kit::test]
+fn lively_mode_is_turned_on_and_off(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let home = tempfile::tempdir().unwrap();
+    let saved = || std::fs::read_to_string(home.path().join("desktop-lively.json")).ok();
+    let s = Settings::load(&home.path().join("config.json"));
+    let handle = cx.open_window(
+        size(px(1280.), px(1400.)),
+        |window, cx: &mut Context<Root>| {
+            let view = cx.new(|_| SettingsPage::new(s));
+            Root::new(view, window, cx)
+        },
+    );
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(saved(), None);
+        for (id, want) in [("lively-on", true), ("lively-off", false)] {
+            w.click(id, cx);
+            w.render_frame(cx);
+            assert_eq!(saved(), Some(format!(r#"{{"lively":{want}}}"#)));
+        }
     })
     .unwrap();
 }
