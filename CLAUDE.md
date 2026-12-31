@@ -3,6 +3,12 @@
 Architecture: `docs/ARCHITECTURE.md` (read first). `docs/TECH_DESIGN.md` is the design history that `§x.y` in
 code comments points to; where they differ, the code and ARCHITECTURE.md win. UI mockups: `design/`.
 
+## What Quoll is for
+
+To save the person's attention: "reduce cognitive fatigue while producing more" (Luke, 12/25); saving tokens is
+only a side effect. Every feature, page, card and text must make the person look less, think less or be
+interrupted less. If yours does none of these, say so before you build it.
+
 ## Name
 
 The product is called **Quoll** since 12/24 (Luke), the coordinating agent too. Every text a person or an

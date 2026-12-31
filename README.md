@@ -3,6 +3,8 @@
 Run a dozen coding agents and you become their dispatcher. Quoll does that job for you: you look at
 tasks, not at agents, and it calls you only when something needs **you**.
 
+The point is to save your attention: get more done with less to read, decide and switch between.
+
 You say what you want. Quoll splits it into a task tree and you approve the plan. Agents do each task in
 its own git worktree, a separate agent checks the result, and you get a draft PR.
 
