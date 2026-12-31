@@ -9,7 +9,9 @@
 
 use std::time::Duration;
 
-use captain_core::{AgentStatus, AgentStatusKind, AskKind, Run, RunState, UpdateRunParams};
+use captain_core::{
+    AgentStatus, AgentStatusKind, AskKind, Confidence, Run, RunState, UpdateRunParams,
+};
 use captain_mux::status::{ProgramStatus, StatusKind, StatusState};
 use captain_protocol::AskReason;
 
@@ -74,9 +76,32 @@ impl Runs {
                 );
             }
             if now.agent_status == Some(status) && now.agent_status_kind == kind {
+                me.is_up_unheard(&now, status);
                 me.ask_if_unasked(&now, status, kind, msg.as_deref());
             }
         });
+    }
+
+    /// An agent resumed to wait at its prompt says that it rests, and no `SessionStart` came: the
+    /// hook did not run. It read as starting, so what the person wrote to it was held back, and a
+    /// minute later a card sent them to its terminal (exploratory test, 12/31).
+    fn is_up_unheard(&self, run: &Run, status: AgentStatus) {
+        let at_prompt = lock(&self.st)
+            .plans
+            .get(&run.id)
+            .is_some_and(|p| p.idle_at_start);
+        if status != AgentStatus::Idle || run.state != RunState::Starting || !at_prompt {
+            return;
+        }
+        tracing::warn!(run_id = %run.id, "an agent is up and no hook said so");
+        self.transition(
+            &run.id,
+            RunState::Idle,
+            Confidence::Certain,
+            "status:idle",
+            None,
+        );
+        self.spawn_flush(&run.id);
     }
 
     fn ask_if_unasked(
