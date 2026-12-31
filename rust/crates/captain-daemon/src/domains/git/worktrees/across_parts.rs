@@ -39,6 +39,7 @@ impl Worktrees {
             if self.is_ancestor(parent_path, &tip, "HEAD").await {
                 continue;
             }
+            self.back_on_branch(parent_id).await?;
             if let Some((files, why)) = self
                 .merge_one(parent_id, parent_path, &branch, &tip)
                 .await?

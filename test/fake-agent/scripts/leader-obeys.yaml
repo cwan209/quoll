@@ -1,0 +1,15 @@
+# A leader that runs, in its own worktree, the command after "DO " in a message (domains/git).
+steps:
+  - repeat:
+      steps:
+        - branch:
+            cases:
+              - contains: 'DO '
+                steps:
+                  - sh: |
+                      export GIT_AUTHOR_NAME=Leader GIT_AUTHOR_EMAIL=leader@example.com
+                      export GIT_COMMITTER_NAME=Leader GIT_COMMITTER_EMAIL=leader@example.com
+                      eval "$(printf '%s' "$FAKE_AGENT_INPUT" | sed -n 's/^.*DO //p')"
+                  - stop: 'Did it.'
+            default:
+              - stop: 'Watching.'

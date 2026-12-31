@@ -49,7 +49,11 @@ impl Worktrees {
             .map(String::as_str)
             .filter(|f| theirs.iter().any(|t| meet(f, t)))
             .collect();
-        if files.is_empty() || half_way(cwd, &self.git_options(cwd)).await.is_some() {
+        if half_way(cwd, &self.git_options(cwd)).await.is_some() {
+            return Ok(());
+        }
+        self.unstage(task_id, cwd).await?;
+        if files.is_empty() {
             return Ok(());
         }
         let Some(checked) = self.checked_last(task_id)? else {
@@ -115,7 +119,7 @@ impl Worktrees {
         let last = self.store().query(|c| {
             let busy = c.runs_active()?.into_iter().any(|r| {
                 r.run.task_id.as_deref() == Some(task_id)
-                    && r.run.role == RunRole::Worker
+                    && matches!(r.run.role, RunRole::Worker | RunRole::Leader)
                     && r.run.state != RunState::Idle
             });
             Ok::<_, CaptainError>(if busy {

@@ -111,7 +111,16 @@ impl Worktrees {
         args.extend(not_landed.iter().map(String::as_str));
         let extra = self.g(repo, &args).await?;
         let extra: Vec<&str> = extra.lines().collect();
-        let whose = self.whose(dir, &head, &extra).await?;
+        // Its own branch by another name is all this task's, subtasks' commits too.
+        let renamed = match &at {
+            Some(at) if old.is_none() => self.was_renamed(repo, &own, at).await,
+            _ => false,
+        };
+        let whose = if renamed {
+            Whose::Own
+        } else {
+            self.whose(dir, &head, &extra).await?
+        };
         let ahead = ["merge-base", "--is-ancestor", tip, &head];
         if busy.is_none()
             && !others

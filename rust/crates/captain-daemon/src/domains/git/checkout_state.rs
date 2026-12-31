@@ -22,9 +22,16 @@ const UNDER_WAY: [(&str, &str, &str); 6] = [
 const IN_THE_MIDDLE: &str = " is in the middle of ";
 const UNSOLVED: &str = " has conflicts that are not solved yet in: ";
 
-/// Whether `why`, what stopped a merge, is `half_way`'s.
+/// What `agent_there.rs` says of a worktree whose own agent is in the way.
+pub(super) const AWAY: &str =
+    " and nothing is merged there until its own branch is checked out again";
+pub(super) const CHANGING: &str = " has changes in the way that its agent has not committed yet: ";
+
+/// Whether `why`, what stopped a merge, is `half_way`'s, or passes as that does.
 pub(super) fn is_half_way(why: &str) -> bool {
-    why.contains(IN_THE_MIDDLE) || why.contains(UNSOLVED)
+    [IN_THE_MIDDLE, UNSOLVED, AWAY, CHANGING]
+        .iter()
+        .any(|w| why.contains(w))
 }
 
 /// Something the person began in `repo` and that waits for them: nothing can be merged, committed
