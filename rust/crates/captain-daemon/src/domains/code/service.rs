@@ -121,7 +121,7 @@ pub struct FilePatch {
     pub patch: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiffParams {
     pub task_id: String,
