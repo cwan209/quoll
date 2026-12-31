@@ -504,6 +504,24 @@ async fn a_subtask_taken_out_of_its_tree_after_its_agent_spoke_is_a_stall() {
     }
 }
 
+/// It had a subtask for a moment, and so a leader, which hears its worker since (exploratory test, 12/31).
+#[tokio::test]
+async fn a_main_task_whose_own_leader_heard_its_agent_is_a_stall() {
+    let c = Case::new().await;
+    let t = c.task(None, "approved").await;
+    let run = c.run(&t, RunRole::Worker, &["working"]);
+    c.moved(&run, "idle", Some("hook:Stop"));
+    c.h.rt.clock.advance(1000);
+    let leader = c.run(&t, RunRole::Leader, &["working", "idle"]);
+    assert_eq!(c.found(), vec![], "the person heard that");
+    c.moved(&run, "working", Some("hook:UserPromptSubmit"));
+    c.moved(&run, "idle", Some("hook:Stop"));
+    let quiet = vec![(t.clone(), Why::Quiet(run.clone()))];
+    assert_eq!(c.found(), quiet);
+    c.moved(&leader, "exited", Some("process:exit"));
+    assert_eq!(c.found(), quiet, "it is gone and told nobody");
+}
+
 /// It had asked its leader, which did nothing with it: the eval ran for good.
 #[tokio::test]
 async fn an_agent_of_an_eval_that_nobody_answers_is_a_stall() {

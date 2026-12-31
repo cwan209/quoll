@@ -484,11 +484,11 @@ impl<'a> Look<'a> {
         let Some(last) = last else {
             return Ok(Next::stuck_slow(Why::HeldUp));
         };
-        // Told at once, but for one that was a subtask then: its leader heard it.
+        // Told at once, unless a leader heard it instead.
         let set_at = self.last_set(&t.id)?.map(|(_, at)| at);
         let turn = last.last_signal_at.clone().filter(|_| last.state.is_live());
         let told_at = set_at.max(turn);
-        if t.parent_id.is_none() && !self.left_its_leader(&t.id, told_at.as_deref())? {
+        if t.parent_id.is_none() && !self.a_leader_heard(&t.id, told_at.as_deref())? {
             return Ok(Next::Wait(Wait::Person));
         }
         // Stopped by the person since: on purpose, unless it was stopped to archive the tree, which
@@ -555,7 +555,7 @@ impl<'a> Look<'a> {
                 return Ok(Next::stuck(Why::Waiting(r.id.clone())));
             }
             // A main task's idle worker is a conversation, or worker_handover.rs has asked.
-            let ours = subtask || self.left_its_leader(&t.id, r.last_signal_at.as_deref())?;
+            let ours = subtask || self.a_leader_heard(&t.id, r.last_signal_at.as_deref())?;
             let quiet = ours && !(self.out.background)(&r.id) && self.tree_is_quiet(n);
             return Ok(Next::stuck_slow(Why::Quiet(r.id.clone())).or_wait(quiet, Wait::Agent));
         }
@@ -640,9 +640,27 @@ impl<'a> Look<'a> {
             .collect())
     }
 
+    /// Whether a leader, not the person, heard what the agent of a main task said at `said`: that of the
+    /// tree it was in, or its own, from when it had a subtask (exploratory tests, 12/31).
+    fn a_leader_heard(&self, task: &str, said: Option<&str>) -> Result<bool, CaptainError> {
+        let Some(at) = said else {
+            return Ok(false);
+        };
+        let runs = self.c.run_list(&RunListParams {
+            task_id: Some(task.to_owned()),
+            ..RunListParams::default()
+        })?;
+        let own = runs.items.iter().any(|r| {
+            r.role == RunRole::Leader
+                && r.created_at.as_str() < at
+                && r.ended_at.as_deref().is_none_or(|end| end > at)
+        });
+        Ok(own || self.left_its_leader(task, at)?)
+    }
+
     /// Whether the task was taken out of its tree after `said`, when its agent last said something: only
-    /// the leader heard that, and it does not look after the task any more (exploratory test, 12/31).
-    fn left_its_leader(&self, task: &str, said: Option<&str>) -> Result<bool, CaptainError> {
+    /// the leader heard that, and it does not look after the task any more.
+    fn left_its_leader(&self, task: &str, said: &str) -> Result<bool, CaptainError> {
         let events = self.c.read_events(&ReadEventsParams {
             limit: Some(10_000),
             entity: Some("task".into()),
@@ -655,9 +673,7 @@ impl<'a> Look<'a> {
         };
         let moved = events.iter().rev().find(|e| e.kind == "task.moved");
         Ok(moved.is_some_and(|e| {
-            parent(e, "before").is_some()
-                && parent(e, "after").is_none()
-                && said.is_some_and(|at| at < e.ts.as_str())
+            parent(e, "before").is_some() && parent(e, "after").is_none() && said < e.ts.as_str()
         }))
     }
 
