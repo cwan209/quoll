@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
-import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 import { checkInvariants } from '../../invariants.ts';
 import { node, until } from '../m3/live-tree.ts';
 
@@ -106,6 +106,46 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await cards()).find((a) => a.taskId === to)?.body).toContain(
         '"Kid" was moved under "New home", which was already finished',
       );
+    });
+
+    test('gives none for one whose own open PR has its work', async () => {
+      const w = await world({
+        github: { viewer: 'luke' },
+        agents: { worker: 'idle' },
+        env: { CAPTAIN_AUTO_PR: '0' },
+      });
+      const make = async (title: string) => {
+        const { task } = await w.capJson<{
+          task: Task;
+        }>`task new ${title} --phase approved --brief b --acceptance a`;
+        const cwd = await visit(w, task.id);
+        writeFileSync(join(cwd, `${title}.txt`), 'k\n');
+        git(cwd, 'add', '.');
+        git(cwd, 'commit', '-q', '-m', title);
+        const { version } = await node(w, task.id);
+        await w.capJson`task set ${task.id} --intent done --expect-version ${version}`;
+        return {
+          id: task.id,
+          headRef: branchOf(task),
+          headSha: git(cwd, 'rev-parse', 'HEAD').trim(),
+        };
+      };
+      const [to, open, closed] = [await make('Home'), await make('Open'), await make('Closed')];
+      const pr = (t: typeof open, number: number, state: 'OPEN' | 'CLOSED') => ({
+        repo: 'acme/app',
+        number,
+        headRef: t.headRef,
+        headSha: t.headSha,
+        state,
+      });
+      w.github?.set([pr(open, 1, 'OPEN'), pr(closed, 2, 'CLOSED')]);
+      for (const { id } of [open, closed]) {
+        const { version } = await node(w, id);
+        await w.capJson`task move ${id} ${to.id} --expect-version ${version}`;
+      }
+      const cards = async () => (await w.capJson<{ items: Ask[] }>`ask list --state open`).items;
+      await until('the card', async () => (await cards()).some((a) => a.body.includes('"Closed"')));
+      expect((await cards()).filter((a) => a.body.includes('"Open"'))).toEqual([]);
     });
   },
 );

@@ -36,7 +36,7 @@ impl Worktrees {
                 continue;
             }
             let tip = format!("refs/heads/{}", c.branch);
-            if landed_whole(self, repo, &c.branch, &tip).await == Some(true) {
+            if landed_whole(self, repo, &c.branch, &tip).await {
                 landed = true;
                 continue;
             }
