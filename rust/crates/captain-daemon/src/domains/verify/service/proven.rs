@@ -258,6 +258,24 @@ impl Proven {
         })
     }
 
+    /// Every line of tests that workers of `task` ran, to run again. `None`: one of them cannot be, or
+    /// older ones may be forgotten.
+    pub(super) fn all_tests_of(&self, task: &str) -> Option<Vec<Again>> {
+        let seen = self.file.get(task).unwrap_or_default();
+        if seen.len() >= PER_TASK {
+            return None;
+        }
+        let theirs = seen.into_iter().filter(|c| c.tests && !c.by_verifier);
+        theirs
+            .map(|c| {
+                Some(Again {
+                    line: c.again?,
+                    dir: c.dir,
+                })
+            })
+            .collect()
+    }
+
     /// The daemon ran `again` itself, on the files now in `dir`.
     pub(super) async fn ran(
         &self,

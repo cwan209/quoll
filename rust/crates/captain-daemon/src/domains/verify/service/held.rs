@@ -16,6 +16,9 @@ use super::{TaskPlace, Verify};
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::git::worktrees::Since;
 
+/// With more lines of tests than this a verifier is as quick.
+const MANY: usize = 12;
+
 /// The finished parts of `task`, on every level, whose newest check by a verifier passed.
 fn passed_parts(c: &Core, task: &Task) -> Result<Vec<String>, CaptainError> {
     let nodes = c.task_nodes_around(&[&task.id])?;
@@ -36,6 +39,32 @@ fn passed_parts(c: &Core, task: &Task) -> Result<Vec<String>, CaptainError> {
         }
     }
     Ok(out)
+}
+
+/// The parts of `task`, on every level, and whether each has parts itself. `None`: one is not done.
+fn finished_parts(c: &Core, task: &Task) -> Result<Option<Vec<(Task, bool)>>, CaptainError> {
+    let nodes = c.task_nodes_around(&[&task.id])?;
+    let kids = |above: &str| {
+        let all = nodes.values().map(|n| &n.task).filter(|t| {
+            // The work of a finished one is in the whole, archived or not.
+            let dropped = t.archived_at.is_some() && t.intent != TaskIntent::Done;
+            t.parent_id.as_deref() == Some(above) && t.intent != TaskIntent::Cancelled && !dropped
+        });
+        let mut all: Vec<&Task> = all.collect();
+        all.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        all
+    };
+    let mut out = Vec::new();
+    let mut open = kids(&task.id);
+    while let Some(t) = open.pop() {
+        if t.intent != TaskIntent::Done {
+            return Ok(None);
+        }
+        let below = kids(&t.id);
+        out.push((t.clone(), !below.is_empty()));
+        open.extend(below);
+    }
+    Ok(Some(out))
 }
 
 impl Verify {
@@ -98,9 +127,10 @@ impl Verify {
         by_hand.is_empty()
     }
 
-    /// The tests of every part, on the files of the whole in `dir`: seen to pass there or in a part,
-    /// or run now. One part's few tests do not speak for the others. `None`: one failed, or nobody
-    /// saw any.
+    /// Every line of tests that the parts of the whole were made with, on its files in `dir`: seen
+    /// to pass there or in a part, or run now. `None`: one failed, or it is not known what to run
+    /// for some part. Parts that were finished by their tests count most: only those tests tell
+    /// when what was merged broke one.
     pub(super) async fn tests_of_whole(
         &self,
         work: &Work<'_>,
@@ -110,41 +140,66 @@ impl Verify {
         if proven::tests_failed(&seen) {
             return Ok(None);
         }
-        let ids = self.store.query(|c| passed_parts(c, work.task))?;
-        let mut lines: Vec<Again> = Vec::new();
-        let mut passed = Vec::new();
-        for id in &ids {
-            let Some(at) = self.store.query(|c| c.worktree_for_task(id))? else {
-                continue;
-            };
-            let Some(there) = self.proven.tests_of(id) else {
-                continue;
-            };
-            // The same place, in the worktree of the whole.
-            let Ok(inside) = there.dir.strip_prefix(&at.path) else {
-                continue;
-            };
-            let here = Again {
-                line: there.line.clone(),
-                dir: dir.join(inside),
-            };
-            if lines.contains(&here) {
+        let Some(all) = self.lines_of_parts(work, dir)? else {
+            return Ok(None);
+        };
+        for (there, here) in &all {
+            if proven::saw_pass(&seen, there) || proven::saw_pass(&seen, here) {
                 continue;
             }
-            if proven::saw_pass(&seen, &there) || proven::saw_pass(&seen, &here) {
-                passed.push(here.line.clone());
-            } else {
-                if !here.dir.is_dir() {
-                    return Ok(None);
-                }
-                let Some(line) = self.run_tests(work, dir, here.clone()).await? else {
+            if !here.dir.is_dir() || self.run_tests(work, dir, here.clone()).await?.is_none() {
+                return Ok(None);
+            }
+        }
+        let lines: Vec<&str> = all.iter().map(|(_, here)| here.line.as_str()).collect();
+        Ok((!lines.is_empty()).then(|| lines.join("`, `")))
+    }
+
+    /// The lines of tests of every part, where it ran them and at the same place in `dir`. `None`:
+    /// the tests of some part are not known, or it is too much to run.
+    fn lines_of_parts(
+        &self,
+        work: &Work<'_>,
+        dir: &Path,
+    ) -> Result<Option<Vec<(Again, Again)>>, CaptainError> {
+        let TaskPlace::Git { repo, .. } = work.place else {
+            return Ok(None);
+        };
+        let Some(parts) = self.store.query(|c| finished_parts(c, work.task))? else {
+            return Ok(None);
+        };
+        let mut all: Vec<(Again, Again)> = Vec::new();
+        for (part, has_parts) in parts {
+            if part.no_repo {
+                continue;
+            }
+            let Some(rec) = self.store.query(|c| c.worktree_for_task(&part.id))? else {
+                return Ok(None);
+            };
+            // Its files are not in this whole.
+            if Path::new(&rec.repo) != Path::new(repo) {
+                continue;
+            }
+            let Some(lines) = self.proven.all_tests_of(&part.id) else {
+                return Ok(None);
+            };
+            if lines.is_empty() && !has_parts {
+                return Ok(None);
+            }
+            for there in lines {
+                let Ok(inside) = there.dir.strip_prefix(&rec.path) else {
                     return Ok(None);
                 };
-                passed.push(line);
+                let here = Again {
+                    line: there.line.clone(),
+                    dir: dir.join(inside),
+                };
+                if !all.iter().any(|(_, h)| *h == here) {
+                    all.push((there, here));
+                }
             }
-            lines.push(here);
         }
-        Ok((!passed.is_empty()).then(|| passed.join("`, `")))
+        Ok((all.len() <= MANY).then_some(all))
     }
 }
 
