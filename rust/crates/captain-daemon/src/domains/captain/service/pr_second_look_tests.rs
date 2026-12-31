@@ -560,3 +560,32 @@ fn a_hold_of_a_number_no_pr_has_beside_the_order_is_not_for_this_one() {
     let held = [("p", both), ("p", "都先别合")];
     assert!(!counts(&held, "珠子店 41 42 合了吧", true));
 }
+
+#[test]
+fn a_card_that_leaves_a_pr_out_is_no_order_for_it() {
+    let judged = |card: &str, answer: &str| {
+        let mut rows = chat(&[("q", card), ("p", answer)]);
+        rows[1].source = Some("a_1".into());
+        let v = Verdict {
+            pr: "acme/site#41".into(),
+            say: Say::Merge,
+            quote: answer.into(),
+            came: String::new(),
+            why: String::new(),
+        };
+        let known = [40, 41, 42].map(|n| PR.replace("41", &n.to_string()));
+        stands(&rows, &v, (PR, true, answer), (&known.into(), &[])).is_some()
+    };
+    let (a, b) = (PR.replace("41", "40"), PR.replace("41", "42"));
+    let without = format!("合并 #40 和 #42 这两个 PR 吗？\n{a}\n{b}");
+    let said = format!("合并 #40 和 #42 这两个 PR 吗？#41 不在里面。\n{a}\n{b}");
+    for card in [&without, &said] {
+        for answer in ["合并 #40 到 #42", "都合并"] {
+            assert!(!judged(card, answer), "{card} {answer}");
+        }
+        assert!(judged(card, "合并 #40、#41 和 #42"), "{card}");
+    }
+    let all = format!("合并 #40、#41 和 #42 吗？\n{a}\n{PR}\n{b}");
+    assert!(judged(&all, "合并 #40 到 #42"));
+    assert!(judged("现在合并吗？", "都合并"));
+}

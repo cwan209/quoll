@@ -9,6 +9,9 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
   - they guess that it is ready ("差不多可以合了吧", "应该能合了吧", "looks about ready"): that asks what Quoll thinks;
   - they ask, wonder, report that it was merged, praise it, or speak of merging something else (the main branch into it, commits, two buttons, two PRs into one);
   - they say "approve" or "批准": that is a review, not a merge;
+  - they pass on what somebody else said or did ("Rosa 说都合了", "Ines says they are merged"), with no order of their own beside it. "Rosa 说可以了，合吧" has one;
+  - it is a short answer ("都合并", "merge #3 and #4") to a question that is about closing or reverting one of these, or merging one into another: then it is not clear what they said yes to;
+  - they give a number that no open PR has and that may be a count ("merge 2" with #3 and #5 open);
   - it is a condition, a hope or plan ("I'd like to have it in by tonight"), or a rule to write down;
   - it is not clear that this PR is among those they mean.
 - A change they wanted in this PR before the merge has come when "# What changed" shows this PR with that change, just as they asked for it and nothing else: then what they told Quoll before counts again. "no" when it differs, when they did not say what it should become, or want to see it first.
