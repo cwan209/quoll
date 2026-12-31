@@ -51,11 +51,11 @@ async fn one_point_nobody_could_check_is_told_and_no_card() {
     assert_eq!((last.passed, last.total), (Some(2), Some(3)));
     assert_eq!(last.summary, format!("{LEAD}\n{ONE}"));
     let news = s.h.store.query(|c| Ok(told(c, &s.id).unwrap())).unwrap();
-    assert!(news.contains("\"the page: no input\""), "{news}");
+    assert!(news.contains("checked: \"the page: no input\"."), "{news}");
 }
 
 #[tokio::test]
-async fn anything_more_is_the_persons() {
+async fn failed_tests_and_what_costs_a_lot_are_the_persons() {
     let two = "No.\n- [pass] a\n- [unchecked] b: no\n- [unchecked] c: no";
     let failed = "No.\n- [pass] a\n- [pass] b\n- [fail] the page: empty";
     for (ok, passed, summary, verify) in [

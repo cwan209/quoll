@@ -126,7 +126,7 @@ impl Verify {
             return Ok(());
         };
         if let [one] = verdicts.as_slice()
-            && self.passed_but_one(&task, flight, one).await?
+            && self.passed_but_unseen(&task, flight, one).await?
         {
             return Ok(());
         }
