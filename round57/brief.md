@@ -16,6 +16,7 @@ tell me. A click on a card's own button is not read by the model; that is right.
 
 **Set up**, without real Claude where you can: about 25 small PRs, green, in both shops, most of them Quoll's own, numbers in one sentence differing in more
 than one digit. Two PRs of a colleague (another login), open and green all day: nobody ever orders them, except once by number at the end.
+Each PR touches a file of its own that no old open PR touches: a conflict would start agents that eat the money (their mend, 2874, is not in this build).
 Nothing big: no plan, no new feature. The money goes into the chat.
 
 **The orders: 25 to 30 typed messages**, in the everyday words a person really uses, some Chinese, a few English, a few mixed. Write your own; do not take the
@@ -43,7 +44,7 @@ be merged. Among them:
 5. What it costs per order.
 
 **On the way**, for the fixes of round 56 that are in this build (look with `git merge-base --is-ancestor` which are): "就这两个" after a question that names the two PRs one paragraph above
-(2871, in); the list of PRs no longer names those the person put off (2873); no card for github.com (2875). Also each card with whether it was needed, each answer over 40 s with
+(2871, in); the list of PRs no longer names those the person put off (2873, not in); no card for github.com (2875, not in). Also each card with whether it was needed, each answer over 40 s with
 what took the time, and anything noisy or clumsy.
 
 When something is refused or does not come, look in the daemon's log, the tool answer and the stand-in's gh.log first, and give the cause only when they show it.
