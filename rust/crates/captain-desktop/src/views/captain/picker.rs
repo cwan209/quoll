@@ -119,6 +119,13 @@ impl Picker {
         }
     }
 
+    /// The `@` the cursor is behind is text: no list for it.
+    pub(super) fn leave(&mut self, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        self.closed = mention::query(&input.value(), input.cursor()).map(|(r, _)| r.start);
+        self.close(cx);
+    }
+
     fn close(&mut self, cx: &mut Context<Self>) {
         if !self.found.is_empty() {
             self.found.clear();
@@ -206,9 +213,7 @@ impl Picker {
             p.step(true, cx);
         });
         let esc = keys(|p, _, cx| {
-            let input = p.input.read(cx);
-            p.closed = mention::query(&input.value(), input.cursor()).map(|(r, _)| r.start);
-            p.close(cx);
+            p.leave(cx);
         });
         let pick = keys(|p, window, cx| {
             p.pick(p.selected, window, cx);
