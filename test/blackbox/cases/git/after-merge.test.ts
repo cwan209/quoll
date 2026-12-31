@@ -375,4 +375,31 @@ describe.skipIf(!realDaemonAvailable())('work after a merge', { timeout: 240_000
       return last.currentRunId !== null || last.intent === 'done';
     });
   });
+
+  // Random walk, 12/31: it stood for ten minutes, and then the person was asked.
+  test('does not wait for a subtask beside it that changed nothing', async () => {
+    const w = await world({
+      agents: { worker: 'idle', leader: 'idle' },
+      env: { CAPTAIN_SCHEDULER: '1' },
+    });
+    const make = async (title: string, ...more: string[]) => {
+      const args = ['task', 'new', title, '--phase', 'draft', '--brief', 'go'];
+      const out = await w.capArgv([...args, '--acceptance', 'ok', '--yes', '--json', ...more]);
+      return (JSON.parse(out.stdout) as { data: { task: Task } }).data.task;
+    };
+    const root = await make('Root');
+    const [look, build] = [
+      await make('Look', '--parent', root.id),
+      await make('Build', '--parent', root.id),
+    ];
+    await w.capJson`task block ${look.id} ${build.id} --until-merged`;
+    const { version } = await node(w, root.id);
+    await w.capJson`plan approve ${root.id} --expect-version ${version} --yes`;
+    const started = async (id: string) => (await node(w, id)).currentRunId !== null;
+    await until('the first to start', () => started(look.id));
+    expect(await started(build.id)).toBe(false);
+    const { version: now } = await node(w, look.id);
+    await w.capJson`task set ${look.id} --intent done --expect-version ${now}`;
+    await until('the second to start', () => started(build.id));
+  });
 });

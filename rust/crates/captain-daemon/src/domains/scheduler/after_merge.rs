@@ -363,6 +363,21 @@ fn stand(
     Ok(together(each).unwrap_or(Stand::Waits))
 }
 
+/// The task above the finished one that `dep` waits for, when both are under it and it is not known that
+/// the work went into its branch: there may be none.
+fn joins(c: &Core, dep: &TaskDep) -> Result<Option<String>, CaptainError> {
+    let first = c.task_row(&dep.blocker_id)?;
+    let Some(above) = first.parent_id.filter(|_| first.intent == TaskIntent::Done) else {
+        return Ok(None);
+    };
+    let may = is_under(c, &dep.blocked_id, &above)?
+        && c.worktree_for_task(&first.id)?
+            .is_some_and(|w| w.merged_sha.is_none())
+        && without_pr(c, &first.id)?.is_none()
+        && prs_of(c, &first.id)?.is_empty();
+    Ok(may.then_some(above))
+}
+
 /// A branch that may have grown since its PRs were merged.
 #[derive(Debug, PartialEq, Eq)]
 struct Shipped {
@@ -460,6 +475,16 @@ impl Scheduler {
         Ok(false)
     }
 
+    /// Whether the finished subtask that `dep` waits for changed nothing: nothing is merged then, and the
+    /// next one stood for ten minutes before Quoll asked the person about it (random walk, 12/31).
+    async fn has_nothing_to_join(&self, dep: &TaskDep) -> Result<bool, CaptainError> {
+        let (Some(trees), Some(above)) = (&self.worktrees, self.store.query(|c| joins(c, dep))?)
+        else {
+            return Ok(false);
+        };
+        trees.is_all_in(&dep.blocker_id, &above).await
+    }
+
     /// The PRs on the way of `task`'s work that were merged into a branch after its own PR was: the
     /// work is not on the default branch, though each of them is merged (exploratory TQ95, 12/24).
     async fn merged_late(&self, task: &str) -> Result<HashSet<String>, CaptainError> {
@@ -517,6 +542,9 @@ impl Scheduler {
         })?;
         let mut looked = Vec::new();
         for (mut how, dep) in deps {
+            if how == Stand::Waits && self.has_nothing_to_join(&dep).await? {
+                how = Stand::Merged;
+            }
             if how == Stand::Merged {
                 // Started now, it would be without the work (random test, 12/24).
                 if self
