@@ -15,7 +15,7 @@ use super::menu::calls::Call;
 use super::menu::is_live;
 use super::rows::in_cancelled_part;
 use crate::app::nav;
-use crate::app::routes::Route;
+use crate::app::routes::{Route, TaskTab};
 use crate::store::model::{Data, Node, ago};
 use crate::ui::language::plural;
 use crate::ui::parts;
@@ -162,11 +162,11 @@ fn versions(data: &Data, n: &Node) -> Option<String> {
         .values()
         .any(|r| r.variant.is_some() && r.task_id.as_deref() == Some(n.id.as_str()) && is_live(r));
     if at_work || data.evals.contains(&n.id) {
-        let line = t!(
-            "正在评测，几个版本各有自己的 agent：看「结果」页的「评测」。",
-            "An eval is running and each version has its own agent: see Eval on the Result page."
-        );
-        return Some(line.to_owned());
+        let page = TaskTab::Result.name(Route::has_overview(data, &n.id));
+        return Some(tf!(
+            "正在评测，几个版本各有自己的 agent：看「{page}」页的「评测」。",
+            "An eval is running and each version has its own agent: see Eval on the {page} page."
+        ));
     }
     data.waits_for_pick(&n.id).then(|| {
         t!(

@@ -582,3 +582,22 @@ fn a_long_answer_does_not_push_down_what_was_made(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// The pages the work is based on stand beside it, or under what was made in a narrow window.
+#[gpui_kit::test]
+fn related_links_stand_beside_the_overview(cx: &mut TestAppContext) {
+    for (width, beside) in [(1280., true), (1000., false)] {
+        let app = support::open_wide(cx, support::sample(), width);
+        app.go(cx, at("t_root"));
+        app.window(cx, |w, _| {
+            let list = w.find("related-add").bounds();
+            let head = w.find("result-head").bounds();
+            assert_eq!(list.left() > head.right(), beside, "{width}");
+            assert_eq!(list.top() > head.bottom(), !beside, "{width}");
+            assert_eq!(w.try_find("overview-links").is_some(), beside);
+        });
+        // A subtask's result has none: its main task shows them all.
+        app.go(cx, at("t_a"));
+        app.window(cx, |w, _| assert!(w.try_find("related-add").is_none()));
+    }
+}

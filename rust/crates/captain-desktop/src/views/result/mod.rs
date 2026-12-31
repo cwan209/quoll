@@ -3,6 +3,8 @@
 //! each subtask ended with. The rest of the answer and the criteria that hold are folded (Luke
 //! 12/25). Time and cost stay on 报告, pull requests on the strip above.
 
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod beside;
 pub mod dropped;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod made;

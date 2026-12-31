@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Item, led, live_run, subtree, subtree_live_runs};
+use crate::app::routes::{Route, TaskTab};
 use crate::store::model::{Data, Delivery, Dep, Node, Run};
 use crate::ui::language::plural;
 use crate::ui::menu::Menu as UiMenu;
@@ -375,13 +376,15 @@ fn at_work_below(d: &Data, n: &Node) -> usize {
 
 /// A pause and a "done" stop no eval, which could not go on later: the notice said "its agents stop",
 /// and all versions worked on (exploratory HS286, 12/30).
-fn eval_goes_on(d: &Data, n: &Node) -> &'static str {
-    if !subtree(d, &n.id).iter().any(|x| d.evals.contains(&x.id)) {
-        return "";
-    }
-    t!(
-        "。评测不会停：要停就到「结果」页的「评测」",
-        ". Its eval goes on: stop it under Eval on the Result page"
+fn eval_goes_on(d: &Data, n: &Node) -> String {
+    let below = subtree(d, &n.id);
+    let Some(on) = below.iter().find(|x| d.evals.contains(&x.id)) else {
+        return String::new();
+    };
+    let page = TaskTab::Result.name(Route::has_overview(d, &on.id));
+    tf!(
+        "。评测不会停：要停就到「{page}」页的「评测」",
+        ". Its eval goes on: stop it under Eval on the {page} page"
     )
 }
 
@@ -422,7 +425,7 @@ pub fn action(d: &Data, n: &Node, item: Item) -> Action {
         };
         let on = match to {
             "done" | "blocked" => eval_goes_on(d, n),
-            _ => "",
+            _ => String::new(),
         };
         update(
             json!({"intent": to}),

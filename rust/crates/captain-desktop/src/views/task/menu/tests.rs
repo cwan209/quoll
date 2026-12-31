@@ -343,13 +343,24 @@ fn an_eval_goes_on_through_a_pause_and_the_task_starts_nothing_beside_it() {
             let Action::Calls(c) = action(&d, get(&d, id), item) else {
                 panic!("no call");
             };
-            assert!(c[0].ok.contains("评测不会停"), "{}", c[0].ok);
+            assert!(
+                c[0].ok.contains("评测不会停：要停就到「结果」"),
+                "{}",
+                c[0].ok
+            );
             assert!(!c[0].ok.contains("agent 会停下"), "{}", c[0].ok);
         }
     }
     for key in ['s', 'r', 'v'] {
         assert_eq!(by_key(&d, get(&d, "t_3"), key), None, "{key}");
     }
+    // A main task with subtasks has an overview in the place of that page.
+    let mut main = d.clone();
+    main.evals = ["t_1".to_owned()].into();
+    let Action::Calls(c) = action(&main, get(&main, "t_1"), Item::Blocked) else {
+        panic!("no call");
+    };
+    assert!(c[0].ok.contains("「概览」"), "{}", c[0].ok);
     let mut n = get(&d, "t_3").clone();
     n.intent = "blocked".into();
     let says = crate::views::standing::standing(&d, &n, Status::Paused, None, None);
