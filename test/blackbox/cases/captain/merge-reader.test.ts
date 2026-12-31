@@ -287,6 +287,39 @@ test('an order to close in words no pattern knows needs no card', async () => {
   expect(questions()).toHaveLength(before);
 });
 
+// Real Claude, 12/31: two cards, for a yes to the words right above and for a choice of a card.
+test('an answer to the comment shown, and a choice that drops one PR of two, need no card', async () => {
+  const w = await start();
+  const says = (quote: string) => {
+    const result = JSON.stringify({ why: 'w', say: 'yes', quote });
+    writeFileSync(answer, JSON.stringify({ is_error: false, result }));
+  };
+  const text = '@mara Could you take a look at this?';
+  const comment = (t: string, words: string) =>
+    run(w, `capi captain pr comment ${url(41)} --text '${t}' --words '${words}'`);
+  const asks = `我可以在 [#41](${url(41)}) 下面留言：“${text}”\n\n要我在 #41 下面留这句话吗？`;
+  await run(w, `capi captain say '${asks}'`);
+  await say(w, '先别留');
+  says('先别留');
+  expect(await comment(text, '先别留')).toContain('Not done');
+  expect(questions()).toHaveLength(0);
+  await run(w, `capi captain say '${asks}'`);
+  await say(w, '留吧');
+  says('留吧');
+  expect(await comment('@mara Please merge this.', '留吧')).toContain('Not done');
+  expect(questions()).toHaveLength(0);
+  expect(await comment(text, '留吧')).toContain('留言');
+  expect(questions().at(-1)).toContain(`comment on acme/app#41: ${text}`);
+  expect(await comment(text, '留吧')).toContain('Not done');
+
+  const [keep, drop] = ['用 #42 的，#41 不要了', '用 #41 的，跟以前一样'];
+  const card = `ask create '两个改了同一句，用哪句？ ${url(41)} ${url(42)}' --route-to user --options '${keep}' --options '${drop}'`;
+  const id = /a_[0-9a-f]+/.exec(await run(w, `capi ${card} --json`))?.[0] ?? '';
+  await w.capJson`ask answer ${id} --text ${keep}`;
+  says('#41 不要了');
+  expect(await run(w, `capi captain pr close ${url(41)} --words '${keep}'`)).toContain('已关闭');
+});
+
 test('a stop written while the model reads an order to close is heard', async () => {
   const w = await start();
   const words = '41 42 是我自己弄着玩的 关了吧';

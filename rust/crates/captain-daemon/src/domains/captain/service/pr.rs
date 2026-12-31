@@ -75,6 +75,21 @@ pub(super) struct Given {
     pub as_told: Option<String>,
 }
 
+impl Given {
+    /// One that only the small model read, for what is no merge.
+    pub fn plain(source: String, at: i64) -> Self {
+        Self {
+            source,
+            at,
+            solves: false,
+            unsaid: false,
+            condition: None,
+            wish: None,
+            as_told: None,
+        }
+    }
+}
+
 /// `text` with runs of white space as one space: a shell argument loses the line breaks.
 pub(super) fn squeezed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")

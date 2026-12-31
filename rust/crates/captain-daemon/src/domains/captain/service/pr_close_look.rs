@@ -6,14 +6,14 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use captain_core::CaptainMessage;
+use captain_core::{Ask, CaptainMessage};
 use captain_protocol::CaptainError;
 use regex::Regex;
 
 use super::Captain;
-use super::pr::{FRESH_MS, Given, PrOrder, is_used, spoken, squeezed};
+use super::pr::{FRESH_MS, Given, PrOrder, is_used, row_of, spoken, squeezed};
 use super::pr_green::since;
-use super::pr_second_look::{Open, has_twin};
+use super::pr_second_look::{Open, bare, has_twin};
 use super::push_second_look::{Going, Rules};
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{forbids_push, speaks_of, urls};
@@ -56,10 +56,6 @@ fn leaves_out(text: &str, url: &str) -> bool {
     re.is_ok_and(|r| r.is_match(text))
 }
 
-fn bare(text: &str) -> String {
-    text.split_whitespace().collect()
-}
-
 fn holds(text: &str) -> bool {
     NOT_CLOSED.as_ref().is_none_or(|r| r.is_match(text))
 }
@@ -98,10 +94,53 @@ fn ordering<'a>(
     clear.then(|| mine[at])
 }
 
+/// A choice of a card that says it in Quoll's own words: "用 #763 的，#520 不要了" cost a second card for #520
+/// (real Claude, 12/31).
+fn clicked<'a>(
+    items: &[CaptainMessage],
+    cards: &'a [Ask],
+    words: &str,
+    url: &str,
+    known: &BTreeSet<String>,
+) -> Option<Told<'a>> {
+    let words = squeezed(words);
+    let (card, answer, at) = cards
+        .iter()
+        .filter(|a| a.closed_by.as_deref() == Some("user"))
+        .filter_map(|a| Some((a, a.answer.as_deref()?, a.answered_at.as_deref()?)))
+        .filter(|(a, ..)| urls(&a.body).contains(url))
+        .max_by_key(|(_, _, at)| *at)?;
+    let on_it = urls(&card.body);
+    let same = |u: &&String| u.rsplit('/').next() == url.rsplit('/').next();
+    let row = row_of(&card.id);
+    let mut later = items
+        .iter()
+        .filter(|m| spoken(m, items) && m.created_at.as_str() > at && !m.body.starts_with(&row));
+    let clear = !words.is_empty()
+        && squeezed(answer).contains(&words)
+        && is_told(answer, url, known)
+        && on_it.iter().filter(same).count() == 1
+        && !holds(answer)
+        && !leaves_out(answer, url)
+        && !later.any(|m| is_told(&m.body, url, known) || takes_back(&m.body));
+    clear.then_some(Told {
+        id: &card.id,
+        text: answer,
+        at,
+    })
+}
+
+/// Words that may order it, typed or clicked.
+struct Told<'a> {
+    id: &'a str,
+    text: &'a str,
+    at: &'a str,
+}
+
 impl Captain {
     /// The order to close the PR of `p` in words that no pattern knows.
     pub(super) async fn told_to_close(&self, p: &PrOrder) -> Result<Option<Given>, CaptainError> {
-        let (items, _) = self.store.query(since)?;
+        let (items, cards) = self.store.query(since)?;
         let shown = items.iter().any(|m| urls(&m.body).contains(&p.url));
         if !shown && !self.store.query(|c| sees_only(c, &p.url))? && !self.works_in(&p.url)? {
             return Ok(None);
@@ -109,15 +148,20 @@ impl Captain {
         let own: BTreeSet<String> = self.own_prs()?.into_iter().collect();
         let (open, prs) = self.open_now(&p.url, &own).await?;
         let known: BTreeSet<String> = open.keys().cloned().collect();
-        let Some(m) = ordering(&items, &p.words, &p.url, &known) else {
+        let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
+        let typed = ordering(&items, &p.words, &p.url, &known)
+            .filter(|m| !has_twin(&m.body, &p.url, &others))
+            .map(|m| Told {
+                id: &m.id,
+                text: &m.body,
+                at: &m.created_at,
+            });
+        let clicked = || clicked(&items, &cards, &p.words, &p.url, &known);
+        let Some(m) = typed.or_else(clicked) else {
             return Ok(None);
         };
-        let at = ms_from_iso(&m.created_at).unwrap_or_default();
-        let others: Vec<&str> = prs.iter().map(|o| o.url.as_str()).collect();
-        if self.rt.clock.now_ms() - at > FRESH_MS
-            || is_used(&items, p, &m.id)
-            || has_twin(&m.body, &p.url, &others)
-        {
+        let at = ms_from_iso(m.at).unwrap_or_default();
+        if self.rt.clock.now_ms() - at > FRESH_MS || is_used(&items, p, m.id) {
             return Ok(None);
         }
         let of = |url: &str| prs.iter().find(|o| o.url == url).map(Open::told);
@@ -130,19 +174,13 @@ impl Captain {
         };
         let quote = self.close_read.order(&self.rt, &self.store, &going).await;
         // Anew: they may have written while the model read.
-        let (items, _) = self.store.query(since)?;
-        let still = ordering(&items, &p.words, &p.url, &known).is_some_and(|o| o.id == m.id);
+        let (now, answered) = self.store.query(since)?;
+        let still = ordering(&now, &p.words, &p.url, &known).is_some_and(|o| o.id == m.id)
+            || self::clicked(&now, &answered, &p.words, &p.url, &known)
+                .is_some_and(|o| o.id == m.id);
         let theirs = still
-            && quote.is_some_and(|q| !bare(&q).is_empty() && bare(&m.body).contains(&bare(&q)));
-        Ok(theirs.then(|| Given {
-            source: m.id.clone(),
-            at,
-            solves: false,
-            unsaid: false,
-            condition: None,
-            wish: None,
-            as_told: None,
-        }))
+            && quote.is_some_and(|q| !bare(&q).is_empty() && bare(m.text).contains(&bare(&q)));
+        Ok(theirs.then(|| Given::plain(m.id.to_owned(), at)))
     }
 }
 
@@ -150,11 +188,8 @@ impl Captain {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_order_names_the_pr_and_stands() {
-        let url = "https://github.com/acme/app/pull/19";
-        let known = BTreeSet::from([url.to_owned()]);
-        let row = |i: usize, body: &str| CaptainMessage {
+    fn row(i: usize, body: &str) -> CaptainMessage {
+        CaptainMessage {
             id: format!("m_{i}"),
             run_id: "r_1".into(),
             turn_id: format!("t_{i}"),
@@ -163,7 +198,13 @@ mod tests {
             origin: captain_core::Origin::User,
             ok: None,
             created_at: format!("2026-12-28T04:0{i}:00.000Z"),
-        };
+        }
+    }
+
+    #[test]
+    fn the_order_names_the_pr_and_stands() {
+        let url = "https://github.com/acme/app/pull/19";
+        let known = BTreeSet::from([url.to_owned()]);
         let found = |all: &[&str]| {
             let rows: Vec<_> = all.iter().enumerate().map(|(i, b)| row(i, b)).collect();
             ordering(&rows, all[0], url, &known).is_some()
@@ -238,5 +279,34 @@ mod tests {
         ] {
             assert!(!found(all), "{all:?}");
         }
+    }
+
+    #[test]
+    fn a_choice_that_drops_one_of_two_is_read() {
+        let of = |repo: &str, n: u32| format!("https://github.com/acme/{repo}/pull/{n}");
+        let (keep, drop) = (of("shop", 763), of("shop", 520));
+        let known = BTreeSet::from([keep.clone(), drop.clone()]);
+        let body = format!("两个 PR 改了同一句，用哪句？\n{keep}\n{drop}");
+        let card = |id: &str, body: &str, answer: &str, at: &str| -> Ask {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "author": "captain", "kind": "question", "body": body, "routeTo": "user",
+                "state": "answered", "answer": answer, "closedBy": "user",
+                "createdAt": "2026-12-28T04:00:00.000Z", "answeredAt": at,
+            }))
+            .unwrap()
+        };
+        let said = "用 #763 的，#520 不要了";
+        let at = "2026-12-28T04:01:00.000Z";
+        let one = card("a_1", &body, said, at);
+        let found = |rows: &[CaptainMessage], cards: &[Ask], url: &str| {
+            clicked(rows, cards, said, url, &known).is_some()
+        };
+        assert!(found(&[], std::slice::from_ref(&one), &drop));
+        let later = |b: &str| found(&[row(2, b)], std::slice::from_ref(&one), &drop);
+        assert!(later("首页改一下") && !later("等一下") && !later("520 还有用"));
+        let both = card("a_2", &format!("{body}\n{}", of("school", 520)), said, at);
+        assert!(!found(&[], &[both], &drop), "of two repositories");
+        let newer = card("a_3", &drop, "先留着", "2026-12-28T04:02:00.000Z");
+        assert!(!found(&[], &[one, newer], &drop));
     }
 }

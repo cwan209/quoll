@@ -45,6 +45,7 @@ mod pr_begun;
 mod pr_beside;
 pub(in crate::domains) mod pr_changed;
 mod pr_close_look;
+mod pr_comment_look;
 mod pr_excerpt;
 mod pr_github;
 mod pr_goes_on;
@@ -194,6 +195,7 @@ pub struct Captain {
     together: pr_together::Together,
     remarks_shown: pr_mended::Shown,
     looked: pr_looked::Looked,
+    /// Of an order to close, and of a yes to a comment.
     close_read: push_second_look::PushRead,
     /// Answers Captain may not have heard yet, with who gave them (`answers.rs`).
     untold: InFlightFile<String>,
