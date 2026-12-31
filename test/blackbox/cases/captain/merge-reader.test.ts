@@ -320,8 +320,8 @@ test('an answer to the comment shown, and a choice that drops one PR of two, nee
   expect(await run(w, `capi captain pr close ${url(41)} --words '${keep}'`)).toContain('已关闭');
 });
 
-// Real Claude, 12/31: two more cards, and one of them asked on for 16 minutes after the PR was closed.
-test('a yes to a question that names two PRs, or to a card, needs no click', async () => {
+// Real Claude, 12/31: one more card, and it asked on for 16 minutes after the PR was closed.
+test('a yes to a question that names two PRs closes one, and its card goes', async () => {
   const w = await start();
   const says = (quote: string) => {
     const result = JSON.stringify({ why: 'w', say: 'yes', quote });
@@ -346,21 +346,6 @@ test('a yes to a question that names two PRs, or to a card, needs no click', asy
   expect(await cards()).toHaveLength(1);
   says(yes);
   expect(await run(w, `capi captain pr close ${url(41)} --words '${yes}'`)).toContain('已关闭');
-  expect(await cards()).toEqual([]);
-
-  const text = '@mara This one is ready for you to look at.';
-  const card = `在 ${url(43)} 下面留言：${text} 可以吗？ 这个 PR 换了字体。`;
-  await run(w, `capi ask create '${card}' --route-to user --options 留言 --options 不留`);
-  await run(w, `capi captain say '留言写好了，在「等你处理」里，你点一下我就发。'`);
-  const so = '嗯 就这么跟她说';
-  await say(w, so);
-  says(so);
-  const posted = await run(
-    w,
-    `capi captain pr comment ${url(43)} --text '${text}' --words '${so}'`,
-  );
-  expect(posted).toContain('留言');
-  expect(questions().at(-1)).toContain('# Other questions of Quoll that wait for an answer\n- 在 ');
   expect(await cards()).toEqual([]);
 });
 

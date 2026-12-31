@@ -1,12 +1,12 @@
 //! "要我在 #834 下面留这句话吗？", "留吧" cost a card, though the words stood right above (real Claude, 12/31). A
 //! small model reads such an answer, as it does for an order to close (`pr_close_look.rs`). The daemon
-//! itself looks that Quoll's last message, or the one card that waits, shows the comment, all of it, and names the PR, and that the
+//! itself looks that Quoll's last message shows the comment, all of it, and names the PR, and that the
 //! person wrote nothing else since and no word against it: what is posted is read by others.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use captain_core::{Ask, CaptainMessage};
+use captain_core::CaptainMessage;
 use captain_protocol::CaptainError;
 use regex::Regex;
 
@@ -17,7 +17,7 @@ use super::pr_green::since;
 use super::pr_second_look::{bare, has_twin, name_of};
 use super::push_second_look::{Going, Rules};
 use crate::clock::ms_from_iso;
-use crate::domains::captain::pr_words::{about, is_held_up, speaks_of, urls};
+use crate::domains::captain::pr_words::{is_held_up, speaks_of, urls};
 
 static COMMENT: Rules = Rules {
     system: "You check whether a person told an assistant to post a comment. You answer with JSON only.",
@@ -53,34 +53,12 @@ fn shows(message: &str, text: &str) -> bool {
     marked.any(|c| c.iter().skip(1).flatten().any(|m| is_it(m.as_str())))
 }
 
-/// Whether the only card that waits is Quoll's, came after the person's message before `said`, and shows
-/// `text` for the PR at `url`: "嗯 就这么跟他说" to one cost a click all the same (real Claude, 12/31).
-fn on_the_card(
-    items: &[CaptainMessage],
-    open: &[Ask],
-    said: &CaptainMessage,
-    url: &str,
-    text: &str,
-) -> bool {
-    let before = (items.iter()).rfind(|m| spoken(m, items) && m.created_at < said.created_at);
-    let [card] = open else {
-        return false;
-    };
-    card.author == "captain"
-        && card.created_at < said.created_at
-        && before.is_none_or(|b| b.created_at < card.created_at)
-        && about(&card.body, url, text).is_some()
-}
-
-/// The person's newest message, when it has the words of `p` and answers a message or a card of Quoll that
-/// shows the comment and names the PR.
-fn answering<'a>(
-    items: &'a [CaptainMessage],
-    open: &[Ask],
-    p: &PrOrder,
-) -> Option<&'a CaptainMessage> {
+/// The person's newest message, when it has the words of `p` and answers a message of Quoll that shows
+/// the comment and names the PR.
+fn answering<'a>(items: &'a [CaptainMessage], p: &PrOrder) -> Option<&'a CaptainMessage> {
     let text = p.text.as_deref()?;
     let said = items.iter().rfind(|m| spoken(m, items))?;
+    let asked = shown_before(items, said, &p.url)?;
     let known: BTreeSet<String> = items.iter().flat_map(|m| urls(&m.body)).collect();
     let others: Vec<&str> = known.iter().map(String::as_str).collect();
     let words = bare(&p.words);
@@ -89,26 +67,19 @@ fn answering<'a>(
         && !said.body.starts_with("Answer to your question ")
         && !said.body.contains(['?', '？'])
         && !is_held_up(&said.body);
-    let in_the_chat = |asked: &CaptainMessage| {
-        // The comment may name a PR as well, and is none of Quoll's words about where it goes.
-        let around = squeezed(&asked.body).replace(&squeezed(text), " ");
-        known.contains(&p.url)
-            && speaks_of(&around, &p.url, &known)
-            && !has_twin(&around, &p.url, &others)
-            && shows(&asked.body, text)
-    };
-    let shown = || {
-        shown_before(items, said, &p.url).is_some_and(in_the_chat)
-            || on_the_card(items, open, said, &p.url, text)
-    };
-    (theirs && shown()).then_some(said)
+    // The comment may name a PR as well, and is none of Quoll's words about where it goes.
+    let around = squeezed(&asked.body).replace(&squeezed(text), " ");
+    let here = known.contains(&p.url)
+        && speaks_of(&around, &p.url, &known)
+        && !has_twin(&around, &p.url, &others);
+    (theirs && here && shows(&asked.body, text)).then_some(said)
 }
 
 impl Captain {
     /// The yes to the comment of `p` in words that no pattern knows.
     pub(super) async fn told_to_comment(&self, p: &PrOrder) -> Result<Option<Given>, CaptainError> {
         let (items, _) = self.store.query(since)?;
-        let Some(m) = answering(&items, &self.open_cards()?, p) else {
+        let Some(m) = answering(&items, p) else {
             return Ok(None);
         };
         let at = ms_from_iso(&m.created_at).unwrap_or_default();
@@ -124,7 +95,7 @@ impl Captain {
         let quote = self.close_read.order(&self.rt, &self.store, &going).await;
         // Anew: they may have written while the model read.
         let (items, _) = self.store.query(since)?;
-        let still = answering(&items, &self.open_cards()?, p).is_some_and(|o| o.id == m.id);
+        let still = answering(&items, p).is_some_and(|o| o.id == m.id);
         let theirs = still
             && quote.is_some_and(|q| !bare(&q).is_empty() && bare(&m.body).contains(&bare(&q)));
         Ok(theirs.then(|| Given::plain(m.id.clone(), at)))
@@ -168,7 +139,7 @@ mod tests {
             words: said.into(),
             text: Some(text.into()),
         };
-        answering(&rows, &[], &p).is_some()
+        answering(&rows, &p).is_some()
     }
 
     #[test]
@@ -195,51 +166,12 @@ mod tests {
             text: Some(TEXT.into()),
         };
         let mut rows = vec![row(1, ASKED, false), row(3, "留吧", true)];
-        assert!(answering(&rows, &[], &p).is_some());
+        assert!(answering(&rows, &p).is_some());
         rows.insert(1, row(2, "要删掉旧的那张图吗？", false));
-        assert!(answering(&rows, &[], &p).is_none());
+        assert!(answering(&rows, &p).is_none());
         rows.remove(1);
         rows.push(row(4, "首页改一下", true));
-        assert!(
-            answering(&rows, &[], &p).is_none(),
-            "not their newest words"
-        );
-    }
-
-    #[test]
-    fn an_answer_to_the_only_card_is_read() {
-        let card = |author: &str, minute: u32, url: &str| -> Ask {
-            serde_json::from_value(serde_json::json!({
-                "id": "a_1", "author": author, "kind": "question", "routeTo": "user", "state": "open",
-                "body": format!("在 {url} 下面留言：{TEXT} 可以吗？ 这个 PR 写折叠桌由谁收。"),
-                "options": ["留言", "不留"], "createdAt": format!("2026-12-31T09:0{minute}:30.000Z"),
-            }))
-            .unwrap()
-        };
-        let found = |open: &[Ask], said: &str| {
-            let rows = [
-                row(1, "跟 Nils 说一声 834 可以看了", true),
-                row(3, "留言写好了，在「等你处理」里，你点一下我就发。", false),
-                row(4, said, true),
-            ];
-            let p = PrOrder {
-                url: URL.into(),
-                action: Action::Comment,
-                words: said.into(),
-                text: Some(TEXT.into()),
-            };
-            answering(&rows, open, &p).is_some()
-        };
-        let (own, yes) = (card("captain", 2, URL), "嗯 就这么跟他说");
-        assert!(found(std::slice::from_ref(&own), yes));
-        assert!(!found(std::slice::from_ref(&own), "先别说"));
-        assert!(!found(&[], yes));
-        assert!(!found(&[own.clone(), own], yes), "which one?");
-        assert!(!found(&[card("run:r_1", 2, URL)], yes));
-        assert!(!found(&[card("captain", 0, URL)], yes), "an older one");
-        assert!(!found(&[card("captain", 5, URL)], yes), "a later one");
-        let other = URL.replace("834", "833");
-        assert!(!found(&[card("captain", 2, &other)], yes));
+        assert!(answering(&rows, &p).is_none(), "not their newest words");
     }
 
     #[test]
