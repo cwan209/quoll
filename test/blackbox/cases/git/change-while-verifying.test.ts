@@ -164,6 +164,51 @@ describe.skipIf(!realDaemonAvailable())(
       },
     );
 
+    // Real Claude (12/31): the check was void, the person got a card and nobody checked again.
+    test.each(['before the verdict', 'after the verdict'])(
+      "a leader that commits during its tree's check and ends its turn %s: checked again, no card",
+      async (when) => {
+        const w = await world({
+          agents: { leader: 'leader-commits', worker: 'complete-task', verifier: 'verify-gated' },
+          env: { CAPTAIN_SCHEDULER: '1', CAPTAIN_AUTO_VERIFY: '1' },
+        });
+        const { task: root } = await w.capJson<{
+          task: Task;
+        }>`task new ${'Whole'} --phase draft --brief ${'ship'} --acceptance ${'shipped'}`;
+        const kid = await w.capJson<{
+          task: Task;
+        }>`task new ${'Part'} --parent ${root.id} --brief ${'do'} --acceptance ${'done'}`;
+        await w.capJson`plan approve ${root.id} --expect-version 0`;
+        open(w, `verify-${kid.task.id}`);
+        await checked(w, root.id);
+        const led = async () => (await runs(w, root.id, 'leader'))[0];
+        await until('the leader to rest', async () => (await led())?.state === 'idle');
+        await w.capJson`run send ${(await led())?.id ?? ''} --text ${'tidy up'}`;
+        const own = join(w.home, 'worktrees', root.id);
+        const head = () =>
+          execFileSync('git', ['log', '-1', '--format=%s'], { cwd: own, encoding: 'utf8' }).trim();
+        await until('its commit', () => Promise.resolve(head() === 'tidy up'));
+        if (when.startsWith('before')) {
+          open(w, 'leader');
+          await until('its turn to end', async () => (await led())?.state === 'idle');
+          open(w, `verify-${root.id}`);
+        } else {
+          open(w, `verify-${root.id}`);
+          await until('the verdict', async () =>
+            (await runs(w, root.id, 'verifier')).every((r) => r.state !== 'working'),
+          );
+          await sleep(3000);
+          expect(await runs(w, root.id, 'verifier')).toHaveLength(1);
+          expect(await intent(w, root.id)).toBe('verify');
+          open(w, 'leader');
+        }
+        await until('the tree to be done', async () => (await intent(w, root.id)) === 'done');
+        expect(await runs(w, root.id, 'verifier')).toHaveLength(2);
+        expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items).toEqual([]);
+        expect((await checkInvariants(w)).violations).toEqual([]);
+      },
+    );
+
     // Exploratory V2 (12/22): the check passed against the old text and the task landed.
     test.each([
       ['criteria', '--acceptance'],

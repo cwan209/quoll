@@ -52,6 +52,15 @@ impl Verify {
 
     /// When the turn that was under way at event `seq` ended, in ms since the epoch.
     fn turn_end(&self, run: &str, seq: i64) -> Option<i64> {
+        self.turn_ends(run, seq).first().copied()
+    }
+
+    /// When the last turn `run` ended since event `seq` did.
+    pub(super) fn last_turn_end(&self, run: &str, seq: i64) -> Option<i64> {
+        self.turn_ends(run, seq).last().copied()
+    }
+
+    fn turn_ends(&self, run: &str, seq: i64) -> Vec<i64> {
         let p = ReadEventsParams {
             since: seq,
             limit: Some(1000),
@@ -59,17 +68,15 @@ impl Verify {
             entity_id: Some(run.to_owned()),
             ..ReadEventsParams::default()
         };
-        let events = self.store.query(|c| c.read_events(&p)).ok()?;
+        let events = self.store.query(|c| c.read_events(&p)).unwrap_or_default();
         let state = |e: &captain_core::Event, side: &str| {
             let v = e.payload.get(side)?.get("state")?;
             v.as_str().map(str::to_owned)
         };
-        events
-            .iter()
-            .find(|e| {
-                state(e, "before").as_deref() == Some("working")
-                    && state(e, "after").is_some_and(|s| s != "working")
-            })
-            .and_then(|e| ms_from_iso(&e.ts))
+        let ended = events.iter().filter(|e| {
+            state(e, "before").as_deref() == Some("working")
+                && state(e, "after").is_some_and(|s| s != "working")
+        });
+        ended.filter_map(|e| ms_from_iso(&e.ts)).collect()
     }
 }
