@@ -97,6 +97,7 @@ pub struct Worktrees {
     /// Held while the hooks all worktrees share are read and written.
     hooks: Mutex<()>,
     settings: tokio::sync::Mutex<()>,
+    hook_passed: pre_push::Passed,
     made_by_checks: Mutex<made_by_checks::MadeByChecks>,
     /// Commits that only brought the default branch into a PR's branch.
     brought_in: brought_in::BroughtIn,
@@ -167,6 +168,7 @@ impl Worktrees {
             endless: endless_scripts::EndlessScripts::default(),
             hooks: Mutex::default(),
             settings: tokio::sync::Mutex::default(),
+            hook_passed: pre_push::Passed::default(),
             made_by_checks: Mutex::default(),
             tidied: tokio::sync::Mutex::default(),
         })
@@ -630,6 +632,7 @@ pub use one_name::{ONE_NAME, another_name};
 pub use own_work::OwnWork;
 mod pin;
 mod pr_units;
+pub(in crate::domains::git) mod pre_push;
 mod prepare;
 mod rebased_there;
 mod remote;

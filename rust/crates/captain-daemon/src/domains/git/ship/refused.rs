@@ -124,6 +124,9 @@ impl ShipTrees {
         branch: &str,
         why: &str,
     ) -> Result<bool, CaptainError> {
+        if self.hook_refused(task, branch, why).await? {
+            return Ok(true);
+        }
         let Some(refused) = read(why) else {
             return Ok(false);
         };
