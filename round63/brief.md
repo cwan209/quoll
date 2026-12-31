@@ -1,0 +1,28 @@
+# Round 63: brief for the session on the Mac
+
+A day of small jobs again: first what was mended after round 62, then what no round has reached. At most 70 minutes. **Hard money limit: $16**; at $13 start nothing new. Kit, tight wall, stand-ins for GitHub and Jira, safety
+rules, release `capi`, clips and report form as in round 62; new folder `~/repos/captain-tests/round63/`. "The simulated user". Do not start with fewer than 30 GB free, stop when it falls below. Chrome headless from the start.
+Load over 15 from other work: wait up to 20 minutes. Start from a copy of the end of round 62's day, with a fresh chat agent.
+
+**The first half with the lively mode off, the second half on** (`{"lively": true}` in `desktop-lively.json` in Captain's test home, while the chat runs). All day note for PR 2938: which of the six signs (✅ ⏳ 🙋 ❌ ⚠️ 💡) opened a line, was it the right one, is there any in
+a plain answer, a card, a brief or a PR text, and does each 🙋 line say what is waited for. In the lively half: is anything harder to read, longer, or less honest about a fault?
+
+Mended after round 62:
+1. **"…这句开个 PR"** in the round's words, on a change the chat agent makes itself: a draft PR, no card (2954). Then once where a second branch was spoken of shortly before: asking is right there.
+2. **Cancel a job while the check of its part runs** (2950): the verifier stops within seconds, money after the cancelling. Take the job back afterwards: the part is checked again, once.
+3. **One small wish for a job with three or more finished parts** (客户名字收空格 or 夜校签到): the last check stays on the usual model, alone, and looks at what is new. Cost beside $0.345 and $1.229. The fix is by another thread; the build has it.
+
+Never reached:
+4. **A wish done on the same task, not as a subtask** (2933): ask for it right after a small job was finished on its tests. If the chat makes a subtask of it, try once in other words ("在同一个里改"), then leave it.
+5. **A point nobody can look at, in a job with a leader**: small, two parts. The PR comes, the point is named, nobody is sent back, no card.
+6. **A page of an outside site that needs a real click**: its text comes from the server only after the click (a POST), so that reading the source does not give it.
+7. **A plain conflict**: both sides add a line at the same place and both can stay. Solved with no question.
+8. **A second check with nothing changed**: ask "再检查一遍" of a finished job once, and look whether one ever starts unasked.
+9. **"仓库里有没有…"** where only GitHub has the newer file: does it fetch before it says no? In round 62 it did not.
+
+Only with $5 left:
+10. The chat moves a new wish of a big job up beside the finished part (2930): the leader stays asleep.
+
+All day, as in round 62: everything that left the test home with the words that asked for it; each card with whether it was needed; each answer over 40 s with what took the time; money per job and of the chat agent's dearest
+turns; wrong statements. Quote log lines in `evidence.md`, not only in the report. When something is refused or odd, give the cause only when a log or the tool's answer shows it. Compare money like with like (with or without the chat).
+Report worst fault first; one video of at most 2 minutes, plus one clip of 30 s of the lively half. End card: what was not tried, and what was done unasked.
