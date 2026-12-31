@@ -114,12 +114,11 @@ impl Tasks {
         })?;
         let mut out = Vec::new();
         for (url, own, seen) in named {
-            let of = match own {
-                Some(id) => Some(id),
-                None => {
-                    let (branch, sha) = (&seen.head_ref, &seen.head_sha);
-                    self.worktrees.maker_of_branch(branch, sha).await?
-                }
+            let of = if own.is_some() {
+                own
+            } else {
+                let (branch, sha) = (&seen.head_ref, &seen.head_sha);
+                self.worktrees.maker_of_branch(branch, sha).await?
             };
             out.extend(of.map(|id| (url, id)));
         }
