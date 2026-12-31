@@ -27,6 +27,8 @@ const NO_SESSION: [&str; 2] = ["No conversation found", "No saved session found"
 pub(super) struct Again {
     /// For a new session, should the old one be gone.
     pub brief: String,
+    /// When that was read: tries can take a minute, and the person may change the task meanwhile.
+    pub read_at: String,
     /// What the resumed session is told; empty: it waits at its prompt.
     pub note: String,
     /// Tries at this session so far, after the first.
@@ -34,9 +36,10 @@ pub(super) struct Again {
 }
 
 impl Again {
-    pub(super) const fn new(brief: String, note: String) -> Self {
+    pub(super) const fn new(brief: String, read_at: String, note: String) -> Self {
         Self {
             brief,
+            read_at,
             note,
             tries: 0,
         }
@@ -60,7 +63,7 @@ impl Runs {
         let note = resume.note.clone().unwrap_or_default();
         // Its brief is for a new session already (`go_on_with`).
         if req.words.is_some() {
-            return Some(Again::new(req.brief.clone(), note));
+            return Some(Again::new(req.brief.clone(), self.rt.clock.now_iso(), note));
         }
         // A trial and the verify domain see to their own.
         if req.trial.is_some() || !matches!(req.role, RunRole::Worker | RunRole::Leader) {
@@ -70,7 +73,11 @@ impl Runs {
         let id = req.task_id.as_deref()?;
         let task = self.store.query(|c| c.task_get(id)).ok()?.task.task;
         let brief = self.brief_again(&prev, Some(&task));
-        Some(Again::new(format!("{brief}\n\n{note}"), note))
+        Some(Again::new(
+            format!("{brief}\n\n{note}"),
+            self.rt.clock.now_iso(),
+            note,
+        ))
     }
 
     /// `run` opens an earlier session. Known before its process is there: Codex ends within
@@ -128,7 +135,7 @@ impl Runs {
     pub(super) async fn go_on_after(&self, run: Run, after: After, waiting: Vec<Queued>) {
         match after {
             After::Same(again, pause) => self.resume_again(run, again, pause, waiting).await,
-            After::Fresh(again) => self.resume_failed(run, again.brief, waiting).await,
+            After::Fresh(again) => self.resume_failed(run, again, waiting).await,
         }
     }
 
@@ -160,7 +167,7 @@ impl Runs {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!(run_id = run.id, error = %e, "could not open the session again");
-                self.resume_failed(run, again.brief, waiting).await;
+                self.resume_failed(run, again, waiting).await;
                 return;
             }
         };
@@ -204,7 +211,7 @@ impl Runs {
         {
             tracing::warn!(run_id = next.id, error = %e, "could not start the session again");
             let left = self.take_queued(&next.id);
-            self.resume_failed(next, again.brief, left).await;
+            self.resume_failed(next, again, left).await;
         }
     }
 }

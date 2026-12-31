@@ -227,7 +227,7 @@ impl Runs {
             } else {
                 RESUME_NOTE_LOSSY
             };
-            let again = Again::new(brief.clone(), note.to_owned());
+            let again = Again::new(brief.clone(), self.rt.clock.now_iso(), note.to_owned());
             let req = StartRunRequest {
                 task_id: run.task_id.clone(),
                 role: run.role,
@@ -383,13 +383,13 @@ impl Runs {
 
     /// The session could not be resumed (gone, or it kept ending at once): start fresh from the brief, and say so.
     /// What was `waiting` for the run goes to the new one.
-    pub(super) async fn resume_failed(&self, run: Run, brief: String, waiting: Vec<Queued>) {
+    pub(super) async fn resume_failed(&self, run: Run, again: Again, waiting: Vec<Queued>) {
         tracing::warn!(
             run_id = run.id,
             "resumed run exited at once; starting a fresh session"
         );
         self.close_resume_notes(&run, "its session did not open");
-        let brief = self.with_asked_before(&run, brief);
+        let brief = self.with_asked_before(&run, again.brief);
         let (brief, knows) = self.with_earlier_talk(&run, &brief);
         let req = StartRunRequest {
             task_id: run.task_id.clone(),
@@ -412,7 +412,10 @@ impl Runs {
         // is new, as the task's history does: no card in Needs you.
         let written_to = lock(&self.st).written_to.remove(&run.id);
         let nothing_said = lock(&self.st).nothing_said.remove(&run.id);
-        let started = Box::pin(self.start_run(req, "system")).await;
+        let started = {
+            let _read = self.read_before(&run, again.read_at);
+            Box::pin(self.start_run(req, "system")).await
+        };
         if let Ok(fresh) = &started {
             self.take_over_questions(&run, fresh);
             if run.role == RunRole::Leader {

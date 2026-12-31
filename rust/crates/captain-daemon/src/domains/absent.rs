@@ -123,6 +123,7 @@ impl AbsentNotices {
     /// domains start first, and safe mode is such a card.
     fn still_untold(&self) -> BTreeSet<String> {
         let mut cards: BTreeSet<String> = self.untold.load().into_keys().collect();
+        let since = self.rt.started_at();
         let open = self.store.query(|c| {
             c.ask_all(&AskListParams {
                 state: Some(AskState::Open),
@@ -132,9 +133,7 @@ impl AbsentNotices {
         });
         match open {
             Ok(open) => {
-                let new = open
-                    .into_iter()
-                    .filter(|a| a.created_at >= self.rt.started_at);
+                let new = open.into_iter().filter(|a| a.created_at >= since);
                 cards.extend(new.map(|a| a.id));
             }
             Err(e) => tracing::warn!(error = %e, "could not look for cards from the start"),

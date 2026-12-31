@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Serialize;
@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::archiving::Archiving;
 use crate::bus::Bus;
 use crate::caller::{CallerRun, RunTokens, UserKey};
-use crate::clock::Clock;
+use crate::clock::{Clock, ms_from_iso};
 use crate::config::DaemonConfig;
 use crate::domains::absent::Apps;
 use crate::domains::disk::DiskState;
@@ -21,9 +21,11 @@ use crate::domains::lessons::picking::Picks;
 use crate::domains::programs::Looks;
 use crate::events::{EventLog, MemoryEventLog};
 use crate::files_held::FilesHeld;
+use crate::own_lock;
 use crate::permissions::{ScopeLookup, TaskRef};
 use crate::run_control::{NoRuns, RunControl};
 use crate::setting_up::SettingUp;
+use crate::store::Store;
 use crate::terminal::{NoTerminals, TerminalHost};
 use crate::tokens::ExternalTokens;
 
@@ -52,7 +54,7 @@ pub struct Runtime {
     pub tokens: ExternalTokens,
     /// Cancelled when the daemon starts to shut down; long-running domain tasks select on it.
     pub shutdown: CancellationToken,
-    pub started_at: String,
+    started_at: Mutex<String>,
     pub disk: DiskState,
     pub files_held: FilesHeld,
     pub picks: Picks,
@@ -138,7 +140,7 @@ impl Runtime {
             tokens,
             user_key,
             shutdown: CancellationToken::new(),
-            started_at,
+            started_at: Mutex::new(started_at),
             disk: DiskState::default(),
             files_held: FilesHeld::default(),
             picks: Picks::default(),
@@ -176,6 +178,23 @@ impl Runtime {
     #[must_use]
     pub fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::SeqCst)
+    }
+
+    /// When this daemon started, by its own clock.
+    #[must_use]
+    pub fn started_at(&self) -> String {
+        own_lock::lock(&self.started_at).clone()
+    }
+
+    /// No later time, and no later id, comes before the newest time in the database.
+    pub fn go_on_from(&self, store: &Store) -> Result<(), CaptainError> {
+        let newest = store.query(captain_core::Core::newest_ts)?;
+        if let Some(ms) = newest.and_then(|ts| ms_from_iso(&ts)) {
+            self.clock.go_on_from(ms);
+            captain_protocol::Id::go_on_from(ms);
+            *own_lock::lock(&self.started_at) = self.clock.now_iso();
+        }
+        Ok(())
     }
 
     pub fn set_epoch(&self, epoch: u64) {

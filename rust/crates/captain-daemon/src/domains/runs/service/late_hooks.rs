@@ -63,12 +63,14 @@ impl Runs {
     }
 
     fn take_late_hooks(&self) {
-        for line in take_spool(&self.opts.spool_dir) {
+        for mut line in take_spool(&self.opts.spool_dir) {
+            let raw = std::mem::take(&mut line.at);
+            line.at = self.rt.clock.as_here(&raw);
             let news = {
                 let heard = &mut lock(&self.st).heard;
                 let news = heard.is_news(&line);
                 if news {
-                    let call = (line.event.clone(), line.at.clone());
+                    let call = (line.event.clone(), raw.clone());
                     let calls = heard.from_disk.entry(line.run_id.clone()).or_default();
                     calls.insert(call);
                 }
@@ -76,7 +78,7 @@ impl Runs {
             };
             tracing::info!(run_id = line.run_id, event = line.event, news, "late hook");
             if news {
-                self.ingest_hook(&line.run_id, &line.event, line.payload, Some(line.at));
+                self.ingest_hook(&line.run_id, &line.event, line.payload, Some(raw));
             }
         }
     }

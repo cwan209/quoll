@@ -79,7 +79,7 @@ impl Scheduler {
         if let Some(at) = self.lock().failed.get(task_id) {
             return Ok(*at == changed);
         }
-        start_blocked(c, task_id, &changed, &self.rt.started_at)
+        start_blocked(c, task_id, &changed, &self.rt.started_at())
     }
 
     /// Whether a picked task may still start, now that its turn has come.

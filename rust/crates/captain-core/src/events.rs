@@ -111,6 +111,15 @@ impl Core {
             .or_internal()
     }
 
+    /// The newest time among the last events. The last one alone may be older than those before it:
+    /// a computer sets its clock back.
+    pub fn newest_ts(&self) -> Result<Option<String>> {
+        let last = "SELECT ts FROM events ORDER BY seq DESC LIMIT 1000";
+        self.conn
+            .query_row(&format!("SELECT max(ts) FROM ({last})"), [], |r| r.get(0))
+            .or_internal()
+    }
+
     /// `events.tail`. An entityId fragment is resolved through its prefix (t_, r_, a_).
     pub fn events_tail(&self, p: &TailParams) -> Result<TailResult> {
         let since = p.since.unwrap_or(0);

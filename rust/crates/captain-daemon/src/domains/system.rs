@@ -140,7 +140,7 @@ pub fn status(rt: &Runtime) -> Status {
         daemon_epoch: rt.epoch(),
         phase: rt.phase(),
         pid: std::process::id(),
-        started_at: rt.started_at.clone(),
+        started_at: rt.started_at(),
         live_runs: rt.runs().live_count(),
         // What a task without a model of its own runs on: the person may have chosen it.
         default_model: chosen(&rt.config, rt.programs.last(), RunRole::Worker)

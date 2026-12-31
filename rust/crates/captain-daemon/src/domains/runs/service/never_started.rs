@@ -96,7 +96,7 @@ impl Runs {
                 report.resumed.push(next.id);
                 later.push(Later {
                     prepared,
-                    again: Again::new(brief, RESUME_NOTE_LOSSY.to_owned()),
+                    again: Again::new(brief, self.rt.clock.now_iso(), RESUME_NOTE_LOSSY.to_owned()),
                     was: item.was,
                 });
             }

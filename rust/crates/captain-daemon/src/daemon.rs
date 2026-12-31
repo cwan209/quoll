@@ -469,6 +469,7 @@ pub fn assemble(rt: &Arc<Runtime>) -> Result<(Daemon, Arc<Store>), CaptainError>
     }
     rt.plug_events(Arc::clone(&store) as Arc<dyn crate::events::EventLog>)?;
     rt.plug_scope(Arc::clone(&store) as Arc<dyn crate::permissions::ScopeLookup>)?;
+    rt.go_on_from(&store)?;
     let start = store.command_as("system", |c, ctx| {
         c.daemon_start(ctx, &rt.config.build_hash)
     })?;
