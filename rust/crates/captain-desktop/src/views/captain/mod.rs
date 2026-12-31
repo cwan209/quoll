@@ -45,6 +45,7 @@ pub mod tray;
 pub mod trust;
 pub mod videos;
 pub mod visit;
+pub mod words;
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod bubbles;

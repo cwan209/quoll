@@ -21,6 +21,10 @@ impl CaptainPanel {
         if self.terminal || self.input.read(cx).is_composing() {
             return false;
         }
+        // The newest message is out of sight.
+        if self.place.visit.is_some() {
+            return false;
+        }
         // Pressed twice in a hurry: the message before this one is next by then, and Captain may be
         // at work on it.
         let now = cx.background_executor().now();
@@ -163,7 +167,7 @@ impl CaptainPanel {
         self.not_sent.clear();
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.send_text(&text, window, cx);
-        self.list.to_end(cx);
+        self.go_to_newest(cx);
     }
 
     /// Clears the thinking bubble of a Captain that never reports working.

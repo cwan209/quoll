@@ -34,8 +34,10 @@ impl CaptainPanel {
         let messages = shown
             .iter()
             .enumerate()
-            .filter(|(i, _)| !on.contains_key(i));
-        let rows = list::rows(messages.map(|(i, (line, md))| {
+            .filter(|(i, _)| !on.contains_key(i))
+            // What is on its way comes after the newest message, not after old ones.
+            .filter(|(i, _)| self.place.visit.is_none() || *i < self.chat.len());
+        let messages = messages.map(|(i, (line, md))| {
             let has = marked.get(&i).map_or(&[][..], Vec::as_slice);
             let mut given: Vec<_> = marks::GIVEN
                 .into_iter()
@@ -55,7 +57,8 @@ impl CaptainPanel {
                 self.links.videos(&line.text),
                 given,
             )
-        }));
+        });
+        let rows = list::rows(messages);
         self.rows = Some(Rc::clone(&rows));
         rows
     }
