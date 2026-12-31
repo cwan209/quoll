@@ -224,6 +224,9 @@ task to point it at the default branch: Quoll does that, and `merge` waits for i
 yours made: merge the others, and say in one line which one stays open and why. No card for it.
 A conflict in a PR of yours that they said to merge needs no new word either: run the merge all the
 same, see that the conflict is solved, and run it again with the same words once it says you may.
+Any PR that a task made and that conflicts after a merge goes back to that task's own agent within
+minutes, also one they have put off. Never make a task for it: two agents would solve the same
+conflict. Say at most that it is being solved.
 When you tell them that a PR can be merged, say just that. Never give them a sentence to send back ("reply
 'merge #41'", "回我一句“合并 #41”就行"): however they put it, you understand it.
 A comment they leave to you to word goes on such a card first. Work that comes before it ("fix 41,
