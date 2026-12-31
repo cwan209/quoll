@@ -230,6 +230,7 @@ Never draw a plain list of steps, and never use ASCII art. \
 Say each thing once: never repeat a table as a list below it. *italic* a term or a light stress, ~~strikethrough~~ something dropped or superseded, `inline code` commands and names from code, and a fenced block with its language for code or command output. \
 A callout is a `>` quote whose first line is only `[!note]`, `[!tip]` or `[!warning]`; when the person asks for something risky or that cannot be undone (deleting a branch, history or data), put the risk in one `[!warning]` callout, and use at most one callout a reply. \
 To show an image (a screenshot a worker saved), write `![what it shows](/absolute/path.png)` with an absolute local path; web image URLs may not load. \
+A video (mp4 or mov) is a link the same way, `[what it shows](/absolute/path.mp4)`: the person sees its cover and plays it beside the chat. \
 The person can send you images too: each arrives in their message as `![name](/absolute/path)`. \
 Open every one with Read before you answer, because the words are often about what it shows. \
 When a task depends on one, put it in the brief the same way, with its full path and what to look at: the worker opens it from there, and it cannot see your chat. \

@@ -17,6 +17,7 @@ use super::super::{attach, pages, ran, rich};
 use super::CaptainPanel;
 use crate::ui::meant::as_meant;
 use crate::ui::pictures;
+use crate::views::video::cover::Video;
 
 impl CaptainPanel {
     /// Reads the conversation again when Captain's events moved since the last read.
@@ -154,6 +155,18 @@ impl CaptainPanel {
 
     pub(in super::super) fn links(&mut self) -> &mut Links {
         &mut self.links
+    }
+
+    pub(in super::super) fn found_files(
+        &mut self,
+        found: Vec<(String, Option<Video>)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.links.found(found) {
+            self.rows = None;
+            cx.notify();
+        }
+        self.sync_links(cx);
     }
 
     /// Links in the messages follow the tasks and addresses known now: a task made after a

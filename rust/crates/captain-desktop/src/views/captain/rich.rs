@@ -16,7 +16,7 @@ use std::ops::Range;
 
 use super::mention::{self, Link};
 use super::refs::Known;
-use super::{commands, path_links};
+use super::{commands, path_links, videos};
 
 /// Inline tags that mean the same in the panel as they read in the terminal.
 const TAGS: &[&str] = &[
@@ -92,7 +92,8 @@ pub fn sanitize(text: &str, known: &Known) -> String {
             let _ = writeln!(out, "```bash\n{cmd}\n```");
             continue;
         }
-        let line = &*picture_to_click(line);
+        let video = videos::as_link(line);
+        let line = &*picture_to_click(video.as_deref().unwrap_or(line));
         // A chat keeps the line breaks as typed: Markdown would join two lines into one.
         let next_has_text = lines.get(ix + 1).is_some_and(|n| !n.trim().is_empty());
         match line.strip_suffix('\n') {

@@ -49,7 +49,12 @@ impl CaptainPanel {
             {
                 given.push(marks::EYES);
             }
-            (line.clone(), md.clone(), given)
+            (
+                line.clone(),
+                md.clone(),
+                self.links.videos(&line.text),
+                given,
+            )
         }));
         self.rows = Some(Rc::clone(&rows));
         rows
