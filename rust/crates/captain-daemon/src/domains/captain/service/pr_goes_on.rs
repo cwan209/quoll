@@ -99,6 +99,23 @@ pub(super) fn lets_go_on(
     })
 }
 
+/// Whether `quote` is the person's newest message, the bare number of one of Quoll's own choices, and that one lets
+/// their order for the PR at `url` go on. The model quoted "1", which was taken for the number of a PR.
+pub(super) fn takes_a_choice(
+    chat: &[Line],
+    quote: &str,
+    url: &str,
+    known: &BTreeSet<String>,
+) -> bool {
+    let newest = chat.iter().rposition(|l| l.source.is_some());
+    newest.is_some_and(|i| {
+        let answer = chat[i].text.trim();
+        answer == quote.trim()
+            && meant(chat, i).is_some_and(|t| t != answer && !is_plain_hold(t, url))
+            && is_of_an_old_order(chat, i, url, known)
+    })
+}
+
 /// What the answer `at` says: for a bare number, the choice of Quoll's with it. `None` when there is none.
 fn meant(chat: &[Line], at: usize) -> Option<&str> {
     let answer = chat[at].text.trim();
