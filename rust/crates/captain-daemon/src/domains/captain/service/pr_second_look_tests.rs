@@ -546,3 +546,17 @@ fn each_place_with_its_number_names_its_pr() {
         assert!(!counts(&[("p", no)], no, false), "{no}");
     }
 }
+
+#[test]
+fn a_hold_of_a_number_no_pr_has_beside_the_order_is_not_for_this_one() {
+    // Real Claude, 12/30: said twice, and then a card.
+    let both = "珠子店 41 42 合了吧，夜校 512 先别合";
+    let asked = "两个仓库里都没有 #512，夜校先别合的是哪一个？";
+    let again = "合啊，刚不是说了。512 写错了，不管它";
+    assert!(counts(&[("p", both)], "珠子店 41 42 合了吧", false));
+    let rows = [("p", both), ("q", asked), ("p", again)];
+    assert!(goes_by(&rows, again, ("珠子店 41 42 合了吧", ""), false));
+    assert!(goes_by(&rows, again, (both, ""), true));
+    let held = [("p", both), ("p", "都先别合")];
+    assert!(!counts(&held, "珠子店 41 42 合了吧", true));
+}

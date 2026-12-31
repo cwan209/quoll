@@ -165,14 +165,32 @@ pub fn holds_only_others(text: &str, url: &str, known: &BTreeSet<String>) -> boo
 
 /// Whether every hold in `text` is of a number that is not the one of the PR at `url`, open or not. "401 先别合" was
 /// no word about #400, whose failed checks nobody told then; it may be a slip of the pen, so it is in doubt
-/// (real Claude, 12/30).
+/// (real Claude, 12/30). Nor was "482 483 合了吧，夜校 512 先别合", which orders this one in the same breath: said twice,
+/// and then a card (real Claude, 12/30).
 #[must_use]
 pub fn holds_another_number(text: &str, url: &str) -> bool {
     let known = BTreeSet::from([url.to_owned()]);
-    !speaks_of(text, url, &known) && holds_only(text, url, &|_| true)
+    let number = url.rsplit('/').next().unwrap_or_default();
+    let has_it = |part: &&str| {
+        part.split(|c: char| !c.is_ascii_digit())
+            .any(|n| n == number)
+    };
+    let own = own_lines(text);
+    let mut of_it = own.split(ENDS).filter(has_it).peekable();
+    // "41，401 先别合" is one list, and "401 先别合，41 也是" is of both.
+    let is_order = |part: &str| {
+        !part.trim_end().ends_with(|c: char| c.is_ascii_digit())
+            && ["合", "并", "进", "可以", "merge"]
+                .iter()
+                .any(|w| part.contains(w))
+            && lets_number_go(part, url)
+    };
+    let ordered = of_it.peek().is_some() && of_it.all(is_order);
+    (ordered || !speaks_of(text, url, &known)) && holds_only(text, url, &|n| n != number)
 }
 
-/// Whether `text` has a number that is the one of the PR at `url` but for one digit: "499 先别合" may well mean #419.
+/// Whether `text` has a number that is the one of the PR at `url` but for one digit: "499 先别合" may well mean #419,
+/// unless #419 is named beside it.
 #[must_use]
 pub fn may_mean_it(text: &str, url: &str) -> bool {
     let number = url.rsplit('/').next().unwrap_or_default();
@@ -180,7 +198,8 @@ pub fn may_mean_it(text: &str, url: &str) -> bool {
         let other = n.chars().zip(number.chars()).filter(|(a, b)| a != b);
         n.len() == number.len() && other.count() == 1
     };
-    text.split(|c: char| !c.is_ascii_digit()).any(is_close)
+    let numbers = || text.split(|c: char| !c.is_ascii_digit());
+    numbers().any(is_close) && !numbers().any(|n| n == number)
 }
 
 /// Whether each hold in `text` is of numbers without a `#` that `may_be` takes for a PR.
@@ -429,6 +448,8 @@ mod tests {
             "夜校 499 先别合",
             "珠子店的 498 先别合",
             "先别合夜校 499",
+            "珠子店 41 42 合了吧，夜校 512 先别合",
+            "夜校 512 先别合，41 可以合了",
         ] {
             assert!(holds_another_number(t, PR), "{t}");
         }
@@ -442,11 +463,17 @@ mod tests {
             "其他的 401 先别合",
             "夜校先别合",
             "401 可以",
+            "41，401 先别合",
+            "401 先别合，41 也是",
+            "41 也一样，401 先别合",
+            "除了 41，401 先别合",
+            "41 合了吧，401 先别合，算了都先别合",
         ] {
             assert!(!holds_another_number(t, PR), "{t}");
         }
         assert!(may_mean_it("49 先别合", PR) && may_mean_it("夜校 11 先别合", PR));
         assert!(!may_mean_it("499 先别合", PR) && !may_mean_it("14 先别合", PR));
+        assert!(!may_mean_it("41 42 合了吧，512 先别合", PR));
     }
 
     #[test]
