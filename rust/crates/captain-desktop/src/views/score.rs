@@ -52,11 +52,13 @@ pub fn summary(s: &str) -> String {
 
 /// The verifier's report form in our signs: `- [pass] x` is `✓ x`, `Details:` is a word of the
 /// form, and "all N criteria hold" its fixed sentence (`verify/service/findings.rs`).
-fn signs(s: &str) -> String {
+#[must_use]
+pub fn signs(s: &str) -> String {
     let line = |l: &str| {
         if let Some(c) = check_line(l) {
             return format!("{} {}", c.mark.sign().0, c.text);
         }
+        let l = &form_words(l);
         if let Some(rest) = l.strip_prefix("Details:") {
             return format!("{}{rest}", t!("依据：", "Details:"));
         }
@@ -70,6 +72,81 @@ fn signs(s: &str) -> String {
         )
     };
     s.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// The words the daemon has every verifier write in English, whatever the task's language, since it
+/// reads them: a Chinese verdict had "Tried …: held" and "Decision 1: not touched" in it (12/31).
+fn form_words(l: &str) -> String {
+    // In English they stay as written.
+    if t!("中", "en") == "en" {
+        return l.to_owned();
+    }
+    let l = numbered(
+        l,
+        ("Decision ", "决定"), // lang: as-is
+        &[
+            ("not touched", "没涉及"), // lang: as-is
+            ("kept", "照做了"),        // lang: as-is
+            ("against", "没照做"),     // lang: as-is
+        ],
+    );
+    let l = numbered(
+        &l,
+        ("Cut off ", "没显示全的地方"),                 // lang: as-is
+        &[("meant so", "有意的"), ("fault", "有问题")], // lang: as-is
+    );
+    tried(&l).unwrap_or(l)
+}
+
+/// `Decision 1: kept, sorted` → `决定 1：照做了，sorted`, wherever it stands in the line.
+fn numbered(l: &str, (name, zh): (&str, &str), says: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(l.len());
+    let mut rest = l;
+    while let Some((before, from)) = rest.split_once(name) {
+        out.push_str(before);
+        let digits = from.trim_start_matches(|c: char| c.is_ascii_digit());
+        let n = &from[..from.len() - digits.len()];
+        let said = digits.trim_start_matches(['*', ':', ' ']);
+        let known = says.iter().find_map(|(en, zh)| {
+            let after = said.strip_prefix(en)?;
+            Some((zh, after))
+        });
+        if let Some((word, after)) = known.filter(|_| !n.is_empty()) {
+            out.extend([zh, " ", n, "：", word]); // lang: as-is
+            rest = comma(&mut out, after);
+        } else {
+            out.push_str(name);
+            rest = from;
+        }
+    }
+    out + rest
+}
+
+/// `- Tried a full disk: held, nothing moved`.
+fn tried(l: &str) -> Option<String> {
+    let bare = l.trim_start_matches(['-', '*', ' ']);
+    let lead = &l[..l.len() - bare.len()];
+    let what = bare.strip_prefix("Tried ")?;
+    let says = [
+        (": held", "没问题"),             // lang: as-is
+        (": fault", "出了问题"),          // lang: as-is
+        (": accepted", "你说过可以这样"), // lang: as-is
+    ];
+    let (at, en, zh) = says
+        .iter()
+        .filter_map(|(en, zh)| Some((what.find(en)?, en, zh)))
+        .min()?;
+    let mut out = format!("{lead}试过{}：{zh}", &what[..at]); // lang: as-is
+    let rest = comma(&mut out, &what[at + en.len()..]);
+    Some(out + rest)
+}
+
+/// The comma after a word of the form, as Chinese has it; what is left of `after`.
+fn comma<'a>(out: &mut String, after: &'a str) -> &'a str {
+    after.strip_prefix(", ").map_or(after, |rest| {
+        out.push('，'); // lang: as-is
+        rest
+    })
 }
 
 #[cfg(test)]
@@ -87,6 +164,19 @@ mod tests {
         assert_eq!(
             summary("- [pass] a\n- [fail] b: c\n\nDetails: ran it"),
             "✓ a\n✗ b: c\n\n依据： ran it"
+        );
+    }
+
+    #[test]
+    fn the_words_of_the_form_are_said_in_chinese() {
+        let said = "Details: 看过。决定：Decision 1: not touched, 没有页面；Decision 3: kept，照计划\n\
+                    - Tried 目标没有写权限: held, 原件没动\nTried 点两下: fault, 多了一条\n\
+                    Cut off 2: meant so, 能左右滑\nDecision making is hard. Decision 4 stays.";
+        assert_eq!(
+            summary(said),
+            "依据： 看过。决定：决定 1：没涉及，没有页面；决定 3：照做了，照计划\n\
+             - 试过目标没有写权限：没问题，原件没动\n试过点两下：出了问题，多了一条\n\
+             没显示全的地方 2：有意的，能左右滑\nDecision making is hard. Decision 4 stays."
         );
     }
 

@@ -6,6 +6,7 @@
 
 use super::card::Kind;
 use crate::ui::language::plural;
+use crate::views::score::signs;
 use crate::{t, tf};
 
 /// The answer that takes the result as it is (`verify/service/answers.rs`).
@@ -138,6 +139,7 @@ pub fn read(body: &str) -> Report {
         lead.trim().clone_into(&mut r.lead);
     }
     fold_holding(&mut r);
+    r.details = signs(&r.details);
     add_stopped(&mut r, stopped);
     r
 }
@@ -356,7 +358,7 @@ fn structured(text: &str) -> Option<Report> {
         checks,
         // Something is cut above: the whole text is behind the click.
         details: if cut {
-            signed(text)
+            text.to_owned()
         } else {
             details
                 .strip_prefix("Details:")
@@ -366,17 +368,6 @@ fn structured(text: &str) -> Option<Report> {
         },
         ..Report::default()
     })
-}
-
-/// `text` with the signs of the card instead of `[pass]` and `[fail]`.
-fn signed(text: &str) -> String {
-    let line = |l: &str| {
-        check_line(l).map_or_else(
-            || l.to_owned(),
-            |c| format!("- {} {}", c.mark.sign().0, c.text),
-        )
-    };
-    text.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn paragraph(text: &str) -> Report {
