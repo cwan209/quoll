@@ -24,9 +24,9 @@ const APPROVE_KEY: &str = if cfg!(target_os = "macos") {
 /// A line of this many characters fits beside the buttons in most windows.
 const SHORT: usize = 40;
 
-/// `held`: something else keeps the plan from being approved meanwhile.
-fn say_checking(lines: &mut Vec<String>, held: bool) {
-    if held {
+/// `also_changed`: something else keeps the plan from being approved meanwhile.
+fn say_checking(lines: &mut Vec<String>, also_changed: bool) {
+    if also_changed {
         t!(
             "计划还在检查和修改，停下来后就能批准",
             "The plan is being checked and changed; you can approve once that stops"
