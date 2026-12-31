@@ -61,7 +61,7 @@ fn written(path: &Path) -> Option<SystemTime> {
 }
 
 /// Of `names` in `dir`, what to show, written after `since`.
-fn to_show(dir: &Path, names: Vec<String>, since: SystemTime) -> Vec<PathBuf> {
+fn to_show(dir: &Path, names: &[String], since: SystemTime) -> Vec<PathBuf> {
     let hidden = |p: &str| {
         p.split('/')
             .any(|part| part.starts_with('.') || NOT_SHOWN.contains(&part))
@@ -90,7 +90,7 @@ struct Shot {
 /// A picture of a page at a desktop's width. `check` names one `<tab>-1280x900-<part>-<time>.png`.
 fn shot(path: PathBuf) -> Option<Shot> {
     let name = path.file_name()?.to_str()?;
-    if !name.ends_with(".png") {
+    if path.extension()? != "png" {
         return None;
     }
     let mut words = name.split('-').skip(1);
@@ -195,7 +195,10 @@ fn words(pictures: &[PathBuf], files: &[PathBuf], dir: Option<&Path>) -> String 
         return String::new();
     }
     let line = |what: &str, p: &PathBuf| format!("\n- {what}: {}", p.display());
-    let pictures = pictures.iter().map(|p| line("picture of a page", p));
+    // Taken for the whole page, the days below its edge "were missing", and an agent was sent to add them
+    // (real Claude, 12/31).
+    let top = "picture of the top of a page (what stands lower is not in it, and not missing)";
+    let pictures = pictures.iter().map(|p| line(top, p));
     let lines: String = pictures
         .chain(files.iter().map(|p| line("file", p)))
         .collect();
@@ -237,7 +240,7 @@ impl Captain {
         };
         let (dir, names) = made.unzip();
         let files = dir.as_ref().zip(names);
-        let files = files.map_or_else(Vec::new, |(d, names)| to_show(d, names, since));
+        let files = files.map_or_else(Vec::new, |(d, names)| to_show(d, &names, since));
         words(&pictures, &files, dir.as_deref())
     }
 }

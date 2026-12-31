@@ -67,9 +67,9 @@ fn what_a_person_opens_is_named_and_not_code_or_what_a_product_ships() {
     }
     let mut listed: Vec<String> = all.iter().map(|n| (*n).to_owned()).collect();
     listed.push("gone.pdf".into());
-    let found = to_show(dir.path(), listed.clone(), UNIX_EPOCH);
+    let found = to_show(dir.path(), &listed, UNIX_EPOCH);
     assert_eq!(names(&found), ["demo.mp4", "plan.pdf", "REPORT.md"]);
-    assert!(to_show(dir.path(), listed, SystemTime::now()).is_empty());
+    assert!(to_show(dir.path(), &listed, SystemTime::now()).is_empty());
 }
 
 #[test]
@@ -80,6 +80,9 @@ fn nothing_to_look_at_adds_nothing() {
         &["/w/a.pdf".into()],
         Some(Path::new("/w")),
     );
-    assert!(text.contains("\n- picture of a page: /s/a.png\n- file: /w/a.pdf\n"));
+    assert!(
+        text.contains("not missing): /s/a.png\n- file: /w/a.pdf\n"),
+        "{text}"
+    );
     assert!(text.ends_with("from: /w"), "{text}");
 }
