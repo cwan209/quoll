@@ -11,7 +11,8 @@ use super::Worktrees;
 use super::restack::{Restacked, Theirs};
 
 impl Worktrees {
-    /// Whether every commit that `had` has and `theirs` lacks is there under another name.
+    /// Whether nothing of `had` is missing in `theirs`: each commit is there under another name, or
+    /// one of its commits has the very files that `had` would have on the same main.
     pub(super) async fn only_rebased(
         &self,
         repo: &Path,
@@ -20,14 +21,13 @@ impl Worktrees {
     ) -> Result<bool, CaptainError> {
         let by_change = self.raw(repo, &["cherry", theirs, had]).await;
         let mut lines = by_change.stdout.lines().peekable();
-        if by_change.code != 0 || lines.peek().is_none() || lines.any(|l| !l.starts_with("- ")) {
-            return Ok(false);
-        }
+        let each = by_change.code == 0 && lines.peek().is_some();
         let merges = ["rev-list", "--merges", "--count", had, "--not", theirs];
-        if self.g(repo, &merges).await? == "0" {
+        if each && lines.all(|l| l.starts_with("- ")) && self.g(repo, &merges).await? == "0" {
             return Ok(true);
         }
-        // A rebase leaves merges out, and with them what was solved in one: compare the files.
+        // A rebase leaves merges out, and with them what was solved in one. And the commits of a PR
+        // below that was squashed have no counterpart by name or change (exploratory round 287).
         // With origin's main: the person's own is as old as their last pull, and what was new on it
         // looked like somebody's change (exploratory round 286).
         let main = match self.fetch_default(repo).await {
@@ -42,8 +42,19 @@ impl Worktrees {
         let Ok(on_main) = on_main.await? else {
             return Ok(false);
         };
-        let differs = ["diff", "--quiet", "--no-ext-diff", &on_main, theirs, "--"];
-        Ok(self.raw(repo, &differs).await.code == 0)
+        let tree = self.tree_of(repo, &on_main).await?;
+        if self.tree_of(repo, theirs).await? == tree {
+            return Ok(true);
+        }
+        // Somebody may have added to it since. Not older ones of main's: a task that takes back a
+        // commit of main has the files from before it.
+        let since = ["log", "-n", "50", "--format=%T", theirs, "--not", &main];
+        Ok(self.g(repo, &since).await?.lines().any(|t| t == tree))
+    }
+
+    async fn tree_of(&self, repo: &Path, commit: &str) -> Result<String, CaptainError> {
+        self.g(repo, &["rev-parse", &format!("{commit}^{{tree}}")])
+            .await
     }
 
     /// Puts what is new in `unit`'s branch on top of the rebased one. `seen`: every commit that

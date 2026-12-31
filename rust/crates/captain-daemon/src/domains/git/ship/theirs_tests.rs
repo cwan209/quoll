@@ -208,6 +208,49 @@ async fn a_tree_only_rebased_on_origin_asks_nobody() {
     }
 }
 
+/// A PR whose part below was squashed on GitHub, two commits as one, and which has main merged in
+/// since: rebased there, nothing says by name or by change where those two went (12/31).
+#[tokio::test]
+async fn a_rebase_after_the_pr_below_was_squashed_asks_nobody() {
+    let r = reviewed().await;
+    let git = |args: &[&str]| sh_git(&r.reviewer, args);
+    commit_file(&r.dir, "own.txt", "mine\n");
+    git(&["checkout", "-q", "-B", "main", "origin/main"]);
+    git(&["merge", "-q", "--squash", &format!("origin/{}", r.branch)]);
+    git(&["commit", "-q", "-m", "below (#1)"]);
+    git(&["push", "-q", "origin", "main"]);
+    sh_git(&r.dir, &["fetch", "-q", "origin"]);
+    sh_git(&r.dir, &["merge", "-q", "--no-edit", "origin/main"]);
+    assert!(r.push().await, "{:?}", r.s.asks());
+    r.rebased();
+    commit_file(&r.reviewer, "review.txt", "theirs\n");
+    git(&["push", "-q", "origin", &r.branch]);
+    commit_file(&r.dir, "own.txt", "mine again\n");
+    assert!(r.push().await, "{:?}", r.s.asks());
+    assert_eq!(r.origin_has("own.txt"), "mine again");
+    assert_eq!(r.origin_has("review.txt"), "theirs");
+    assert!(r.s.asks().is_empty(), "{:?}", r.s.asks());
+}
+
+/// Taking back a commit of main's has the files from before it: a branch put back to main is not that.
+#[tokio::test]
+async fn a_task_that_reverts_mains_commit_and_is_dropped_is_asked_about() {
+    let r = reviewed().await;
+    let git = |args: &[&str]| sh_git(&r.reviewer, args);
+    git(&["checkout", "-q", "-B", "main", "origin/main"]);
+    commit_file(&r.reviewer, "main.txt", "x\n");
+    git(&["push", "-q", "origin", "main"]);
+    sh_git(&r.dir, &["fetch", "-q", "origin"]);
+    sh_git(&r.dir, &["merge", "-q", "--no-edit", "origin/main"]);
+    sh_git(&r.dir, &["rm", "-q", "a.txt", "b.txt", "main.txt"]);
+    sh_git(&r.dir, &["commit", "-q", "-m", "take all back"]);
+    assert!(r.push().await, "{:?}", r.s.asks());
+    git(&["push", "-q", "-f", "origin", &format!("main:{}", r.branch)]);
+    commit_file(&r.dir, "own.txt", "mine\n");
+    assert!(!r.push().await);
+    assert!(r.s.asks()[0].contains("somebody rewrote that branch"));
+}
+
 /// Rebased, and then a commit of the task's taken back: that one stays out.
 #[tokio::test]
 async fn what_was_reverted_after_a_rebase_stays_out() {

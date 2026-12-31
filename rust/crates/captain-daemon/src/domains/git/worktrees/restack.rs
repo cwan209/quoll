@@ -225,18 +225,24 @@ impl Worktrees {
             return Ok(Theirs::Unknown);
         }
         let seen = seen.stdout.lines().filter_map(|l| l.split_once(' '));
-        let mut rebased = false;
+        // The newest one that was rebased: the older ones are in it.
+        let mut rebased: Option<&str> = None;
         for (sha, _) in seen.clone() {
             if self.is_ancestor(repo, sha, &theirs).await {
+                continue;
+            }
+            if let Some(newer) = rebased
+                && self.is_ancestor(repo, sha, newer).await
+            {
                 continue;
             }
             if !self.only_rebased(repo, sha, &theirs).await? {
                 let now = self.g(repo, &["rev-parse", &theirs]).await?;
                 return Ok(Theirs::Rewritten(now));
             }
-            rebased = true;
+            rebased.get_or_insert(sha);
         }
-        if rebased {
+        if rebased.is_some() {
             let seen: Vec<&str> = seen.map(|(sha, _)| sha).collect();
             return self.take_rebased(repo, unit, &seen, &theirs).await;
         }
