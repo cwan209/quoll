@@ -62,6 +62,17 @@ fn no_card(rules: Option<&[String]>) -> String {
     )
 }
 
+/// What an agent hears of a refused call that is not allowed now. That nobody decided is no "no" of
+/// the person's: the chat agent was told both in one sentence (hourly run, 12/31).
+fn not_allowed(tool: &str, said: Option<&str>) -> String {
+    let what = match said {
+        None => "They did not allow it: leave it, and say so in your report.".to_owned(),
+        Some(m) if [NOBODY, STOPS, WROTE_INSTEAD].contains(&m) => m.to_owned(),
+        Some(m) => format!("Their decision is no: {m}"),
+    };
+    format!("[Quoll] Your call of {tool} was refused, and the person was asked about it. {what}")
+}
+
 impl Runs {
     /// The hook's reply about such a call; the outer `None`: the signal is about something else.
     pub(in super::super) async fn outside_write(
@@ -153,14 +164,7 @@ impl Runs {
                 write.tool
             )
         } else {
-            format!(
-                "[Quoll] Your call of {} was refused, and the person was asked about it. {}",
-                write.tool,
-                decided.message.as_deref().map_or_else(
-                    || "They did not allow it: leave it, and say so in your report.".to_owned(),
-                    |m| format!("Their decision is no: {m}")
-                )
-            )
+            not_allowed(&write.tool, decided.message.as_deref())
         };
         let allowed = decided.allow;
         tokio::spawn(async move {
@@ -299,6 +303,18 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_decision_is_not_called_a_no() {
+        assert!(not_allowed("t", Some("later")).ends_with("Their decision is no: later"));
+        for nobody in [NOBODY, STOPS, WROTE_INSTEAD] {
+            let said = not_allowed("t", Some(nobody));
+            assert!(
+                said.ends_with(nobody) && !said.contains("decision is no"),
+                "{said}"
+            );
+        }
+    }
 
     #[test]
     fn the_rules_that_keep_the_card_away_are_named() {
