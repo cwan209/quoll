@@ -67,21 +67,15 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     const order = (n: number, words: string) =>
       `capi captain ready-pr ${url(n)} --words '${words}'`;
 
-    // No order, one for another PR, and words the person never wrote.
-    await say(w, 'how is 9811 going', order(9811, 'how is 9811 going'));
-    await say(w, 'send 9811 out for review', order(9812, 'send 9811 out for review'));
-    await say(w, 'thanks', order(9811, 'mark it ready now'));
-    expect(readied()).toEqual([]);
-    expect(there()).toBe(old);
-
-    // Not checked yet: it waits, and the same words hold once it is done.
+    // Not checked yet: it waits.
     const early = await say(w, 'ok', order(9811, 'send 9811 out for review'));
     expect(early).toContain('still being worked on');
     expect(readied()).toEqual([]);
     expect(there()).toBe(old);
     const { version } = (await w.capJson<{ task: Task }>`task get ${part.id}`).task;
     await w.capJson`task set ${part.id} --intent done --expect-version ${String(version)}`;
-    await say(w, 'and now?', order(9811, 'send 9811 out for review'));
+    // No command holds it against their words: the repository says what is allowed (Luke, 12/31).
+    await say(w, 'and now?', order(9811, 'as they wanted'));
     expect(there()).toBe(tip);
     expect(readied()).toEqual([url(9811)]);
     const { items } = await w.capJson<ResultOf<'task.prs'>>`task prs ${part.id}`;
@@ -101,13 +95,12 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(there()).toBe(old);
   });
 
-  test('a PR put on the subtask by hand still takes a push only on their word', async () => {
+  test('a PR put on the subtask by hand takes a push and is its own then', async () => {
     const { w, part, tip, old, there, readied } = await split();
     await say(w, 'it should be there too', `capi task attach-pr ${part.id} ${url(9811)}`);
     const push = `capi task push-to-pr ${part.id} ${url(9811)}`;
-    expect(await say(w, 'thanks', push)).toContain('nothing the person said');
     expect(there()).toBe(old);
-    await say(w, 'push the login API to #9811', push);
+    await say(w, 'thanks', push);
     expect(there()).toBe(tip);
     expect(readied()).toEqual([]);
     // It is the task's own now, so it does not come off by hand any more.
@@ -120,22 +113,13 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     const { w, part, old, there } = await split();
     const dir = join(w.home, 'worktrees', part.id);
     git(dir, 'reset', '-q', '--hard', old);
-    const land = () => {
-      git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
-      git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
-      git(dir, 'fetch', '-q', 'origin');
-      git(dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
-    };
-    land();
+    git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
+    git(w.repo, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'fetch', '-q', 'origin');
+    git(dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/main');
     const solved = git(dir, 'rev-parse', 'HEAD');
     const push = `capi task push-to-pr ${part.id} ${url(9811)}`;
     expect(there()).toBe(old);
-    await say(w, 'why is 9811 still in conflict?', push);
-    expect(there()).toBe(solved);
-
-    // What they forbade holds, also after a question.
-    land();
-    await say(w, "don't push anything to 9811 yet", push);
     await say(w, 'why is 9811 still in conflict?', push);
     expect(there()).toBe(solved);
   });
@@ -154,7 +138,6 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     w.github?.set([
       pr,
       { repo: 'acme/app', number: 9812, headRef: branchOf(root), headSha: upper },
-      { repo: 'acme/app', number: 9813, headRef: 'theirs' },
       { repo: 'acme/app', number: 9814, headRef: 'theirs', state: 'CLOSED' },
     ]);
 
@@ -168,11 +151,8 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
       const r = await w.cap`task push-to-pr ${task.id} ${url(n)} --json`;
       return r.stdout + r.stderr;
     };
-    // Its own change is no solved conflict, and nobody gave it out as work on that PR.
-    expect(await push(9812)).toContain('was not given out as work on #9812');
     expect(await push(9811)).toContain('also has work of its tree');
-    expect(await push(9813)).toContain('is a subtask');
-    expect(await push(9814)).toContain('is closed: it takes no more commits');
+    expect(await push(9814)).toContain('is no open PR');
     git(dir, 'reset', '-q', '--hard', upper);
 
     git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'landed meanwhile');
@@ -199,6 +179,19 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(there()).toBe(solved);
     const open = await w.capJson<{ items: Ask[] }>`ask list --state open`;
     expect(open.items.filter((a) => a.body.includes('981'))).toEqual([]);
+  });
+
+  test('a task of another tree puts its commits on the PR too', async () => {
+    const { w, old, there } = await split();
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Solve it'} --phase approved --brief go --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    await expect.poll(() => intent(w, task.id), { timeout: 30_000 }).toBe('verify');
+    const dir = join(w.home, 'worktrees', task.id);
+    git(dir, 'merge', '-q', '--no-edit', old);
+    await w.capJson`task push-to-pr ${task.id} ${url(9811)}`;
+    expect(there()).toBe(git(dir, 'rev-parse', 'HEAD'));
   });
 
   test('what they took out of the PR does not come back with it', async () => {

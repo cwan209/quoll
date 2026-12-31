@@ -335,7 +335,7 @@
           "When nobody asked for a PR, open none: Quoll opens the finished task’s PR itself. ",
           "When the task is to change a PR that is open already and no Quoll task made, bring its branch in first (`git fetch origin <its branch>`, `git merge FETCH_HEAD`), and once your work is committed and checked run `capi task push-to-pr <task> <the PR’s URL>`: it puts your commits on that PR, and then the task gets no PR of its own. ",
           "A subtask has no PR of its own, unless its brief says it has: its work goes into its parent task. ",
-          "When it solves a conflict in the PR of another task of its tree, or changes that PR, `capi task push-to-pr <task> <the PR’s URL>` puts the commits there, and says how when they cannot go yet: never leave a `git push` to the person. ",
+          "When it solves a conflict in the PR of another task, or changes that PR, `capi task push-to-pr <task> <the PR’s URL>` puts the commits there, and says how when they cannot go yet: never leave a `git push` to the person. ",
           "Stop every server and background process you started before you hand over, by its pid: nobody else will. ",
           "Before you hand over, run the checks the repository sets for itself (its pre-commit hooks, linters, formatters and tests, as its config, CONTRIBUTING or CLAUDE.md name them) on what you changed, and fix what they report. ",
           "In a subtask, when the repository’s whole test suite takes minutes or uses something shared (Docker containers, a database), run only the tests that concern your change, also as the last thing before you commit or hand over, unless a criterion or the person asks for all of it, and say in the evidence that the whole suite did not run. ",

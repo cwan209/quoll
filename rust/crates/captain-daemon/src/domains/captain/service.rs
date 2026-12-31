@@ -80,7 +80,6 @@ mod recall;
 mod recheck_news;
 mod reviewed;
 mod rotation;
-pub(in crate::domains) mod send_told;
 mod structure;
 mod style_note;
 mod together;

@@ -9,9 +9,7 @@ use captain_core::{Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
-use super::named::is_named;
-use super::{Outcome, ask_them, refuse};
-use crate::domains::captain::service::lately::written_lately;
+use super::Outcome;
 use crate::domains::git::cmd::{GhOptions, run_gh};
 use crate::domains::git::ship::ShipTrees;
 use crate::domains::git::ship::pr_buttons::failed;
@@ -32,39 +30,15 @@ pub(in crate::domains::git::ship) struct Seen {
 }
 
 impl ShipTrees {
-    /// Pushes `task`'s commits to the PR at `url` when it goes out from the task's own branch and the person's
-    /// words name it. `None`: it goes out from another one.
+    /// Pushes `task`'s commits to the PR at `url` when it goes out from the task's own branch. `None`: it goes
+    /// out from another one, or cannot be read.
     pub(super) async fn to_its_own(
         &self,
         task: &Task,
         url: &str,
     ) -> Result<Option<Outcome>, CaptainError> {
-        let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
-            return Ok(None);
-        };
         if !self.goes_out_from(task, url).await {
             return Ok(None);
-        }
-        // The task's own branch and its own PR: "push it to #9811" in the chat is enough, whenever the task
-        // was made.
-        let now = self.rt.clock.now_ms();
-        let chat = self.store.query(|c| written_lately(c, url, now))?;
-        let told = is_named(&chat, url);
-        let repo = Path::new(&rec.repo);
-        if !told
-            && !self.may_go_there(task, repo, url).await?
-            && !self.solves_its_own(task, repo, url).await?
-        {
-            let number = url.rsplit('/').next().unwrap_or_default();
-            return Err(refuse(
-                ErrorCode::Forbidden,
-                format!("nothing the person said for this task names #{number} as a PR to change"),
-                ask_them(
-                    number,
-                    "What an agent wrote does not count",
-                    self.in_chinese(task),
-                ),
-            ));
         }
         let sent = self.push_to_own(task, url).await?;
         Ok(sent.map(|(branch, head_sha, pushed)| Outcome {
@@ -73,48 +47,6 @@ impl ShipTrees {
             head_sha,
             pushed,
         }))
-    }
-
-    /// Why no commits of this task go to #`number`, whose `branch` is another task's.
-    pub(super) fn of_another(
-        &self,
-        number: &str,
-        branch: &str,
-    ) -> Result<CaptainError, CaptainError> {
-        let owner = self.store.query(|c| task_of_branch(c, branch))?;
-        let hint = owner.map_or_else(
-            || "that task is not here: for yours, `capi task pr <task>` opens or updates its PR".to_owned(),
-            |id| {
-                format!(
-                    "work for it goes to that task, {}, whose own commits `capi task push-to-pr {} <url>` puts there; for yours, `capi task pr <task>` opens or updates its PR",
-                    short_id(&id),
-                    short_id(&id)
-                )
-            },
-        );
-        Ok(refuse(
-            ErrorCode::Conflict,
-            format!("#{number} is the PR of a Quoll task ({branch})"),
-            hint,
-        ))
-    }
-
-    /// Why a subtask's commits do not go to the PR at `url`.
-    pub(super) async fn not_a_subtasks(&self, task: &Task, url: &str) -> CaptainError {
-        let hand_over = "commit and hand it over: a subtask's work goes into its parent task, whose leader pushes";
-        let why = match self.seen(Some(&task.id), url).await {
-            Ok(pr) if pr.state != "OPEN" => {
-                format!(
-                    "{url} is {}: it takes no more commits",
-                    pr.state.to_lowercase()
-                )
-            }
-            _ => format!(
-                "{} is a subtask: its work goes into its parent task",
-                short_id(&task.id)
-            ),
-        };
-        refuse(ErrorCode::Validation, why, hand_over)
     }
 
     pub(in crate::domains::git::ship) async fn gh_of(

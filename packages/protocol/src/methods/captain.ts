@@ -255,7 +255,7 @@ export const captainMethods = defineMethods('captain', {
   /** 1.111. */
   readyPr: method({
     summary:
-      "Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. Refused unless the person's own words of the last day, or their answer to a card about that PR, ask for it.",
+      'Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. --words is what they said, kept with the task.',
     params: z.object({
       /** The PR's full URL. */
       url: z.string().min(1).max(500),
