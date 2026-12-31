@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use captain_core::{Core, Event, Task, Verdict, VerdictResult, VerdictStage};
+use captain_core::{Core, Event, ReadEventsParams, Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
 use super::Verify;
@@ -80,16 +80,31 @@ fn grown(changes: &[Event], field: &str, now: &str) -> Option<Vec<String>> {
     new_items(before.as_str()?, now)
 }
 
-/// The check that finished the task last, and what its words got since. `None`: it has none, or
+/// When the verifier of `last` started. Not when the task was done last: a small one is done on its
+/// tests, and what they said of a new wish no verifier saw. The next one was told that all it was
+/// not told of had passed (exploratory round 289). The commit kept in `refs/captain/passed` is of this
+/// check or, where its pass did not count, of an earlier one: then the diff only shows more.
+fn began(c: &Core, last: &Verdict) -> Result<Option<i64>, CaptainError> {
+    let of_run = c.read_events(&ReadEventsParams {
+        since: 0,
+        limit: Some(1),
+        entity: Some("run".into()),
+        entity_id: last.verifier_run_id.clone(),
+        ..ReadEventsParams::default()
+    })?;
+    Ok(of_run.first().map(|e| e.seq))
+}
+
+/// The last check of a verifier, of a task that is or was done, and what its words got since. `None`: it has none, or
 /// nobody can tell here what changed.
 fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words)>, CaptainError> {
-    let Some(done) = since_done(c, task_id)?.filter(|e| e.actor == "system") else {
+    if since_done(c, task_id)?.is_none_or(|e| e.actor != "system") {
         return Ok(None);
-    };
+    }
     let last = c
         .verdict_list(task_id)?
         .into_iter()
-        .find(|v| v.stage == VerdictStage::Verifier && v.created_at <= done.ts);
+        .find(|v| v.stage == VerdictStage::Verifier);
     // One that no verifier gave says nothing of each criterion.
     let Some(last) = last.filter(|v| {
         v.result == VerdictResult::Pass
@@ -98,10 +113,13 @@ fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words)>, Ca
     }) else {
         return Ok(None);
     };
-    if redecided_since(c, task_id, done.seq)? {
+    let Some(seq) = began(c, &last)? else {
+        return Ok(None);
+    };
+    if redecided_since(c, task_id, seq)? {
         return Ok(None);
     }
-    let changes = own_words_since(c, task_id, done.seq)?;
+    let changes = own_words_since(c, task_id, seq)?;
     let task = c.task_get(task_id)?.task.task;
     let (Some(criteria), Some(brief)) = (
         grown(&changes, "acceptance", &task.acceptance),
@@ -118,7 +136,7 @@ fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words)>, Ca
     person.extend(logged(c, task_id)?.iter().filter_map(|i| {
         let note = captain_protocol::renamed(i.text.strip_prefix("note: ")?);
         let theirs = note.starts_with(TYPED_MARK) || note.starts_with(RELAY_MARK);
-        (i.seq > done.seq && theirs && asks_something(&note)).then(|| note.to_string())
+        (i.seq > seq && theirs && asks_something(&note)).then(|| note.to_string())
     }));
     let words = Words {
         criteria,
