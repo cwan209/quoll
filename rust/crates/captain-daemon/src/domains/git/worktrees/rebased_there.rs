@@ -28,7 +28,12 @@ impl Worktrees {
             return Ok(true);
         }
         // A rebase leaves merges out, and with them what was solved in one: compare the files.
-        let main = self.local_default_ref(repo).await;
+        // With origin's main: the person's own is as old as their last pull, and what was new on it
+        // looked like somebody's change (exploratory round 286).
+        let main = match self.fetch_default(repo).await {
+            Ok((_, onto)) => onto,
+            Err(_) => self.default_ref(repo).await,
+        };
         let shared = self.raw(repo, &["merge-base", theirs, &main]).await;
         if shared.stdout.trim().is_empty() {
             return Ok(false);
