@@ -14,6 +14,7 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px, relative, rems, size,
 };
 
+use super::spots::Spot;
 use crate::t;
 
 const REM: f32 = 16.;
@@ -36,6 +37,8 @@ pub struct Picture {
     pub width: f32,
     pub height: f32,
     pub parts: Vec<AnyElement>,
+    /// What a note can be about.
+    pub spots: Vec<Spot>,
 }
 
 /// What a click on the picture does.

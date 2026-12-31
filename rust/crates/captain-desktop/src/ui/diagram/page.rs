@@ -14,9 +14,11 @@ use gpui_kit::{
     Window, div, img, point, px, relative,
 };
 
+use super::annotate::{self, Writing};
 use super::fit::{Picture, scale, unit};
+use super::spots::Spot;
 use super::view::Drawing;
-use super::zoom::{Pair, Zoom};
+use super::zoom::{Pair, Place, Zoom};
 use crate::t;
 use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
@@ -31,6 +33,8 @@ const REM: f32 = 16.;
 const STEP: f32 = 1.25;
 /// So many px of the wheel make the picture about e times as large.
 const WHEEL: f32 = 300.;
+/// A press that moves less than this is a click.
+const STILL: f32 = 4.;
 
 /// A picture file and its size in pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +73,12 @@ pub struct PicturePage {
     zoom: Zoom,
     /// Where the pointer was last while it drags.
     held: Option<Point<Pixels>>,
+    /// The pointer has not moved since it was pressed.
+    still: bool,
+    /// What a note can be about, the one under the pointer, and the note being written.
+    pub(super) spots: Vec<Spot>,
+    pub(super) over: Option<usize>,
+    pub(super) writing: Option<Writing>,
     /// As last laid out: where the picture's window is, and the picture at full size.
     window: Bounds<Pixels>,
     picture: Pair,
@@ -76,7 +86,12 @@ pub struct PicturePage {
 
 impl PicturePage {
     pub fn drawing(drawing: Arc<Drawing>, cx: &mut App) -> Entity<Self> {
-        cx.new(|_| Self::new(Shown::Drawing(drawing), Zoom::default()))
+        cx.new(|cx| {
+            // A note taken off or sent takes its number along.
+            let notes = annotate::notes(cx);
+            cx.observe(&notes, |_, _, cx| cx.notify()).detach();
+            Self::new(Shown::Drawing(drawing), Zoom::default())
+        })
     }
 
     pub fn file(file: PictureFile, cx: &mut App) -> Entity<Self> {
@@ -90,6 +105,10 @@ impl PicturePage {
             shown,
             zoom,
             held: None,
+            still: false,
+            spots: Vec::new(),
+            over: None,
+            writing: None,
             window: Bounds::default(),
             picture: (1., 1.),
         }
@@ -98,16 +117,28 @@ impl PicturePage {
     #[must_use]
     pub fn name(&self) -> SharedString {
         match &self.shown {
-            Shown::Drawing(drawing) => match **drawing {
-                Drawing::Flow(_) => t!("流程图", "Flowchart").into(),
-                Drawing::Sequence(_) => t!("时序图", "Sequence diagram").into(),
-                Drawing::Erd(_) => t!("数据模型", "Data model").into(),
-            },
+            Shown::Drawing(drawing) => drawing.kind().into(),
             Shown::File(file) => {
                 let name = file.path.file_name().unwrap_or_default();
                 name.to_string_lossy().into_owned().into()
             }
         }
+    }
+
+    /// The picture, as a note on it tells Quoll.
+    pub(super) fn about(&self) -> Option<String> {
+        match &self.shown {
+            Shown::Drawing(drawing) => Some(drawing.about()),
+            Shown::File(_) => None,
+        }
+    }
+
+    pub(super) fn frame(&self) -> Bounds<Pixels> {
+        self.window
+    }
+
+    pub(super) fn placed(&self) -> Place {
+        self.zoom.place(self.size(), self.picture)
     }
 
     /// Of a picture that is a file.
@@ -151,8 +182,9 @@ impl PicturePage {
         }
     }
 
-    fn moved(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn moved(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self.held else {
+            self.point_at(ev.position, window, cx);
             return;
         };
         // Let go outside the app.
@@ -160,15 +192,26 @@ impl PicturePage {
             self.held = None;
             return;
         }
+        let by = ev.position - from;
+        if self.still && f32::from(by.x).hypot(f32::from(by.y)) < STILL {
+            return;
+        }
+        self.still = false;
         self.held = Some(ev.position);
-        self.drag(ev.position - from, cx);
+        self.drag(by, cx);
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let hint = t!(
-            "拖动移动，⌘ 滚轮或双指缩放",
-            "Drag to move; ⌘ wheel or pinch to zoom"
-        );
+        let hint = match &self.shown {
+            Shown::Drawing(_) => t!(
+                "点一下写一句，拖动移动，⌘ 滚轮或双指缩放",
+                "Click to write a note; drag to move; ⌘ wheel or pinch to zoom"
+            ),
+            Shown::File(_) => t!(
+                "拖动移动，⌘ 滚轮或双指缩放",
+                "Drag to move; ⌘ wheel or pinch to zoom"
+            ),
+        };
         h_flex()
             .flex_none()
             .flex_wrap()
@@ -213,7 +256,11 @@ impl Render for PicturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = cx.entity();
         let what = match &self.shown {
-            Shown::Drawing(drawing) => What::Drawing(drawing.picture(window, cx)),
+            Shown::Drawing(drawing) => {
+                let mut picture = drawing.picture(window, cx);
+                self.spots = std::mem::take(&mut picture.spots);
+                What::Drawing(picture)
+            }
             Shown::File(file) => {
                 What::Pixels(pictures::file(page.entity_id(), &file.path, cx), file.size)
             }
@@ -222,7 +269,11 @@ impl Render for PicturePage {
             page,
             what: Some(what),
         };
-        let let_go = cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.held = None);
+        let let_go = cx.listener(|this, ev: &gpui_kit::MouseUpEvent, window, cx| {
+            if this.held.take().is_some() && this.still {
+                this.clicked(ev.position, window, cx);
+            }
+        });
         let let_go_out = cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.held = None);
         v_flex().size_full().child(self.bar(cx)).child(
             div()
@@ -233,7 +284,9 @@ impl Render for PicturePage {
                 .w_full()
                 .overflow_hidden()
                 .map(|d| {
-                    if self.held.is_some() {
+                    if self.over.is_some() && (self.held.is_none() || self.still) {
+                        d.cursor_pointer()
+                    } else if self.held.is_some() {
                         d.cursor_grabbing()
                     } else {
                         d.cursor_grab()
@@ -245,6 +298,7 @@ impl Render for PicturePage {
                         // The panel would take the keyboard, and has nothing to type in.
                         window.prevent_default();
                         this.held = Some(ev.position);
+                        this.still = true;
                         cx.notify();
                     }),
                 )
@@ -273,7 +327,8 @@ enum What {
 
 impl Element for Sheet {
     type RequestLayoutState = ();
-    type PrepaintState = Option<(Pixels, AnyElement)>;
+    /// The size of a rem in the picture, the picture, and what lies over it.
+    type PrepaintState = Option<(Pixels, AnyElement, AnyElement)>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -336,7 +391,9 @@ impl Element for Sheet {
             let at = point(px(place.at.0), px(place.at.1));
             child.prepaint_at(bounds.origin + at, window, cx);
         });
-        Some((rem, child))
+        let mut over = self.page.update(cx, |page, cx| page.over_it(window, cx));
+        over.prepaint_as_root(bounds.origin, annotate::room(bounds), window, cx);
+        Some((rem, child, over))
     }
 
     fn paint(
@@ -349,8 +406,9 @@ impl Element for Sheet {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if let Some((rem, child)) = child {
+        if let Some((rem, child, over)) = child {
             window.with_rem_size(Some(*rem), |window| child.paint(window, cx));
+            over.paint(window, cx);
         }
     }
 }

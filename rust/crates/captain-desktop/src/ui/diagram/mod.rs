@@ -3,8 +3,8 @@
 //! platform-free, so Linux CI tests them); `view` draws them in a Markdown document. Sequence
 //! diagrams have the same three parts: `sequence`, `sequence_layout`, `sequence_view`; so have
 //! entity-relationship diagrams: `erd`, `erd_layout`, `erd_view`. `fit` shrinks any into a narrow
-//! panel; `page` shows one on its own, to zoom and drag (`zoom` has the arithmetic).
-//! A note on one is about one of its `spots`; `notes` are what goes into the chat message.
+//! panel; `page` shows one on its own, to zoom and drag (`zoom` has the arithmetic) and to write
+//! `notes` on, each on one of its `spots` (`annotate`).
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod annotate;

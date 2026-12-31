@@ -86,6 +86,42 @@ fn away(points: &[Pair], (x, y): Pair) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
+/// The pieces of a line that do not run through its words.
+#[must_use]
+pub fn around_words(points: &[Pair], words: Option<Rect>) -> Vec<(Pair, Pair)> {
+    let whole = points.windows(2).map(|w| (w[0], w[1]));
+    let Some(r) = words else {
+        return whole.collect();
+    };
+    whole.flat_map(|(a, b)| outside(a, b, &r)).collect()
+}
+
+fn outside(a: Pair, b: Pair, r: &Rect) -> Vec<(Pair, Pair)> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    // From where to where, of the way from a to b, it is between the two sides.
+    let between = |at: f32, by: f32, low: f32, high: f32| {
+        if by == 0. {
+            return (low..=high).contains(&at).then_some((0., 1.));
+        }
+        let (one, two) = ((low - at) / by, (high - at) / by);
+        Some((one.min(two), one.max(two)))
+    };
+    let across = between(a.0, dx, r.x, r.right()).zip(between(a.1, dy, r.y, r.bottom()));
+    let inside = across.map(|(x, y)| (x.0.max(y.0).max(0.), x.1.min(y.1).min(1.)));
+    let Some((from, to)) = inside.filter(|(from, to)| from < to) else {
+        return vec![(a, b)];
+    };
+    let at = |k: f32| (a.0 + dx * k, a.1 + dy * k);
+    let mut left = Vec::new();
+    if from > 0. {
+        left.push((a, at(from)));
+    }
+    if to < 1. {
+        left.push((at(to), b));
+    }
+    left
+}
+
 /// Half way along the line.
 fn middle(points: &[Pair]) -> Pair {
     let long = |w: &[Pair]| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
@@ -202,6 +238,24 @@ mod tests {
     use super::super::compound::layout;
     use super::super::{parse, sequence as seq};
     use super::*;
+
+    #[test]
+    fn a_marked_line_stops_at_its_words() {
+        let line = [(0., 0.), (0., 128.), (50., 128.)];
+        let words = Rect {
+            x: -20.,
+            y: 32.,
+            w: 40.,
+            h: 32.,
+        };
+        let last = ((0., 128.), (50., 128.));
+        assert_eq!(
+            around_words(&line, Some(words)),
+            [((0., 0.), (0., 32.)), ((0., 64.), (0., 128.)), last]
+        );
+        assert_eq!(around_words(&line, None).len(), 2);
+        assert!(around_words(&[(0., 45.), (0., 55.)], Some(words)).is_empty());
+    }
 
     fn flow_of(src: &str) -> Vec<Spot> {
         let graph = parse::parse(src).unwrap();

@@ -9,6 +9,7 @@ use super::layout::Rect;
 use super::parse::{Edge, Stroke};
 use super::sequence::Sequence;
 use super::sequence_layout::{Placed, layout};
+use super::spots;
 use super::view::{Colours, FONT, LABEL_FONT, LINE, measure, paint_edge, place};
 
 pub fn picture(seq: &Sequence, window: &Window, cx: &App) -> Picture {
@@ -61,6 +62,7 @@ pub fn picture(seq: &Sequence, window: &Window, cx: &App) -> Picture {
         width: placed.width,
         height: placed.height,
         parts,
+        spots: spots::sequence(seq, &placed),
     }
 }
 

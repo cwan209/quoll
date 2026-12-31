@@ -1,5 +1,5 @@
-//! Headless tests of notes on a picture of Quoll's chat: they wait above the message box and go with the
-//! next message.
+//! Headless tests of notes on a diagram of Quoll's chat: a click writes one, it waits above the message
+//! box, goes with the next message and comes back with it.
 #![cfg(any(target_os = "macos", captain_desktop_linux))]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -9,11 +9,19 @@ use std::time::Duration;
 
 use captain_desktop::ui::diagram::annotate::notes;
 use captain_desktop::ui::diagram::notes::Note;
-use gpui_kit::TestAppContext;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+use gpui_kit::{MouseButton, Pixels, Point, TestAppContext, point, px};
 use serde_json::json;
 
 const CHART: &str = "```mermaid\ngraph TD\n  A[借书] -->|两周后| B[还书]\n```";
+
+/// Home with a diagram of Quoll's, open beside the chat.
+fn open(cx: &mut TestAppContext) -> support::TestApp {
+    let app = home(cx);
+    app.window(cx, |w, cx| w.click("diagram-0", cx));
+    settle(&app, cx);
+    app
+}
 
 fn home(cx: &mut TestAppContext) -> support::TestApp {
     let app = support::open_wide(cx, support::sample(), 1440.);
@@ -47,6 +55,22 @@ fn settle(app: &support::TestApp, cx: &mut TestAppContext) {
     app.window(cx, |_, _| ());
 }
 
+/// A place in the picture, from its top (0) to its bottom (1), in the middle across.
+fn at(app: &support::TestApp, down: f32, cx: &mut TestAppContext) -> Point<Pixels> {
+    let sheet = app.window(cx, |w, _| w.find("diagram-sheet").bounds());
+    point(sheet.center().x, sheet.top() + sheet.size.height * down)
+}
+
+fn click(app: &support::TestApp, down: f32, cx: &mut TestAppContext) {
+    let at = at(app, down, cx);
+    app.window(cx, |w, cx| {
+        w.pointer_move(at, None, cx);
+        w.pointer_down(at, MouseButton::Left, cx);
+        w.pointer_up(at, MouseButton::Left, cx);
+    });
+    settle(app, cx);
+}
+
 fn write(app: &support::TestApp, words: &str, key: &str, cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.input(words, cx));
     app.window(cx, |w, cx| w.press(key, cx));
@@ -67,6 +91,114 @@ fn sent(app: &support::TestApp, cx: &mut TestAppContext) -> Vec<String> {
         .filter(|c| !matches!(c.method.as_str(), "captain.history" | "captain.recall"))
         .filter_map(|c| c.params["text"].as_str().map(str::to_owned))
         .collect()
+}
+
+const FIRST: f32 = 0.1;
+const LINE: f32 = 0.5;
+const LAST: f32 = 0.9;
+
+#[gpui_kit::test]
+fn notes_go_with_the_next_message(cx: &mut TestAppContext) {
+    let app = open(cx);
+    click(&app, LAST, cx);
+    assert_eq!(label(&app, "diagram-note-box", cx).as_deref(), Some("还书"));
+    write(&app, "提醒一句", "enter", cx);
+    assert_eq!(label(&app, "diagram-note-box", cx), None);
+    assert!(label(&app, "diagram-note-1", cx).is_some());
+    assert_eq!(
+        label(&app, "captain-note-0", cx).as_deref(),
+        Some("还书 提醒一句")
+    );
+
+    click(&app, LINE, cx);
+    assert_eq!(
+        label(&app, "diagram-note-box", cx).as_deref(),
+        Some("借书 → 还书（两周后）")
+    );
+    write(&app, "改成一周", "enter", cx);
+
+    // The keys are the message's again, and Enter sends it all.
+    write(&app, "其他不变", "enter", cx);
+    assert_eq!(
+        sent(&app, cx),
+        [
+            "图上批注，流程图「借书」：\n1. **还书**：提醒一句\n2. **借书 → 还书（两周后）**：改成一周\n\n其他不变"
+        ]
+    );
+    assert_eq!(label(&app, "captain-notes", cx), None);
+    assert_eq!(label(&app, "diagram-note-1", cx), None);
+}
+
+#[gpui_kit::test]
+fn notes_alone_are_a_message(cx: &mut TestAppContext) {
+    let app = open(cx);
+    click(&app, FIRST, cx);
+    write(&app, "先登记", "enter", cx);
+    app.window(cx, |w, cx| w.press("enter", cx));
+    settle(&app, cx);
+    assert_eq!(
+        sent(&app, cx),
+        ["图上批注，流程图「借书」：\n1. **借书**：先登记"]
+    );
+}
+
+#[gpui_kit::test]
+fn a_note_is_changed_dropped_and_taken_off(cx: &mut TestAppContext) {
+    let app = open(cx);
+    click(&app, FIRST, cx);
+    write(&app, "不要", "escape", cx);
+    // Esc closed the box, not the diagram, and left nothing.
+    assert!(label(&app, "beside", cx).is_some());
+    assert_eq!(label(&app, "captain-notes", cx), None);
+
+    click(&app, FIRST, cx);
+    write(&app, "一", "enter", cx);
+    click(&app, FIRST, cx);
+    app.window(cx, |w, cx| w.press("end", cx));
+    write(&app, "二", "enter", cx);
+    assert_eq!(
+        label(&app, "captain-note-0", cx).as_deref(),
+        Some("借书 一二")
+    );
+
+    app.window(cx, |w, cx| w.click("captain-note-remove-0", cx));
+    settle(&app, cx);
+    assert_eq!(label(&app, "captain-notes", cx), None);
+    assert_eq!(label(&app, "diagram-note-1", cx), None);
+}
+
+#[gpui_kit::test]
+fn a_half_written_note_is_kept_by_the_next_click_and_the_close(cx: &mut TestAppContext) {
+    let app = open(cx);
+    click(&app, FIRST, cx);
+    app.window(cx, |w, cx| w.input("甲", cx));
+    click(&app, LAST, cx);
+    assert_eq!(
+        label(&app, "captain-note-0", cx).as_deref(),
+        Some("借书 甲")
+    );
+    app.window(cx, |w, cx| w.input("乙", cx));
+    app.window(cx, |w, cx| w.click("beside-close", cx));
+    settle(&app, cx);
+    assert_eq!(
+        label(&app, "captain-note-1", cx).as_deref(),
+        Some("还书 乙")
+    );
+}
+
+/// A drag that starts on a box moves the picture and writes nothing.
+#[gpui_kit::test]
+fn a_drag_writes_no_note(cx: &mut TestAppContext) {
+    let app = open(cx);
+    let from = at(&app, FIRST, cx);
+    app.window(cx, |w, cx| {
+        let to = from + point(px(20.), px(10.));
+        w.pointer_down(from, MouseButton::Left, cx);
+        w.pointer_move(to, Some(MouseButton::Left), cx);
+        w.pointer_up(to, MouseButton::Left, cx);
+    });
+    settle(&app, cx);
+    assert_eq!(label(&app, "diagram-note-box", cx), None);
 }
 
 #[gpui_kit::test]

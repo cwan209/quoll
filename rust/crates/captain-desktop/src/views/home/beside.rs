@@ -86,6 +86,7 @@ pub fn show(found: &Found, readable: bool, cx: &mut App) -> bool {
 /// Shows a diagram of the chat here, to zoom and drag.
 pub fn show_diagram(drawing: Arc<Drawing>, cx: &mut App) {
     beside(cx).update(cx, |b, cx| {
+        b.put_away(cx);
         b.shown = Some(Shown::Picture(PicturePage::drawing(drawing, cx)));
         cx.notify();
     });
@@ -97,6 +98,7 @@ pub fn show_picture(file: Option<PictureFile>, cx: &mut App) -> bool {
         return false;
     };
     beside(cx).update(cx, |b, cx| {
+        b.put_away(cx);
         b.shown = Some(Shown::Picture(PicturePage::file(file, cx)));
         cx.notify();
     });
@@ -108,6 +110,7 @@ pub fn show_picture(file: Option<PictureFile>, cx: &mut App) -> bool {
 pub fn show_web(file: PathBuf, cx: &mut App) -> bool {
     if on_home(cx) {
         beside(cx).update(cx, |b, cx| {
+            b.put_away(cx);
             // The same page again stays as it is, with what was done in it.
             if !matches!(&b.shown, Some(Shown::Web(now, _)) if *now == file) {
                 let page = WebFile::new(file.clone(), true, cx);
@@ -131,6 +134,7 @@ pub fn show_video(file: PathBuf, cx: &mut App) -> bool {
         return false;
     }
     beside(cx).update(cx, |b, cx| {
+        b.put_away(cx);
         match &b.shown {
             Some(Shown::Video(page)) if page.read(cx).file() == file => {
                 page.update(cx, VideoPage::again);
@@ -175,6 +179,7 @@ impl Beside {
     }
 
     fn open(&mut self, path: PathBuf, line: Option<u32>, cx: &mut Context<Self>) {
+        self.put_away(cx);
         match &self.shown {
             Some(Shown::File(now, page)) if *now == path => {
                 if let Some(line) = line {
@@ -189,7 +194,15 @@ impl Beside {
         cx.notify();
     }
 
+    /// A half-written note on the picture is kept with the others.
+    fn put_away(&self, cx: &mut Context<Self>) {
+        if let Some(Shown::Picture(page)) = &self.shown {
+            page.update(cx, PicturePage::put_away);
+        }
+    }
+
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.put_away(cx);
         if self.shown.take().is_some() {
             cx.notify();
         }

@@ -18,6 +18,7 @@ use super::beside_width;
 use super::shell::{self, Dock};
 use crate::app::nav;
 use crate::app::routes::Route;
+use crate::ui::diagram::annotate::{Written, notes};
 use crate::views::captain::mode;
 use crate::views::captain::view::{CaptainPanel, LinkFollowed};
 
@@ -37,7 +38,7 @@ pub struct Home {
     width: f32,
     /// A file lies over the chat: there is no room beside it.
     covered: bool,
-    _subs: [Subscription; 5],
+    _subs: [Subscription; 6],
 }
 
 /// Gives the chat box the keyboard, but not from an open dialog, and nobody has it when the app came
@@ -94,6 +95,15 @@ impl Home {
             cx.subscribe_in(&captain, window, |this, _, _: &LinkFollowed, window, cx| {
                 this.type_on(window, cx);
             });
+        // A note on the diagram goes with the message: on to its words, or off with Enter.
+        let notes = notes(cx);
+        let written = cx.subscribe_in(&notes, window, |this, _, _: &Written, window, cx| {
+            if this.covered {
+                window.focus(&this.beside.focus_handle(cx), cx);
+            } else {
+                this.captain.update(cx, |c, cx| c.write_on(window, cx));
+            }
+        });
         hand_keys(&captain, window, cx);
         Self {
             captain,
@@ -102,7 +112,7 @@ impl Home {
             split: cx.new(|_| ResizableState::default()),
             width: f32::from(window.viewport_size().width),
             covered: false,
-            _subs: [closed, came, opened, wanted, followed],
+            _subs: [closed, came, opened, wanted, followed, written],
         }
     }
 
