@@ -4,16 +4,18 @@
 use std::sync::Arc;
 
 use gpui_kit::component::diff::{
-    Diff, DiffFile, DiffLinePosition, DiffParseOptions, DiffSide, DiffState,
+    Diff, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffParseError, DiffParseOptions,
+    DiffSide, DiffState,
 };
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, TestSupportExt as _, div};
 
-use super::super::editor_line::{first_line, same_place};
+use super::super::editor_line::same_place;
 use super::super::flipped;
+use super::super::fold::{AROUND, first_shown, one_piece};
 use super::super::grammars::with_languages;
-use super::super::model::{Body, DiffResult, DiffView, binary, diff_call, parse};
+use super::super::model::{Body, DiffResult, DiffView, binary, parse};
 use super::super::patches::{Patch, Sig, has_lines, sig_in};
 use super::super::picture;
 use super::inner::AsPatch;
@@ -21,6 +23,19 @@ use super::{BUILT_MAX, CodeView, STICKY_ROWS, Shown};
 use crate::ui::tone::Tone;
 use crate::views::task::editor::first_changed_line;
 use crate::{t, tf};
+
+fn unreadable(e: &DiffParseError) -> Shown {
+    let (line, why) = (e.line(), e.message());
+    Shown::Error(
+        tf!(
+            "diff 读不懂：第 {} 行 {}",
+            "Could not read the diff: line {} {}",
+            line,
+            why
+        )
+        .into(),
+    )
+}
 
 impl CodeView {
     /// The file's line in the node's last list.
@@ -33,7 +48,7 @@ impl CodeView {
     pub(super) fn show_patch(&mut self, path: &str, got: Patch, cx: &mut Context<Self>) {
         let Patch { text, cut } = got;
         let key = (self.task_id.clone(), path.to_owned());
-        let mode = self.mode;
+        let (mode, open) = (self.mode, self.folds.open);
         // The same file with new content keeps its place: the person is reading it.
         let mut top = None;
         let mut on_screen = None;
@@ -55,7 +70,7 @@ impl CodeView {
             top = state
                 .read(cx)
                 .top_visible_line(DiffSide::Modified)
-                .filter(|l| past || u32::try_from(l.line()).is_ok_and(|n| n > first_line(q)))
+                .filter(|l| past || u32::try_from(l.line()).is_ok_and(|n| n > first_shown(q)))
                 .and_then(|l| {
                     let at = u32::try_from(l.line()).ok()?;
                     let to = same_place(q, &text, at, STICKY_ROWS as usize)?;
@@ -72,7 +87,12 @@ impl CodeView {
             .position(|(k, q, _)| *k == key && **q == *text);
         let state = if let Some(i) = kept {
             let entry = self.built.remove(i);
-            entry.2.update(cx, |s, cx| s.set_mode(mode, cx));
+            entry.2.update(cx, |s, cx| {
+                s.set_mode(mode, cx);
+                if !open {
+                    s.collapse_unchanged(cx);
+                }
+            });
             entry.2
         } else {
             match DiffFile::parse_with(&text, DiffParseOptions::new().truncated_hunks(cut)) {
@@ -85,10 +105,17 @@ impl CodeView {
                     // The diff on screen takes the new text itself: a new one knows its size only
                     // after its first draw, and was blank until the second.
                     let state = on_screen.unwrap_or_else(|| {
-                        cx.new(|cx| DiffState::new(Vec::new(), cx).with_mode(mode))
+                        cx.new(|cx| {
+                            DiffState::new(Vec::new(), cx)
+                                .with_mode(mode)
+                                .with_context_lines(Some(AROUND))
+                        })
                     });
                     state.update(cx, |s, cx| {
                         s.set_files(files, cx);
+                        if open {
+                            s.expand_unchanged(cx);
+                        }
                         if let Some(top) = top {
                             s.scroll_to_line(top, cx);
                         }
@@ -96,15 +123,7 @@ impl CodeView {
                     state
                 }
                 Err(e) => {
-                    self.shown = Shown::Error(
-                        tf!(
-                            "diff 读不懂：第 {} 行 {}",
-                            "Could not read the diff: line {} {}",
-                            e.line(),
-                            e.message()
-                        )
-                        .into(),
-                    );
+                    self.shown = unreadable(&e);
                     return;
                 }
             }
@@ -275,8 +294,7 @@ impl CodeView {
         let task = self.task_id.clone();
         let sig = self.sig(&path);
         self.state.patches.unqueue(&task, &path);
-        let call = diff_call(&task, Some(&path));
-        Self::send(&call, cx, move |this, reply, cx| {
+        Self::ask_patch(&task.clone(), &path.clone(), cx, move |this, reply, cx| {
             let got = reply
                 .and_then(|v| parse::<DiffResult>("code.diff", v))
                 .map(Patch::of);
@@ -305,12 +323,19 @@ impl CodeView {
     /// The diff of the open file, with its comments.
     pub(super) fn patch_body(&self, state: &Entity<DiffState>, text: &Arc<str>) -> AnyElement {
         let (cards, notes, text) = (self.notes.clone(), self.notes.clone(), text.clone());
+        // A file in one piece has no use for its `@@` line; the few lines of a longer one do.
+        let between = if one_piece(&text) {
+            DiffHunkSeparator::LineInfo
+        } else {
+            DiffHunkSeparator::Metadata
+        };
         // Wrapped, not clipped: split columns otherwise cut long lines at their edge
         // and only a shared sideways scroll shows the rest (desktop dogfood #604).
         let diff = Diff::new(state)
             .line_number(true)
             .sticky_header(true)
             .soft_wrap(true)
+            .hunk_separator(between)
             .annotations(self.marks.2.iter().cloned())
             .render_annotation(move |a, _, cx| {
                 let (id, placed) = (a.id().to_string(), a.position().is_some());
@@ -338,19 +363,15 @@ impl CodeView {
         };
         let sig = self.state.diff(&task).and_then(|d| sig_in(d, &path));
         self.prefetching = true;
-        Self::send(
-            &diff_call(&task, Some(&path)),
-            cx,
-            move |this, reply, cx| {
-                this.prefetching = false;
-                if let Ok(Some(p)) = reply
-                    .and_then(|v| parse::<DiffResult>("code.diff", v))
-                    .map(Patch::of)
-                {
-                    this.state.patches.put(&task, &path, sig, p);
-                }
-                this.prefetch(cx);
-            },
-        );
+        Self::ask_patch(&task.clone(), &path.clone(), cx, move |this, reply, cx| {
+            this.prefetching = false;
+            if let Ok(Some(p)) = reply
+                .and_then(|v| parse::<DiffResult>("code.diff", v))
+                .map(Patch::of)
+            {
+                this.state.patches.put(&task, &path, sig, p);
+            }
+            this.prefetch(cx);
+        });
     }
 }

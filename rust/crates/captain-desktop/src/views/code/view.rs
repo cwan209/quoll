@@ -35,6 +35,8 @@ use crate::views::Call;
 use crate::views::reader::file::is_markdown;
 use captain_client::CallOptions;
 
+#[path = "view_fold.rs"]
+mod fold;
 #[path = "view_inner.rs"]
 mod inner;
 #[path = "view_list.rs"]
@@ -115,6 +117,7 @@ pub struct CodeView {
     notes: Entity<Notes>,
     /// Where the comments go in the shown diff, and what that was worked out from.
     marks: (u64, Option<Arc<str>>, Vec<DiffAnnotation>),
+    folds: fold::Folds,
     _subs: Vec<Subscription>,
 }
 
@@ -173,6 +176,7 @@ impl CodeView {
             repo: mode::Repo::default(),
             notes,
             marks: (0, None, Vec::new()),
+            folds: fold::Folds::default(),
             _subs: subs,
         };
         this.refresh(false, cx);
@@ -280,6 +284,7 @@ impl CodeView {
     fn select(&mut self, path: &str, cx: &mut Context<Self>) {
         if self.selected.as_deref() != Some(path) {
             self.selected = Some(path.to_owned());
+            self.folds.open = false;
             // Opened from elsewhere, its row must still be there to see.
             for dir in FileTree::parents(path) {
                 self.shut.remove(&dir);
@@ -444,6 +449,7 @@ impl CodeView {
         let same = self.marks.1.as_ref().is_some_and(|t| Arc::ptr_eq(t, text));
         if !same || self.marks.0 != v {
             self.marks = (v, Some(text.clone()), notes.marks(path, text, cx));
+            self.show_commented(cx);
         }
     }
 
@@ -486,6 +492,7 @@ impl CodeView {
                     .min_w_0()
                     .when(patch, |d| d.child(self.notes.clone())),
             )
+            .children(self.fold_switch(cx))
             .child(div().flex_none().child(self.view_switch(cx)))
     }
 
