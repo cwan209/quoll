@@ -1,5 +1,6 @@
 //! Opens what a click on text means (`ui::paths`): an address in the browser, a file in the
-//! person's editor (`captain_client::editor`), at its line and in its project's window. A Markdown
+//! person's editor (`captain_client::editor`), at its line and in its project's window. What is no
+//! code goes to the app of its kind instead (`ui::file_kind`, Luke 12/31). A Markdown
 //! file is a document: the app shows it itself (`views::reader`, Luke 12/22). On Home it shows any
 //! text and picture, beside Captain's chat (Luke 12/23).
 
@@ -13,13 +14,14 @@ use gpui_kit::{App, AppContext as _, Global, Task};
 use serde_json::json;
 
 use super::diagram::page::PictureFile;
+use super::file_kind;
 use super::launch::{Job, Launcher, launcher};
 use super::paths::{Found, Made, PathRef, Target, folder, path, resolve};
 use super::tone::Tone;
 use crate::app::nav;
 use crate::views::home::beside;
 use crate::views::problem;
-use crate::views::reader::file::is_readable;
+use crate::views::reader::file::{is_markdown, is_readable, is_text};
 use crate::views::task::editor::{Dir, no_editor, shown_name};
 use crate::{t, tf};
 
@@ -78,8 +80,12 @@ enum There {
         readable: bool,
     },
     Folder(PathBuf),
-    /// For the app the system shows it with ([`shown_by_system`]), or a picture for the app itself.
+    /// For the app the system shows it with ([`file_kind::page`]), or a picture for the app itself.
     Page(PathBuf, Option<PictureFile>),
+    /// For the app of its kind ([`file_kind::document`]).
+    Document(PathBuf),
+    /// No text and of no kind known here: an editor has no use for it, and its app may run it.
+    Unknown(PathBuf),
 }
 
 /// Opens it; resolves to the notice to show, none for an address (the browser comes up), a folder
@@ -88,8 +94,8 @@ pub fn open(target: Target, roots: Vec<PathBuf>, cx: &App) -> Task<Option<(Strin
     open_as(target, roots, false, cx)
 }
 
-/// [`open`] for a link an agent wrote for the person to look at: a page, a PDF or a picture is shown
-/// as one, where the editor showed its source. At a line, the source is meant.
+/// [`open`] for a link an agent wrote for the person to look at: a web page is shown as one, where
+/// `open` shows its source. At a line, the source is meant.
 pub fn look(target: Target, roots: Vec<PathBuf>, cx: &App) -> Task<Option<(String, Tone)>> {
     open_as(target, roots, true, cx)
 }
@@ -108,6 +114,7 @@ fn open_as(
         Target::File(refs) => refs,
     };
     let editor = Editor::of(cx);
+    let system = launcher(cx);
     let found = cx.background_spawn(async move {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let Some(found) = resolve(&refs, &roots, home.as_deref()) else {
@@ -115,9 +122,17 @@ fn open_as(
                 .map(There::Folder)
                 .ok_or_else(|| missing(&refs));
         };
-        if let Some(page) = shown_by_system(&found.file).filter(|_| look && found.line.is_none()) {
-            let picture = PictureFile::read(&page);
-            return Ok(There::Page(page, picture));
+        if found.line.is_none() {
+            if let Some(page) = file_kind::page(&found.file, !look) {
+                let picture = PictureFile::read(&page);
+                return Ok(There::Page(page, picture));
+            }
+            if let Some(document) = file_kind::document(&found.file) {
+                return Ok(There::Document(document));
+            }
+        }
+        if !is_text(&found.file) && !is_markdown(&found.file) {
+            return Ok(There::Unknown(found.file));
         }
         let readable = is_readable(&found.file);
         Ok(There::File { found, readable })
@@ -135,6 +150,14 @@ fn open_as(
             });
             None
         }
+        Ok(There::Document(file)) => {
+            cx.background_spawn(async move { in_its_app(&file, &system) })
+                .await
+        }
+        Ok(There::Unknown(file)) => Some(
+            cx.background_spawn(async move { in_finder(&file, &system) })
+                .await,
+        ),
         Ok(There::File { found, readable }) => {
             if cx.update(|cx| beside::show(&found, readable, cx)) {
                 return None;
@@ -175,9 +198,7 @@ impl Editor {
     }
 }
 
-/// Opens what a task made. The path came from an agent, so only pages, PDFs and pictures go to the
-/// app the system shows them with ([`shown_by_system`]); the default app of anything else may run it,
-/// so [`open`] shows it in the app or in the editor. A folder opens in Finder.
+/// Opens what a task made, as [`look`] does. A folder opens in Finder.
 pub fn open_made(made: &Made, cx: &mut App) -> Task<Option<(String, Tone)>> {
     at_place(made, open_in, cx)
 }
@@ -242,18 +263,6 @@ fn shown_here(file: &Path, cx: &mut App) -> bool {
     is_page(file) && beside::show_web(file.to_owned(), cx)
 }
 
-/// A page, a PDF or a picture: the app, the browser or Preview shows it and runs nothing on this machine. The
-/// real file decides, not the name of a link to it.
-fn shown_by_system(file: &Path) -> Option<PathBuf> {
-    let real = file.canonicalize().ok()?;
-    let kind = real.extension()?.to_string_lossy().to_ascii_lowercase();
-    let shown = matches!(
-        kind.as_str(),
-        "html" | "htm" | "pdf" | "png" | "jpg" | "jpeg" | "gif" | "webp"
-    );
-    (shown && real.is_file()).then_some(real)
-}
-
 fn reveal_in(name: &str, root: Option<PathBuf>, cx: &App) -> Task<Option<(String, Tone)>> {
     let full = root.map_or_else(|| name.into(), |r| r.join(name));
     if !full.exists() {
@@ -270,17 +279,7 @@ fn open_in(name: &str, root: Option<PathBuf>, cx: &App) -> Task<Option<(String, 
         cx.reveal_path(&full);
         return Task::ready(None);
     }
-    if let Some(page) = shown_by_system(&full) {
-        return cx.spawn(async move |cx| {
-            cx.update(|cx| {
-                if !shown_here(&page, cx) {
-                    cx.open_with_system(&page);
-                }
-            });
-            None
-        });
-    }
-    open(Target::File(refs(name)), root.into_iter().collect(), cx)
+    look(Target::File(refs(name)), root.into_iter().collect(), cx)
 }
 
 /// The path as written, or `test/out.log:12` when no file has that very name.
@@ -295,6 +294,29 @@ fn refs(name: &str) -> Vec<PathRef> {
 fn missing(refs: &[PathRef]) -> String {
     let path = refs.first().map_or("", |r| r.path.as_str());
     tf!("找不到文件 {path}", "No such file: {path}")
+}
+
+/// The app of the file's kind. With none installed the person still gets to the file.
+fn in_its_app(file: &Path, system: &Launcher) -> Option<(String, Tone)> {
+    match system.run(&Job::Document(file.to_owned())) {
+        Ok(()) => None,
+        Err(_) => Some(in_finder(file, system)),
+    }
+}
+
+fn in_finder(file: &Path, system: &Launcher) -> (String, Tone) {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let said = tf!(
+        "没有能直接打开 {name} 的应用，已在访达里选中它",
+        "No app to open {name} with; it is selected in Finder"
+    );
+    match system.run(&Job::Reveal(file.to_owned())) {
+        Ok(()) => (said, Tone::Muted),
+        Err(e) => (
+            tf!("打不开 {name}：{e}", "Can't open {name}: {e}"),
+            Tone::Failed,
+        ),
+    }
 }
 
 fn in_editor(found: &Found, launcher: &Launcher) -> (String, Tone) {

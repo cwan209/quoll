@@ -226,6 +226,59 @@ fn cmd_click_opens_a_plain_path_in_the_editor_while_the_program_has_the_mouse(
 }
 
 #[gpui_kit::test]
+fn cmd_click_opens_what_is_no_code_in_its_own_app(cx: &mut TestAppContext) {
+    use captain_desktop::ui::launch::{Job, Launcher};
+    use captain_desktop::ui::open_path::open;
+    use captain_desktop::ui::paths::{PathRef, Target};
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for name in ["demo.mp4", "flow.drawio", "a.pdf", "a.html"] {
+        std::fs::write(root.join(name), "x").unwrap();
+    }
+    let jobs = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&jobs);
+    cx.update(|cx| {
+        cx.set_global(Launcher::new(move |job| {
+            seen.lock().unwrap().push(job.clone());
+            // This Mac has no app for drawings.
+            match job {
+                Job::Document(f) if f.ends_with("flow.drawio") => Err("exit status: 1".into()),
+                _ => Ok(()),
+            }
+        }));
+        cx.set_global(OpenWith(Arc::new(|f| {
+            let name = f.file.file_name().unwrap().to_string_lossy();
+            (format!("edited {name} {:?}", f.line), Tone::Muted)
+        })));
+    });
+    let click = |name: &str, line| {
+        let path = name.to_owned();
+        let target = Target::File(vec![PathRef { path, line }]);
+        let opened = cx.update(|cx| open(target, vec![root.clone()], cx));
+        cx.foreground_executor.block_test(opened).map(|(s, _)| s)
+    };
+    assert_eq!(click("demo.mp4", None), None);
+    let said = click("flow.drawio", None).unwrap();
+    assert!(said.contains("访达"), "{said}");
+    assert_eq!(click("a.pdf", None), None);
+    // The source of a page, and of a drawing at a line, is code.
+    assert_eq!(click("a.html", None).as_deref(), Some("edited a.html None"));
+    let at_line = click("flow.drawio", Some(3));
+    assert_eq!(at_line.as_deref(), Some("edited flow.drawio Some(3)"));
+    let drawing = root.join("flow.drawio");
+    assert_eq!(
+        *jobs.lock().unwrap(),
+        [
+            Job::Document(root.join("demo.mp4")),
+            Job::Document(drawing.clone()),
+            Job::Reveal(drawing)
+        ]
+    );
+    assert_eq!(cx.opened_path(), Some(root.join("a.pdf")));
+}
+
+#[gpui_kit::test]
 fn osc52_writes_the_clipboard_of_the_focused_pane_only(cx: &mut TestAppContext) {
     // "复制" in base64.
     let (win, pane) = open(cx, "\x1b]52;c;5aSN5Yi2\x07done\n");
