@@ -90,6 +90,17 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
     expect(open.items.filter((a) => a.body.includes('9811'))).toEqual([]);
   });
 
+  test('a subtask archived in its check is not said to go out later', async () => {
+    const { w, part, old, there, readied } = await split();
+    await w.capJson`task archive ${part.id} --stop-runs`;
+    const words = 'send 9811 out for review';
+    const said = await say(w, words, `capi captain ready-pr ${url(9811)} --words '${words}'`);
+    expect(said).toContain('was archived before its new commits were checked');
+    expect(said).not.toContain('still being worked on');
+    expect(readied()).toEqual([]);
+    expect(there()).toBe(old);
+  });
+
   test('a PR put on the subtask by hand still takes a push only on their word', async () => {
     const { w, part, tip, old, there, readied } = await split();
     await say(w, 'it should be there too', `capi task attach-pr ${part.id} ${url(9811)}`);
