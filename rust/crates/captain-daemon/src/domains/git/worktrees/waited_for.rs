@@ -183,6 +183,16 @@ impl Worktrees {
         !self.adds_to(repo, task_id, &onto).await
     }
 
+    /// Whether the branch of the task `above` has every commit of `task_id`'s.
+    pub async fn is_all_in(&self, task_id: &str, above: &str) -> Result<bool, CaptainError> {
+        let (Some(own), Some(into)) = (self.record_of(task_id)?, self.record_of(above)?) else {
+            return Ok(false);
+        };
+        let [own_tip, into_tip] = [&own, &into].map(|w| format!("refs/heads/{}", w.branch));
+        let repo = Path::new(&own.repo);
+        Ok(own.repo == into.repo && self.is_ancestor(repo, &own_tip, &into_tip).await)
+    }
+
     /// `true` as well when git cannot tell.
     async fn adds_to(&self, repo: &Path, task_id: &str, onto: &str) -> bool {
         let tip = format!("refs/heads/{}", self.branch_of(task_id));
