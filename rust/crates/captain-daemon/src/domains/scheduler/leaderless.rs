@@ -21,6 +21,10 @@ impl Leaders {
     /// all there is to do in it: a check or a small thing about what was made (Luke, 12/31). There
     /// is nothing to split, to put in order or to merge by hand, and a leader costs more than such
     /// work. One that gets stuck, or a second one beside it, brings the leader.
+    ///
+    /// Nor does a finished part that is worked on again, where nothing was built on it: its brief
+    /// says what is wanted and its worker goes on. A leader that had to read the whole tree again
+    /// for a line in one page cost more than the line (real Claude, 12/31).
     pub(super) fn is_one_more(
         &self,
         root: &TaskNode,
@@ -30,12 +34,18 @@ impl Leaders {
         if self.verify.is_none() {
             return Ok(false);
         }
-        // It was the new task itself that opened the finished one again, in one step with it.
+        // It was the work itself that opened the finished one again, in one step with it.
         let Some(Opened { at, since: None }) = self.opened_again(&root.task.id)? else {
             return Ok(false);
         };
-        let new = |n: &&TaskNode| n.child_count == 0 && n.task.created_at == at;
-        let Some(one) = below.iter().find(new) else {
+        let mut one = None;
+        for n in below.iter().filter(|n| n.child_count == 0) {
+            if n.task.created_at == at || self.opened_alone(&n.task.id, &at)? {
+                one = Some(n);
+                break;
+            }
+        }
+        let Some(one) = one else {
             return Ok(false);
         };
         let mut above = Vec::new();
@@ -62,6 +72,22 @@ impl Leaders {
             }
         }
         Ok(below.iter().any(|n| !finished(n.task.intent)))
+    }
+
+    /// Whether the finished task was opened again at `at` and nothing was built on it: only a leader
+    /// can tell whether what was still fits (`leaders/reopened.rs`).
+    fn opened_alone(&self, id: &str, at: &str) -> Result<bool, CaptainError> {
+        if self.opened_again(id)?.is_none_or(|o| o.at != at) {
+            return Ok(false);
+        }
+        self.store.query(|c| {
+            for b in c.task_get(id)?.blocks {
+                if c.task_get(&b)?.task.task.intent != TaskIntent::Cancelled {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
     }
 
     /// The last time that the finished task was opened again.
@@ -222,7 +248,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn two_more_or_one_opened_again_start_a_leader() {
+    async fn two_more_start_a_leader() {
         let h = Harness::new(true).await;
         let root = create(&h.store, json!({"title": "Export"})).id;
         set_intent(&h.store, &root, TaskIntent::Done);
@@ -232,15 +258,32 @@ mod tests {
         }
         scheduler(&h).pass().await;
         assert_eq!(leaders(&h), 1);
+    }
 
-        let h = Harness::new(true).await;
-        let root = create(&h.store, json!({"title": "Export"})).id;
-        let part = create(&h.store, json!({"title": "Part", "parentId": root})).id;
-        set_intent(&h.store, &part, TaskIntent::Done);
-        set_intent(&h.store, &root, TaskIntent::Done);
-        h.rt.clock.advance(60_000);
-        set_intent(&h.store, &part, TaskIntent::Todo);
-        scheduler(&h).pass().await;
-        assert_eq!(leaders(&h), 1, "others may have built on it");
+    /// The person wanted one more line on a page that a finished part had made (real Claude, 12/31).
+    #[tokio::test]
+    async fn a_finished_part_opened_again_needs_a_leader_only_where_others_built_on_it() {
+        for built_on in [false, true] {
+            let h = Harness::new(true).await;
+            let root = create(&h.store, json!({"title": "Export"})).id;
+            let part = create(&h.store, json!({"title": "Part", "parentId": root})).id;
+            let next = create(&h.store, json!({"title": "Next", "parentId": root})).id;
+            if built_on {
+                h.ok("task.addDep", json!({"blockedId": next, "blockerId": part}))
+                    .await;
+            }
+            for id in [&part, &next, &root] {
+                set_intent(&h.store, id, TaskIntent::Done);
+            }
+            h.rt.clock.advance(60_000);
+            set_intent(&h.store, &part, TaskIntent::Todo);
+            let s = scheduler(&h);
+            s.pass().await;
+            assert_eq!(leaders(&h), usize::from(built_on));
+            // Stuck, it needs somebody who can change the tree.
+            set_intent(&h.store, &part, TaskIntent::Blocked);
+            s.pass().await;
+            assert_eq!(leaders(&h), 1);
+        }
     }
 }
