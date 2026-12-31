@@ -54,7 +54,7 @@ pub struct Notes {
     version: u64,
 }
 
-const fn side(s: DiffSide) -> Side {
+pub(super) const fn side(s: DiffSide) -> Side {
     match s {
         DiffSide::Original => Side::Old,
         DiffSide::Modified => Side::New,

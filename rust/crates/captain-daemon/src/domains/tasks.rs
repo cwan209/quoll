@@ -38,6 +38,7 @@ pub struct Tasks {
     limits: Arc<Limiter>,
     sub: Mutex<Option<Subscription>>,
     asked: new_tree::Asked,
+    linked: links_given::Asked,
     untold: reworded::Untold,
     reworded: Heard,
     redone: Heard,
@@ -103,6 +104,7 @@ impl Tasks {
             limits,
             sub: Mutex::new(None),
             asked: new_tree::Asked::default(),
+            linked: links_given::Asked::default(),
             untold: reworded::Untold::default(),
             reworded,
             redone,
@@ -277,6 +279,7 @@ impl Tasks {
                 }
             }
         }
+        self.ask_for_links(&p, call)?;
         self.ask_which_tree(&p, call).await?;
         if p.model.is_none() && p.parent_id.is_some() && p.option != Some(true) {
             let found = self.rt.programs.known(&self.rt.config).await;
@@ -605,6 +608,7 @@ mod fewer_checks;
 pub mod inherit;
 pub mod input;
 mod its_step;
+mod links_given;
 mod moves;
 pub mod named_tree;
 mod new_tree;

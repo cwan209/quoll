@@ -73,6 +73,11 @@ export const CodeDiffSchema = z.object({
   overlaps: z.array(z.object({ path: z.string(), taskIds: z.array(TaskIdSchema) })),
   /** With `path`: that file's unified diff; null otherwise, and for a binary file. */
   patch: z.string().nullable(),
+  /**
+   * 1.114.0, with `patches`: each file's unified diff with the file's other lines. A binary file and
+   * one that is too long are not in it: ask for the long one by its path.
+   */
+  patches: z.array(z.object({ path: z.string(), patch: z.string() })).optional(),
   /** The patch was cut at `maxBytes`. */
   truncated: z.boolean(),
   /** Why the view is partial or empty, in a line. */
@@ -117,6 +122,8 @@ export const codeMethods = defineMethods('code', {
        * can unfold the rest. A file too long for `maxBytes` that way has the usual patch.
        */
       whole: z.boolean().optional(),
+      /** 1.114.0: every file's patch in one answer (`patches`), for a page that shows them all. */
+      patches: z.boolean().optional(),
     }),
     result: CodeDiffSchema,
     mutates: false,

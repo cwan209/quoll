@@ -58,6 +58,12 @@ enum Left {
     Unknown,
 }
 
+/// `ps` prints `?` or an escape for what is not ASCII: what `names` ends with.
+fn as_listed(names: &str) -> &str {
+    let mut parts = names.rsplit(|c: char| !c.is_ascii());
+    parts.find(|p| !p.is_empty()).unwrap_or(names)
+}
+
 fn look(pid: i32, names: &str) -> Left {
     let Ok(rows) = list_processes() else {
         return Left::Unknown;
@@ -70,7 +76,7 @@ fn look(pid: i32, names: &str) -> Left {
         return Left::Unknown;
     }
     match command_line(pid) {
-        Some(cmd) if cmd.contains(names) => Left::Git,
+        Some(cmd) if cmd.contains(as_listed(names)) => Left::Git,
         // Ended just now, or waiting to be reaped.
         None => Left::Unknown,
         Some(cmd) if cmd == crate::supervisor::proc_tree::DEFUNCT => {
@@ -106,7 +112,12 @@ mod tests {
         std::fs::write(&file, other.id().to_string()).unwrap();
         assert_eq!(end(&file, "/some/worktree").await, Ok(()));
         assert!(other.try_wait().unwrap().is_none());
-        assert_eq!(end(&file, "31.4159").await, Ok(()));
+        // `ps` does not print the letters of such a folder.
+        assert_eq!(
+            as_listed("/Users/l/我的 项目/.git/hooks/pre-push"),
+            "/.git/hooks/pre-push"
+        );
+        assert_eq!(end(&file, "项目31.4159").await, Ok(()));
         assert!(!other.wait().unwrap().success());
     }
 }

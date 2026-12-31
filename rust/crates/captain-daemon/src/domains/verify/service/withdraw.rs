@@ -4,19 +4,42 @@
 //! such a change too: core sets the task back to todo (X1). The event log says whether it happened,
 //! so a change that commits while the verdict is being acted on is seen as well.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use captain_core::domains::tasks::LogParams;
+use captain_core::domains::tasks::{LogParams, TaskTreeParams};
 use captain_core::{Core, ReadEventsParams, Task, TaskIntent};
 use captain_protocol::CaptainError;
+use serde_json::Value;
 
 use super::not_checked::Failed;
 use super::reworded::reworded_since;
 use super::{Flight, Verify};
 use crate::domains::scheduler::worker_handover::close_cards;
 
-/// Whether `task_id`'s status was set to anything but verify after event `since`.
+/// Whether `task_id`'s status was set to anything but verify after event `since`, or a task above it
+/// was cancelled: the check of a part went on for four minutes after that (real Claude, 12/31).
 fn moved_since(c: &Core, task_id: &str, since: i64) -> Result<bool, CaptainError> {
+    if set_since(c, task_id, since, |to| to != "verify")? {
+        return Ok(true);
+    }
+    let mut seen = HashSet::from([task_id.to_owned()]);
+    let mut at = c.task_row(task_id)?.parent_id;
+    while let Some(id) = at.filter(|id| seen.insert(id.clone())) {
+        if set_since(c, &id, since, |to| to == "cancelled")? {
+            return Ok(true);
+        }
+        at = c.task_row(&id)?.parent_id;
+    }
+    Ok(false)
+}
+
+fn set_since(
+    c: &Core,
+    task_id: &str,
+    since: i64,
+    to: impl Fn(&str) -> bool,
+) -> Result<bool, CaptainError> {
     let events = c.read_events(&ReadEventsParams {
         since,
         limit: Some(10_000),
@@ -26,8 +49,8 @@ fn moved_since(c: &Core, task_id: &str, since: i64) -> Result<bool, CaptainError
     })?;
     Ok(events.iter().any(|e| {
         // The payload holds only the fields that changed.
-        let to = e.payload.get("after").and_then(|a| a.get("intent"));
-        e.kind == "task.updated" && to.is_some_and(|i| i != "verify")
+        let after = e.payload.get("after").and_then(|a| a.get("intent"));
+        e.kind == "task.updated" && after.and_then(Value::as_str).is_some_and(&to)
     }))
 }
 
@@ -85,6 +108,40 @@ impl Verify {
         }
         self.note_dropped(task_id)?;
         Ok(true)
+    }
+
+    /// `above` was cancelled: nobody waits for the checks of what is under it.
+    pub(super) fn drop_below(self: &Arc<Self>, above: &str) -> Result<(), CaptainError> {
+        let checked: Vec<String> = self.lock().in_flight.keys().cloned().collect();
+        if checked.is_empty() {
+            return Ok(());
+        }
+        for id in self.handed_over_under(above)? {
+            if checked.contains(&id) {
+                self.drop_withdrawn(&id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `above` is no longer cancelled, at event `seq`: what was handed over under it is checked.
+    pub(super) fn check_below(self: &Arc<Self>, above: &str, seq: i64) -> Result<(), CaptainError> {
+        for id in self.handed_over_under(above)? {
+            self.on_handover(id, seq)?;
+        }
+        Ok(())
+    }
+
+    fn handed_over_under(&self, above: &str) -> Result<Vec<String>, CaptainError> {
+        let p = TaskTreeParams {
+            root_id: Some(above.to_owned()),
+            ..TaskTreeParams::default()
+        };
+        let tree = self.store.query(|c| c.task_tree(&p))?;
+        Ok((tree.nodes.into_iter())
+            .filter(|n| n.task.id != above && n.task.intent == TaskIntent::Verify)
+            .map(|n| n.task.id)
+            .collect())
     }
 
     pub(super) fn note_dropped(&self, task_id: &str) -> Result<(), CaptainError> {

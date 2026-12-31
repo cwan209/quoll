@@ -21,7 +21,7 @@ use crate::views::Call;
 use crate::{t, tf};
 
 /// Element ids of the diff's annotations: `new`, `draft:<n>`, `thread:<id>`.
-const NEW: &str = "new";
+pub(super) const NEW: &str = "new";
 const DRAFT: &str = "draft:";
 const THREAD: &str = "thread:";
 /// From the box to the card's outer edge, and a little air.

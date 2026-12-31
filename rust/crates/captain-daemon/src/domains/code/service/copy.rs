@@ -85,6 +85,7 @@ impl Code {
                 path: None,
                 max_bytes: None,
                 whole: None,
+                patches: None,
             })
             .await?;
         let (Some(base), Some(head)) = (&diff.base, &diff.head) else {

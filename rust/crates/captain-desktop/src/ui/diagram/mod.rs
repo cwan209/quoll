@@ -6,6 +6,8 @@
 //! panel; `page` shows one on its own, to zoom and drag (`zoom` has the arithmetic).
 //! A note on one is about one of its `spots`; `notes` are what goes into the chat message.
 
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod annotate;
 mod compound;
 pub mod erd;
 pub mod erd_layout;

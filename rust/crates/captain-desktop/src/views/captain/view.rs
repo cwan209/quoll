@@ -43,6 +43,8 @@ use crate::store::model::Data;
 use crate::t;
 use crate::term::pane::{Connect, TermPane};
 use crate::term::source::Source;
+use crate::ui::diagram::annotate;
+use crate::ui::diagram::notes::Notes;
 use crate::ui::draft::{self, Draft, Writing};
 use crate::ui::tone::Tone;
 use crate::ui::typing::sends;
@@ -72,6 +74,8 @@ pub struct CaptainPanel {
     tray: Entity<Tray>,
     /// The message quoted above it.
     quote: Entity<QuoteBar>,
+    /// The notes on diagrams that go with it.
+    notes: Entity<Notes>,
     /// What is written and not sent, kept across a restart.
     draft: Draft,
     /// The list `@` opens above the box.
@@ -225,6 +229,7 @@ impl CaptainPanel {
             input,
             tray,
             quote,
+            notes: Self::watch_notes(&mut subs, cx),
             draft: Draft::new(Writing::Chat),
             picker,
             dictation,
@@ -262,6 +267,15 @@ impl CaptainPanel {
         // ⌘J or a new task on another page built this one.
         this.take_switch(window, cx);
         this
+    }
+
+    fn watch_notes(subs: &mut Vec<Subscription>, cx: &mut Context<Self>) -> Entity<Notes> {
+        let notes = annotate::notes(cx);
+        subs.push(cx.observe(&notes, |this, _, cx| {
+            this.keep_draft(cx);
+            cx.notify();
+        }));
+        notes
     }
 
     fn on_key(
@@ -653,6 +667,7 @@ impl Render for CaptainPanel {
                     &self.input,
                     &self.tray,
                     &self.quote,
+                    &self.notes,
                     &self.picker,
                     &self.dictation,
                     &self.store,

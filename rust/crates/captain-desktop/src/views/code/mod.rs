@@ -5,6 +5,7 @@
 pub mod changed;
 pub mod editor_line;
 pub mod flipped;
+pub mod fold;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod grammars;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]

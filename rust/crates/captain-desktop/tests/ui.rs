@@ -36,6 +36,8 @@ mod captain_focus_ui;
 mod captain_images_ui;
 #[path = "captain_mention_ui.rs"]
 mod captain_mention_ui;
+#[path = "captain_notes_ui.rs"]
+mod captain_notes_ui;
 #[path = "captain_quote_ui.rs"]
 mod captain_quote_ui;
 #[path = "captain_read_ui.rs"]
@@ -58,6 +60,8 @@ mod captain_voice_ui;
 mod check_ui;
 #[path = "code_comments.rs"]
 mod code_comments;
+#[path = "code_fold.rs"]
+mod code_fold;
 #[path = "code_inner.rs"]
 mod code_inner;
 #[path = "code_view.rs"]
@@ -106,6 +110,8 @@ mod reader_ui;
 mod reconnect_ui;
 #[path = "redraws_ui.rs"]
 mod redraws_ui;
+#[path = "related_links_ui.rs"]
+mod related_links_ui;
 #[path = "repo_code_ui.rs"]
 mod repo_code_ui;
 #[path = "repo_ui.rs"]

@@ -23,6 +23,10 @@ pub(super) enum Seen {
     Restored(Vec<String>, i64),
     /// The task's status is no longer verify.
     Moved(String),
+    /// It was cancelled, with all that is under it.
+    Cancelled(String),
+    /// It is no longer cancelled, at this event.
+    BackFromCancelled(String, i64),
     /// Its criteria or brief changed.
     Reworded(String),
 }
@@ -63,11 +67,26 @@ impl Verify {
                         out.push(Seen::Restored(ids, seq));
                     }
                 }
-                "task.updated" => out.extend(self.updated(&e.entity_id, e.seq, actor, j)),
+                "task.updated" => {
+                    out.extend(self.updated(&e.entity_id, e.seq, actor, j));
+                    out.extend(self.cancelled_or_back(&e.entity_id, e.seq, j));
+                }
                 _ => {}
             }
         }
         out
+    }
+
+    fn cancelled_or_back(&self, task: &str, seq: u64, j: &Value) -> Option<Seen> {
+        let intent = |side: &str| j["payload"][side]["intent"].as_str();
+        let (before, after) = (intent("before"), intent("after")?);
+        if after == "cancelled" {
+            return Some(Seen::Cancelled(task.to_owned()));
+        }
+        (self.auto && before == Some("cancelled")).then(|| {
+            let seq = i64::try_from(seq).unwrap_or(i64::MAX);
+            Seen::BackFromCancelled(task.to_owned(), seq)
+        })
     }
 
     pub(super) async fn on_seen(self: Arc<Self>, seen: Vec<Seen>) {
@@ -86,6 +105,8 @@ impl Verify {
                 }
                 Seen::Restored(tasks, seq) => self.on_restored(tasks, seq),
                 Seen::Moved(task) => self.drop_withdrawn(&task).map(|_| ()),
+                Seen::Cancelled(task) => self.drop_below(&task),
+                Seen::BackFromCancelled(task, seq) => self.check_below(&task, seq),
                 Seen::Reworded(task) => self.stop_reworded(&task),
             };
             if let Err(err) = res {

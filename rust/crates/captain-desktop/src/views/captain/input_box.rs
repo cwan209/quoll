@@ -1,5 +1,5 @@
-//! The input box under the conversation: the message being quoted, the images waiting to go, the
-//! text with the list `@` opens, and the buttons that listen and add images.
+//! The input box under the conversation: the message being quoted, the notes and images waiting to
+//! go, the text with the list `@` opens, and the buttons that listen and add images.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -7,18 +7,22 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, TestSupportExt as _, div};
 
 use super::dictate::Dictation;
+use super::noted;
 use super::picker::{self, Picker};
 use super::quote::QuoteBar;
 use super::tray::Tray;
 use crate::store::Store;
 use crate::t;
+use crate::ui::diagram::notes::Notes;
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 
+#[allow(clippy::too_many_arguments)] // the parts of one box
 pub fn render(
     input: &Entity<TextareaState>,
     tray: &Entity<Tray>,
     quote: &Entity<QuoteBar>,
+    notes: &Entity<Notes>,
     picker: &Entity<Picker>,
     dictation: &Entity<Dictation>,
     store: &Entity<Store>,
@@ -38,6 +42,7 @@ pub fn render(
             speak.update(cx, |d, cx| d.modifiers(ev.modifiers, window, cx));
         })
         .child(quote.clone())
+        .children(noted::render(notes, cx))
         .child(tray.clone())
         .child(dictation.clone())
         .child(
