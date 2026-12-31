@@ -1,15 +1,17 @@
 //! The switch between a task's changes and its whole repository. Part of [`super::CodeView`].
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Entity, div};
+use gpui_kit::{Div, Entity, TestSupportExt as _, div, px, relative};
 
 use super::super::model::Row;
 use super::super::repo_view::RepoView;
-use super::CodeView;
-use crate::t;
+use super::{CodeView, Shown};
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
+use crate::{t, tf};
 
 /// The whole repository, kept once the person asked for it.
 #[derive(Default)]
@@ -103,6 +105,14 @@ impl CodeView {
         // The whole repository is for reading anything, tests too.
         let tests = (!self.repo.on).then(|| self.tests_switch(cx)).flatten();
         let groups = (!self.repo.on).then(|| self.group_switch(cx)).flatten();
+        // Of the page of all files; one file alone has its own bar, with its own views.
+        let page = !self.repo.on && matches!(self.shown, Shown::All);
+        let side = h_flex()
+            .ml_auto()
+            .gap_1()
+            .children(tests)
+            .children(page.then(|| self.unfold_all_switch(cx)))
+            .children(page.then(|| self.view_switch(cx)));
         Some(
             h_flex()
                 .flex_none()
@@ -115,7 +125,57 @@ impl CodeView {
                 .child(choice("code-mode-changes", t!("改动", "Changes"), false))
                 .child(choice("code-mode-repo", t!("整个仓库", "Whole repo"), true))
                 .children(groups.map(|g| div().ml_4().child(g)))
-                .children(tests.map(|b| div().ml_auto().child(b))),
+                .children(page.then(|| self.progress(cx)))
+                .child(side),
         )
+    }
+
+    /// 看过 2 / 7, and the same as a bar.
+    fn progress(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let (seen, all) = self.all.stack.read(cx).progress();
+        let said = tf!("看过 {seen} / {all}", "Seen {seen} / {all}");
+        #[allow(clippy::cast_precision_loss)] // a few hundred files
+        let part = seen as f32 / all.max(1) as f32;
+        h_flex()
+            .id("code-progress")
+            .test_support()
+            .aria_label(said.clone())
+            .ml_4()
+            .gap_2()
+            .text_sm()
+            .text_color(Tone::Muted.hsla(cx))
+            .child(said)
+            .child(
+                div()
+                    .w(px(72.))
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(Tone::Selected.hsla(cx))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(part))
+                            .rounded_full()
+                            .bg(Tone::Success.hsla(cx)),
+                    ),
+            )
+    }
+
+    fn unfold_all_switch(&self, cx: &Context<Self>) -> Button {
+        let open = self.all.stack.read(cx).all_open();
+        let (glyph, name) = if open {
+            (
+                Glyph::CloseAll,
+                t!("折起没改的行", "Fold the unchanged lines"),
+            )
+        } else {
+            (Glyph::OpenAll, t!("展开所有文件", "Show all files whole"))
+        };
+        parts::icon("code-unfold-all", glyph, name, cx)
+            .small()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.all.stack.update(cx, |s, cx| s.unfold_all(!open, cx));
+                cx.notify();
+            }))
     }
 }

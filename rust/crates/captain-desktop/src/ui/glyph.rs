@@ -67,6 +67,7 @@ glyphs! {
     GitHub = "github",
     Figma = "figma",
     Link = "link",
+    NoTests = "flask-conical-off",
     PullRequest = "git-pull-request",
     PullRequestDraft = "git-pull-request-draft",
     PullRequestClosed = "git-pull-request-closed",

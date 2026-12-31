@@ -511,12 +511,17 @@ impl CodeView {
     }
 
     /// Above an open diff: the comments not sent yet, and side by side or unified.
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         // The bar says how to comment on a line, and a rendered page has none; what was not sent
         // yet stays in sight.
         let unsent = !self.notes.read(cx).drafts(cx).is_empty();
         let patch = !matches!(self.shown, Shown::Text { .. }) && (unsent || !self.as_page());
-        h_flex()
+        let all = matches!(self.shown, Shown::All);
+        // The page of all files has its switches in the bar above.
+        if all && !self.says_something(cx) {
+            return None;
+        }
+        let bar = h_flex()
             .p_1()
             .pl_3()
             .gap_2()
@@ -530,7 +535,17 @@ impl CodeView {
             )
             .children(self.all_switch(cx))
             .children(self.fold_switch(cx))
-            .child(div().flex_none().child(self.view_switch(cx)))
+            .when(!all, |d| {
+                d.child(div().flex_none().child(self.view_switch(cx)))
+            });
+        Some(bar)
+    }
+
+    fn says_something(&self, cx: &App) -> bool {
+        let main = self.notes.read(cx);
+        main.notice.is_some()
+            || !main.drafts(cx).is_empty()
+            || !self.all.stack.read(cx).talking(cx).is_empty()
     }
 
     /// What was not sent yet, by who gets it: a subtask's comments go to the agent that did it.
@@ -665,7 +680,7 @@ impl CodeView {
                         self.shown,
                         Shown::All | Shown::Patch { .. } | Shown::Gone(_)
                     ),
-                |d| d.child(self.header(cx)),
+                |d| d.children(self.header(cx)),
             )
             .children(self.cut_line(cx))
             .children(self.flipped_line(cx))

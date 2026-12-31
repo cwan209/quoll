@@ -11,6 +11,7 @@ use gpui_kit::component::diff::DiffLineRange;
 
 use super::model::{ChangedFile, FileStatus};
 use super::sections::Head;
+use super::ticks;
 
 /// A file on the page, or what stands over a subtask's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +47,12 @@ impl Item {
     #[must_use]
     pub fn key(&self) -> String {
         key(&self.task, &self.file.path)
+    }
+
+    /// The change in one word, for whoever read it.
+    #[must_use]
+    pub fn mark(&self) -> String {
+        ticks::mark(&self.file, self.text.as_deref())
     }
 
     /// What the diff parses: the lines of the patch under this item's own name. A file without

@@ -171,3 +171,65 @@ fn a_comment_goes_to_the_subtask_that_made_the_change(cx: &mut TestAppContext) {
     );
     assert_eq!(sent["comments"][0]["path"], "src/a.rs");
 }
+
+/// A tick folds the file, counts, is there in the list by folder too, and goes once the agent
+/// changes the file again.
+#[gpui_kit::test]
+fn a_ticked_file_folds_until_it_changes_again(cx: &mut TestAppContext) {
+    let app = open(cx);
+    let count = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            w.find("code-progress").label().map(str::to_owned)
+        })
+    };
+    assert_eq!(count(cx).as_deref(), Some("看过 0 / 4"));
+    // Its lines are between its bar and the next section.
+    let line = |w: &mut gpui_kit::Window| {
+        let bar = w.find("code-file-t_2/src/b.rs").bounds();
+        w.find("code-section-t").bounds().top() - bar.bottom() > gpui_kit::px(40.)
+    };
+    app.window(cx, |w, _| assert!(line(w)));
+    app.window(cx, |w, cx| w.click("code-seen-t_2/src/b.rs", cx));
+    assert_eq!(count(cx).as_deref(), Some("看过 1 / 4"));
+    assert_eq!(rows(&app, cx)[2], "M src/b.rs，看过");
+    app.window(cx, |w, _| assert!(!line(w), "folded"));
+    // Its row opens it to look something up; it stays ticked.
+    app.window(cx, |w, cx| w.click(("code-row", 2usize), cx));
+    app.window(cx, |w, _| assert!(line(w)));
+    assert_eq!(count(cx).as_deref(), Some("看过 1 / 4"));
+
+    // The agent changes it: the main task's branch moves, and the subtask's own change with it.
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(|method, params| {
+                Ok(match method {
+                    "code.diff" => support::code_diff(params, |p| {
+                        let mut d = diff(p);
+                        d["head"] = json!("z");
+                        if p["path"] == "src/b.rs" {
+                            d["patch"] = json!(patch("src/b.rs", "another"));
+                        }
+                        d
+                    }),
+                    _ => json!({}),
+                })
+            });
+        });
+    });
+    let to = |tab| Route::Task {
+        id: "t".into(),
+        tab,
+    };
+    app.go(cx, to(TaskTab::Plan));
+    app.go(cx, to(TaskTab::Code));
+    assert_eq!(count(cx).as_deref(), Some("看过 0 / 4"));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-stale-t_2/src/b.rs").is_some());
+        assert!(w.try_find("code-stale-t_2/src/a.rs").is_none());
+        assert!(line(w), "open again");
+    });
+    app.window(cx, |w, cx| w.click("code-seen-t_2/src/b.rs", cx));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-stale-t_2/src/b.rs").is_none());
+    });
+}
