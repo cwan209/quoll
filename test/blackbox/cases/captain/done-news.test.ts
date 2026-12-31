@@ -102,6 +102,20 @@ describe.skipIf(!realDaemonAvailable())(
       expect(at('ran it') < at('The checks of its PR passed')).toBe(true);
     });
 
+    // Real Claude, 12/31: back after a while they read that #810 was new, and not that #900 and #901 were.
+    test('names the list that the person has not answered', async () => {
+      const { w, look, news } = await delivered(true, false, false, 'captain-exec');
+      const history = async () =>
+        (await w.capJson<{ items: CaptainMessage[] }>`captain history`).items;
+      const list = "(sleep 8; capi captain say --pr-list 'New: #900') >/dev/null 2>&1 &";
+      await w.capJson`captain send ${`RUN ${list}`}`;
+      const listed = (m: CaptainMessage) => m.body.startsWith('pr-list ');
+      await until('the list', async () => (await history()).some(listed));
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      expect((await news())[0]).toContain('may have read none of them:\n- New: #900\n');
+    });
+
     // Real Claude, 12/28: "one PR waits for you, its CI still runs", and 79 s later that it can go.
     test('the PR of a part is told of once its checks have passed', async () => {
       const { look, news } = await delivered(true, false, true);
