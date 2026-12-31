@@ -355,10 +355,7 @@ impl TaskPage {
                         tab: self.tab,
                     }
                 } else if tree {
-                    Route::Task {
-                        id: self.root.clone(),
-                        tab: TaskTab::Plan,
-                    }
+                    Route::opening(&data, &self.root)
                 } else {
                     Route::Home
                 };
@@ -603,8 +600,8 @@ impl TaskPage {
                         let say: Say = Rc::new(move |text, failed, cx| {
                             let _ = page.update(cx, |p, cx| p.say(text, failed, cx));
                         });
-                        let prs = self.prs.clone();
-                        cx.new(|cx| ResultTab::new(store, prs, say, cx))
+                        let (prs, asks) = (self.prs.clone(), self.asks.clone());
+                        cx.new(|cx| ResultTab::new(store, prs, asks, say, cx))
                     })
                     .clone();
                 v.update(cx, |r, cx| r.open(&sel, cx));

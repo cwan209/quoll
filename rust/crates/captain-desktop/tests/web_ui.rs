@@ -72,7 +72,7 @@ fn on_home_it_stands_beside_the_chat(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_task_shows_the_page_it_made_above_its_words(cx: &mut TestAppContext) {
+fn a_task_shows_the_page_it_made_under_one_short_line(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("report.html"), "<h1>Disk").unwrap();
     let mut data = support::sample();
@@ -108,7 +108,7 @@ fn a_task_shows_the_page_it_made_above_its_words(cx: &mut TestAppContext) {
         assert_eq!(page.label(), Some("report.html"));
         let words = w.find("result-answer").bounds();
         assert!(w.find("result-head").bounds().bottom() <= page.bounds().top());
-        assert!(page.bounds().bottom() <= words.top());
+        assert!(words.bottom() <= page.bounds().top());
     });
     app.window(cx, |w, cx| w.click("result-web-large", cx));
     let file = dir.path().join("report.html");

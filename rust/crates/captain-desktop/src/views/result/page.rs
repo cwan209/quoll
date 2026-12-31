@@ -19,6 +19,7 @@ use serde_json::Value;
 use super::dropped;
 use super::made::Made;
 use super::model::{self, Criterion, Replies, Sub};
+use super::overview;
 use super::shots::Shots;
 use super::shots_view;
 use super::tables::Drawn;
@@ -28,13 +29,14 @@ use super::words::split;
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
-use crate::store::model::{Data, Node};
+use crate::store::model::{Data, Node, usd};
 use crate::ui::diagram::with_diagrams;
 use crate::ui::parts;
 use crate::ui::scroll;
 use crate::ui::tone::Tone;
 use crate::views::asks::quiet::plain;
 use crate::views::asks::verdict::Mark;
+use crate::views::asks::view::Cards;
 use crate::views::captain::bubbles::{now_secs, text_style};
 use crate::views::captain::links;
 use crate::views::problem::reason;
@@ -83,6 +85,8 @@ pub struct ResultTab {
     say: Say,
     task: String,
     made: Entity<Made>,
+    /// What the task and its subtasks wait for the person with.
+    asks: Entity<Cards>,
     web: Option<MadePage>,
     read: Option<Read>,
     /// The words shown, laid out.
@@ -113,6 +117,7 @@ impl ResultTab {
     pub fn new(
         store: Entity<Store>,
         prs: Entity<PrStrip>,
+        asks: Entity<Cards>,
         say: Say,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -127,6 +132,7 @@ impl ResultTab {
             scroll: ScrollHandle::new(),
             task: String::new(),
             made,
+            asks,
             web: None,
             read: None,
             body: None,
@@ -303,6 +309,12 @@ impl ResultTab {
             );
             return Some(muted("result-none", text.into(), cx));
         }
+        let overview = self.is_overview(cx);
+        // Its leader has only told how the work goes on.
+        let open = overview && !done && read.failed.is_none();
+        if open && !self.store.read(cx).data().waits_for_pick(&self.task) {
+            return None;
+        }
         let Some(body) = &self.body else {
             if self.store.read(cx).data().waits_for_pick(&self.task) {
                 return Some(self.to_pick(cx));
@@ -344,10 +356,22 @@ impl ResultTab {
             },
             |r| model::signature(r, done, now_secs()),
         );
-        let first = Self::words("result-answer", &body.first, cx);
+        // On the overview short ones stand under the headline.
+        let leads = overview && overview::leads(&body.words);
+        let first = (!leads).then(|| Self::words("result-answer", &body.first, cx));
         let Some(rest) = &body.rest else {
+            // Who wrote them says nothing when they stand elsewhere on the page.
+            if leads && read.replies.reply.is_some() {
+                return None;
+            }
             let from = muted("result-from", from, cx);
-            return Some(v_flex().gap_2().child(first).child(from).into_any_element());
+            return Some(
+                v_flex()
+                    .gap_2()
+                    .children(first)
+                    .child(from)
+                    .into_any_element(),
+            );
         };
         let title = t!("它写的其余部分", "The rest of what it wrote");
         let open = self.all_words;
@@ -361,11 +385,59 @@ impl ResultTab {
         Some(
             v_flex()
                 .gap_3()
-                .child(first)
+                .children(first)
                 .child(line)
                 .children(rest)
                 .into_any_element(),
         )
+    }
+
+    fn is_overview(&self, cx: &App) -> bool {
+        Route::has_overview(self.store.read(cx).data(), &self.task)
+    }
+
+    /// Under the overview's headline: what the task is for, and once it is done, what came of it.
+    fn lead(&self, n: &Node, cx: &Context<Self>) -> Option<AnyElement> {
+        let done = matches!(&*n.display_state, "done" | "cancelled");
+        if let Some(body) = self
+            .body
+            .as_ref()
+            .filter(|b| done && overview::leads(&b.words))
+        {
+            return Some(Self::words("result-answer", &body.first, cx));
+        }
+        let goal = SharedString::from(overview::goal(n)?);
+        let line = div().id("overview-goal").test_support();
+        let line = line.aria_label(goal.clone()).text_sm();
+        // A brief may be one long paragraph.
+        Some(line.line_clamp(3).child(goal).into_any_element())
+    }
+
+    /// What it asks the person, on the overview.
+    fn questions(&self, cx: &App) -> Option<AnyElement> {
+        let asks = self.asks.read(cx).shows(cx).then(|| self.asks.clone())?;
+        let row = div().id("overview-asks").test_support().pt_3();
+        Some(row.child(asks).into_any_element())
+    }
+
+    /// The pages about the work itself, at the overview's end.
+    fn about(&self, n: &Node, cx: &App) -> AnyElement {
+        let spent = &n.badges;
+        let spent = (spent.cost_usd > 0.).then(|| usd(spent.cost_usd, spent.cost_is_estimate));
+        let pages = [TaskTab::Report, TaskTab::Trial].map(|tab| {
+            let label = match &spent {
+                Some(spent) if tab == TaskTab::Report => format!("{} {spent}", tab.label()),
+                _ => tab.label().to_owned(),
+            };
+            let id = SharedString::from(format!("tab-{tab:?}").to_lowercase());
+            let task = self.task.clone();
+            parts::quiet(id, label).small().on_click(move |_, _, cx| {
+                let id = task.clone();
+                nav::go(Route::Task { id, tab }, cx);
+            })
+        });
+        let row = h_flex().id("overview-about").gap_1().children(pages);
+        row.text_color(Tone::Muted.hsla(cx)).into_any_element()
     }
 
     /// Its versions are done and none is picked yet: they are on the page beside this one.
@@ -570,6 +642,15 @@ fn title(head: &model::Headline, not_in: bool) -> (SharedString, Tone) {
     (text.into(), Tone::Text)
 }
 
+fn top_line(title: SharedString, tone: Tone, cx: &App) -> impl IntoElement {
+    let line = div().id("result-head").test_support();
+    line.aria_label(title.clone())
+        .text_xl()
+        .font_weight(FontWeight::BOLD)
+        .text_color(tone.hsla(cx))
+        .child(title)
+}
+
 impl Render for ResultTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = v_flex().id("result-tab");
@@ -586,7 +667,11 @@ impl Render for ResultTab {
             ..n.clone()
         };
         let n = &judged;
-        let head = model::headline(data, n);
+        let overview = self.is_overview(cx);
+        let mut head = model::headline(data, n);
+        if let Some(left) = overview.then(|| overview::left(data, n)).flatten() {
+            head.text = left;
+        }
         let replies = self.read.as_ref().map(|r| &r.replies.subtasks[..]);
         let subs = model::subtasks(data, &self.task, replies.unwrap_or_default());
         let none = Value::Null;
@@ -623,22 +708,20 @@ impl Render for ResultTab {
         } else {
             (None, tables)
         };
-        let subs = subs.iter().map(|s| subtask(s, cx)).collect();
+        // The sidebar has those of a main task (Luke 12/31: "redundant information").
+        let subs = subs.iter().filter(|_| !overview);
+        let subs = subs.map(|s| subtask(s, cx)).collect();
+        let lead = overview.then(|| self.lead(n, cx)).flatten();
+        let about = overview.then(|| self.about(n, cx));
+        let asks = overview.then(|| self.questions(cx)).flatten();
         let head = v_flex()
             .gap_1()
-            .child(
-                div()
-                    .id("result-head")
-                    .test_support()
-                    .aria_label(title.clone())
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(tone.hsla(cx))
-                    .child(title),
-            )
+            .child(top_line(title, tone, cx))
+            .children(lead)
             .children(judge.map(|by| muted("result-by", by, cx)))
             .children(way.map(|(text, tone)| line("result-shipped", text, tone, cx)))
-            .children(dropped.map(|text| muted("result-dropped", text, cx)));
+            .children(dropped.map(|text| muted("result-dropped", text, cx)))
+            .children(asks);
         let web = self.web.as_ref().map(|w| w.draw(cx));
         // The page itself says more than its picture.
         let shots = self.read.as_ref().filter(|_| web.is_none());
@@ -663,7 +746,8 @@ impl Render for ResultTab {
             .children(answer)
             .children(more_tables)
             .children(checks)
-            .children(section(t!("子任务", "Subtasks"), subs, cx));
+            .children(section(t!("子任务", "Subtasks"), subs, cx))
+            .children(about);
         let words = scroll::page(&self.scroll, page.child(words));
         v_flex()
             .size_full()

@@ -7,6 +7,7 @@
 use crate::store::model::Data;
 use crate::t;
 use crate::views::library::{self, Shelf};
+use crate::views::standing::handed_in;
 use crate::views::status::Status;
 
 /// The tabs of a task page (P owns the page, R/C/E fill the tabs).
@@ -38,9 +39,14 @@ impl TaskTab {
     /// so every link to a report or an eval still leads there.
     pub const RESULTS: [Self; 3] = [Self::Result, Self::Report, Self::Trial];
 
-    /// The tabs a page has, in the order its bar shows them.
-    pub fn shown() -> impl Iterator<Item = Self> {
-        Self::ALL.into_iter().filter(|t| t.in_bar() == *t)
+    /// The tabs a page has, in the order its bar shows them. With an `overview`, what came of the
+    /// task stands first (Luke 12/31).
+    pub fn shown(overview: bool) -> impl Iterator<Item = Self> {
+        let first = overview.then_some(Self::Result);
+        let others = Self::ALL.into_iter().filter(|t| t.in_bar() == *t);
+        first
+            .into_iter()
+            .chain(others.filter(move |t| Some(*t) != first))
     }
 
     /// The tab of the bar this page is under.
@@ -65,10 +71,20 @@ impl TaskTab {
         }
     }
 
+    /// Its name on a page that has an `overview`, or not.
+    #[must_use]
+    pub fn name(self, overview: bool) -> &'static str {
+        match self {
+            Self::Result if overview => t!("概览", "Overview"),
+            other => other.label(),
+        }
+    }
+
     /// Its name in the row inside 结果, where the first page needs one of its own.
     #[must_use]
-    pub fn inner_label(self) -> &'static str {
+    pub fn inner_label(self, overview: bool) -> &'static str {
         match self {
+            Self::Result if overview => self.name(true),
             Self::Result => t!("产出", "Output"),
             other => other.label(),
         }
@@ -118,18 +134,27 @@ impl Route {
         }
     }
 
+    /// Whether `id` is a main task with subtasks: its result is the overview of all of it.
+    #[must_use]
+    pub fn has_overview(data: &Data, id: &str) -> bool {
+        let main = data.node(id).is_some_and(|n| n.parent_id.is_none());
+        main && data.children(id).next().is_some()
+    }
+
     /// Where a click on a task leads: a finished one opens on its result (Luke 12/25), a main task
-    /// on its plan and tree, any other one, or a main task nothing was split off yet, on its work.
+    /// on its overview (12/31), or on its plan while that waits for approval, any other one, or a
+    /// main task nothing was split off yet, on its work.
     #[must_use]
     pub fn opening(data: &Data, id: &str) -> Self {
         let node = data.node(id);
-        let main = node.is_some_and(|n| n.parent_id.is_none());
         let tab = if node.is_some_and(|n| Status::work(data, n) == Status::Done) {
             TaskTab::Result
-        } else if main && data.children(id).next().is_some() {
+        } else if !Self::has_overview(data, id) {
+            TaskTab::Work
+        } else if node.is_some_and(|n| n.display_state == "draft" || handed_in(data, n)) {
             TaskTab::Plan
         } else {
-            TaskTab::Work
+            TaskTab::Result
         };
         Self::Task { id: id.into(), tab }
     }
@@ -311,7 +336,7 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::model::Node;
+    use crate::store::model::{Ask, Node};
 
     fn node(id: &str, parent: Option<&str>) -> Node {
         Node {
@@ -335,12 +360,24 @@ mod tests {
         let labels: Vec<_> = r.crumbs(&data).into_iter().map(|c| c.0).collect();
         assert_eq!(labels, ["主页", "T a", "T b", "T c"]);
         assert_eq!(r.crumbs(&data).last().map(|c| c.1.clone()), Some(r.clone()));
-        // A main task opens on its tree, a part of it on its work.
-        let tree = Route::Task {
+        // A main task opens on its overview, a part of it on its work.
+        let at = |tab| Route::Task {
             id: "a".into(),
-            tab: TaskTab::Plan,
+            tab,
         };
-        assert_eq!(r.crumbs(&data)[1].1, tree);
+        assert_eq!(r.crumbs(&data)[1].1, at(TaskTab::Result));
+        // Its plan is what there is to look at until that is approved.
+        let mut draft = data.clone();
+        draft.nodes[0].display_state = "draft".into();
+        assert_eq!(Route::opening(&draft, "a"), at(TaskTab::Plan));
+        let mut again = data.clone();
+        again.loose_asks.push(Ask {
+            kind: "plan_review".into(),
+            task_id: Some("a".into()),
+            state: "open".into(),
+            ..Ask::default()
+        });
+        assert_eq!(Route::opening(&again, "a"), at(TaskTab::Plan));
         assert_eq!(r.crumbs(&data)[2].1, Route::task("b"));
         let alone = Data {
             nodes: vec![node("a", None)],
@@ -370,13 +407,13 @@ mod tests {
 
     #[test]
     fn the_report_and_the_eval_are_under_the_result() {
-        let bar: Vec<_> = TaskTab::shown().collect();
+        let bar: Vec<_> = TaskTab::shown(false).collect();
         assert!(bar.contains(&TaskTab::Result));
         assert!(!bar.contains(&TaskTab::Report) && !bar.contains(&TaskTab::Trial));
         // Every page lights a tab the bar has.
         assert!(TaskTab::ALL.iter().all(|t| bar.contains(&t.in_bar())));
         assert_eq!(
-            TaskTab::RESULTS.map(TaskTab::inner_label),
+            TaskTab::RESULTS.map(|t| t.inner_label(false)),
             ["产出", "报告", "评测"]
         );
     }

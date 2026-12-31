@@ -182,11 +182,11 @@ fn a_subtask_that_goes_leaves_its_tree(cx: &mut TestAppContext) {
     let app = support::open(cx, data);
     app.go(cx, Route::task("t_gone"));
     app.set_data(cx, support::sample());
-    let tree = Route::Task {
+    let overview = Route::Task {
         id: "t_root".into(),
-        tab: TaskTab::Plan,
+        tab: TaskTab::Result,
     };
-    assert_eq!(app.route(cx), tree);
+    assert_eq!(app.route(cx), overview);
     app.window(cx, |w, _| {
         let said = w.find("sidebar-notice").label().map(str::to_owned);
         assert!(said.unwrap().contains("第三步"));
@@ -397,10 +397,10 @@ fn a_sidebar_click_shows_that_tasks_terminal(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("tab-plan", cx));
     app.window(cx, |w, cx| w.click("tab-work", cx));
     assert!(title(&app, cx).starts_with("加重试"));
-    // The main task opens on its tree; its own terminal is one tab on.
+    // The main task opens on its overview; its own terminal is one tab on.
     app.window(cx, |w, cx| w.click("task-t_root", cx));
     app.window(cx, |w, cx| {
-        assert!(w.try_find("node-t_a").is_some());
+        assert!(w.try_find("overview-asks").is_some());
         w.click("tab-work", cx);
     });
     assert!(title(&app, cx).starts_with("重写登录流程"));
