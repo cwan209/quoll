@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Captain;
 use super::part_pr::{STILL_CHECKED, whole_in_check};
-use super::pr_list::LOOK_BACK;
+use super::pr_list::{LOOK_BACK, beside_news};
 use super::reviewed::no_answer_yet;
 use super::together::Ready;
 use crate::clock::ms_from_iso;
@@ -426,7 +426,7 @@ impl Captain {
                 continue;
             }
             if let Some(text) = text {
-                let more = open_too + &self.beside_the_merge(&id, &h);
+                let more = open_too + &self.beside_the_merge(&id, &h) + &self.unread_lists(&text);
                 if !self.tell_kept(&text, &more, h.since_ms).await {
                     continue;
                 }
@@ -435,6 +435,11 @@ impl Captain {
             self.was_told(id, &h, then);
         }
         self.tell_together(together, now).await;
+    }
+
+    pub(super) fn unread_lists(&self, text: &str) -> String {
+        let found = self.store.query(|c| beside_news(c, text));
+        found.unwrap_or_default()
     }
 
     /// Not one that came while Captain was told.

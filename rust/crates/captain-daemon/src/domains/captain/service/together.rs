@@ -184,7 +184,10 @@ impl Captain {
                 [only] if late.is_empty() && before.is_empty() => only.text.clone(),
                 _ => one_message(&news, &late, &before),
             };
-            if self.tell_kept(&text, "", since).await {
+            if self
+                .tell_kept(&text, &self.unread_lists(&text), since)
+                .await
+            {
                 self.unsaid.over(&all);
                 for r in news {
                     self.was_told(r.id, &r.held, r.then);

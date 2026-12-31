@@ -99,22 +99,44 @@ fn unanswered(items: &[CaptainMessage]) -> Vec<String> {
     told
 }
 
-/// What the first line of the next list is about.
-fn new_for_them(c: &Core) -> Result<String, CaptainError> {
+const NEW: &str = "(which one can be merged now, or no longer), by what it does and its number";
+
+/// What the first line of the next list is about, when `told` stands in lists that they may not have read.
+fn all_new(told: &[String]) -> Option<String> {
+    (!told.is_empty()).then(|| {
+        format!(
+            "The person has not written since these lists of yours, and may have read none of them:\n{}\nThe new one takes their place, so its first line says all that is new since the person last wrote {NEW}: what those lines say too, where it still holds.",
+            told.join("\n")
+        )
+    })
+}
+
+fn unread(c: &Core) -> Result<Option<String>, CaptainError> {
     let page = c.captain_history(&CaptainHistoryParams {
         limit: Some(LOOK_BACK),
         cursor: None,
     })?;
-    let told = unanswered(&page.items);
-    let what = "(which one can be merged now, or no longer), by what it does and its number";
-    Ok(if told.is_empty() {
-        format!("The person knows the last one: the first line says what is new since {what}.")
+    Ok(all_new(&unanswered(&page.items)))
+}
+
+/// What the first line of the next list is about.
+fn new_for_them(c: &Core) -> Result<String, CaptainError> {
+    let last =
+        || format!("The person knows the last one: the first line says what is new since {NEW}.");
+    Ok(unread(c)?.unwrap_or_else(last))
+}
+
+/// What news of a finished task's PR adds, for the list that Quoll may bring with it. It heard of #810 and wrote
+/// "新增一个可以合并的", over a list six minutes old whose #900 and #901 they had not seen (real Claude, 12/31).
+pub(super) fn beside_news(c: &Core, text: &str) -> Result<String, CaptainError> {
+    let unread = if prs_in(text).is_empty() {
+        None
     } else {
-        format!(
-            "The person has not written since these lists of yours, and may have read none of them:\n{}\nThe new one takes their place, so its first line says all that is new since the person last wrote {what}: what those lines say too, where it still holds.",
-            told.join("\n")
-        )
-    })
+        unread(c)?
+    };
+    Ok(unread.map_or_else(String::new, |u| {
+        format!("\nIf you bring your list of PRs for this: {u}")
+    }))
 }
 
 /// Whether a list names the PR `key` (`owner/repo#7`): by its address, or by its number. Next to an
@@ -726,6 +748,10 @@ mod tests {
             unanswered(&rows),
             ["- **新**：#882 能合", "- 新：#800 能合"]
         );
+        let said = all_new(&unanswered(&rows)).unwrap();
+        assert!(said.contains("- 新：#800 能合") && said.contains("since the person last wrote"));
+        rows.push(row("m_6", "user_text", "user", "好"));
+        assert_eq!(all_new(&unanswered(&rows)), None);
     }
 
     #[test]
