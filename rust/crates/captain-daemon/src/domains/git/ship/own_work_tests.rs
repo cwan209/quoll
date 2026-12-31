@@ -41,6 +41,7 @@ async fn shown(s: &Setup, t: &Task) -> Vec<String> {
         path: None,
         max_bytes: None,
         whole: None,
+        patches: None,
     };
     let code = Code::new(s.st.clone(), s.wt.clone());
     let d = code.diff(&p).await.unwrap();

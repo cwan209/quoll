@@ -98,6 +98,7 @@ import v1_110_0 from './1.110.0.json' with { type: 'json' };
 import v1_111_0 from './1.111.0.json' with { type: 'json' };
 import v1_112_0 from './1.112.0.json' with { type: 'json' };
 import v1_113_0 from './1.113.0.json' with { type: 'json' };
+import v1_114_0 from './1.114.0.json' with { type: 'json' };
 
 export const SNAPSHOTS: readonly unknown[] = [
   v1_0_0,
@@ -199,4 +200,5 @@ export const SNAPSHOTS: readonly unknown[] = [
   v1_111_0,
   v1_112_0,
   v1_113_0,
+  v1_114_0,
 ];

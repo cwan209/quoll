@@ -1,3 +1,4 @@
+use super::changes::EACH_MAX;
 use super::*;
 use crate::testkit::{Harness, commit_file, create, set_intent, sh_git};
 use captain_core::TaskIntent;
@@ -77,6 +78,35 @@ async fn a_whole_patch_has_every_line_unless_that_is_too_long() {
         (&short["patch"], &short["truncated"]),
         (&usual, &json!(false))
     );
+}
+
+#[tokio::test]
+async fn every_patch_comes_at_once_when_asked_for() {
+    let h = Harness::new(true).await;
+    commit_file(&h.ws, "a.py", "a\nb\n");
+    let t = task(&h, "a").await;
+    let wt = h.domains.worktrees.ensure(&t).await.unwrap();
+    let dir = Path::new(&wt.path);
+    fs::write(dir.join("a.py"), "a\nB\n").unwrap();
+    fs::write(dir.join("new.py"), "new\n").unwrap();
+    fs::write(dir.join("long.txt"), "x\n".repeat(EACH_MAX)).unwrap();
+    fs::write(dir.join("p.png"), [0u8, 1, 2]).unwrap();
+    let d = h.ok("code.diff", json!({"taskId": t})).await;
+    assert!(d.get("patches").is_none());
+    let d = h
+        .ok("code.diff", json!({"taskId": t, "patches": true}))
+        .await;
+    assert_eq!(d["files"].as_array().unwrap().len(), 4);
+    let got: Vec<(&str, &str)> = d["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["path"].as_str().unwrap(), p["patch"].as_str().unwrap()))
+        .collect();
+    // Too long and binary ones are listed without a patch.
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].0 == "a.py" && got[0].1.ends_with(" a\n-b\n+B\n"));
+    assert!(got[1].0 == "new.py" && got[1].1.contains("+new"));
 }
 
 #[tokio::test]

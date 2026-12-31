@@ -8,14 +8,19 @@ use captain_core::domains::worktrees::WorktreeRecord;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::{
-    Code, CodeDiff, Computed, DIFF, DiffFile, DiffView, FileStatus, Overlap, Pending, none,
-    not_found, parse_name_status, parse_numstat,
+    Code, CodeDiff, Computed, DIFF, DiffFile, DiffView, FilePatch, FileStatus, Overlap, Pending,
+    none, not_found, parse_name_status, parse_numstat,
 };
 use crate::domains::code::paths::inside;
 use crate::domains::git::{git, git_ok, git_ok_untrimmed};
 
 /// More lines around a change than any file has.
 const ALL_LINES: &str = "-U100000000";
+
+/// The longest patch that goes out with all others, and all of them together: a page of a few
+/// hundred files stays well under the largest answer a client takes.
+pub(super) const EACH_MAX: usize = 512 * 1024;
+const ALL_MAX: usize = 6_000_000;
 
 impl Code {
     /// One task's own diff (no children): merged, live worktree, branch, or nothing. `whole`: a
@@ -98,6 +103,7 @@ impl Code {
         children: &[WorktreeRecord],
         path: Option<&str>,
         size: (usize, bool),
+        patches: bool,
     ) -> Result<CodeDiff, CaptainError> {
         let own = self.store.query(|c| c.worktree_for_task(task_id))?;
         let mut whole: Option<Computed> = None;
@@ -236,11 +242,15 @@ impl Code {
             pending,
             overlaps,
             patch: None,
+            patches: None,
             truncated: cut,
             note,
         };
         if let (Some(path), Some(w)) = (path, &whole) {
             (out.patch, out.truncated) = self.patch_of(w, path, size).await?;
+        }
+        if patches && let Some(w) = &whole {
+            out.patches = Some(self.patches_of(w).await);
         }
         Ok(out)
     }
@@ -338,6 +348,24 @@ impl Code {
             end -= 1;
         }
         Ok((text.get(..end).map(str::to_owned), true))
+    }
+
+    /// Every file's patch. Left out: a binary file, one that is too long, one that went meanwhile;
+    /// a reader asks for such a file by its path.
+    pub(super) async fn patches_of(&self, c: &Computed) -> Vec<FilePatch> {
+        let mut out = Vec::new();
+        let mut left = ALL_MAX;
+        for f in c.files.iter().filter(|f| !f.binary) {
+            let size = (EACH_MAX.min(left), true);
+            if let Ok((Some(patch), false)) = self.patch_of(c, &f.path, size).await {
+                left = left.saturating_sub(patch.len());
+                out.push(FilePatch {
+                    path: f.path.clone(),
+                    patch,
+                });
+            }
+        }
+        out
     }
 
     async fn patch_text(
