@@ -21,6 +21,7 @@ actions!(
     [
         NewTask,
         Search,
+        FindInChat,
         Settings,
         SwitchTerminal,
         ToggleTerminal,
@@ -39,15 +40,24 @@ actions!(
 );
 
 #[cfg(target_os = "macos")]
-pub const KEYS: [&str; 6] = ["cmd-n", "cmd-k", "cmd-q", "cmd-,", "cmd-j", "cmd-shift-r"];
+pub const KEYS: [&str; 7] = [
+    "cmd-n",
+    "cmd-k",
+    "cmd-q",
+    "cmd-,",
+    "cmd-j",
+    "cmd-shift-r",
+    "cmd-f",
+];
 #[cfg(not(target_os = "macos"))]
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 7] = [
     "ctrl-n",
     "ctrl-k",
     "ctrl-q",
     "ctrl-,",
     "ctrl-j",
     "ctrl-shift-r",
+    "ctrl-f",
 ];
 
 /// Text size. The key that types `+` is `=` without Shift; the menu shows the last one bound. ⌘0 is
@@ -67,6 +77,7 @@ pub fn install(cx: &mut App) {
         KeyBinding::new(KEYS[3], Settings, None),
         KeyBinding::new(KEYS[4], SwitchTerminal, None),
         KeyBinding::new(KEYS[5], ReportProblem, None),
+        KeyBinding::new(KEYS[6], FindInChat, None),
         KeyBinding::new(SIZE_KEYS[0], LargerText, None),
         KeyBinding::new(SIZE_KEYS[1], LargerText, None),
         KeyBinding::new(SIZE_KEYS[2], SmallerText, None),
@@ -75,6 +86,7 @@ pub fn install(cx: &mut App) {
     ]);
     nav::on_page_key(cx, |_: &NewTask, cx| nav::go(Route::NewTask, cx));
     nav::on_page_key(cx, |_: &Settings, cx| nav::go(Route::Settings, cx));
+    cx.on_action(|_: &FindInChat, cx| crate::views::captain::mode::find(cx));
     cx.on_action(|_: &SwitchTerminal, cx| crate::views::captain::mode::ask(cx));
     cx.on_action(|_: &Quit, cx| quit::ask_first(|cx| cx.quit(), cx));
     cx.on_action(|_: &DarkMode, cx| choose(Appearance::Dark, cx));

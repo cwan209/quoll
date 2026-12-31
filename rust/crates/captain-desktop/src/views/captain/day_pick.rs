@@ -20,6 +20,7 @@ use super::days;
 use super::visit::Goal;
 use crate::store::Store;
 use crate::t;
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::failed;
@@ -36,6 +37,8 @@ pub enum Picked {
 enum Under {
     /// The line over this day.
     Line(Date),
+    /// The button beside ⌘F's words, for when no line is in view.
+    Button,
 }
 
 #[allow(missing_debug_implementations)] // holds entities
@@ -101,8 +104,9 @@ impl DayPick {
         let state = cx.new(|cx| {
             let mut state = CalendarState::new(window, cx);
             // On the month of the day clicked, that day filled.
-            let Under::Line(day) = at;
-            state.set_date(day, window, cx);
+            if let Under::Line(day) = at {
+                state.set_date(day, window, cx);
+            }
             state.set_disabled_matcher(move |d: &Date| !days.contains_key(d), window, cx);
             state
         });
@@ -145,6 +149,17 @@ pub fn line(pick: &Entity<DayPick>, day: Date, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Picks a day with no line in view.
+pub fn button(pick: &Entity<DayPick>, cx: &App) -> impl IntoElement {
+    let button = parts::icon(
+        "captain-find-day",
+        Glyph::Calendar,
+        t!("跳到某一天", "Jump to a date"),
+        cx,
+    );
+    popover(pick, Under::Button, button, cx)
+}
+
 fn popover(pick: &Entity<DayPick>, under: Under, button: Button, cx: &App) -> Popover {
     let open = pick.read(cx);
     let calendar = open.calendar.as_ref().filter(|_| open.at == Some(under));
@@ -152,6 +167,7 @@ fn popover(pick: &Entity<DayPick>, under: Under, button: Button, cx: &App) -> Po
     let changed = pick.clone();
     Popover::new(SharedString::from(match under {
         Under::Line(day) => format!("captain-day-pick-{day}"),
+        Under::Button => "captain-day-pick".to_owned(),
     }))
     .trigger(button)
     .open(calendar.is_some())

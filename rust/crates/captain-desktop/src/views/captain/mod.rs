@@ -13,6 +13,8 @@ pub mod days;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod dictate;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod find;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod input_box;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod links;

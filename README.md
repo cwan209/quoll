@@ -73,6 +73,7 @@ compare).
 | `⌘K`        | find a task              |
 | `⌘0`        | home                     |
 | `⌘1` … `⌘9` | a task's tabs            |
+| `⌘F`        | find in the chat         |
 | `⌘J`        | Quoll: chat ↔ terminal   |
 | `]`         | next card that needs you |
 | `⌘,`        | settings                 |
