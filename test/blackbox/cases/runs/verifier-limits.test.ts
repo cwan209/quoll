@@ -1,6 +1,6 @@
 // The verifier follows `agents.workerLimits` (12/23): by default its commands are judged by auto mode
-// alone (12/24), so that it can run what the worker ran. It never gets the edit tools or a list
-// of refused commands shorter than before. Rust only: the TS daemon is frozen.
+// alone (12/24), so that it can run what the worker ran, without a list of refused commands of its
+// own (12/31). It never gets the edit tools, and never merges a PR. Rust only: the TS daemon is frozen.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
@@ -42,12 +42,13 @@ describe.skipIf(!realDaemonAvailable())('a verifier and workerLimits', () => {
     ]);
     expect(loose).not.toContain('Bash');
     expect(strict).toContain('Bash');
+    const denied = (args: string[]): string[] => args.slice(args.indexOf('--disallowedTools'));
     for (const args of [loose, strict]) {
-      const denied = args.slice(args.indexOf('--disallowedTools'));
-      expect(denied).toEqual(
-        expect.arrayContaining(['Edit', 'Write', 'Bash(*--no-verify*)', 'Bash(sudo *)']),
-      );
+      expect(denied(args)).toEqual(expect.arrayContaining(['Edit', 'Write', 'Bash(gh pr merge*)']));
     }
+    const commands = ['Bash(*--no-verify*)', 'Bash(sudo *)'];
+    expect(denied(strict)).toEqual(expect.arrayContaining(commands));
+    expect(denied(loose)).not.toEqual(expect.arrayContaining(commands));
   }, 90_000);
 
   // Luke 12/24: a check that could not run `make test` sent good work back to its worker.
