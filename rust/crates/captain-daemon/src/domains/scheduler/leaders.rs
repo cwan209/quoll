@@ -233,6 +233,9 @@ impl Leaders {
             }
             if !is_alive {
                 self.check_without_leader(root, &below, &kids).await?;
+                if self.is_one_more(root, &open)? {
+                    continue;
+                }
             }
             let leader =
                 leader.filter(|l| is_alive || !(left_before_split(l, &below) || never_worked(l)));
