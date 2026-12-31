@@ -17,6 +17,12 @@ fn checked_ref(task_id: &str) -> String {
     format!("{CHECKED}{task_id}")
 }
 
+/// The commit of the last check that finished the task. A later check that was dropped or ended
+/// without a verdict leaves it alone.
+fn passed_ref(task_id: &str) -> String {
+    format!("refs/captain/passed/{task_id}")
+}
+
 /// More commits of its own than this are new work, not the mending of a merge.
 const FEW: usize = 3;
 
@@ -72,6 +78,27 @@ impl Worktrees {
         base: &str,
     ) -> Option<(String, bool)> {
         let checked = self.checked_commit(repo, task_id).await?;
+        self.went_on(repo, task_id, base, checked).await
+    }
+
+    /// The same from the commit that passed.
+    pub async fn went_on_from_pass(
+        &self,
+        repo: &Path,
+        task_id: &str,
+        base: &str,
+    ) -> Option<(String, bool)> {
+        let passed = self.still_in(repo, task_id, &passed_ref(task_id)).await?;
+        self.went_on(repo, task_id, base, passed).await
+    }
+
+    async fn went_on(
+        &self,
+        repo: &Path,
+        task_id: &str,
+        base: &str,
+        checked: String,
+    ) -> Option<(String, bool)> {
         let known = ["merge-base", "--is-ancestor", base, &checked];
         if self.raw(repo, &known).await.code != 0 {
             return None;
@@ -94,6 +121,15 @@ impl Worktrees {
     /// comes while the verdict is acted on is not in it. Without a branch of its own nothing of the
     /// task lands.
     pub async fn pin_judged(&self, task_id: &str, state: &str) {
+        self.pin(task_id, &checked_ref(task_id), state).await;
+    }
+
+    /// The same for a verdict that finished the task.
+    pub async fn pin_passed(&self, task_id: &str, state: &str) {
+        self.pin(task_id, &passed_ref(task_id), state).await;
+    }
+
+    async fn pin(&self, task_id: &str, name: &str, state: &str) {
         let Ok(Some(w)) = self.store().query(|c| c.worktree_for_task(task_id)) else {
             return;
         };
@@ -105,7 +141,7 @@ impl Worktrees {
         else {
             return;
         };
-        let pin = ["update-ref", &checked_ref(task_id), head];
+        let pin = ["update-ref", name, head];
         if let Err(err) = self.g(Path::new(&w.repo), &pin).await {
             tracing::warn!(task = task_id, error = %err, "could not note which commit was checked");
         }
@@ -113,13 +149,16 @@ impl Worktrees {
 
     /// The commit that was looked at, if the task's branch still has it.
     pub async fn checked_commit(&self, repo: &Path, task_id: &str) -> Option<String> {
-        let checked = checked_ref(task_id);
+        self.still_in(repo, task_id, &checked_ref(task_id)).await
+    }
+
+    async fn still_in(&self, repo: &Path, task_id: &str, name: &str) -> Option<String> {
         let tip = format!("refs/heads/{}", self.branch_of(task_id));
-        let inside = ["merge-base", "--is-ancestor", &checked, &tip];
+        let inside = ["merge-base", "--is-ancestor", name, &tip];
         if self.raw(repo, &inside).await.code != 0 {
             return None;
         }
-        let sha = self.g(repo, &["rev-parse", &checked]).await.ok()?;
+        let sha = self.g(repo, &["rev-parse", name]).await.ok()?;
         Some(sha.trim().to_owned())
     }
 
@@ -129,9 +168,9 @@ impl Worktrees {
     }
 
     pub async fn drop_checked(&self, repo: &Path, task_id: &str) {
-        let _ = self
-            .raw(repo, &["update-ref", "-d", &checked_ref(task_id)])
-            .await;
+        for name in [checked_ref(task_id), passed_ref(task_id)] {
+            let _ = self.raw(repo, &["update-ref", "-d", &name]).await;
+        }
     }
 
     /// The same once `branch` is deleted. Its task is deleted before it, and its record with that.

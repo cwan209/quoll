@@ -22,7 +22,7 @@ use crate::domains::policies::typed_input::{RELAY_MARK, TYPED_MARK};
 
 /// The task's last way to done, and what came after it. None when it was undone since by more than
 /// opening it again: cancelled, or a check that did not pass.
-fn since_done(c: &Core, task_id: &str) -> Result<Option<Event>, CaptainError> {
+pub(super) fn since_done(c: &Core, task_id: &str) -> Result<Option<Event>, CaptainError> {
     let mut events = c.read_events(&ReadEventsParams {
         since: 0,
         limit: Some(10_000),

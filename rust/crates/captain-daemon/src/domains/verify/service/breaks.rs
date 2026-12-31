@@ -7,7 +7,7 @@
 use captain_core::{Task, Verdict, VerdictResult, VerdictStage};
 use captain_protocol::CaptainError;
 
-use super::mended::Mended;
+use super::added::Part;
 use super::{Flight, Panel, RecordParams, Verify, brief, careful, told};
 use crate::domains::git::worktrees::OwnWork;
 
@@ -17,8 +17,8 @@ pub(super) struct Briefs {
     pub judge: String,
     /// For one more verifier, who judges no criterion.
     pub breaks: Option<String>,
-    /// Only the repair of these is looked at (mended.rs).
-    pub mended: Option<Vec<String>>,
+    /// Only a part is looked at, these in any case (mended.rs, added.rs).
+    pub again: Option<Vec<String>>,
     /// The work changed nothing but text files.
     pub texts: bool,
 }
@@ -28,7 +28,7 @@ impl From<String> for Briefs {
         Self {
             judge,
             breaks: None,
-            mended: None,
+            again: None,
             texts: false,
         }
     }
@@ -49,7 +49,7 @@ impl Briefs {
         Self {
             judge: f(&self.judge),
             breaks: self.breaks.as_deref().map(f),
-            mended: self.mended,
+            again: self.again,
             texts: self.texts,
         }
     }
@@ -226,7 +226,7 @@ impl Verify {
         task: &Task,
         own: Option<&OwnWork>,
         alone: bool,
-        mended: Option<&Mended>,
+        part: Option<&Part>,
     ) -> Result<Option<String>, CaptainError> {
         let (Some(own), true) = (own, alone) else {
             return Ok(None);
@@ -250,7 +250,7 @@ impl Verify {
                 decided,
                 how,
                 section,
-                mended.map_or_else(String::new, Mended::to_break),
+                part.map_or_else(String::new, Part::to_break),
                 REPORT.to_owned(),
             ]
             .into_iter()

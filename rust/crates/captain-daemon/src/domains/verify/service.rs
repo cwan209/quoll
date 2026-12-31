@@ -16,6 +16,7 @@ use captain_core::{AskKind, AskListParams, AskState, Task, Verdict, VerdictResul
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+mod added;
 mod agents_turn;
 pub mod answers;
 mod breaks;
@@ -477,19 +478,14 @@ impl Verify {
         let task = &self.store.query(|c| c.task_get(&task.id))?.task.task;
         let judge = self.leaf_judge(task)?;
         let alone = models.len() == 1 && judge.is_none();
-        let mended = match own.as_ref().filter(|_| alone) {
-            Some(own) => self.mended(task, own, place.path()).await?,
+        let part = match own.as_ref().filter(|_| alone) {
+            Some(own) => self.only_part(task, own, place.path()).await?,
             None => None,
         };
-        let breaks = self.to_break(task, own.as_ref(), alone, mended.as_ref())?;
+        let breaks = self.to_break(task, own.as_ref(), alone, part.as_ref())?;
         let commands = (!untouched).then_some(commands.as_slice());
         let brief = self
-            .briefs(
-                task,
-                (own.as_ref(), place.path()),
-                commands,
-                (breaks, mended),
-            )
+            .briefs(task, (own.as_ref(), place.path()), commands, (breaks, part))
             .await?;
         let runs = self
             .start_panel(&task.id, models, brief, Kept::first(since, worded), judge)
@@ -508,7 +504,7 @@ impl Verify {
         task: &Task,
         (own, path): (Option<&OwnWork>, &str),
         commands: Option<&[String]>,
-        (breaks, mended): (Option<String>, Option<mended::Mended>),
+        (breaks, part): (Option<String>, Option<added::Part>),
     ) -> Result<Briefs, CaptainError> {
         let only = match own {
             Some(own) => self.worktrees.only_texts(Path::new(path), &own.base).await,
@@ -523,13 +519,13 @@ impl Verify {
             .brief_at(task, own, path, commands, breaks.is_none())
             .await?;
         judge.push_str(&shown::of_texts(&only, &task.acceptance));
-        if let Some(m) = &mended {
-            judge = format!("{judge}\n\n{}", m.to_judge());
+        if let Some(p) = &part {
+            judge = format!("{judge}\n\n{}", p.to_judge());
         }
         Ok(Briefs {
             judge,
             breaks,
-            mended: mended.map(|m| m.faults),
+            again: part.map(added::Part::must_see),
             texts: !only.is_empty(),
         })
     }

@@ -24,7 +24,11 @@ pub(crate) fn reworded_since(c: &Core, task_id: &str, worded: i64) -> Result<boo
 }
 
 /// The changes of its own criteria or brief after event `worded`.
-fn own_words_since(c: &Core, task_id: &str, worded: i64) -> Result<Vec<Event>, CaptainError> {
+pub(super) fn own_words_since(
+    c: &Core,
+    task_id: &str,
+    worded: i64,
+) -> Result<Vec<Event>, CaptainError> {
     let mut events = c.read_events(&ReadEventsParams {
         since: worded,
         limit: Some(10_000),
@@ -91,7 +95,7 @@ pub(super) fn new_criteria_since(
     ))
 }
 
-fn redecided_since(c: &Core, task_id: &str, worded: i64) -> Result<bool, CaptainError> {
+pub(super) fn redecided_since(c: &Core, task_id: &str, worded: i64) -> Result<bool, CaptainError> {
     let mut at = Some(task_id.to_owned());
     while let Some(id) = at {
         let (gone, new) = c.plan_redecided(&id, worded)?;
