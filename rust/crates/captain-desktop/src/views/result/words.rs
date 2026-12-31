@@ -3,7 +3,7 @@
 //! away. Platform-free.
 
 /// Words this short are read at a glance: nothing of them is folded.
-const SHORT: usize = 160;
+pub(super) const SHORT: usize = 160;
 
 /// `text` as what shows at once and what folds away; the second is empty when nothing does.
 #[must_use]

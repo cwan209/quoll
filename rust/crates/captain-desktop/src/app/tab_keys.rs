@@ -34,7 +34,8 @@ pub fn install(cx: &mut App) {
         let Route::Task { id, .. } = nav::navigator(cx).read(cx).current().clone() else {
             return;
         };
-        if let Some(tab) = TaskTab::shown().nth(show.0) {
+        let overview = Route::has_overview(nav::store(cx).read(cx).data(), &id);
+        if let Some(tab) = TaskTab::shown(overview).nth(show.0) {
             nav::go(Route::Task { id, tab }, cx);
         }
     });
@@ -42,7 +43,7 @@ pub fn install(cx: &mut App) {
 
 /// What a tab's key does on a task's page, for the tooltip that names the key.
 #[must_use]
-pub fn show(tab: TaskTab) -> Option<ShowTab> {
-    let at = TaskTab::shown().position(|t| t == tab)?;
+pub fn show(tab: TaskTab, overview: bool) -> Option<ShowTab> {
+    let at = TaskTab::shown(overview).position(|t| t == tab)?;
     (at < KEYS.len()).then_some(ShowTab(at))
 }

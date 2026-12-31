@@ -148,12 +148,12 @@ fn tasks_open_their_page_and_the_current_tree_unfolds(cx: &mut TestAppContext) {
         assert!(w.try_find("task-t_o1").is_none());
     });
     // Opening the other main task folds the first back up and unfolds the other.
-    let tree = Route::Task {
+    let overview = Route::Task {
         id: "t_other".into(),
-        tab: TaskTab::Plan,
+        tab: TaskTab::Result,
     };
     app.window(cx, |w, cx| w.click("task-t_other", cx));
-    assert_eq!(app.route(cx), tree);
+    assert_eq!(app.route(cx), overview);
     settle(&app, cx);
     app.window(cx, |w, _| {
         assert!(w.try_find("task-t_a").is_none());
@@ -161,7 +161,7 @@ fn tasks_open_their_page_and_the_current_tree_unfolds(cx: &mut TestAppContext) {
     });
     // The triangle folds without leaving the page.
     app.window(cx, |w, cx| w.click("fold-t_other", cx));
-    assert_eq!(app.route(cx), tree);
+    assert_eq!(app.route(cx), overview);
     settle(&app, cx);
     app.window(cx, |w, _| assert!(w.try_find("task-t_o1").is_none()));
     // A page reached from elsewhere unfolds its tree here too.

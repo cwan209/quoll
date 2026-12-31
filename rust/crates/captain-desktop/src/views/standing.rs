@@ -143,7 +143,8 @@ fn checking(label: &str, now: Option<&CheckNow>) -> String {
 }
 
 /// Its plan was handed in and still waits for the person.
-fn handed_in(d: &Data, n: &Node) -> bool {
+#[must_use]
+pub fn handed_in(d: &Data, n: &Node) -> bool {
     let mut all = d.all_asks();
     all.any(|a| a.kind == "plan_review" && a.task_id.as_deref() == Some(n.id.as_str()))
 }

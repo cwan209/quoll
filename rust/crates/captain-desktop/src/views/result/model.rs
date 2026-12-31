@@ -291,7 +291,7 @@ pub fn subtasks(d: &Data, task: &str, replies: &[Reply]) -> Vec<Sub> {
 }
 
 /// The first line with words, without the marks Markdown puts around them.
-fn first_line(text: &str) -> Option<String> {
+pub(super) fn first_line(text: &str) -> Option<String> {
     // "## What I did" says nothing: a heading only when there is nothing else.
     let words = |headings: bool| {
         text.lines()

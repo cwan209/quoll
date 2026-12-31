@@ -243,7 +243,8 @@ fn cost_tile(n: &Node) -> Option<Tile> {
 }
 
 /// A brief down to the part that only agents read, which the Plan page leaves out too.
-fn for_the_person(brief: &str) -> &str {
+#[must_use]
+pub fn for_the_person(brief: &str) -> &str {
     let agents = brief
         .match_indices("## For the agent")
         .map(|(at, _)| at)

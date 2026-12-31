@@ -24,6 +24,7 @@ use crate::views::tree;
 impl TaskPage {
     pub(super) fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sel = self.selected(cx);
+        let overview = Route::has_overview(self.store.read(cx).data(), &sel);
         h_flex()
             .id("task-tabs")
             // At 700 px the last button was cut off (exploratory test 12/22).
@@ -33,16 +34,17 @@ impl TaskPage {
             .py_1()
             .border_b_1()
             .border_color(Tone::Border.hsla(cx))
-            .children(TaskTab::shown().map(|t| {
+            .children(TaskTab::shown(overview).map(|t| {
+                let name = t.name(overview);
                 let id = sel.clone();
                 let id_ = SharedString::from(format!("tab-{t:?}").to_lowercase());
                 let b = if t == self.tab.in_bar() {
-                    parts::secondary(id_, t.label(), cx)
+                    parts::secondary(id_, name, cx)
                 } else {
-                    parts::quiet(id_, t.label())
+                    parts::quiet(id_, name)
                 };
-                b.when_some(tab_keys::show(t), |b, key| {
-                    b.tooltip_with_action(t.label(), &key, None)
+                b.when_some(tab_keys::show(t, overview), |b, key| {
+                    b.tooltip_with_action(name, &key, None)
                 })
                 .on_click(move |_, _, cx| {
                     nav::go(
@@ -97,6 +99,11 @@ impl TaskPage {
             return None;
         }
         let task = self.selected(cx);
+        let overview = Route::has_overview(self.store.read(cx).data(), &task);
+        // The overview links to the other two at its end.
+        if overview && self.tab == TaskTab::Result {
+            return None;
+        }
         let spent = self.store.read(cx).data().node(&task).map(|n| &n.badges);
         // What it cost is the first thing people open the report for.
         let spent = spent
@@ -108,8 +115,10 @@ impl TaskPage {
                 t => SharedString::from(format!("tab-{t:?}").to_lowercase()),
             };
             let label = match &spent {
-                Some(spent) if t == TaskTab::Report => format!("{} {spent}", t.inner_label()),
-                _ => t.inner_label().to_owned(),
+                Some(spent) if t == TaskTab::Report => {
+                    format!("{} {spent}", t.inner_label(overview))
+                }
+                _ => t.inner_label(overview).to_owned(),
             };
             let b = if t == self.tab {
                 parts::secondary(id, label, cx)

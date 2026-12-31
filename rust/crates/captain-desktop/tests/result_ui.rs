@@ -59,7 +59,7 @@ fn reply(task: &str, text: &str) -> Value {
 }
 
 #[gpui_kit::test]
-fn it_shows_the_answer_the_checks_and_what_each_subtask_said(cx: &mut TestAppContext) {
+fn it_shows_the_answer_and_the_checks(cx: &mut TestAppContext) {
     let result = json!({"reply": reply("t_root", "磁盘满是因为**缓存**。"),
         "subtasks": [reply("t_a", "重试加好了")]});
     let app = open(cx, result);
@@ -70,8 +70,10 @@ fn it_shows_the_answer_the_checks_and_what_each_subtask_said(cx: &mut TestAppCon
             w.try_find("result-more").is_none(),
             "nothing left to unfold"
         );
-        let from = w.find("result-from").label().unwrap().to_owned();
-        assert!(from.starts_with("执行者 opus 写的"), "{from}");
+        assert!(
+            w.try_find("result-from").is_none(),
+            "no signature away from the words"
+        );
         let way = w.find("result-shipped").label().unwrap().to_owned();
         assert!(way.contains("已直接合入 main"), "{way}");
         let checks = w.find("result-checks").label().unwrap().to_owned();
@@ -83,8 +85,8 @@ fn it_shows_the_answer_the_checks_and_what_each_subtask_said(cx: &mut TestAppCon
         let check = w.find("result-check-1");
         assert_eq!(check.label(), Some("通过 数字有出处: 查了 3 处"));
     });
-    app.window(cx, |w, cx| w.click("result-sub-t_a", cx));
-    assert_eq!(app.route(cx), at("t_a"));
+    // The sidebar lists them.
+    app.window(cx, |w, _| assert!(w.try_find("result-sub-t_a").is_none()));
 }
 
 /// The task was done without that work and only the row further down said 已取消.
@@ -524,6 +526,59 @@ fn a_task_whose_pr_is_open_does_not_read_as_over(cx: &mut TestAppContext) {
         cx.run_until_parked();
         app.window(cx, |w, _| {
             assert_eq!(w.find("result-head").label(), Some(head));
+        });
+    }
+}
+
+/// The first page of a main task whose work goes on.
+#[gpui_kit::test]
+fn the_overview_says_what_is_left_and_asks(cx: &mut TestAppContext) {
+    let mut data = support::sample();
+    data.nodes[0].brief = "登录一次管 7 天。\n\n## For the agent\n用 `x`".into();
+    data.nodes[0].badges.total = 2;
+    data.nodes[0].badges.cost_usd = 1.5;
+    let app = support::open(cx, data);
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(|method, _| {
+                Ok(match method {
+                    "task.result" => {
+                        json!({"reply": reply("t_root", "分好了，等两个子任务。"), "subtasks": []})
+                    }
+                    _ => json!({"items": []}),
+                })
+            });
+        });
+    });
+    app.window(cx, |w, cx| w.click("task-t_root", cx));
+    assert_eq!(app.route(cx), at("t_root"));
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("tab-result").label(), Some("概览"));
+        assert_eq!(w.find("result-head").label(), Some("还剩 2 个子任务"));
+        assert_eq!(w.find("overview-goal").label(), Some("登录一次管 7 天。"));
+        assert!(w.try_find("overview-asks").is_some());
+        // The sidebar has them, and the leader's words so far are no result.
+        assert!(w.try_find("result-sub-t_a").is_none());
+        assert!(w.try_find("result-answer").is_none());
+        assert!(w.try_find("result-output").is_none());
+    });
+    app.window(cx, |w, cx| w.click("tab-report", cx));
+    app.window(cx, |w, _| assert!(w.try_find("result-output").is_some()));
+    app.window(cx, |w, cx| w.click("tab-result", cx));
+    assert_eq!(app.route(cx), at("t_root"));
+}
+
+/// Once it is done, one short line says what came of it; a longer answer waits under what was made.
+#[gpui_kit::test]
+fn a_long_answer_does_not_push_down_what_was_made(cx: &mut TestAppContext) {
+    let long = "登录现在保持七天，".repeat(30);
+    for (text, above) in [("登录保持 7 天。", true), (&*long, false)] {
+        let app = open(cx, json!({"reply": reply("t_root", text), "subtasks": []}));
+        app.window(cx, |w, _| {
+            assert_eq!(w.find("result-head").label(), Some("做完了"));
+            let words = w.find("result-answer").bounds();
+            let way = w.find("result-shipped").bounds();
+            assert_eq!(words.bottom() <= way.top(), above, "{text}");
         });
     }
 }
