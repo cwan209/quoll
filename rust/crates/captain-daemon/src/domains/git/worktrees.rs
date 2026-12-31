@@ -623,7 +623,7 @@ mod own_work;
 pub(super) use aside::untracked_added;
 pub use merge::CatchUp;
 pub(crate) use named_tokens::put as put_places;
-pub use naming::{HEADS, after_prefix, is_task_branch};
+pub use naming::{HEADS, after_prefix, is_task_branch, tickets_in};
 pub use one_name::{ONE_NAME, another_name};
 pub use own_work::OwnWork;
 mod pin;

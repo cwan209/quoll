@@ -108,7 +108,11 @@ impl VideoPage {
             None => true,
             Some(Ok(())) => false,
             Some(Err(why)) => {
-                self.shown = Shown::Failed(why);
+                // The system's own words are English and short: "Cannot Open".
+                self.shown = Shown::Failed(tf!(
+                    "系统的播放器打不开这个文件，可能不完整或坏了（{why}）",
+                    "the system's player can't open this file, it may be cut short or broken ({why})"
+                ));
                 cx.notify();
                 false
             }

@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use captain_core::{DisplayState, TaskNode};
 
 use crate::clock::ms_from_iso;
+use crate::domains::tasks::named_tree::pr_note;
 use crate::run_control::short_id;
 
 /// Beyond this many open top-level tasks the rest is a count: the list costs tokens every time it
@@ -43,21 +44,25 @@ pub fn recently_finished(n: &TaskNode, now_ms: i64) -> bool {
         && ms_from_iso(&n.task.updated_at).is_some_and(|at| now_ms - at < FINISHED_MS)
 }
 
-/// ` [repo]` and what the tree is for.
-fn about(n: &TaskNode) -> String {
+/// The PRs of each tree, by its top-level task: the person speaks of a finished task by its PR's number.
+pub type Prs = HashMap<String, Vec<String>>;
+
+/// Its PRs, ` [repo]` and what the tree is for.
+fn about(n: &TaskNode, prs: &Prs) -> String {
     let place = match &n.task.repo {
         Some(r) => format!(" [{r}]"),
         None if n.task.no_repo => " [no repository]".to_owned(),
         None => String::new(),
     };
     let goal = goal_line(&n.task.brief).map_or_else(String::new, |g| format!(": {g}"));
-    format!("{place}{goal}")
+    format!("{}{place}{goal}", pr_note(prs.get(&n.task.id)))
 }
 
 #[must_use]
 #[allow(clippy::implicit_hasher)]
 pub fn task_digest(
     nodes: &HashMap<String, TaskNode>,
+    prs: &Prs,
     asks_for_person: usize,
     now_ms: i64,
 ) -> String {
@@ -95,7 +100,7 @@ pub fn task_digest(
             short_id(&n.task.id),
             n.task.title,
             n.display_state,
-            about(n)
+            about(n, prs)
         );
     }
     if open.len() > MAX_ROWS {
@@ -120,7 +125,7 @@ pub fn task_digest(
             "\n- {} \"{}\"{}",
             short_id(&n.task.id),
             n.task.title,
-            about(n)
+            about(n, prs)
         );
     }
     let _ = write!(
@@ -182,7 +187,9 @@ mod tests {
         })
         .collect();
         let now = ms_from_iso("2026-12-22T00:00:00Z").unwrap();
-        let d = task_digest(&nodes, 2, now);
+        let of = |n: i32| format!("https://github.com/acme/kv/pull/{n}");
+        let prs = Prs::from([("t_cccc3333".to_owned(), vec![of(41), of(43)])]);
+        let d = task_digest(&nodes, &prs, 2, now);
         assert!(
             d.contains(
                 "- t_aaaa1111 \"KV cache\": draft, 8 subtasks [kv]: Cache reads in memory\n"
@@ -190,14 +197,14 @@ mod tests {
             "{d}"
         );
         assert!(
-            d.contains("Finished lately, still open to follow-ups:\n- t_cccc3333 \"Shipped\"\n"),
+            d.contains("Finished lately, still open to follow-ups:\n- t_cccc3333 \"Shipped\", PR #41, #43\n"),
             "{d}"
         );
         for gone in ["Ring", "Long ago", "Old"] {
             assert!(!d.contains(gone), "{d}");
         }
         assert!(d.contains("Open asks waiting for the person: 2."));
-        assert!(task_digest(&HashMap::new(), 0, now).contains("\n- none\n"));
+        assert!(task_digest(&HashMap::new(), &Prs::new(), 0, now).contains("\n- none\n"));
     }
 
     #[test]

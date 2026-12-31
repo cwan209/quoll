@@ -149,6 +149,7 @@ impl Leaders {
             let below = subtree(&root.task.id);
             // Finished, its leader ends below like that of any tree.
             if below.is_empty() && !finished(root.task.intent) {
+                self.check_without_leader(root, &below, &kids).await?;
                 self.end_planning(root).await?;
                 continue;
             }

@@ -1,7 +1,8 @@
 //! Captain opened a new top-level task for work that continued a tree it already had (Luke 12/23).
 //! Its instructions say to look first; this makes it look: the first `task.create` of a top-level
 //! task is refused with the trees in the same place, and the same command again goes through. Once
-//! in half an hour is enough.
+//! in half an hour is enough, but for a tree that the person's words or the new task name
+//! (`named_tree.rs`): that is asked about each time.
 //! Only Captain: the person's own tasks go where they put them, leaders cannot make trees.
 
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ use captain_core::{DisplayState, TaskCreateParams, TaskNode, TaskVerify};
 use captain_protocol::{CaptainError, ErrorCode, Role};
 
 use super::Tasks;
+use super::named_tree::{TITLE_NAMED, Words, pr_note, prs_of_trees, root_of};
 use crate::clock::ms_from_iso;
 use crate::domain::Call;
 use crate::domains::captain::digest::{goal_line, recently_finished};
@@ -67,10 +69,14 @@ impl Asked {
         at.is_some_and(|at| now - at < ASKED_MS)
     }
 
-    fn put(&self, title: &str, place: &Place, now: i64) {
+    /// The same title again goes through.
+    fn answered(&self, title: &str, now: i64) {
         let mut m = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         m.insert(title.to_owned(), now);
-        drop(m);
+    }
+
+    fn put(&self, title: &str, place: &Place, now: i64) {
+        self.answered(title, now);
         if let Some(key) = place.key() {
             let mut m = self.2.lock().unwrap_or_else(PoisonError::into_inner);
             m.insert(key.to_owned(), now);
@@ -101,13 +107,17 @@ impl Place {
     }
 }
 
+/// The PRs of each tree, by its top-level task.
+type Prs = HashMap<String, Vec<String>>;
+
 /// One tree as the refusal shows it.
-fn row(n: &TaskNode, nodes: &HashMap<String, TaskNode>) -> String {
+fn row(n: &TaskNode, nodes: &HashMap<String, TaskNode>, prs: &Prs) -> String {
     let mut out = format!(
-        "\n- {} \"{}\" ({})",
+        "\n- {} \"{}\" ({}{})",
         short_id(&n.task.id),
         n.task.title,
-        n.display_state
+        n.display_state,
+        pr_note(prs.get(&n.task.id))
     );
     if let Some(goal) = goal_line(&n.task.brief) {
         let _ = write!(out, ": {goal}");
@@ -134,11 +144,16 @@ fn row(n: &TaskNode, nodes: &HashMap<String, TaskNode>) -> String {
     out
 }
 
-fn refusal(title: &str, trees: &[&TaskNode], nodes: &HashMap<String, TaskNode>) -> CaptainError {
+fn refusal(
+    title: &str,
+    trees: &[&TaskNode],
+    nodes: &HashMap<String, TaskNode>,
+    prs: &Prs,
+) -> CaptainError {
     let rows: String = trees
         .iter()
         .take(MAX_TREES)
-        .map(|n| row(n, nodes))
+        .map(|n| row(n, nodes, prs))
         .collect();
     CaptainError::new(
         ErrorCode::Validation,
@@ -149,6 +164,52 @@ fn refusal(title: &str, trees: &[&TaskNode], nodes: &HashMap<String, TaskNode>) 
     .with_hint(
         "it belongs when it fixes, completes or continues what that tree is for: then add it there, the way your task-sizing skill says for that tree's state (a finished tree too). The same repository alone is no reason. If it is separate work, run the same command again: it goes through",
     )
+}
+
+/// The `trees` that `words` name, each with what names it.
+fn named<'a>(
+    words: &Words,
+    trees: &[&'a TaskNode],
+    nodes: &HashMap<String, TaskNode>,
+    prs: &Prs,
+) -> Vec<(&'a TaskNode, String)> {
+    let mut ids: HashMap<&str, Vec<&str>> = HashMap::new();
+    for id in nodes.keys() {
+        if let Some(root) = root_of(nodes, id) {
+            ids.entry(root).or_default().push(id);
+        }
+    }
+    let of = |n: &TaskNode| {
+        let ids = ids.get(n.task.id.as_str()).map_or(&[][..], Vec::as_slice);
+        words.name(n, ids, prs.get(&n.task.id).map_or(&[][..], Vec::as_slice))
+    };
+    let mut out: Vec<_> = trees.iter().filter_map(|n| Some((*n, of(n)?))).collect();
+    // A title may be there by chance, the rest hardly.
+    out.sort_by_key(|(_, why)| why == TITLE_NAMED);
+    out
+}
+
+/// The refusal where words name trees: `why` is what names each.
+fn named_refusal(
+    title: &str,
+    named: &[(&TaskNode, String)],
+    nodes: &HashMap<String, TaskNode>,
+    prs: &Prs,
+) -> CaptainError {
+    let mut rows = String::new();
+    for (n, why) in named.iter().take(MAX_TREES) {
+        let _ = write!(rows, "{} (named: {why})", row(n, nodes, prs));
+    }
+    let id = named.first().map_or("<id>", |(n, _)| n.task.id.as_str());
+    CaptainError::new(
+        ErrorCode::Validation,
+        format!(
+            "not created yet: \"{title}\" would be a new tree, but the person's words or this task name one that is there:{rows}"
+        ),
+    )
+    .with_hint(format!(
+        "a change to what it made, a review, a walkthrough or a document about it, an answer to a comment on its PR: all go under it, also when it is finished: `capi task new '<title>' --parent {id} --phase approved …`, or the way your task-sizing skill says for its state. Only when this is another matter that they spoke of beside it, or is to wait until its PR is merged, run the same command again: it goes through",
+    ))
 }
 
 impl Tasks {
@@ -172,7 +233,7 @@ impl Tasks {
             return Ok(());
         }
         let now = self.rt.clock.now_ms();
-        if self.asked.take(&p.title, now) || self.asked.is_next(p, now) {
+        if self.asked.take(&p.title, now) {
             self.asked.went_through(p, now);
             return Ok(());
         }
@@ -208,6 +269,18 @@ impl Tasks {
                 trees.push(n);
             }
         }
+        let (named, prs) = self.store.query(|c| {
+            let prs = prs_of_trees(c, &nodes)?;
+            Ok((named(&Words::of(c, p, now)?, &trees, &nodes, &prs), prs))
+        })?;
+        if !named.is_empty() {
+            self.asked.answered(&p.title, now);
+            return Err(named_refusal(&p.title, &named, &nodes, &prs));
+        }
+        if self.asked.is_next(p, now) {
+            self.asked.went_through(p, now);
+            return Ok(());
+        }
         // A second one of the same name is asked about all the same.
         let twin = trees.iter().any(|n| n.task.title == p.title);
         if trees.is_empty() || (!twin && self.asked.knows(&here, now)) {
@@ -215,7 +288,7 @@ impl Tasks {
             return Ok(());
         }
         self.asked.put(&p.title, &here, now);
-        Err(refusal(&p.title, &trees, &nodes))
+        Err(refusal(&p.title, &trees, &nodes, &prs))
     }
 }
 
@@ -238,6 +311,91 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    /// The person's message in the chat.
+    fn says(h: &Harness, body: &str) {
+        let quoll = h.agent(RunRole::Captain, None);
+        let p = captain_core::AddMessageParams {
+            run_id: quoll.run.as_ref().unwrap().id.clone(),
+            turn_id: "turn".into(),
+            kind: captain_core::CaptainMessageKind::UserText,
+            body: body.to_owned(),
+            origin: captain_core::Origin::User,
+            ok: None,
+        };
+        h.store
+            .command_as("user", |c, ctx| c.captain_add_message(ctx, &p))
+            .unwrap();
+    }
+
+    /// Luke, 12/31: a walkthrough of a finished task's PR became a task of its own.
+    #[tokio::test]
+    async fn a_tree_that_the_words_name_is_asked_about_each_time() {
+        let h = Harness::new(true).await;
+        let done = tree(&h, json!({"title": "Export notes", "brief": "For ABC-12."})).await;
+        let pr = "https://github.com/acme/notes/pull/41";
+        h.ok(
+            "artifact.add",
+            json!({"taskId": done, "kind": "pr", "ref": pr}),
+        )
+        .await;
+        set_intent(&h.store, &done, TaskIntent::Done);
+        tree(&h, json!({"title": "Search notes"})).await;
+        // The trees were shown just now, and a small task just went through.
+        let small = |title: &str| json!({"title": title, "verify": "tests"});
+        captain(&h, small("Colour")).await.unwrap_err();
+        captain(&h, small("Colour")).await.unwrap();
+        for (n, (said, why)) in [
+            ("#41 帮我做个 PR walkthrough", "its PR #41"),
+            ("review 一下 41，给我讲讲", "its PR #41"),
+            (
+                "Rosa left a comment on https://github.com/acme/notes/pull/41",
+                "its PR #41",
+            ),
+            (
+                &format!("[导出](captain://task/{done}) 再写份说明"),
+                "its task t_",
+            ),
+            ("export notes 那个再写份说明", "its title"),
+            ("ABC-12 还差一份说明", "its ticket ABC-12"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            says(&h, said);
+            let p = small(&format!("Look {n}"));
+            let e = captain(&h, p.clone()).await.unwrap_err();
+            assert!(e.message.contains(why), "{said}: {}", e.message);
+            assert!(!e.message.contains("Search notes"), "{}", e.message);
+            let hint = e.hint.unwrap();
+            assert!(
+                hint.contains(&format!("--parent {done}")),
+                "{said}: {}\n{hint}",
+                e.message
+            );
+            // It is another matter after all.
+            captain(&h, p).await.unwrap();
+        }
+        says(&h, "再加 41 个测试用例，还有深色模式");
+        captain(&h, small("Dark mode")).await.unwrap();
+        says(&h, "再看一眼");
+        let brief = json!({"title": "Look", "brief": "Read PR #41 and explain it."});
+        assert!(captain(&h, brief).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_task_of_the_same_message_is_not_named_by_it() {
+        let h = Harness::new(true).await;
+        let small = |title: &str| json!({"title": title, "verify": "tests"});
+        says(&h, "do these: backup, and make it less slow");
+        h.rt.clock.advance(5_000);
+        captain(&h, small("Backup")).await.unwrap();
+        captain(&h, small("Slow")).await.unwrap();
+        // Said again later, it is the one they mean.
+        h.rt.clock.advance(5_000);
+        says(&h, "a walkthrough of the backup");
+        assert!(captain(&h, small("Walkthrough")).await.is_err());
     }
 
     #[tokio::test]
