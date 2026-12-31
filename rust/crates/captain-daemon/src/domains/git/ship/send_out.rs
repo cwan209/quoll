@@ -1,8 +1,7 @@
 //! `captain.readyPr` (1.111): the person told Quoll to send a PR out for review. It pushes what the
 //! task of the PR's branch has beyond it, and takes the PR out of draft. Quoll had them run `git push`
 //! and `gh pr ready` for that by hand: a PR that goes out from a subtask's branch had no way in, and
-//! only the person could mark one ready (Luke, 12/31). Whether they said so is
-//! `captain/service/send_told.rs`.
+//! only the person could mark one ready (Luke, 12/31).
 
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -10,16 +9,14 @@ use serde::{Deserialize, Serialize};
 use super::ShipTrees;
 use super::open_pr::refuse;
 use super::pr_buttons::failed;
-use crate::domains::captain::service::push_second_look::{Going, SEND_OUT};
-use crate::domains::captain::service::push_told::UNCLEAR;
-use crate::domains::captain::service::send_told::not_told_to_send;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::subscriptions::pr_links::prs_in;
 
 #[derive(Debug, Deserialize)]
 pub struct Params {
     pub url: String,
-    /// The person's words that ask for it, copied.
+    /// The person's words that ask for it, copied: kept with the task, and read by nobody here (Luke, 12/31:
+    /// what is allowed is for the repository to say).
     pub words: String,
 }
 
@@ -32,12 +29,6 @@ pub struct Sent {
     pub marked_ready: bool,
 }
 
-fn ask_first(number: &str) -> String {
-    format!(
-        "ask them on a card: `capi ask create \"Send #{number} out for review?\" --route-to user --options \"Send it out for review\" --options \"Leave it\"` (in their language, with the PR's title and full URL below the question), then run this again with their answer as --words. Never give them a command to run instead"
-    )
-}
-
 impl ShipTrees {
     pub(super) async fn send_out(&self, p: &Params) -> Result<Sent, CaptainError> {
         let Some((key, url)) = prs_in(&p.url).into_iter().next() else {
@@ -48,12 +39,6 @@ impl ShipTrees {
         };
         let number = url.rsplit('/').next().unwrap_or_default();
         let seen = self.seen(None, &url).await?;
-        if let Some(why) = self.why_not_sent(&url, &seen.title, &p.words).await? {
-            return Err(
-                CaptainError::new(ErrorCode::Forbidden, format!("Not sent out: {why}"))
-                    .with_hint(ask_first(number)),
-            );
-        }
         if seen.state != "OPEN" {
             let state = seen.state.to_lowercase();
             let why = format!("#{number} is {state} already");
@@ -79,7 +64,10 @@ impl ShipTrees {
         if let Some(id) = of.filter(|_| pushed || seen.is_draft) {
             self.note(
                 id,
-                format!("Sent out for review, as the person asked: {url}"),
+                format!(
+                    "Sent out for review: {url}. The person's words: {}",
+                    p.words.trim()
+                ),
             )?;
         }
         tracing::info!(url, pushed, draft = seen.is_draft, "PR sent out for review");
@@ -89,29 +77,5 @@ impl ShipTrees {
             pushed,
             marked_ready: seen.is_draft,
         })
-    }
-
-    async fn why_not_sent(
-        &self,
-        url: &str,
-        title: &str,
-        words: &str,
-    ) -> Result<Option<&'static str>, CaptainError> {
-        let look = |read: Option<&str>| {
-            let now = self.rt.clock.now_ms();
-            (self.store).query(|c| not_told_to_send(c, url, words, now, read))
-        };
-        let no = look(None)?;
-        if no != Some(UNCLEAR) {
-            return Ok(no);
-        }
-        let going = Going {
-            rules: &SEND_OUT,
-            what: format!("send the PR {url} \"{title}\" out for review"),
-            others: Vec::new(),
-        };
-        let read = self.push_read.order(&self.rt, &self.store, &going).await;
-        // Anew: they may have written meanwhile.
-        read.map_or(Ok(no), |quote| look(Some(&quote)))
     }
 }

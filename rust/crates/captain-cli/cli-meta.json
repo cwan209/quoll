@@ -326,7 +326,7 @@
       "hidden": false
     },
     "captain.readyPr": {
-      "summary": "Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. Refused unless the person's own words of the last day, or their answer to a card about that PR, ask for it.",
+      "summary": "Quoll only: send an open PR out for review: push what the finished task of its branch has beyond it, and take it out of draft. Merges nothing and never forces. --words is what they said, kept with the task.",
       "examples": [
         "capi captain ready-pr https://github.com/acme/app/pull/12 --words 'send 12 out for review'"
       ],
@@ -988,7 +988,7 @@
       "hidden": false
     },
     "task.pushToPr": {
-      "summary": "Push a task's commits to an open PR that is there already. A PR of this task or of another one in its tree takes a conflict that was solved here with no word from the person: run it, do not ask them. It picks the commits that belong to that PR itself and leaves out those of a PR stacked on it; of stacked PRs, push the lower one first. For new changes, or a PR that no Quoll task made, the person's own words must name the PR. Never forced: the commits must hold everything the PR has. A refusal says what to do next.",
+      "summary": "Push a task's commits to an open PR that is there already. Any open PR of the repository, a colleague's too: whether it is wanted there is for you to know, from the person's words and the repository's own rules. A conflict that was solved here goes to its PR without asking them. It picks the commits that belong to that PR itself and leaves out those of a PR stacked on it; of stacked PRs, push the lower one first. Never forced: the commits must hold everything the PR has. A refusal says what to do next.",
       "examples": [
         "capi task push-to-pr t_9c1d https://github.com/acme/app/pull/6"
       ],

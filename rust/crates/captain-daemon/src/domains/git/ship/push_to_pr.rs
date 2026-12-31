@@ -3,8 +3,10 @@
 //! local branch of that name, which is the person's. They had to push the commit over by hand (real
 //! Claude, 12/26).
 //!
-//! The limits are code, not a prompt: only a PR the person's own words name, never the default
-//! branch or a fork, never forced, and never over commits that came there meanwhile.
+//! Which PR may be changed is for the repository to say, by its branch protection and its CLAUDE.md (Luke,
+//! 12/31: "guardrail靠repo本身来specify"). Until then the person's own words had to name it. What stays is
+//! how the command works: never forced, so nobody's commits are lost. Only what Quoll sends by itself, with no
+//! agent asking for it, still goes by their words (`built_on.rs`).
 
 mod asked;
 mod built_on;
@@ -29,7 +31,7 @@ use crate::domains::captain::service::pr_changed::{asks_to_see, named_since, wan
 use crate::domains::captain::service::pr_solved::is_to_be_solved;
 use crate::domains::git::cmd::git;
 use crate::domains::git::send_back::logged;
-use crate::domains::git::worktrees::{Theirs, is_task_branch};
+use crate::domains::git::worktrees::Theirs;
 use crate::domains::sources::pace::PrMoved;
 use crate::domains::subscriptions::pr_links::{prs_in, record_pr};
 use crate::run_control::short_id;
@@ -128,20 +130,16 @@ impl ShipTrees {
             ));
         };
         let id = short_id(&task.id);
-        let part = task.parent_id.is_some() && !self.worktrees.is_pr_unit(&task)?;
-        if (part || task.intent == TaskIntent::Done)
-            && let Some(out) = self.to_its_own(&task, &url).await?
-        {
+        if task.intent == TaskIntent::Cancelled {
+            let why = format!("{id} is cancelled");
+            return Err(refuse(ErrorCode::Validation, why, "its work goes nowhere"));
+        }
+        if let Some(out) = self.to_its_own(&task, &url).await? {
             return Ok(out);
         }
-        if task.parent_id.is_some()
-            && let Some(out) = self.to_a_siblings(&task, &url).await?
-        {
+        if let Some(out) = self.to_anothers(&task, &url).await? {
             self.close_the_question(by, &task.id, &url)?;
             return Ok(out);
-        }
-        if part {
-            return Err(self.not_a_subtasks(&task, &url).await);
         }
         let Some(rec) = self.store.query(|c| c.worktree_for_task(&task.id))? else {
             return Err(refuse(
@@ -152,41 +150,21 @@ impl ShipTrees {
         };
         let number = url.rsplit('/').next().unwrap_or_default();
         let repo_p = Path::new(&rec.repo);
-        if matches!(task.intent, TaskIntent::Done | TaskIntent::Cancelled) {
-            return Err(self.over(&task, repo_p, &url).await?);
-        }
-        let zh = self.in_chinese(&task);
-        if !self.may_go_there(&task, repo_p, &url).await? {
-            return Err(refuse(
-                ErrorCode::Forbidden,
-                format!("nothing the person said for this task names #{number} as a PR to change"),
-                ask_them(
-                    number,
-                    "What an agent wrote does not count, nor does the PR itself",
-                    zh,
-                ),
-            ));
+        if task.intent == TaskIntent::Done
+            && let Some(busy) = self.goes_by_itself(&task, repo_p, &url).await?
+        {
+            return Err(busy);
         }
         let pr = self.open_there(repo_p, &url).await?;
         let branch = pr.head_ref_name.as_str();
         if pr.is_cross_repository {
             return Err(refuse(
                 ErrorCode::Conflict,
-                format!("#{number} comes from a fork, where Quoll does not push"),
-                ask_them(number, "Say so, and offer a PR of its own instead", zh),
+                format!("#{number} comes from a fork: its branch is not in this repository"),
+                "say so, and offer a PR of its own instead",
             ));
-        }
-        if is_task_branch(branch) {
-            return Err(self.of_another(number, branch)?);
         }
         let default = self.worktrees.default_branch(repo_p).await;
-        if branch == default || ["main", "master"].contains(&branch) {
-            return Err(refuse(
-                ErrorCode::Forbidden,
-                format!("#{number} goes out from {branch} itself: Quoll never pushes there"),
-                ask_them(number, "Say so, and offer a PR of its own instead", zh),
-            ));
-        }
         let pushed = self
             .push_there(&task, repo_p, branch, &default, number)
             .await?;
@@ -211,7 +189,7 @@ impl ShipTrees {
         answer_in(&format!("{}\n{}", task.title, task.brief), read) == ReplyLanguage::Zh
     }
 
-    /// Whether the person's words send `task`'s commits to the PR at `url`.
+    /// Whether the person's words send `task`'s commits to the PR at `url`, with no agent asking for it.
     async fn may_go_there(
         &self,
         task: &Task,
@@ -352,16 +330,16 @@ impl ShipTrees {
         branch: &str,
     ) -> Result<bool, CaptainError> {
         let url = match self.went_to(&task.id)? {
+            // They may have said since to leave it alone.
+            Some(url) if self.is_left_alone(task, &url)? => {
+                return self.ended_with_it(task, repo_p, branch, &url).await;
+            }
             Some(url) => url,
             None => match self.built_on(task, repo_p).await? {
                 Some(url) => url,
                 None => return Ok(false),
             },
         };
-        // They may have said since to leave it alone.
-        if !self.may_go_there(task, repo_p, &url).await? {
-            return self.ended_with_it(task, repo_p, branch, &url).await;
-        }
         let pr = match self.open_there(repo_p, &url).await {
             Ok(pr) => pr,
             Err(e) if e.body.code == ErrorCode::NotFound => {
