@@ -1,10 +1,12 @@
+use std::sync::atomic::Ordering::Relaxed;
+
 use captain_core::domains::asks::AnswerParams;
 use captain_core::domains::tasks::{HandedOnParams, LogParams};
 use captain_core::{AskKind, AskListParams, AskState, CreateAskParams, RunRole, TaskIntent};
 use captain_protocol::AskReason;
 use serde_json::json;
 
-use super::{BLOCKED, DENIED, TYPED_MARK, carried_over};
+use super::{BLOCKED, DENIED, TYPED_MARK, Told, carried_over, handover_told};
 use crate::testkit::{Harness, RunCall, queued_run};
 
 async fn task(h: &Harness, title: &str, parent: Option<&str>) -> String {
@@ -301,6 +303,29 @@ async fn a_blocked_subtask_tells_its_leader_once() {
         assert_eq!(told, 1);
         assert!(stuck(&h, &t).is_empty());
     }
+}
+
+/// Quoll killed as it was about to say that a worker stopped (exploratory 12/31): the note on disk
+/// said it was done, so the next daemon let the worker rest and nobody ever heard.
+#[tokio::test]
+async fn a_worker_counts_as_reported_only_once_its_leader_was_told() {
+    let h = Harness::new(true).await;
+    let root = task(&h, "root", None).await;
+    let t = task(&h, "leaf", Some(&root)).await;
+    h.agent(RunRole::Leader, Some(&root));
+    let w = h.agent(RunRole::Worker, Some(&t)).run.unwrap().id;
+    let wh = &h.domains.worker_handover;
+    let on_disk = || handover_told::read(&h.rt.config.runs_dir.join(&w));
+    wh.on_turn_ended(&w, "Done.").await.unwrap();
+    assert_eq!(on_disk(), Told::Reminded);
+
+    h.runs.unreachable.store(true, Relaxed);
+    assert!(wh.on_turn_ended(&w, "Done.").await.is_err());
+    assert_eq!(on_disk(), Told::Reminded);
+
+    h.runs.unreachable.store(false, Relaxed);
+    wh.on_turn_ended(&w, "Done.").await.unwrap();
+    assert_eq!(on_disk(), Told::Reported);
 }
 
 /// Exploratory 12/26: a closing task that started from others' first commits is told to wait for
