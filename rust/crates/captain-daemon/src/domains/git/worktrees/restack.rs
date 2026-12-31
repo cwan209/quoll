@@ -4,6 +4,7 @@
 //! The branch is merged with the default branch as seen from where it left the lower one, which
 //! keeps exactly its own changes and never rewrites what was already pushed.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -241,7 +242,10 @@ impl Worktrees {
         }
         let mut old = self.g(repo, &["rev-parse", &full]).await?;
         // Merged like somebody's, they would bring back what the agent took out.
-        let own = seen.clone().find(|(_, why)| *why == BY_PUSH);
+        let made = self.has_shown(repo, unit, &full).await;
+        let own = seen
+            .clone()
+            .find(|(sha, why)| *why == BY_PUSH && made.contains(*sha));
         if let Some((own, _)) = own
             && !self.is_ancestor(repo, own, &old).await
         {
@@ -278,6 +282,20 @@ impl Worktrees {
             }
         }
         self.merge_in(repo, unit, &old, &branch, &theirs).await
+    }
+
+    /// Every commit that the task's branch or its worktree was ever at. A push from any other
+    /// checkout of the repository is noted like the task's own: a commit that the person, or the
+    /// chat agent for them, added to the PR from there was taken for one the task had dropped, and
+    /// went out of the PR with its next push (exploratory round 285).
+    async fn has_shown(&self, repo: &Path, unit: &Task, full: &str) -> HashSet<String> {
+        let log = |r#ref| ["log", "-g", "--format=%H", r#ref, "--"];
+        let mut all = self.raw(repo, &log(full)).await.stdout;
+        let rec = self.record_of(&unit.id).ok().flatten();
+        if let Some(rec) = rec.filter(|r| Path::new(&r.path).is_dir()) {
+            all.push_str(&self.raw(Path::new(&rec.path), &log("HEAD")).await.stdout);
+        }
+        all.lines().map(str::to_owned).collect()
     }
 
     /// `new` with the commits of the default branch that its `earlier` version has. An agent pushed its work on

@@ -277,3 +277,26 @@ async fn a_reviewers_commit_on_top_of_a_rewritten_one_still_comes_in() {
     assert_eq!(r.origin_has("review.txt"), "theirs");
     assert_eq!(r.origin_has("a.txt"), "amended");
 }
+
+/// Pushed from the person's own checkout of the same repository, by them or by the chat agent: git
+/// notes that push like the task's (12/31).
+#[tokio::test]
+async fn a_commit_added_to_the_pr_from_the_persons_folder_stays_in_it() {
+    let r = reviewed().await;
+    let ws = &r.s.ws;
+    let theirs = format!("origin/{}", r.branch);
+    sh_git(ws, &["checkout", "-q", "-b", "mine", &theirs]);
+    commit_file(ws, "added.txt", "theirs\n");
+    let to = format!("HEAD:{}", r.branch);
+    sh_git(ws, &["push", "-q", "origin", &to]);
+    // What the task itself took out still stays out.
+    sh_git(&r.dir, &["reset", "-q", "--soft", "main"]);
+    sh_git(&r.dir, &["rm", "-q", "-f", "a.txt"]);
+    sh_git(&r.dir, &["commit", "-q", "-m", "without a.txt"]);
+    assert!(r.push().await, "{:?}", r.s.asks());
+    assert_eq!(r.origin_has("added.txt"), "theirs");
+    assert_eq!(r.origin_has("b.txt"), "later");
+    let files = ["ls-tree", "--name-only", &r.branch];
+    let on_origin = sh_git(&r.s.home.join("origin.git"), &files);
+    assert!(!on_origin.contains("a.txt"), "{on_origin}");
+}

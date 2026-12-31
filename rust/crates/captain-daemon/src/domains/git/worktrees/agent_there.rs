@@ -13,6 +13,9 @@ use super::stray::OnBranch;
 use super::{Worktrees, internal};
 use crate::domains::git::checkout_state::{AWAY, CHANGING, half_way};
 
+/// Git's words for a merge that changed files are in the way of.
+const IN_THE_WAY: &str = "would be overwritten by merge";
+
 impl Worktrees {
     /// `merge_child` where an agent of the task above may be at work.
     pub(super) async fn merge_below(
@@ -21,10 +24,17 @@ impl Worktrees {
         cwd: &Path,
         branch: &str,
     ) -> Result<Option<Conflict>, CaptainError> {
+        let busy = self.agent_at_work(task_id)?;
         self.back_on_branch(task_id).await?;
         let failed = self.merge_child(task_id, cwd, branch).await?;
-        if let Some((_, why)) = &failed {
-            self.while_changing(task_id, cwd, why)?;
+        let Some((_, why)) = &failed else {
+            return Ok(None);
+        };
+        self.while_changing(task_id, cwd, why)?;
+        // Its turn ended while git looked: what it staged was left alone, and nothing waits for it
+        // any more (exploratory round 285, right after a restart).
+        if busy && !self.agent_at_work(task_id)? && why.contains(IN_THE_WAY) {
+            return self.merge_child(task_id, cwd, branch).await;
         }
         Ok(failed)
     }
@@ -67,7 +77,7 @@ impl Worktrees {
     /// Git refused a merge into `cwd` for files changed there: whether they are what its agent is
     /// at. That was told as a conflict, seconds before the agent committed them.
     fn while_changing(&self, task_id: &str, cwd: &Path, why: &str) -> Result<(), CaptainError> {
-        if why.contains("would be overwritten by merge") && self.agent_at_work(task_id)? {
+        if why.contains(IN_THE_WAY) && self.agent_at_work(task_id)? {
             return Err(internal(format!("{}{CHANGING}{why}", cwd.display())));
         }
         Ok(())
