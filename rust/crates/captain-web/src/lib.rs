@@ -1,4 +1,5 @@
-//! Shows a web page an agent wrote inside the desktop app's window (macOS: the system's `WebKit`).
+//! Shows a web page an agent wrote inside the desktop app's window (macOS: the system's `WebKit`), and
+//! a video it recorded ([`video`], macOS: the system's player).
 //!
 //! The page is untrusted. It gets no more than a page needs to look right:
 //! - files: only web files of its own folder ([`folder`]), through a scheme of its own, never `file:`;
@@ -14,7 +15,10 @@ pub mod folder;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod pick;
+pub mod video;
 
+#[cfg(target_os = "macos")]
+pub use mac::video::{Player, cover};
 #[cfg(target_os = "macos")]
 pub use mac::{WebPage, picture};
 

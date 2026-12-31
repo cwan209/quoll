@@ -205,6 +205,53 @@ async fn what_no_part_was_checked_for_is_looked_at() {
     assert!(j.needs_look().await, "another criterion");
 }
 
+/// One more subtask of the finished job, done and passed; `file` is what it commits.
+async fn one_more(j: &Job, file: Option<&str>) {
+    let h = &j.s.h;
+    h.rt.clock.advance(60_000);
+    let p = json!({"title": "more", "brief": "b", "acceptance": "1. a", "parentId": j.root,
+        "phase": "approved", "verify": "own"});
+    let id = h.ok("task.create", p).await["task"]["id"].clone();
+    let id = id.as_str().unwrap();
+    assert_eq!(intent(h, &j.root), TaskIntent::Todo);
+    let at = PathBuf::from(h.domains.worktrees.ensure(id).await.unwrap().path);
+    if let Some(name) = file {
+        commit_file(&at, name, "new\n");
+    }
+    passes(h, id).await;
+}
+
+/// Luke, 12/31: a walkthrough of a finished task's PR belongs to that task.
+#[tokio::test]
+async fn a_subtask_that_changed_nothing_brings_no_second_look_at_the_whole() {
+    let j = Job::new("exit 1 # test").await;
+    one_more(&j, None).await;
+    assert!(!j.needs_look().await);
+    let past = j.s.h.ok("task.history", json!({"id": j.root})).await;
+    assert!(past.to_string().contains("changed no file"), "{past}");
+
+    // Again, and then one that adds a file.
+    one_more(&j, None).await;
+    assert!(!j.needs_look().await);
+    one_more(&j, Some("g.txt")).await;
+    assert!(j.needs_look().await);
+}
+
+#[tokio::test]
+async fn new_criteria_beside_such_a_subtask_are_looked_at() {
+    let j = Job::new("exit 1 # test").await;
+    one_more(&j, None).await;
+    let h = &j.s.h;
+    let v = h.ok("task.get", json!({"id": j.root})).await["task"]["version"].clone();
+    let patch = json!({"acceptance": "1. it works\n2. it is fast"});
+    h.ok(
+        "task.update",
+        json!({"id": j.root, "expectVersion": v, "patch": patch}),
+    )
+    .await;
+    assert!(j.needs_look().await);
+}
+
 /// The part with the conflict passes, and what came from main breaks another one that no verifier
 /// had looked at by itself (doubt of another thread, 12/31).
 #[tokio::test]

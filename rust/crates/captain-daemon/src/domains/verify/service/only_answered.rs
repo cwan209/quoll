@@ -1,13 +1,16 @@
 //! A finished task that was opened again for comments on its diff, and whose agent answered them
 //! without a change: the work is the one that passed. A new check of it kept the task, and all that
 //! wait for it, away from done for nothing (Luke, 12/29).
+//! The same holds when what came under it since changed nothing, such as a walkthrough of its PR
+//! (Luke, 12/31). Because of that check, Quoll was told to make a new main task for one.
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
 use captain_core::{
-    CommentListParams, CommentThread, Core, Event, ReadEventsParams, Task, VerdictResult,
+    CommentListParams, CommentThread, Core, Event, ReadEventsParams, Task, TaskIntent,
+    VerdictResult,
 };
 use captain_protocol::CaptainError;
 
@@ -79,7 +82,78 @@ fn only_comments(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
     Ok(!more && !told && !reworded_since(c, task_id, done.seq)?)
 }
 
+/// The subtasks that came or moved since the task was done, when they are all that anybody asked of
+/// it since. Empty: there are none, or there is more.
+fn only_new_parts(c: &Core, task_id: &str) -> Result<Vec<Task>, CaptainError> {
+    let Some(done) = since_done(c, task_id)? else {
+        return Ok(Vec::new());
+    };
+    let asked = logged(c, task_id)?.iter().any(|i| {
+        let note = i.text.strip_prefix("note: ").map(captain_protocol::renamed);
+        i.seq > done.seq
+            && note.is_some_and(|n| n.starts_with(TYPED_MARK) || n.starts_with(RELAY_MARK))
+    });
+    let mut answers = answered(c, task_id)?.into_iter();
+    let told = answers.any(|a| a.answered_at.is_some_and(|t| t >= done.ts));
+    if asked || told || reworded_since(c, task_id, done.seq)? {
+        return Ok(Vec::new());
+    }
+    let nodes = c.task_nodes_around(&[task_id])?;
+    let kids = nodes
+        .values()
+        .filter(|n| n.task.parent_id.as_deref() == Some(task_id) && n.task.archived_at.is_none());
+    let mut new = Vec::new();
+    for n in kids {
+        if !moved_after(c, &n.task.id, done.seq)? {
+            continue;
+        }
+        if n.child_count > 0 {
+            return Ok(Vec::new());
+        }
+        new.push(n.task.clone());
+    }
+    Ok(new)
+}
+
+/// Whether the task was made after event `seq`, or its status changed since.
+fn moved_after(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> {
+    let since = c.read_events(&ReadEventsParams {
+        since: seq,
+        limit: Some(10_000),
+        entity: Some("task".into()),
+        entity_id: Some(task_id.to_owned()),
+        ..ReadEventsParams::default()
+    })?;
+    let of = |e: &Event, when: &str| e.payload.get(when).and_then(|t| t.get("intent")).cloned();
+    Ok(since
+        .iter()
+        .any(|e| e.kind == "task.created" || of(e, "before") != of(e, "after")))
+}
+
 impl Verify {
+    /// Whether subtasks that changed no file are all that is new under the task since it was done.
+    async fn only_looked(&self, task_id: &str) -> Result<bool, CaptainError> {
+        let new = self.store.query(|c| only_new_parts(c, task_id))?;
+        for t in &new {
+            if t.intent == TaskIntent::Cancelled {
+                continue;
+            }
+            let TaskPlace::Git { path, .. } = self.worktrees.place(&t.id).await? else {
+                return Ok(false);
+            };
+            let own = self.worktrees.own_work_of(&t.id).await?;
+            let Some(own) = own.filter(|o| o.landed.is_empty()) else {
+                return Ok(false);
+            };
+            if t.intent != TaskIntent::Done
+                || !self.worktrees.same_as(Path::new(&path), &own.base).await
+            {
+                return Ok(false);
+            }
+        }
+        Ok(!new.is_empty())
+    }
+
     /// Finishes the task on the check it passed before. `None`: it is to be checked.
     pub(super) async fn only_answered(
         self: &Arc<Self>,
@@ -91,9 +165,13 @@ impl Verify {
             return Ok(None);
         };
         let worded = self.log_head();
-        if !self.store.query(|c| only_comments(c, &task.id))? {
+        let why = if self.store.query(|c| only_comments(c, &task.id))? {
+            "the comments on its code were answered, and nothing changed since it passed."
+        } else if self.only_looked(&task.id).await? {
+            "what was added under it changed no file, and neither did anything else since it passed."
+        } else {
             return Ok(None);
-        }
+        };
         let passed = self.worktrees.checked_commit(Path::new(repo), &task.id);
         let Some(passed) = passed.await else {
             return Ok(None);
@@ -119,10 +197,7 @@ impl Verify {
             return Ok(None);
         }
         self.saved.done(&task.id, 0);
-        self.note(
-            &task.id,
-            "Done again without a new check: the comments on its code were answered, and nothing changed since it passed.",
-        )?;
+        self.note(&task.id, &format!("Done again without a new check: {why}"))?;
         Ok(Some(VerifyOut::none()))
     }
 }

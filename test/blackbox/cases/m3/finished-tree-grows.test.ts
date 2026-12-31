@@ -31,15 +31,22 @@ const checks = async (w: World, id: string) =>
     (r) => r.role === 'verifier' && r.taskId === id,
   ).length;
 
+const leaders = async (w: World) =>
+  (await w.capJson<{ items: Run[] }>`run list --limit 200`).items.filter((r) => r.role === 'leader')
+    .length;
+
 /** Adds a subtask under the finished `root` and follows it until the tree is done again. */
 async function grow(w: World, root: string): Promise<void> {
   const [ran, checked] = [(await workers(w, root)).length, await checks(w, root)];
+  const led = await leaders(w);
   const more = await child(w, root, 'more', ['--phase', 'approved']);
   await until('the new subtask to work', () => working(w, more.id));
   expect((await node(w, root)).intent).not.toBe('done');
   release(w, more.id);
   await done(w, more.id);
   await done(w, root);
+  // One worker's task needs nobody to lead it.
+  expect(await leaders(w)).toBe(led);
   // Checked again as a whole; its own old work is not done over.
   expect(await checks(w, root)).toBe(checked + 1);
   expect(await workers(w, root)).toHaveLength(ran);
@@ -68,6 +75,27 @@ describe.skipIf(!realDaemonAvailable())(
       release(w, task.id);
       await done(w, task.id);
       await grow(w, task.id);
+    });
+
+    // Luke 12/31: "一个 task marked done，但是要做一个 PR walkthrough".
+    test('one that changes no file costs no second look at the whole', async () => {
+      const w = await world({
+        agents: { worker: 'complete-task', leader: 'idle', verifier: 'verify-pass' },
+        env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_SCHEDULER: '1' },
+      });
+      const { task } = await w.capJson<{
+        task: Task;
+      }>`task new ${'Export'} --phase approved --brief b --acceptance a`;
+      await w.capJson`run start ${task.id}`;
+      await done(w, task.id);
+      const checked = await checks(w, task.id);
+      const look = await child(w, task.id, 'walkthrough', ['--phase', 'approved']);
+      expect((await node(w, task.id)).intent).toBe('todo');
+      await done(w, look.id);
+      await done(w, task.id);
+      expect(await checks(w, task.id)).toBe(checked);
+      expect(await leaders(w)).toBe(0);
+      expect((await checkInvariants(w)).violations).toEqual([]);
     });
   },
 );

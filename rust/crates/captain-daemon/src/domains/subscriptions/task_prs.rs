@@ -13,7 +13,7 @@ use captain_protocol::{AskReason, CaptainError};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::pr_links::prs_in;
+use super::pr_links::{is_put_there, prs_in};
 use crate::domains::git::ship::outgrown::sent_back;
 use crate::domains::git::ship::{UNVERIFIED_MARK, Undelivered};
 use crate::domains::sources::pr_status::{PrStatus, pr_status_of};
@@ -356,7 +356,7 @@ impl Reader<'_> {
         task_id: &str,
         (url, key): (&str, &str),
         status: Option<&PrStatus>,
-        followed: bool,
+        (followed, put_there): (bool, bool),
     ) -> Result<Doing, CaptainError> {
         let Some(status) = status.filter(|s| s.state == "OPEN") else {
             return Ok(Doing::new(State::None, None));
@@ -383,7 +383,8 @@ impl Reader<'_> {
                 });
             }
         }
-        if let Some(doing) = self.mended(task_id, &problems)? {
+        // One put on the task by hand is not what its agent was sent back for.
+        if !put_there && let Some(doing) = self.mended(task_id, &problems)? {
             return Ok(doing);
         }
         Ok(match problems.first() {
@@ -393,13 +394,9 @@ impl Reader<'_> {
         })
     }
 
-    fn pr(
-        &self,
-        task_id: &str,
-        url: String,
-        key: Option<String>,
-        named: Option<String>,
-    ) -> Result<TaskPr, CaptainError> {
+    fn pr(&self, a: Artifact, url: String, key: Option<String>) -> Result<TaskPr, CaptainError> {
+        let put_there = is_put_there(&a);
+        let (task_id, named) = (a.task_id, a.title);
         let seen = key.as_deref().and_then(|k| self.sighting(k));
         let status = seen.and_then(|(_, it)| pr_status_of(&it.snapshot));
         let title = seen
@@ -410,10 +407,10 @@ impl Reader<'_> {
             .or_else(|| named.filter(|n| Some(n) != key.as_ref()));
         let doing = match &key {
             Some(k) => self.doing(
-                task_id,
+                &task_id,
                 (&url, k),
                 status.as_ref(),
-                seen.is_some_and(|(s, _)| s.enabled),
+                (seen.is_some_and(|(s, _)| s.enabled), put_there),
             )?,
             None => Doing::new(State::None, None),
         };
@@ -426,7 +423,7 @@ impl Reader<'_> {
             (None, None) => (None, None),
         };
         Ok(TaskPr {
-            task_id: task_id.to_owned(),
+            task_id,
             url,
             key,
             title,
@@ -486,10 +483,10 @@ impl<'a> Reader<'a> {
             }
             let (key, url) = match prs_in(&a.ref_).into_iter().next() {
                 Some((key, url)) => (Some(key), url),
-                None => (None, a.ref_),
+                None => (None, a.ref_.clone()),
             };
             if seen.insert(key.clone().unwrap_or_else(|| url.clone())) {
-                items.push(self.pr(&a.task_id, url, key, a.title)?);
+                items.push(self.pr(a, url, key)?);
             }
         }
         items.reverse();
