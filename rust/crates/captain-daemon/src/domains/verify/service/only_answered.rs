@@ -82,12 +82,41 @@ fn only_comments(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
     Ok(!more && !told && !reworded_since(c, task_id, done.seq)?)
 }
 
-/// The subtasks that came or moved since the task was done, when they are all that anybody asked of
-/// it since. Empty: there are none, or there is more.
+/// The subtasks without parts of their own, on every level, that came or moved since the task was
+/// done, when they are all that anybody asked of it since. Empty: there are none, or there is more.
 fn only_new_parts(c: &Core, task_id: &str) -> Result<Vec<Task>, CaptainError> {
     let Some(done) = since_done(c, task_id)? else {
         return Ok(Vec::new());
     };
+    let nodes = c.task_nodes_around(&[task_id])?;
+    let mut new = Vec::new();
+    let mut open = vec![task_id.to_owned()];
+    while let Some(id) = open.pop() {
+        if more_asked(c, &id, &done)? {
+            return Ok(Vec::new());
+        }
+        for n in nodes.values() {
+            let t = &n.task;
+            if t.parent_id.as_ref() != Some(&id)
+                || t.archived_at.is_some()
+                || !moved_after(c, &t.id, done.seq)?
+            {
+                continue;
+            }
+            if n.child_count == 0 {
+                new.push(t.clone());
+            } else if t.intent == TaskIntent::Done {
+                open.push(t.id.clone());
+            } else {
+                return Ok(Vec::new());
+            }
+        }
+    }
+    Ok(new)
+}
+
+/// Whether the person told the task anything since `done`, or its words changed.
+fn more_asked(c: &Core, task_id: &str, done: &Event) -> Result<bool, CaptainError> {
     let asked = logged(c, task_id)?.iter().any(|i| {
         let note = i.text.strip_prefix("note: ").map(captain_protocol::renamed);
         i.seq > done.seq
@@ -95,24 +124,7 @@ fn only_new_parts(c: &Core, task_id: &str) -> Result<Vec<Task>, CaptainError> {
     });
     let mut answers = answered(c, task_id)?.into_iter();
     let told = answers.any(|a| a.answered_at.is_some_and(|t| t >= done.ts));
-    if asked || told || reworded_since(c, task_id, done.seq)? {
-        return Ok(Vec::new());
-    }
-    let nodes = c.task_nodes_around(&[task_id])?;
-    let kids = nodes
-        .values()
-        .filter(|n| n.task.parent_id.as_deref() == Some(task_id) && n.task.archived_at.is_none());
-    let mut new = Vec::new();
-    for n in kids {
-        if !moved_after(c, &n.task.id, done.seq)? {
-            continue;
-        }
-        if n.child_count > 0 {
-            return Ok(Vec::new());
-        }
-        new.push(n.task.clone());
-    }
-    Ok(new)
+    Ok(asked || told || reworded_since(c, task_id, done.seq)?)
 }
 
 /// Whether the task was made after event `seq`, or its status changed since.

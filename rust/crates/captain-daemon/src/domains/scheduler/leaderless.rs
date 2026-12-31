@@ -4,51 +4,87 @@
 
 use std::collections::HashMap;
 
-use captain_core::{ReadEventsParams, TaskIntent, TaskNode, TaskPhase};
+use captain_core::{Event, ReadEventsParams, TaskIntent, TaskNode, TaskPhase};
 use captain_protocol::CaptainError;
 
 use super::Leaders;
 use super::leaders::finished;
 
+/// A finished task that was opened again: when, and the status it got after that, if any.
+struct Opened {
+    at: String,
+    since: Option<String>,
+}
+
 impl Leaders {
-    /// Whether one worker's task put under the finished `root` is all there is to do in it: a check
-    /// or a small thing about what was made (Luke, 12/31). There is nothing to split, to put in order
-    /// or to merge by hand, and a leader costs more than such work. One that gets stuck, or a second
-    /// one beside it, brings the leader.
+    /// Whether one worker's task put under the finished `root`, or under a finished part of it, is
+    /// all there is to do in it: a check or a small thing about what was made (Luke, 12/31). There
+    /// is nothing to split, to put in order or to merge by hand, and a leader costs more than such
+    /// work. One that gets stuck, or a second one beside it, brings the leader.
     pub(super) fn is_one_more(
         &self,
         root: &TaskNode,
-        open: &[&TaskNode],
+        below: &[TaskNode],
     ) -> Result<bool, CaptainError> {
-        let [one] = open else {
-            return Ok(false);
-        };
         // Without checks that begin by themselves the leader hands the tree over.
-        if self.verify.is_none()
-            || one.child_count > 0
-            || one.task.parent_id.as_deref() != Some(root.task.id.as_str())
-            || !matches!(one.task.intent, TaskIntent::Todo | TaskIntent::Verify)
-        {
+        if self.verify.is_none() {
             return Ok(false);
         }
-        let last = self.store.query(|c| {
-            let mut events = c.read_events(&ReadEventsParams {
+        // It was the new task itself that opened the finished one again, in one step with it.
+        let Some(Opened { at, since: None }) = self.opened_again(&root.task.id)? else {
+            return Ok(false);
+        };
+        let new = |n: &&TaskNode| n.child_count == 0 && n.task.created_at == at;
+        let Some(one) = below.iter().find(new) else {
+            return Ok(false);
+        };
+        let mut above = Vec::new();
+        let mut up = one.task.parent_id.as_deref();
+        while let Some(n) = up.and_then(|id| below.iter().find(|n| n.task.id == id)) {
+            above.push(n.task.id.as_str());
+            up = n.task.parent_id.as_deref();
+        }
+        for n in below.iter().filter(|n| !finished(n.task.intent)) {
+            let id = n.task.id.as_str();
+            let goes_on = if id == one.task.id {
+                matches!(n.task.intent, TaskIntent::Todo | TaskIntent::Verify)
+            } else {
+                // Nothing came of it since but its check, which this very pass may have begun. One
+                // that failed needs somebody to say what is to be done.
+                above.contains(&id)
+                    && self.opened_again(id)?.is_some_and(|o| {
+                        let on_its_way = |i: &str| ["verify", "done"].contains(&i);
+                        o.at == at && o.since.as_deref().is_none_or(on_its_way)
+                    })
+            };
+            if !goes_on {
+                return Ok(false);
+            }
+        }
+        Ok(below.iter().any(|n| !finished(n.task.intent)))
+    }
+
+    /// The last time that the finished task was opened again.
+    fn opened_again(&self, id: &str) -> Result<Option<Opened>, CaptainError> {
+        let mut events = self.store.query(|c| {
+            c.read_events(&ReadEventsParams {
                 since: 0,
                 limit: Some(10_000),
                 entity: Some("task".into()),
-                entity_id: Some(root.task.id.clone()),
+                entity_id: Some(id.to_owned()),
                 ..ReadEventsParams::default()
-            })?;
-            events.retain(|e| {
-                let of = |when: &str| e.payload.get(when).and_then(|t| t.get("intent")).cloned();
-                e.kind == "task.updated" && of("before") != of("after")
-            });
-            Ok(events.pop())
+            })
         })?;
-        // It was the new task itself that opened the finished one again, in one step with it.
-        Ok(last.is_some_and(|e| {
-            let was = e.payload.get("before").and_then(|t| t.get("intent"));
-            was.is_some_and(|i| i == "done") && e.ts == one.task.created_at
+        let of = |e: &Event, when: &str| e.payload.get(when).and_then(|t| t.get("intent")).cloned();
+        events.retain(|e| e.kind == "task.updated" && of(e, "before") != of(e, "after"));
+        let is_opening = |e: &Event| of(e, "before").is_some_and(|i| i == "done");
+        let Some(i) = events.iter().rposition(is_opening) else {
+            return Ok(None);
+        };
+        let last = events[i + 1..].last().and_then(|e| of(e, "after"));
+        Ok(Some(Opened {
+            at: events[i].ts.clone(),
+            since: last.and_then(|i| i.as_str().map(str::to_owned)),
         }))
     }
 
@@ -152,6 +188,32 @@ mod tests {
         set_intent(&h.store, &one, TaskIntent::Blocked);
         s.pass().await;
         assert_eq!(leaders(&h), 1);
+    }
+
+    /// The follow-up on a PR goes under the part that opened it (Luke, 12/31).
+    #[tokio::test]
+    async fn one_more_under_a_finished_part_starts_no_leader() {
+        let h = Harness::new(true).await;
+        let root = create(&h.store, json!({"title": "Refactor"})).id;
+        let part = create(&h.store, json!({"title": "Split", "parentId": root})).id;
+        let other = create(&h.store, json!({"title": "Move", "parentId": root})).id;
+        for id in [&part, &other, &root] {
+            set_intent(&h.store, id, TaskIntent::Done);
+        }
+        h.rt.clock.advance(60_000);
+        let one = create(&h.store, json!({"title": "Walkthrough", "parentId": part})).id;
+        let s = scheduler(&h);
+        s.pass().await;
+        settle().await;
+        assert_eq!(leaders(&h), 0);
+        set_intent(&h.store, &one, TaskIntent::Done);
+        h.rt.clock.advance(1_000);
+        set_intent(&h.store, &part, TaskIntent::Verify);
+        s.pass().await;
+        assert_eq!(leaders(&h), 0, "the part is being checked");
+        set_intent(&h.store, &part, TaskIntent::Todo);
+        s.pass().await;
+        assert_eq!(leaders(&h), 1, "its check failed");
     }
 
     #[tokio::test]
