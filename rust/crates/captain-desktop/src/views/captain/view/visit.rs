@@ -1,10 +1,11 @@
 //! Going to an old place in the chat and back to its newest message.
 
 use captain_client::CallOptions;
-use gpui_kit::Context;
+use gpui_kit::{Context, Entity, Window};
 use serde_json::json;
 
 use super::super::bubbles::OnOldest;
+use super::super::day_pick::{DayPick, Picked};
 use super::super::pages::{self, Pages};
 use super::super::visit::{Goal, Visit};
 use super::CaptainPanel;
@@ -37,8 +38,22 @@ impl CaptainPanel {
         }
     }
 
+    pub(super) fn day_picked(
+        &mut self,
+        _: &Entity<DayPick>,
+        picked: &Picked,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match picked {
+            Picked::Day(goal) => self.go_to(goal.clone(), cx),
+            Picked::Failed(text) => self.notice = Some((text.clone(), true)),
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
     /// Shows the place `goal` in the chat.
-    #[expect(dead_code, reason = "the calendar and ⌘F, which call it, come next")]
     pub(super) fn go_to(&mut self, goal: Goal, cx: &mut Context<Self>) {
         self.place.going = None;
         if self.pages.has(goal.id()) {

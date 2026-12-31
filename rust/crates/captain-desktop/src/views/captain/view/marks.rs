@@ -37,6 +37,7 @@ impl CaptainPanel {
             .filter(|(i, _)| !on.contains_key(i))
             // What is on its way comes after the newest message, not after old ones.
             .filter(|(i, _)| self.place.visit.is_none() || *i < self.chat.len());
+        let from_start = !self.shown_pages().has_older();
         let messages = messages.map(|(i, (line, md))| {
             let has = marked.get(&i).map_or(&[][..], Vec::as_slice);
             let mut given: Vec<_> = marks::GIVEN
@@ -58,7 +59,7 @@ impl CaptainPanel {
                 given,
             )
         });
-        let rows = list::rows(messages);
+        let rows = list::rows(messages, from_start);
         self.rows = Some(Rc::clone(&rows));
         rows
     }

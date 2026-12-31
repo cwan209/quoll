@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use super::bubbles::{self, OnLink, Shown, Thinking};
 use super::chat::{self, Line};
+use super::day_pick::DayPick;
 use super::dictate::Dictation;
 use super::input_box;
 use super::links::{self, Links};
@@ -89,6 +90,8 @@ pub struct CaptainPanel {
     /// The cursor an older page on its way was asked at.
     older_reading: Option<String>,
     place: Place,
+    /// The calendar a day's line opens.
+    days: Entity<DayPick>,
     list: List,
     /// What the list shows of `chat` and `pending`, until something changes it: a redraw for a
     /// key typed does not go through the whole conversation.
@@ -202,6 +205,7 @@ impl CaptainPanel {
             cx.new(|cx| Dictation::new(store.clone(), input.clone(), picker.clone(), window, cx));
         let quote = cx.new(|_| QuoteBar::default());
         let covers = cover::covers(cx);
+        let days = cx.new(|_| DayPick::new(store.clone()));
         subs.extend([
             cx.observe(&input, |this, _, cx| this.keep_draft(cx)),
             cx.observe(&tray, |this, _, cx| this.keep_draft(cx)),
@@ -209,6 +213,8 @@ impl CaptainPanel {
             // Its button is drawn here.
             cx.observe(&dictation, |_, _, cx| cx.notify()),
             cx.observe(&covers, |_, _, cx| cx.notify()),
+            cx.observe(&days, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&days, window, Self::day_picked),
         ]);
         let mut this = Self {
             store,
@@ -226,6 +232,7 @@ impl CaptainPanel {
             pages: Pages::default(),
             older_reading: None,
             place: Place::default(),
+            days,
             connects: 0,
             list: List::new(cx),
             rows: None,
@@ -431,6 +438,7 @@ impl CaptainPanel {
             on_oldest: self.on_oldest(cx),
             on_newest: self.on_newest(cx),
             to_newest,
+            days: self.days.clone(),
         })
     }
 

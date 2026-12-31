@@ -25,6 +25,7 @@ use gpui_kit::{
 use super::attach::{self, Saved};
 use super::avatar;
 use super::chat::{self, Line, Who};
+use super::day_pick::{self, DayPick};
 use super::list::Row;
 use super::marks::{DONE, DOWN, EYES, GIVEN, UNCLEAR};
 use super::pages;
@@ -200,6 +201,7 @@ pub struct Shown {
     /// The same for the last ones of old chat the person went to.
     pub on_newest: Option<OnOldest>,
     pub to_newest: Arc<dyn Fn(&mut App)>,
+    pub days: Entity<DayPick>,
 }
 
 impl Shown {
@@ -273,7 +275,14 @@ impl Shown {
         } else {
             avatar::space()
         };
-        beside(i, line.who, row.first, face, bubble)
+        let message = beside(i, line.who, row.first, face, bubble);
+        let Some(day) = row.day else { return message };
+        v_flex()
+            .w_full()
+            .when(i > 0, Styled::pt_4)
+            .child(day_pick::line(&self.days, day, cx))
+            .child(message)
+            .into_any_element()
     }
 }
 
