@@ -18,6 +18,7 @@ async fn a_verifier_runs_little_and_blames_the_work_for_nothing_else() {
         "never measure the old code again",
         "in square brackets: `[2] Run the unit tests`",
         "\"could not be checked here\"",
+        "paper from a real printer",
     ] {
         assert!(brief.contains(told), "{told}\n{brief}");
     }
