@@ -5,12 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use captain_client::CallOptions;
+use captain_web::video::is_video;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Global, Task};
 use serde_json::json;
 
 use super::path_links::paths_in;
 use super::refs::{self, Known};
+use super::videos;
 use super::view::CaptainPanel;
 use crate::app::nav;
 use crate::app::routes::Route;
@@ -20,9 +22,11 @@ use crate::tf;
 use crate::ui::paths::{Made, PathRef, Target, resolve};
 use crate::ui::tone::Tone;
 use crate::ui::{open_path, paths};
+use crate::views::reader::file::stamp;
 use crate::views::standing::letter;
 use crate::views::status::Status;
 use crate::views::task::links::{Artifact, parse};
+use crate::views::video::cover::Video;
 
 #[derive(Debug, Default)]
 pub struct Links {
@@ -33,6 +37,8 @@ pub struct Links {
     prs_at: Option<u64>,
     /// The paths in the chat that are files.
     files: BTreeSet<String>,
+    /// Those that are videos.
+    videos: BTreeMap<String, Video>,
     /// What `files` was last looked up for.
     looked_up: Option<LookUp>,
     /// Replaced, and so dropped, by a newer look-up.
@@ -83,7 +89,10 @@ impl Links {
         cx: &mut Context<CaptainPanel>,
     ) {
         let mut messages = 0;
-        let paths = chat.inspect(|_| messages += 1).flat_map(paths_in).collect();
+        let paths = chat
+            .inspect(|_| messages += 1)
+            .flat_map(|t| paths_in(t).into_iter().chain(videos::named(t)));
+        let paths = paths.collect();
         let look_up = LookUp {
             paths,
             roots: open_path::captain_roots(cx),
@@ -98,19 +107,36 @@ impl Links {
             let home = std::env::var_os("HOME").map(PathBuf::from);
             paths
                 .into_iter()
-                .filter(|(_, p)| {
-                    resolve(std::slice::from_ref(p), &roots, home.as_deref()).is_some()
+                .filter_map(|(written, p)| {
+                    let found = resolve(std::slice::from_ref(&p), &roots, home.as_deref())?;
+                    let video = is_video(&found.file).then(|| Video {
+                        stamp: stamp(&found.file),
+                        path: found.file,
+                    });
+                    Some((written, video))
                 })
-                .map(|(written, _)| written)
-                .collect::<BTreeSet<_>>()
+                .collect::<Vec<_>>()
         });
         self.looking = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
-                this.links().files = found;
-                this.sync_links(cx);
+                this.found_files(found, cx);
             });
         }));
+    }
+
+    /// The look-up's answer; true when it has other videos than before.
+    pub fn found(&mut self, found: Vec<(String, Option<Video>)>) -> bool {
+        self.files = found.iter().map(|(written, _)| written.clone()).collect();
+        let videos = found.into_iter().filter_map(|(w, v)| Some((w, v?)));
+        let videos = videos.collect();
+        std::mem::replace(&mut self.videos, videos) != self.videos
+    }
+
+    /// The videos on this Mac that a message names.
+    #[must_use]
+    pub fn videos(&self, message: &str) -> Vec<Video> {
+        videos::shown(message, |written| self.videos.get(written).cloned())
     }
 
     /// Asks the daemon for the tasks' pull requests again if there may be new ones.

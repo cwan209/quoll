@@ -40,6 +40,7 @@ use crate::ui::parts;
 use crate::ui::pictures;
 use crate::ui::tone::Tone;
 use crate::views::home::beside as panel;
+use crate::views::video::cover::cover;
 use crate::{t, tf};
 
 /// A click on a link in a message, with its destination.
@@ -214,6 +215,11 @@ impl Shown {
         if let Some(on_oldest) = self.on_oldest.as_ref().filter(|_| i < pages::NEAR) {
             on_oldest(cx);
         }
+        let covers = self.rows.get(i).map(|row| {
+            let covers = row.videos.iter().enumerate();
+            let covers = covers.map(|(n, v)| cover(&format!("captain-video-{i}-{n}"), v, cx));
+            covers.collect::<Vec<_>>()
+        });
         let cx = &*cx;
         let Some(row) = self.rows.get(i) else {
             let last = self.rows.last();
@@ -237,7 +243,10 @@ impl Shown {
         let quote = quote::button(i, line, hover_group(i), &self.marks.on_quote, cx);
         let mark = self.marks.of(i, row, cx);
         let back = self.back.button(i, hover_group(i), cx);
-        let foot = foot(line.who, stamp(i, at, now, cx), mark, quote, back);
+        let below = Below {
+            covers: covers.unwrap_or_default(),
+            foot: foot(line.who, stamp(i, at, now, cx), mark, quote, back),
+        };
         let bubble = v_flex()
             .w_full()
             .gap_1()
@@ -245,7 +254,7 @@ impl Shown {
                 i,
                 line,
                 &row.md,
-                foot,
+                below,
                 self.place(row),
                 &self.on_link,
                 cx,
@@ -356,15 +365,22 @@ fn surface(who: Who, cx: &App) -> (BubbleVariant, BubbleContent) {
     }
 }
 
+/// What a message has under its words: the covers of its videos in the bubble, the foot below it.
+struct Below {
+    covers: Vec<AnyElement>,
+    foot: AnyElement,
+}
+
 fn message(
     i: usize,
     line: &Line,
     md: &Entity<TextViewState>,
-    foot: AnyElement,
+    below: Below,
     place: Place,
     on_link: &OnLink,
     cx: &App,
 ) -> AnyElement {
+    let Below { covers, foot } = below;
     let (variant, content) = surface(line.who, cx);
     let on_link = Arc::clone(on_link);
     let (words, images) = attach::pictures(&line.text);
@@ -422,7 +438,10 @@ fn message(
                 .children(images.into_iter().enumerate().map(|(n, image)| {
                     let file = pictures::file(md.entity_id(), &image.path, cx);
                     picture(&format!("captain-pic-{i}-{n}"), image, file)
-                })),
+                }))
+                .when(!covers.is_empty(), |b| {
+                    b.child(h_flex().flex_wrap().gap_2().py_1().children(covers))
+                }),
         )
         .child(foot)
         .into_any_element()
