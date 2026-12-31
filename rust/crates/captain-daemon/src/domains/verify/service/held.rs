@@ -140,7 +140,7 @@ impl Verify {
         if proven::tests_failed(&seen) {
             return Ok(None);
         }
-        let Some(all) = self.lines_of_parts(work, dir)? else {
+        let Some(all) = self.lines_of_parts(work, dir).await? else {
             return Ok(None);
         };
         for (there, here) in &all {
@@ -157,7 +157,7 @@ impl Verify {
 
     /// The lines of tests of every part, where it ran them and at the same place in `dir`. `None`:
     /// the tests of some part are not known, or it is too much to run.
-    fn lines_of_parts(
+    async fn lines_of_parts(
         &self,
         work: &Work<'_>,
         dir: &Path,
@@ -180,12 +180,17 @@ impl Verify {
             if Path::new(&rec.repo) != Path::new(repo) {
                 continue;
             }
-            let Some(lines) = self.proven.all_tests_of(&part.id) else {
-                return Ok(None);
-            };
-            if lines.is_empty() && !has_parts {
+            let lines = self.proven.all_tests_of(&part.id);
+            if !has_parts && lines.as_ref().is_none_or(Vec::is_empty) {
+                // A walkthrough of a PR, a review: there is nothing in the whole to test.
+                if self.changed_nothing(&part.id).await? {
+                    continue;
+                }
                 return Ok(None);
             }
+            let Some(lines) = lines else {
+                return Ok(None);
+            };
             for there in lines {
                 let Ok(inside) = there.dir.strip_prefix(&rec.path) else {
                     return Ok(None);
