@@ -7,6 +7,8 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
   - it waits for something they have not said has come: somebody's agreement, a day, a look of their own, a change in this PR. That somebody will answer, looks at it, asks something, or agreed to another PR is not it. "Merge it, Rosa looks at it tonight" waits for Rosa too, unless they say it need not wait for that look;
   - they held it back, want to look or think first, want something changed in it first, merge it themselves, or took the order back, wherever in the message that stands. A hold on one PR leaves the order for the others as it is. A hold lasts until they lift it for this PR;
   - they guess that it is ready ("差不多可以合了吧", "应该能合了吧", "looks about ready"): that asks what Quoll thinks;
+  - after the order they ask why it should go in, or which ones should not, or put all of them aside ("都先放着");
+  - they only say that it is ready ("#3 is ready to merge"), with no word that Quoll is to merge it. "可以合了" and "#3 can go in" have one: they allow it;
   - they ask, wonder, report that it was merged, praise it, or speak of merging something else (the main branch into it, commits, two buttons, two PRs into one);
   - they say "approve" or "批准": that is a review, not a merge;
   - they pass on what somebody else said or did ("Rosa 说都合了", "Ines says they are merged"), with no order of their own beside it. "Rosa 说可以了，合吧" has one;
@@ -20,7 +22,6 @@ Quoll, an assistant, wants to merge pull requests (PRs) for a person. A merge ca
 - A question or a remark about another PR or another subject does not take an order back.
 - "All" and "the rest" mean the PRs Quoll opened. One of somebody else counts only when they name it, or their number counts it. After a wait for somebody, "all" in the message that ends it means the PRs of that wait.
 - "As you said" ("按你说的来", "听你的") right after QUOLL said in which order it would merge them, or that any order will do, orders those that QUOLL said are ready.
-- "The other one" is the one that is left when two PRs of Quoll are open and the chat was just about one of them.
 - A numbered line in a list of the person's own ("42. export", "43、no renaming") is an item of that list, and no word about a PR with that number.
 - New work they asked for ("add a map to the hours page") is no change they want in a PR first, unless they say so.
 - In doubt "no": a wrong "no" costs one click, a wrong merge cannot be undone.
