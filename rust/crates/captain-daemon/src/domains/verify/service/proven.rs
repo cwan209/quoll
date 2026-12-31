@@ -382,6 +382,13 @@ pub(super) fn tests_failed(seen: &[Check]) -> bool {
     seen.iter().any(|c| c.tests && c.ended == Ended::Failed)
 }
 
+/// Whether these very tests are among `seen`, and passed.
+pub(super) fn saw_pass(seen: &[Check], tests: &Again) -> bool {
+    seen.iter().any(|c| {
+        c.ended == Ended::Passed && c.dir == tests.dir && c.again.as_ref() == Some(&tests.line)
+    })
+}
+
 /// The tests among `seen` that show the files to work, for a sentence. `None`: none is sure to have
 /// passed.
 pub(super) fn tests_passed(seen: &[Check]) -> Option<String> {

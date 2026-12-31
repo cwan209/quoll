@@ -132,7 +132,7 @@ impl Worktrees {
         !sha.is_empty() && at.is_ok_and(|at| at.trim() == sha)
     }
 
-    pub(in crate::domains::git) async fn is_ancestor(
+    pub(in crate::domains) async fn is_ancestor(
         &self,
         repo: &Path,
         older: &str,

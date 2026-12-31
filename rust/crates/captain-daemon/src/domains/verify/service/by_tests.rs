@@ -13,6 +13,7 @@ use captain_protocol::CaptainError;
 
 use super::super::shell::OUTPUT_TAIL;
 use super::super::uncommitted::of_the_worker;
+use super::proven::Again;
 use super::{Flight, TaskPlace, Verify, VerifyOut, proven};
 use crate::domains::git::ship::recheck::LOOK_AFTER;
 use crate::domains::git::worktrees::OwnWork;
@@ -33,6 +34,8 @@ enum Proof {
     /// The person's own checks, whose verdict is recorded already.
     OwnCommands,
     Tests(String),
+    /// The check the whole passed before, and its tests now (`held.rs`).
+    Before(Option<String>),
 }
 
 impl Verify {
@@ -42,12 +45,13 @@ impl Verify {
         work: &Work<'_>,
     ) -> Result<Option<VerifyOut>, CaptainError> {
         let (task, since) = (work.task, work.since);
-        if self.needs_verifier(task)? || !self.small_enough(work).await? {
+        let held = self.held(work).await?;
+        if !held && (self.needs_verifier(task)? || !self.small_enough(work).await?) {
             return Ok(None);
         }
         let worded = self.log_head();
         let before = self.worktrees.state_of(work.place).await?;
-        let proof = self.proof(work).await?;
+        let proof = self.proof(work, held).await?;
         // The task moved on while its tests ran.
         self.drop_withdrawn(&task.id)?;
         if !self.in_commands(&task.id, since) {
@@ -62,17 +66,19 @@ impl Verify {
         }
         let _acting = self.acting.read().await;
         let verdict = match &proof {
-            Proof::Tests(line) => Some(self.record(&RecordVerdictParams {
-                task_id: task.id.clone(),
-                run_id: self.worker_of(&task.id)?.map(|w| w.id),
-                verifier_run_id: None,
-                stage: VerdictStage::Commands,
-                result: VerdictResult::Pass,
-                passed: None,
-                total: None,
-                summary: format!("tests passed: `{line}`"),
-            })?),
-            Proof::Subtasks | Proof::OwnCommands => None,
+            Proof::Tests(line) | Proof::Before(Some(line)) => {
+                Some(self.record(&RecordVerdictParams {
+                    task_id: task.id.clone(),
+                    run_id: self.worker_of(&task.id)?.map(|w| w.id),
+                    verifier_run_id: None,
+                    stage: VerdictStage::Commands,
+                    result: VerdictResult::Pass,
+                    passed: None,
+                    total: None,
+                    summary: format!("tests passed: `{line}`"),
+                })?)
+            }
+            Proof::Subtasks | Proof::OwnCommands | Proof::Before(None) => None,
         };
         self.worktrees.pin_judged(&task.id, &before).await;
         // Its status is about to change by this check, which must not drop itself for it.
@@ -89,6 +95,9 @@ impl Verify {
         self.note(
             &task.id,
             &match proof {
+                Proof::Before(_) => {
+                    "Not checked as a whole again: it passed before, since then only what was merged came in, each conflict was checked in its own subtask, and the tests pass on all of it.".into()
+                }
                 _ if task.parent_id.is_none() => format!(
                     "Finished on its tests: a small task that brought its own. {LOOK_AFTER}"
                 ),
@@ -120,7 +129,7 @@ impl Verify {
         })
     }
 
-    async fn proof(&self, work: &Work<'_>) -> Result<Option<Proof>, CaptainError> {
+    async fn proof(&self, work: &Work<'_>, held: bool) -> Result<Option<Proof>, CaptainError> {
         let (task, dir) = (work.task, Path::new(work.place.path()));
         let split = self.is_split(&task.id)?;
         let Some(own) = work.own else {
@@ -130,6 +139,13 @@ impl Verify {
         let left = of_the_worker(&self.worktrees, &task.id, work.place.path(), &own.base).await;
         if !left.is_empty() {
             return Ok(None);
+        }
+        if held {
+            if work.commands.iter().any(|c| runs_tests(c)) {
+                return Ok(Some(Proof::Before(None)));
+            }
+            let tests = self.tests_of_whole(work, dir).await?;
+            return Ok(tests.map(|t| Proof::Before(Some(t))));
         }
         if split {
             return Ok(Some(Proof::Subtasks));
@@ -178,6 +194,17 @@ impl Verify {
         else {
             return Ok(None);
         };
+        Ok(self.run_tests(work, dir, again).await?.map(Proof::Tests))
+    }
+
+    /// Runs `again` on the files in `dir`. `None`: it failed, or no test ran.
+    pub(super) async fn run_tests(
+        &self,
+        work: &Work<'_>,
+        dir: &Path,
+        again: Again,
+    ) -> Result<Option<String>, CaptainError> {
+        let id = &work.task.id;
         let tests = again.line.clone();
         let began = self.rt.clock.now_ms();
         let live = self
@@ -193,7 +220,7 @@ impl Verify {
             return Ok(None);
         }
         self.proven.ran(id, dir, again, &result, began).await;
-        Ok(result.ok.then_some(Proof::Tests(tests)))
+        Ok(result.ok.then_some(tests))
     }
 }
 
