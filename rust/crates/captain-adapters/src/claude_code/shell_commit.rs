@@ -105,6 +105,7 @@ mod tests {
             format!("cd {at} && git commit --amend --no-edit"),
             format!("git -C {at}/src commit -am \"three\""),
             "cd src; git commit -m n; git status --short".to_owned(),
+            "git add 说明.md docs/été.md && git commit -qm 'docs: 改一句'".to_owned(),
         ];
         for line in &commits {
             assert_eq!(commits_in(line, &own).as_ref(), Some(&own), "{line}");
@@ -129,6 +130,8 @@ mod tests {
             "git commit -m a && git diff --output=/x".to_owned(),
             "cd .. && git commit -m a".to_owned(),
             "cd ~ && git commit -m a".to_owned(),
+            "git add 说明.md；git commit -m a".to_owned(),
+            "git add 说明\u{3000}a.md && git commit -m a".to_owned(),
             format!("git commit -m a && git -C {elsewhere} commit -m b"),
         ];
         for line in &others {
