@@ -150,6 +150,8 @@ describe.skipIf(!realDaemonAvailable())('a PR sent out for review', { timeout: 1
 
     expect(await push(9811)).toContain(solved);
     expect(there()).toBe(solved);
+    // Left behind, the sibling's agent would be woken for the same conflict.
+    expect(git(w.repo, 'merge-base', branchOf(part), solved)).toBe(solved);
     w.github?.set([
       { ...pr, headSha: solved },
       { repo: 'acme/app', number: 9812, headRef: branchOf(root), headSha: upper },

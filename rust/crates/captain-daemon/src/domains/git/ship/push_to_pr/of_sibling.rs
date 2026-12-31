@@ -17,6 +17,7 @@ use crate::domains::captain::pr_words::{forbids_push, is_about, keeps_in};
 use crate::domains::captain::service::lately::written_lately;
 use crate::domains::git::cmd::git;
 use crate::domains::git::ship::ShipTrees;
+use crate::domains::git::worktrees::Theirs;
 use crate::domains::sources::pace::PrMoved;
 use crate::run_control::short_id;
 
@@ -101,6 +102,7 @@ impl ShipTrees {
         }
         pushed::record(&self.rt.config.home, &sha, self.rt.clock.now_ms());
         self.rt.bus.emit(&PrMoved);
+        self.follow(&owner, repo, branch).await;
         let from = short_id(&task.id);
         self.note(
             &owner.id,
@@ -120,6 +122,22 @@ impl ShipTrees {
             "commits went to a sibling's PR"
         );
         Ok(Some(out(sha, true)))
+    }
+
+    /// Brings the owner's branch here up to its PR: the next look at that PR would find it behind, and wake the
+    /// owner's agent for a conflict that is solved.
+    async fn follow(&self, owner: &Task, repo: &Path, branch: &str) {
+        if self.worktrees.branch_of(&owner.id) != branch {
+            return;
+        }
+        // The commits are on the PR either way.
+        match self.worktrees.take_from(repo, owner, branch).await {
+            Ok(Theirs::Merged(_)) => {}
+            Ok(other) => tracing::info!(owner = owner.id, ?other, "its branch stays behind its PR"),
+            Err(e) => {
+                tracing::warn!(owner = owner.id, "its branch stays behind its PR: {e}");
+            }
+        }
     }
 
     fn top_of(&self, task: &Task) -> Result<String, CaptainError> {
