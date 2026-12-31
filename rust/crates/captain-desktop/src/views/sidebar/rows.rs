@@ -211,7 +211,7 @@ impl Rows {
         }
     }
 
-    fn open(&self, d: &Data) -> HashSet<String> {
+    pub(super) fn open(&self, d: &Data) -> HashSet<String> {
         let mut open = self.expanded.clone();
         if let Some(r) = self.current_root(d).filter(|r| !self.folded.contains(r)) {
             open.insert(r);
