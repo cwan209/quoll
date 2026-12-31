@@ -161,7 +161,7 @@ impl ShipTrees {
 
     /// A finished task's branch gets the work of its subtasks and what was committed beside it first, as
     /// it does before Quoll sends it out by itself.
-    async fn all_on_branch(&self, task: &Task, done: bool) -> Result<(), CaptainError> {
+    pub(super) async fn all_on_branch(&self, task: &Task, done: bool) -> Result<(), CaptainError> {
         if !done {
             return Ok(());
         }

@@ -251,6 +251,40 @@ async fn a_finished_tasks_pr_that_went_back_to_its_agent() {
     }
 }
 
+/// A PR the person put on the task had failing checks, and the page said that Quoll was on it: its
+/// agent had been sent back for the task's own.
+#[tokio::test(start_paused = true)]
+async fn nobody_is_on_a_pr_put_there_by_hand() {
+    let (h, task, _run) = with_pr().await;
+    let theirs = captain_core::domains::wiki::ArtifactAddParams {
+        task_id: task.id.clone(),
+        kind: "pr".into(),
+        ref_: "https://github.com/acme/web/pull/3".into(),
+        title: None,
+        state: None,
+    };
+    let note = captain_core::domains::tasks::LogParams {
+        id: task.id.clone(),
+        kind: "note".into(),
+        text: "its PR needs work: CI: its CI fails; sent back to its agent (1 of 2)".into(),
+    };
+    h.store
+        .command_as("user", |c, ctx| c.artifact_add(ctx, &theirs))
+        .unwrap();
+    h.store
+        .command_as("system", |c, ctx| c.task_log(ctx, &note))
+        .unwrap();
+    let failing = snap(json!({"checks": "FAILURE"}));
+    h.observe(&[(KEY, failing.clone()), ("acme/web#3", failing)], &[]);
+    let items = prs(&h, &task.id).await["items"].clone();
+    let state = |key: &str| {
+        let of_it = items.as_array().unwrap().iter().find(|p| p["key"] == key);
+        of_it.unwrap()["doing"]["state"].clone()
+    };
+    assert_eq!(state(KEY), "told");
+    assert_eq!(state("acme/web#3"), "nobody");
+}
+
 /// `gh` could not open it, so the person did, after the task was done.
 #[tokio::test(start_paused = true)]
 async fn a_pr_opened_by_hand_for_a_finished_task_is_shown() {

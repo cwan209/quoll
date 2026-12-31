@@ -51,7 +51,6 @@ glyphs! {
     Delete = "trash",
     Refresh = "refresh-cw",
     Fit = "maximize",
-    TakeBack = "undo-2",
     Close = "x",
     Plus = "plus",
     Minus = "minus",

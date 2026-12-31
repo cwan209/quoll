@@ -6,12 +6,9 @@
 mod support;
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use captain_desktop::app::routes::Route;
-use captain_desktop::ui::open_path::OpenWith;
-use captain_desktop::ui::tone::Tone;
 use captain_desktop::views::home::beside;
 use gpui_kit::base::test_support::texts;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
@@ -192,6 +189,29 @@ fn esc_closes_the_file_from_the_message_box(cx: &mut TestAppContext) {
     assert!(sends(&app, cx));
 }
 
+/// The message on its way comes back with the second Esc, not with the one that closes the file.
+#[gpui_kit::test]
+fn esc_closes_the_file_before_it_takes_a_message_back(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.md");
+    std::fs::write(&file, "words\n").unwrap();
+    let app = open(cx, &file, 1280.);
+    app.window(cx, |w, cx| w.click("captain-input", cx));
+    typed(&app, cx);
+    assert!(sends(&app, cx));
+    click_words(&app, "the report", cx);
+    assert!(has(&app, "beside", cx));
+    for back in [0, 1] {
+        app.window(cx, |w, cx| w.press("escape", cx));
+        settle(&app, cx);
+        cx.run_until_parked();
+        assert!(!has(&app, "beside", cx));
+        let calls = app.calls(cx);
+        let recalls = calls.iter().filter(|c| c.method == "captain.recall");
+        assert_eq!(recalls.count(), back);
+    }
+}
+
 fn resize(app: &support::TestApp, width: f32, cx: &mut TestAppContext) {
     cx.simulate_window_resize(app.handle.into(), size(px(width), px(820.)));
     cx.run_until_parked();
@@ -355,9 +375,9 @@ fn a_diagram_opens_beside_the_chat_to_zoom_and_drag(cx: &mut TestAppContext) {
 fn a_link_that_shows_nothing_here_leaves_the_keys_with_the_message(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.bin"), [0, 1, 2]).unwrap();
-    // One is not there, the other is for the editor. Finder and Preview have no stand-in here.
+    // One is not there, the other is for Finder.
     for name in ["gone.md", "a.bin"] {
-        cx.update(|cx| cx.set_global(OpenWith(Arc::new(|_| ("ok".into(), Tone::Muted)))));
+        cx.update(|cx| cx.set_global(captain_desktop::ui::launch::Launcher::new(|_| Ok(()))));
         let app = open(cx, &dir.path().join(name), 1280.);
         click_words(&app, "the report", cx);
         cx.run_until_parked();

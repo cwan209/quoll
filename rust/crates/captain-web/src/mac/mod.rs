@@ -7,6 +7,7 @@
 
 mod delegate;
 mod picture;
+pub mod video;
 mod view;
 
 use std::cell::RefCell;

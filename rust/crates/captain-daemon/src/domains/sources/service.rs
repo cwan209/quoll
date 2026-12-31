@@ -368,9 +368,8 @@ impl Sources {
             .map_err(|e| invalid_config(source.kind.as_str(), &e))?;
         let (mut prev, mut previous, mut task_prs) = self.known(&source)?;
         if cfg.mine {
-            let unseen = task_prs.iter().filter(|p| !prev.contains_key(&p.key));
             cfg.prs
-                .extend(unseen.take(ASK_AT_ONCE).map(|p| p.key.clone()));
+                .extend(by_name(&task_prs, &prev, self.rt.clock.now_ms()));
         }
         let refs = github_pr::refs_to_follow(&cfg, &previous);
         let (args, input) = github_pr::gh_request(&cfg, &refs);
@@ -488,6 +487,29 @@ impl Sources {
 /// One request holds this many unseen task PRs at most; the next poll takes the rest.
 const ASK_AT_ONCE: usize = 50;
 
+/// The PRs of tasks to ask for by name besides the open ones.
+fn by_name(prs: &[TaskPr], prev: &BTreeMap<String, ItemState>, now_ms: i64) -> Vec<String> {
+    let unseen = prs.iter().filter(|p| !prev.contains_key(&p.key));
+    let shut = prs.iter().filter(|p| {
+        let last = prev.get(&p.key).filter(|_| !p.archived);
+        last.is_some_and(|it| may_be_open_again(it, now_ms))
+    });
+    let all = unseen.take(ASK_AT_ONCE).chain(shut.take(ASK_AT_ONCE));
+    all.map(|p| p.key.clone()).collect()
+}
+
+/// How long a closed PR of another login goes without a look.
+const SHUT_MS: i64 = 60 * 60_000;
+
+/// Whether to look at a closed PR of another login again: reopened, it is not in "my open PRs", and
+/// its task showed it as closed for good.
+fn may_be_open_again(it: &ItemState, now_ms: i64) -> bool {
+    let text = |k: &str| it.snapshot.get(k).and_then(Value::as_str);
+    text("state") == Some("CLOSED")
+        && text("author") != text("viewer")
+        && ms_from_iso(&it.polled_at).is_none_or(|at| now_ms - at >= SHUT_MS)
+}
+
 /// Whether a source that reads the person's PRs has yet to see a PR of a task.
 pub(super) fn waits_for_a_look(
     c: &captain_core::Core,
@@ -513,6 +535,7 @@ struct TaskPr {
     /// Its task is open, so an ending nobody saw happen may be from an earlier round of it: shown,
     /// but it must not end this round too.
     reopened: bool,
+    archived: bool,
 }
 
 /// Newest first. Each is asked for by name until a poll has seen it: one that ended before that, or
@@ -540,9 +563,12 @@ fn task_prs(c: &captain_core::Core) -> Result<Vec<TaskPr>, CaptainError> {
         .filter(|a| a.created_by == "system" || is_put_there(a))
         .flat_map(|a| {
             let reopened = reopened(&a.task_id);
-            prs_in(&a.ref_)
-                .into_iter()
-                .map(move |(key, _)| TaskPr { key, reopened })
+            let archived = (tasks.get(&a.task_id)).is_none_or(|n| n.task.archived_at.is_some());
+            prs_in(&a.ref_).into_iter().map(move |(key, _)| TaskPr {
+                key,
+                reopened,
+                archived,
+            })
         })
         .collect())
 }

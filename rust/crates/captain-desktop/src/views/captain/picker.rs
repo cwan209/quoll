@@ -1,9 +1,9 @@
 //! `@` in Captain's input box: a list above it of tasks and pull requests to name (Luke 12/22).
 //! What is picked stands in the box as a chip and is sent as a link ([`mention`]).
 //!
-//! `@` is ordinary text too, so the list opens only while something matches, Esc closes it,
-//! and Enter picks only once the person typed a name or moved in the list. While a Chinese
-//! input method is composing, every key is its own.
+//! `@` is ordinary text too, so the list opens only while something matches, and Esc closes it.
+//! While it is open, Enter picks the row that is marked, also for a bare `@`: it sent a message
+//! that was only "@" (Luke 12/31). While a Chinese input method is composing, every key is its own.
 
 use gpui_kit::component::input::{
     Enter, Escape, IndentInline, InlineToken, InlineTokenContext, InputContent, InputToken,
@@ -41,8 +41,6 @@ pub struct Picker {
     more: usize,
     typed: String,
     selected: usize,
-    /// The person went up or down in the list.
-    moved: bool,
     /// Where the `@` is that Esc closed the list of.
     closed: Option<usize>,
     prs: Vec<Target>,
@@ -61,7 +59,6 @@ impl Picker {
             more: 0,
             typed: String::new(),
             selected: 0,
-            moved: false,
             closed: None,
             prs: Vec::new(),
             prs_at: None,
@@ -72,6 +69,12 @@ impl Picker {
     #[must_use]
     pub fn is_open(&self) -> bool {
         !self.found.is_empty()
+    }
+
+    /// The rows, top to bottom.
+    #[must_use]
+    pub fn labels(&self) -> Vec<String> {
+        self.found.iter().map(|t| t.label.clone()).collect()
     }
 
     /// Follows the box: its text, its cursor and its input method.
@@ -90,13 +93,23 @@ impl Picker {
             return;
         }
         self.closed = None;
-        if self.found.is_empty() || self.typed != typed {
+        let same = !self.found.is_empty() && self.typed == typed;
+        if !same {
             self.selected = 0;
-            self.moved = false;
             typed.clone_into(&mut self.typed);
         }
         self.read_prs(cx);
         let mut found = mention::find(self.store.read(cx).data(), &self.prs, &self.typed);
+        if same {
+            // The latest task comes first, and tasks change all the time: a row that moved just
+            // before Enter or a click would be the wrong one picked.
+            let marked = self.found.get(self.selected).map(|t| t.url.clone());
+            let before: Vec<_> = self.found.iter().map(|t| t.url.as_str()).collect();
+            let place = |t: &Target| before.iter().position(|u| *u == t.url);
+            found.sort_by_key(|t| place(t).unwrap_or(usize::MAX));
+            let marked = found.iter().position(|t| Some(&t.url) == marked.as_ref());
+            self.selected = marked.unwrap_or(0);
+        }
         let more = found.len().saturating_sub(mention::MAX);
         found.truncate(mention::MAX);
         if found != self.found || more != self.more {
@@ -104,6 +117,13 @@ impl Picker {
             self.more = more;
             cx.notify();
         }
+    }
+
+    /// The `@` the cursor is behind is text: no list for it.
+    pub(super) fn leave(&mut self, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        self.closed = mention::query(&input.value(), input.cursor()).map(|(r, _)| r.start);
+        self.close(cx);
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -145,7 +165,6 @@ impl Picker {
     fn step(&mut self, down: bool, cx: &mut Context<Self>) {
         let n = self.found.len();
         self.selected = (self.selected + if down { 1 } else { n - 1 }) % n;
-        self.moved = true;
         cx.notify();
     }
 
@@ -178,39 +197,26 @@ impl Picker {
 
     /// The box with the list above it, the list's keys taken before the box sees them.
     pub fn around(this: &Entity<Self>, input: impl IntoElement) -> Div {
-        let keys = |f: fn(&mut Self, &mut Window, &mut Context<Self>) -> bool| {
+        let keys = |f: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             let this = this.clone();
             move |window: &mut Window, cx: &mut gpui_kit::App| {
-                if this.update(cx, |p, cx| p.is_open() && f(p, window, cx)) {
+                if this.read(cx).is_open() {
+                    this.update(cx, |p, cx| f(p, window, cx));
                     cx.stop_propagation();
                 }
             }
         };
         let up = keys(|p, _, cx| {
             p.step(false, cx);
-            true
         });
         let down = keys(|p, _, cx| {
             p.step(true, cx);
-            true
         });
         let esc = keys(|p, _, cx| {
-            let input = p.input.read(cx);
-            p.closed = mention::query(&input.value(), input.cursor()).map(|(r, _)| r.start);
-            p.close(cx);
-            true
+            p.leave(cx);
         });
-        let tab = keys(|p, window, cx| {
+        let pick = keys(|p, window, cx| {
             p.pick(p.selected, window, cx);
-            true
-        });
-        // A bare `@` and Enter is a message that ends in `@`.
-        let enter = keys(|p, window, cx| {
-            let meant = p.moved || !p.typed.is_empty();
-            if meant {
-                p.pick(p.selected, window, cx);
-            }
-            meant
         });
         div()
             .relative()
@@ -219,10 +225,13 @@ impl Picker {
             .capture_action(move |_: &MoveUp, w, cx| up(w, cx))
             .capture_action(move |_: &MoveDown, w, cx| down(w, cx))
             .capture_action(move |_: &Escape, w, cx| esc(w, cx))
-            .capture_action(move |_: &IndentInline, w, cx| tab(w, cx))
+            .capture_action({
+                let pick = pick.clone();
+                move |_: &IndentInline, w, cx| pick(w, cx)
+            })
             .capture_action(move |a: &Enter, w, cx| {
                 if !a.shift && !a.secondary {
-                    enter(w, cx);
+                    pick(w, cx);
                 }
             })
             .child(input.into_any_element())
