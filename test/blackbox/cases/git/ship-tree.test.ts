@@ -58,17 +58,35 @@ describe.skipIf(!realDaemonAvailable())('finished tree → draft PR', { timeout:
     expect(creates[0]?.at(-2)).toMatch(/^## What changed\n/);
   });
 
-  // Exploratory MR4 (12/23): Captain's own git runs no hooks, on purpose, and nobody was told.
-  test('says once that the pre-push hook did not run', async () => {
+  /** A pre-push hook that leaves a mark, and refuses while `allowed` is not there. */
+  function hooked(w: World) {
+    const [ran, allowed] = [join(w.home, 'hook-ran'), join(w.home, 'hook-allows')];
+    const hooks = join(w.repo, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(
+      join(hooks, 'pre-push'),
+      `#!/bin/sh\necho run >> '${ran}'\n[ -e '${allowed}' ] || { echo 'Ask the office first.' >&2; exit 1; }\n`,
+      { mode: 0o755 },
+    );
+    const allow = () => {
+      writeFileSync(allowed, '');
+    };
+    return { ran, allow };
+  }
+
+  // Exploratory MR4 (12/23): beside agents in a sandbox Quoll's own git runs no hooks, on purpose,
+  // and nobody was told.
+  test('in a sandbox it says once that the pre-push hook did not run', async () => {
     const w = await world({
       github: { viewer: 'luke' },
       agents: { worker: 'commit-task', verifier: 'verify-pass' },
       env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
     });
-    const ran = join(w.home, 'hook-ran');
-    const hooks = join(w.repo, '.git', 'hooks');
-    mkdirSync(hooks, { recursive: true });
-    writeFileSync(join(hooks, 'pre-push'), `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+    writeFileSync(
+      join(w.home, 'config.json'),
+      JSON.stringify({ agents: { workerLimits: 'sandbox' } }),
+    );
+    const { ran } = hooked(w);
     const task = await finish(w);
     await until('the PR to be noted', async () =>
       (await notes(w, task.id)).some((t) => t.includes('opened by Quoll, draft')),
@@ -79,6 +97,33 @@ describe.skipIf(!realDaemonAvailable())('finished tree → draft PR', { timeout:
     const create = (w.github?.calls() ?? []).find((a) => a[0] === 'pr' && a[1] === 'create');
     expect(create?.join('\n')).toContain("without the repository's `pre-push` hook");
     expect((await w.capJson<{ items: Ask[] }>`ask list`).items).toEqual([]);
+  });
+
+  // Real Claude (12/31): the hook refused the agent's push, and Quoll pushed the same commit.
+  test('what the pre-push hook refuses goes back to its agent, and out once the hook agrees', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { worker: 'commit-more', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    });
+    const { ran, allow } = hooked(w);
+    const task = await finish(w);
+    await until('it to go back', async () =>
+      (await notes(w, task.id)).some((t) => /pre-push hook refused.*Ask the office first/s.test(t)),
+    );
+    const branch = branchOf(task);
+    const there = () =>
+      execFileSync('git', ['ls-remote', '--heads', w.remote, branch], { encoding: 'utf8' });
+    expect(there()).toBe('');
+    allow();
+    await until('the PR to be noted', async () =>
+      (await notes(w, task.id)).some((t) => t.includes('opened by Quoll, draft')),
+    );
+    expect(there()).toContain(branch);
+    expect(existsSync(ran)).toBe(true);
+    const create = (w.github?.calls() ?? []).find((a) => a[0] === 'pr' && a[1] === 'create');
+    expect(create?.join('\n')).not.toContain('pre-push');
+    expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items).toEqual([]);
   });
 
   test('an origin on this disk that gh cannot open a PR for: pushed and noted, nobody asked', async () => {

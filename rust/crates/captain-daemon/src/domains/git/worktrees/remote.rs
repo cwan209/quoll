@@ -8,6 +8,7 @@ use std::time::Duration;
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::Worktrees;
+use super::pre_push::Pushing;
 use super::restack::BY_PUSH;
 use crate::domains::git::cmd::{GitOptions, git};
 use crate::domains::proc::{self, Output, Spec};
@@ -139,6 +140,17 @@ impl Worktrees {
         };
         let (tip, before) = (at(&full).await, at(&theirs).await);
         let remote = self.remote_name(repo).await;
+        let going = Pushing {
+            remote: &remote,
+            url: &self.url_of(repo, &remote).await,
+            from: &full,
+            sha: &tip,
+            branch,
+            there: &before,
+        };
+        if let Some(refused) = self.hook_refuses(repo, branch, &going).await {
+            return refused;
+        }
         let spec = format!("{full}:{full}");
         let mut out = Box::pin(git(repo, &["push", &remote, &spec], &opts)).await;
         // Quoll itself sent the same branch at that moment, for the PR stacked on it (random plan,
@@ -164,13 +176,27 @@ impl Worktrees {
     }
 
     /// Pushes the commit `sha` to `branch` on the remote, never forced: git refuses it when that has
-    /// commits `sha` lacks.
-    pub async fn push_commit(&self, repo: &Path, sha: &str, branch: &str) -> Output {
+    /// commits `sha` lacks. It is the work of the branch `own` here.
+    pub async fn push_commit(&self, repo: &Path, own: &str, sha: &str, branch: &str) -> Output {
         let opts = GitOptions {
             network: true,
             ..self.git_options(repo)
         };
         let remote = self.remote_name(repo).await;
+        let theirs = self.remote_ref(repo, branch).await;
+        let there = ["rev-parse", "--verify", "--quiet", &theirs];
+        let there = self.raw(repo, &there).await.stdout;
+        let going = Pushing {
+            remote: &remote,
+            url: &self.url_of(repo, &remote).await,
+            from: sha,
+            sha,
+            branch,
+            there: there.trim(),
+        };
+        if let Some(refused) = self.hook_refuses(repo, own, &going).await {
+            return refused;
+        }
         let spec = format!("{sha}:refs/heads/{branch}");
         Box::pin(git(repo, &["push", &remote, &spec], &opts)).await
     }

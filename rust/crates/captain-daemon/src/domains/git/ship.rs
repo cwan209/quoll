@@ -48,6 +48,7 @@ mod cut_below;
 mod elsewhere;
 mod gh_read;
 mod heard;
+mod hook_refused;
 mod in_turn;
 mod kept_back;
 mod landing;
@@ -104,6 +105,7 @@ mod units;
 mod unverified;
 mod went_into;
 
+pub(in crate::domains::git) use lfs::is_lfs_hook;
 pub(crate) use no_room::is_no_room;
 pub(crate) use offline::{PAUSES, is_offline, waits_for_network};
 

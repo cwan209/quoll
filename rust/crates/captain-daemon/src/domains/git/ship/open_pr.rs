@@ -20,6 +20,7 @@ use super::{NewPr, ShipTrees, is_offline};
 use crate::domains::captain::service::push_second_look::{Going, PUSH};
 use crate::domains::captain::service::push_told::{UNCLEAR, not_told_to_push};
 use crate::domains::git::land::has_no_origin;
+use crate::domains::git::worktrees::pre_push;
 use crate::domains::git::worktrees::{OnBranch, Remote};
 use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
 use crate::domains::workspace_config::{self, PullRequestMode};
@@ -48,7 +49,9 @@ pub(super) fn refuse(message: impl Into<String>, hint: &str) -> CaptainError {
 
 /// What a worker can do about a push that failed: nothing, when only the network was away.
 pub(super) fn push_hint(why: &str) -> &'static str {
-    if is_offline(why) {
+    if why.contains(pre_push::REFUSED) {
+        "the repository decides what may be pushed: mend what its hook names, never go round it. When only a person can allow it, ask them (`capi ask create`) with the hook's words"
+    } else if is_offline(why) {
         "the network was away, which is not yours to fix and no reason to stop or ask: commit and hand the task over; Quoll pushes the branch and opens the PR itself once the task passes"
     } else {
         "if origin has commits you lack, `git fetch origin` and merge them; never force"

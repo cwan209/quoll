@@ -121,7 +121,7 @@ impl Setup {
     }
 
     /// The fake's runs stay live, and a live one is waited for before the next can start.
-    fn end_runs(&self) {
+    pub fn end_runs(&self) {
         for r in self.st.query(captain_core::Core::runs_active).unwrap() {
             let p = TransitionParams {
                 id: r.run.id,

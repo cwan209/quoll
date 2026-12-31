@@ -37,7 +37,7 @@ impl ShipTrees {
 }
 
 /// The hook `git lfs install` writes: what it does is done above.
-pub(super) fn is_lfs_hook(text: &str) -> bool {
+pub(in crate::domains::git) fn is_lfs_hook(text: &str) -> bool {
     let mut lines = text
         .lines()
         .map(str::trim)

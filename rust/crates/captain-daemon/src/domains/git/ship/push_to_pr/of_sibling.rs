@@ -85,7 +85,8 @@ impl ShipTrees {
         (self.upload_lfs(repo, &self.worktrees.branch_of(&task.id)))
             .await
             .map_err(|why| CaptainError::new(ErrorCode::Conflict, why))?;
-        let sent = self.worktrees.push_commit(repo, &sha, branch).await;
+        let own = self.worktrees.branch_of(&task.id);
+        let sent = self.worktrees.push_commit(repo, &own, &sha, branch).await;
         if sent.code != 0 {
             let why = sent.stderr.trim();
             return Err(refuse(
