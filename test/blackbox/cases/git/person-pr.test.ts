@@ -133,6 +133,29 @@ describe.skipIf(!realDaemonAvailable())('the person and a PR', { timeout: 120_00
     expect(early.stderr + early.stdout).toContain('a rule of this repository');
   });
 
+  // Exploratory test, 1/1: "skipped" on a draft reads as passed, and the app offered the merge at once.
+  test('checks that begin once it is no draft are waited for', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { worker: 'commit-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    });
+    const task = await shipped(w);
+    const pr = { repo: 'acme/app', number: 1, headRef: branchOf(task), headSha: 'a'.repeat(40) };
+    w.github?.set([{ ...pr, draft: true, checks: 'SKIPPED', checksOnceReady: true }]);
+    await w.capJson`source add gh-mine --kind github-pr`;
+    await w.capJson`source poll gh-mine`;
+    const pending = { ...pr, checks: 'PENDING' };
+    w.github?.set([pending]);
+    const early = await w.cap`task merge-pr ${task.id} ${URL} --yes`;
+    expect(early.stderr + early.stdout).toContain('its checks have just begun');
+    expect(calls(w, 'merge')).toEqual([]);
+
+    w.github?.set([{ ...pending, checks: 'SUCCESS' }]);
+    const done = await w.capJson<{ merged: boolean }>`task merge-pr ${task.id} ${URL} --yes`;
+    expect(done.merged).toBe(true);
+  });
+
   test("only the task's own PRs", async () => {
     const w = await world({ github: { viewer: 'luke' }, agents: {} });
     const { task } = await w.capJson<{ task: Task }>`task new ${'Other'} --phase approved`;
