@@ -118,19 +118,54 @@ pub(super) fn changes(commits: &[Commit]) -> Option<String> {
 /// One task's commits open with the change itself, and what follows corrects it. The first commit
 /// of a tree is only its first subtask's, so a tree goes by its own title, unless that is Chinese
 /// and the repository is not: two such titles ended up on an English main (real use, 12/23). Then
-/// it is the title its leader put into its brief, else the commit that says most.
+/// it is the commit that says most. A title its leader put into the brief comes first.
 pub(super) fn title(task: &Task, commits: &[Commit], shared: bool) -> String {
     match commits {
         [first, rest @ ..] if rest.is_empty() || !shared => first.subject.clone(),
-        [first, rest @ ..]
-            if has_han(&task.title) && !commits.iter().any(|c| has_han(&c.subject)) =>
-        {
-            named(&task.brief).unwrap_or_else(|| {
-                format!("{} (and {} more)", telling(first, rest).subject, rest.len())
-            })
-        }
-        _ => task.title.clone(),
+        [first, rest @ ..] => named(&task.brief).unwrap_or_else(|| {
+            let most = telling(first, rest);
+            if has_han(&task.title) && !commits.iter().any(|c| has_han(&c.subject)) {
+                return format!("{} (and {} more)", most.subject, rest.len());
+            }
+            // Where each commit says its kind, a check of the titles is usual, and a squash merge
+            // puts the title on main.
+            match kind(&most.subject) {
+                Some(of) if commits.iter().all(|c| kind(&c.subject).is_some()) => {
+                    of_kind(of, &task.title)
+                }
+                _ => task.title.clone(),
+            }
+        }),
+        [] => task.title.clone(),
     }
+}
+
+/// `feat` of a subject like `feat(ui): wrap`.
+fn kind(subject: &str) -> Option<&str> {
+    let (head, _) = subject.split_once(": ")?;
+    let head = head.strip_suffix('!').unwrap_or(head);
+    let of = head.split_once('(').map_or(head, |(of, _)| of);
+    let whole = of.len() == head.len() || head.ends_with(')');
+    (whole && !of.is_empty() && of.bytes().all(|b| b.is_ascii_lowercase())).then_some(of)
+}
+
+/// `title` as a commit of that kind says it: in small letters, but for a name such as `GitHub`.
+fn of_kind(of: &str, title: &str) -> String {
+    if kind(title).is_some() {
+        return title.to_owned();
+    }
+    let word = title.split_whitespace().next().unwrap_or_default();
+    let plain = word.chars().skip(1).all(char::is_lowercase) && word.chars().count() > 1;
+    let mut letters = title.chars();
+    let first = letters.next().map(|c| {
+        let small = plain.then(|| c.to_ascii_lowercase());
+        small.unwrap_or(c)
+    });
+    format!(
+        "{of}: {}{}",
+        first.map_or(String::new(), String::from),
+        letters.as_str()
+    )
 }
 
 /// A verdict without its account of Quoll's lessons ("Lesson 1, …: does not apply") and of the
