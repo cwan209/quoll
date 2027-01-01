@@ -20,4 +20,6 @@ Then five lines: what would annoy somebody who uses this every day, worst first.
 - the overview page at its first opening: is anything missing in the first seconds, now that the stand-in answers fast?
 - after something the person was to look at is settled ("打了一张，挺好看的"), is the 🙋 line gone?
 
+- PR 2998: the day's end of round 64 was lively. Put `desktop-lively.json` to true in the OLD build's day before the change of build if its chat can be woken for under $0.5; change to the new build and put it to false at the same moment; count emoji a message as in round 64. With room left, on and off once more in the same build.
+
 Quote log lines in `evidence.md`. Give a cause only when a log or a tool's answer shows it. One video of at most 2 minutes that follows job 1 with the change of mind and the coming back, the waiting cut out and marked with its minutes. End card: what was not tried, from the report's own list.
