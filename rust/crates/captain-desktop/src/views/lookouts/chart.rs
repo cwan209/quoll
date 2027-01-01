@@ -13,13 +13,13 @@ pub struct Drawn {
     pub top: f64,
 }
 
-/// A round number a little over `v`: 19 gives 20, 0.4 gives 0.5.
+/// A round number a little over `v`: 19 gives 20, 22 gives 25.
 fn over(v: f64) -> f64 {
     if v <= 0. {
         return 1.;
     }
     let unit = 10f64.powf(v.log10().floor());
-    let steps = [1., 2., 5., 10.];
+    let steps = [1., 1.5, 2., 2.5, 3., 4., 5., 6., 8., 10.];
     let step = steps.iter().find(|s| *s * unit >= v).unwrap_or(&10.);
     step * unit
 }
@@ -87,6 +87,7 @@ mod tests {
         assert!((d.top - 20.).abs() < 1e-9);
         assert_eq!(d.mark, Some(0.75));
         assert_eq!(d.line[2], (1., 0.95));
+        assert!((over(22.) - 25.).abs() < 1e-9 && (over(0.4) - 0.4).abs() < 1e-9);
         assert_eq!((number(20.), number(0.5)), ("20".into(), "0.5".into()));
     }
 

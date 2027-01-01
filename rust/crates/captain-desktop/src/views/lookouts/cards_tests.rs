@@ -1,4 +1,4 @@
-use super::super::{needs, stands};
+use super::super::{finding_out, needs, stands};
 use super::*;
 use crate::store::model::{Ask, Data, Job, Triage, Watched};
 use crate::views::asks::card;
@@ -78,5 +78,31 @@ fn a_page_that_wants_a_sign_in_offers_it() {
     }
     assert_eq!(labels(&data(w.clone()))[0], "知道了");
     w.lookout.on = false;
-    assert_eq!((needs(&w), stands(&w)), (None, "关着，出事不会叫你"));
+    assert_eq!((needs(&w), stands(&w, true)), (None, "关着，出事不会叫你"));
+}
+
+#[test]
+fn what_hits_users_now_stands_over_older_cards() {
+    let mut d = data(watched());
+    let old = Ask {
+        id: "a_0".into(),
+        kind: "question".into(),
+        body: "哪个价目表？".into(),
+        ..Ask::default()
+    };
+    d.loose_asks.insert(0, old);
+    let ids: Vec<_> = card::cards(&d).into_iter().map(|c| c.ask_id).collect();
+    assert_eq!(ids, ["a_1", "a_0"]);
+}
+
+#[test]
+fn it_is_not_all_quiet_while_it_finds_out() {
+    let mut w = watched();
+    let mut s = w.calling.remove(0);
+    assert!(!finding_out(&s));
+    s.ask_id = None;
+    assert!(finding_out(&s));
+    assert_eq!(stands(&w, true), "开着，有件事正在查");
+    s.earlier = true;
+    assert!(!finding_out(&s));
 }

@@ -124,6 +124,9 @@ impl Dirty {
             "ask" => {
                 self.asks = true;
                 self.tree = true;
+                // What a lookout calls for is its open asks: its row went on saying 等你处理 long
+                // after the card was answered (Mac mini 1/1).
+                self.lookouts = true;
             }
             _ => {}
         }
@@ -451,7 +454,7 @@ mod tests {
         let mut data = Data::default();
         let mut d = Dirty::default();
         d.note(&json!({"entity": "ask", "type": "ask.created"}), &mut data);
-        assert!(d.asks && d.tree && !d.runs);
+        assert!(d.asks && d.tree && d.lookouts && !d.runs);
         d.note(
             &json!({"entity": "task", "type": "comment.added"}),
             &mut data,

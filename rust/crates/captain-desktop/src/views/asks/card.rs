@@ -194,7 +194,10 @@ pub struct Card {
 /// last, under what waits on the person.
 #[must_use]
 pub fn cards(d: &Data) -> Vec<Card> {
-    d.asks().chain(d.notes()).map(|a| card(d, a)).collect()
+    let mut all: Vec<Card> = d.asks().chain(d.notes()).map(|a| card(d, a)).collect();
+    // Users are hit right now: an old failed delivery stood open above it (Mac mini 1/1).
+    all.sort_by_key(|c| c.kind != Kind::Lookout);
+    all
 }
 
 #[must_use]

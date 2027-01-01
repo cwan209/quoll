@@ -12,7 +12,9 @@ use gpui_kit::{
 use serde_json::json;
 
 use super::toggle::toggle;
-use super::{Shown, act, calling, dot, outcome, parse, stands, taught, teach, week, when};
+use super::{
+    Shown, act, calling, dot, finding_out, outcome, parse, stands, taught, teach, week, when,
+};
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::model::{About, Data, Sighting, Watched};
@@ -150,7 +152,7 @@ impl LookoutPage {
         );
     }
 
-    fn head(w: &Watched, cx: &App) -> impl IntoElement + use<> {
+    fn head(w: &Watched, stands: &'static str, cx: &App) -> impl IntoElement + use<> {
         let url = w.lookout.url.clone();
         let muted = Tone::Muted.hsla(cx);
         h_flex()
@@ -179,8 +181,8 @@ impl LookoutPage {
                                 div()
                                     .id("lookout-stands")
                                     .test_support()
-                                    .aria_label(stands(w))
-                                    .child(stands(w)),
+                                    .aria_label(stands)
+                                    .child(stands),
                             )
                             .child(
                                 parts::icon(
@@ -304,7 +306,12 @@ impl LookoutPage {
                     .w(px(112.))
                     .text_sm()
                     .text_color(muted)
-                    .child(when(&s.seen_at)),
+                    .child(if s.earlier {
+                        // When it was first read says nothing of when it happened.
+                        t!("打开前就有", "Before").to_owned()
+                    } else {
+                        when(&s.seen_at)
+                    }),
             )
             .child(
                 h_flex()
@@ -405,6 +412,7 @@ impl Render for LookoutPage {
             return v_flex().size_full().children(gone).into_any_element();
         };
         let on = w.lookout.on;
+        let finds = (self.shown.iter()).any(|s| s.sightings.iter().any(finding_out));
         let seen = (self.shown.as_ref()).filter(|s| !s.sightings.is_empty() || on);
         let remove = if self.removing {
             t!(
@@ -419,7 +427,7 @@ impl Render for LookoutPage {
             .max_w(px(WIDE))
             .mx_auto()
             .gap_8()
-            .child(Self::head(w, cx))
+            .child(Self::head(w, stands(w, finds), cx))
             .children(self.cards(d, cx))
             .child(
                 v_flex()
