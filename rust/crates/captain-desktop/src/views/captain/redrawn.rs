@@ -12,9 +12,28 @@ pub fn shown<'a, 'b>(
     before: impl DoubleEndedIterator<Item = &'b Line>,
     line: &'a Line,
 ) -> Cow<'a, str> {
-    let as_it_is = Cow::Borrowed(line.text.as_str());
+    let old = noted_on(before, line);
+    if old.is_empty() {
+        return Cow::Borrowed(line.text.as_str());
+    }
+    Cow::Owned(redrawn::mark(&line.text, &old))
+}
+
+/// What a diagram that is open beside the chat became in a message that comes after `before`.
+#[must_use]
+pub fn successor<'b>(
+    open: &Drawing,
+    before: impl DoubleEndedIterator<Item = &'b Line>,
+    line: &Line,
+) -> Option<Drawing> {
+    let old = noted_on(before, line);
+    redrawn::successor(open, &redrawn::mark(&line.text, &old), &old)
+}
+
+/// The diagrams with notes that `line` answers.
+fn noted_on<'b>(before: impl DoubleEndedIterator<Item = &'b Line>, line: &Line) -> Vec<&'b str> {
     if line.who != Who::Captain || redrawn::blocks(&line.text).is_empty() {
-        return as_it_is;
+        return Vec::new();
     }
     // Only the answer to the notes: later ones are compared by nobody.
     let mut before = before.rev().skip_while(|l| l.who != Who::You);
@@ -33,10 +52,7 @@ pub fn shown<'a, 'b>(
             }
         }
     }
-    if old.is_empty() {
-        return as_it_is;
-    }
-    Cow::Owned(redrawn::mark(&line.text, &old))
+    old
 }
 
 #[cfg(test)]

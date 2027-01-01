@@ -28,7 +28,7 @@ export const ID_PREFIXES = {
   trial: 'tr',
   /** Since 1.56. */
   lesson: 'l',
-  /** Since 1.117. */
+  /** Since 1.118. */
   lookout: 'lo',
   sighting: 'si',
 } as const;

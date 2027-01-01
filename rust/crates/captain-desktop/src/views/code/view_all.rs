@@ -11,6 +11,7 @@ use gpui_kit::{App, Entity};
 use serde_json::Value;
 
 use super::super::changed::{Line, lines};
+use super::super::choices::looks;
 use super::super::inner::named;
 use super::super::model::{DiffResult, Row, diff_call, page_call, parse};
 use super::super::patches::{Patch, Sig};
@@ -81,6 +82,11 @@ impl CodeView {
             }
         }
         let empty = items.is_empty();
+        let choices = self.state.diff(&self.task_id).map(|d| &*d.choices);
+        let first = looks(&items, choices.unwrap_or_default());
+        if !first.is_empty() {
+            items.insert(0, Item::first(&self.task_id, first));
+        }
         self.all.stack.update(cx, |s, cx| s.set(items, cx));
         self.mark_row(cx);
         match self.shown {
@@ -117,6 +123,7 @@ impl CodeView {
                     head: None,
                     roll: None,
                     rolled,
+                    looks: Vec::new(),
                 }
             })
             .collect()

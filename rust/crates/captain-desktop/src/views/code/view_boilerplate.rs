@@ -1,7 +1,7 @@
 //! 收起样板代码: which files of each section fold into one line, and the switch for it. Part of
 //! [`super::CodeView`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::App;
@@ -26,12 +26,22 @@ fn folds(cx: &App) -> bool {
 }
 
 impl CodeView {
-    /// Takes the boilerplate out of each section's rows. A file with comments stays, or an answer
-    /// to one would go unseen; and so does everything when there is nothing else to read.
+    /// Takes the boilerplate out of each section's rows. A file with comments or with something to
+    /// read first stays, or that would go unseen; and so does everything when there is nothing else to read.
     pub(super) fn roll_up(&self, parts: &mut [Listed], cx: &App) {
         if !folds(cx) || self.is_plain() {
             return;
         }
+        let main = self.state.diff(&self.task_id);
+        let tasks: HashSet<String> = parts.iter().map(|p| p.task.clone()).collect();
+        // One from deeper down, or by folder, is wherever its file is.
+        let first = |task: &str, path: &str| {
+            let here = |id: &String| id == task || !tasks.contains(id);
+            main.is_some_and(|d| {
+                let mut all = d.choices.iter();
+                all.any(|c| c.path == path && here(&c.task_id))
+            })
+        };
         let mut found = Vec::new();
         let mut other = false;
         for part in parts.iter() {
@@ -49,7 +59,8 @@ impl CodeView {
                 };
                 let kind = kind(path, texts.get(path.as_str()).map(|t| &***t))?;
                 let file = *files.get(path.as_str())?;
-                (!part.comments.contains_key(path)).then_some((kind, file))
+                let shown = part.comments.contains_key(path) || first(&part.task, path);
+                (!shown).then_some((kind, file))
             };
             let kinds: Vec<_> = part.rows.iter().map(of).collect();
             let read =

@@ -183,7 +183,7 @@ impl ShipTrees {
             .await?;
         let merged = now.code == 0 && now.stdout.contains("\"MERGED\"");
         if out.code != 0 && !merged {
-            return Err(failed(&out));
+            self.past_the_rule(&task, p, how, failed(&out)).await?;
         }
         self.rt.bus.emit(&PrMoved);
         tracing::info!(task, url = p.url, merged, "PR merged for the person");

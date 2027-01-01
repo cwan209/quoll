@@ -80,6 +80,7 @@ pub mod pr_buttons;
 mod pr_checked;
 mod pr_question;
 pub(in crate::domains) mod pr_refresh;
+pub(in crate::domains) mod pr_rule;
 mod pr_text;
 #[cfg(test)]
 mod pr_text_tests;

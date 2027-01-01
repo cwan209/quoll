@@ -1,4 +1,4 @@
-//! Pages watched for the person, without an end (protocol 1.117). What was asked for and what was
+//! Pages watched for the person, without an end (protocol 1.118). What was asked for and what was
 //! seen are events; what the last look read is not ([`PageSeen`]).
 
 use captain_protocol::IdKind;

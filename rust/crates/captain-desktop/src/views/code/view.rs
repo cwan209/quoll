@@ -14,7 +14,8 @@ use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, SharedString, Subscription, TestSupportExt as _, div, relative,
+    AnyElement, App, Entity, ScrollHandle, SharedString, Subscription, TestSupportExt as _, div,
+    relative,
 };
 use serde_json::Value;
 
@@ -115,6 +116,9 @@ pub struct CodeView {
     /// Whose change of it: a file two subtasks changed has a row under each.
     within: Option<String>,
     parts: sections::Parts,
+    /// The list's place, and the row it last went to.
+    list_at: ScrollHandle,
+    list_row: Option<(String, String)>,
     /// The list's folders the person shut; the others are open.
     shut: HashSet<String>,
     /// Diffs built lately, newest last, so going back to a file is instant.
@@ -184,6 +188,8 @@ impl CodeView {
             selected: None,
             within: None,
             parts: sections::Parts::default(),
+            list_at: ScrollHandle::new(),
+            list_row: None,
             shut: HashSet::new(),
             built: Vec::new(),
             inners: Vec::new(),
@@ -316,7 +322,7 @@ impl CodeView {
                     .retain(|k| k.split_once('/').is_none_or(|(_, d)| d != dir));
             }
             self.notes.update(cx, |n, cx| {
-                n.put_away(cx);
+                n.leave(cx);
             });
         }
     }

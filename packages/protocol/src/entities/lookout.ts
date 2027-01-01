@@ -11,7 +11,7 @@ export type BlindWhy = z.infer<typeof BlindWhySchema>;
 
 /**
  * A switch: while it is on, Quoll looks at a page every few minutes, and calls the person only for
- * what they asked to be called for. It is never done, so it is no task. Since 1.117.
+ * what they asked to be called for. It is never done, so it is no task. Since 1.118.
  */
 export const LookoutSchema = z.object({
   id: LookoutIdSchema,
@@ -68,7 +68,7 @@ export const TriageSchema = z.object({
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
-/** One thing a lookout saw on its page, such as one incident. Since 1.117. */
+/** One thing a lookout saw on its page, such as one incident. Since 1.118. */
 export const SightingSchema = z.object({
   id: SightingIdSchema,
   lookoutId: LookoutIdSchema,
