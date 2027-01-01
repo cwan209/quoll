@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -42,6 +43,7 @@ const STILL: f32 = 4.;
 pub struct PictureFile {
     path: PathBuf,
     size: Pair,
+    written: Option<SystemTime>,
 }
 
 impl PictureFile {
@@ -50,8 +52,8 @@ impl PictureFile {
     pub fn read(path: &Path) -> Option<Self> {
         let kind = path.extension()?.to_string_lossy().to_ascii_lowercase();
         let known = ["png", "jpg", "jpeg", "gif", "webp"].contains(&kind.as_str());
-        let fits =
-            known && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MOST_BYTES);
+        let about = std::fs::metadata(path).ok().filter(|_| known)?;
+        let fits = about.is_file() && about.len() <= MOST_BYTES;
         let size = imagesize::size(path).ok().filter(|_| fits)?;
         let held = |n: usize| (1..=MOST_SIDE).contains(&n).then_some(n);
         #[allow(clippy::cast_precision_loss)] // at most MOST_SIDE
@@ -59,6 +61,7 @@ impl PictureFile {
         Some(Self {
             path: path.to_owned(),
             size,
+            written: about.modified().ok(),
         })
     }
 }
@@ -71,6 +74,8 @@ enum Shown {
 #[allow(missing_debug_implementations)] // the drawing can be long
 pub struct PicturePage {
     shown: Shown,
+    /// Quoll drew it again: shown once no note is being written on the one there.
+    next: Option<Arc<Drawing>>,
     zoom: Zoom,
     /// Where the pointer was last while it drags.
     held: Option<Point<Pixels>>,
@@ -113,6 +118,7 @@ impl PicturePage {
     fn new(shown: Shown, zoom: Zoom) -> Self {
         Self {
             shown,
+            next: None,
             zoom,
             held: None,
             still: false,
@@ -133,6 +139,33 @@ impl PicturePage {
                 let name = file.path.file_name().unwrap_or_default();
                 name.to_string_lossy().into_owned().into()
             }
+        }
+    }
+
+    /// The diagram shown, or about to be.
+    #[must_use]
+    pub fn drawn(&self) -> Option<&Arc<Drawing>> {
+        match &self.shown {
+            Shown::Drawing(drawing) => Some(self.next.as_ref().unwrap_or(drawing)),
+            Shown::File(_) => None,
+        }
+    }
+
+    /// Shows the new one in its place, at the same zoom.
+    pub fn drawn_again(&mut self, new: Arc<Drawing>, cx: &mut Context<Self>) {
+        self.next = Some(new);
+        cx.notify();
+    }
+
+    /// Shows a picture file as it is now, if it was written since.
+    pub fn read_again(&mut self, cx: &mut Context<Self>) {
+        let Shown::File(file) = &self.shown else {
+            return;
+        };
+        if let Some(now) = PictureFile::read(&file.path).filter(|now| now != file) {
+            self.shown = Shown::File(now);
+            pictures::drop_read(cx.entity_id(), cx);
+            cx.notify();
         }
     }
 
@@ -293,6 +326,13 @@ impl PicturePage {
 
 impl Render for PicturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.writing.is_none()
+            && self.held.is_none()
+            && let Some(new) = self.next.take()
+        {
+            self.shown = Shown::Drawing(new);
+            self.over = None;
+        }
         let page = cx.entity();
         let places = self.places(cx);
         let what = match &self.shown {

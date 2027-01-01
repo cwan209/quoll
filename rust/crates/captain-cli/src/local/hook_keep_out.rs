@@ -31,14 +31,16 @@ pub fn output(
         .or_else(|| input.get("notebook_path"))
         .and_then(Value::as_str)?;
     let (home, own) = (Path::new(home), Path::new(own));
+    let tmp = tmp.map(Path::new);
     let target = resolved(&own.join(path)).filter(|p| {
-        allowed(p, home, own)
-            // They may be linked to a place outside it.
-            && allowed(p, &home.join("worktrees"), own)
-            && tmp
-                .map(Path::new)
-                .and_then(|t| Some((t.parent()?, t)))
-                .is_none_or(|(all, mine)| allowed(p, all, mine))
+        // A test's daemon keeps the temporary directories in its home.
+        tmp.is_some_and(|t| is_in(p, t))
+            || allowed(p, home, own)
+                // They may be linked to a place outside it.
+                && allowed(p, &home.join("worktrees"), own)
+                && tmp
+                    .and_then(Path::parent)
+                    .is_none_or(|all| allowed(p, all, own))
     });
     let (decision, reason) = match target {
         None => ("deny", REFUSED),
@@ -66,6 +68,12 @@ fn is_or_is_in(p: &Path, listed: &Path) -> bool {
     }
     let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     resolved(listed).is_some_and(|l| lower(p).starts_with(lower(&l)))
+}
+
+/// Whether resolved path `p` is below the folder `dir`, by identity.
+fn is_in(p: &Path, dir: &Path) -> bool {
+    let id = dir.metadata().ok().map(|m| (m.dev(), m.ino()));
+    id.is_some_and(|d| folders_above(p).is_some_and(|above| above.contains(&d)))
 }
 
 /// Whether a write to resolved path `p` stays out of Captain's folder, or is in the run's own part
@@ -194,6 +202,34 @@ mod tests {
         assert!(refused("file_path", "o/x"));
         let elsewhere = dir.path().join("notes.md");
         assert!(!refused("file_path", &elsewhere.to_string_lossy()));
+    }
+
+    /// Seven notes of agents to themselves were refused in one test day (real Claude, 1/1).
+    #[test]
+    fn its_own_temporary_directory_may_be_in_captains_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        for d in ["worktrees/a", "tmp/mine/s", "tmp/other", "runs"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink(home.join("runs"), home.join("tmp/mine/l")).unwrap();
+        let refused = |p: &str| {
+            let payload = json!({"tool_input": {"file_path": home.join(p)}});
+            let [h, own, tmp] =
+                ["", "worktrees/a", "tmp/mine"].map(|p| home.join(p).display().to_string());
+            output(&payload, &h, &own, Some(&tmp), &[]).is_some()
+        };
+        assert!(!refused("tmp/mine/s/b1.md"));
+        assert!(!refused("worktrees/a/x.rs"));
+        for p in [
+            "tmp/other/x",
+            "tmp/x",
+            "runs/x",
+            "tmp/mine/l/x",
+            "tmp/mine/../other/x",
+        ] {
+            assert!(refused(p), "{p}");
+        }
     }
 
     #[test]

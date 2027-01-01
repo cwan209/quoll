@@ -92,6 +92,20 @@ pub fn show_diagram(drawing: Arc<Drawing>, cx: &mut App) {
     });
 }
 
+/// A new message in the chat can have the open diagram drawn again, `successor` finds it there, or
+/// an open picture's file written again.
+pub fn follow(successor: impl FnOnce(&Drawing) -> Option<Drawing>, cx: &mut App) {
+    let Some(Shown::Picture(page)) = &beside(cx).read(cx).shown else {
+        return;
+    };
+    let page = page.clone();
+    let new = page.read(cx).drawn().and_then(|d| successor(d));
+    page.update(cx, |p, cx| match new {
+        Some(new) => p.drawn_again(Arc::new(new), cx),
+        None => p.read_again(cx),
+    });
+}
+
 /// Shows a picture beside the chat on Home. False: it is for the app the system has for it.
 pub fn show_picture(file: Option<PictureFile>, cx: &mut App) -> bool {
     let Some(file) = file.filter(|_| on_home(cx)) else {

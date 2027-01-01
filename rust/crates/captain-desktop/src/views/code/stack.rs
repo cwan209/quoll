@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui_kit::component::diff::DiffLineRange;
 
 use super::boilerplate::Roll;
+use super::choices::Look;
 use super::model::{ChangedFile, FileStatus};
 use super::sections::Head;
 use super::ticks;
@@ -29,11 +30,14 @@ pub struct Item {
     pub roll: Option<Roll>,
     /// One of the files such a line stands for.
     pub rolled: bool,
+    /// What to read first, when this is the list of it.
+    pub looks: Vec<Look>,
 }
 
 /// The diff draws files only, so a section's title is one too, under a name no file has.
 const HEAD: &str = "/section";
 const ROLL: &str = "/boilerplate";
+const LOOKS: &str = "/first";
 
 impl Item {
     #[must_use]
@@ -52,6 +56,14 @@ impl Item {
         }
     }
 
+    #[must_use]
+    pub fn first(task: &str, looks: Vec<Look>) -> Self {
+        Self {
+            looks,
+            ..Self::line(task, LOOKS)
+        }
+    }
+
     fn line(task: &str, path: &str) -> Self {
         Self {
             task: task.to_owned(),
@@ -64,13 +76,14 @@ impl Item {
             head: None,
             roll: None,
             rolled: false,
+            looks: Vec::new(),
         }
     }
 
     /// Whether it is a file, not a line about some.
     #[must_use]
     pub const fn is_file(&self) -> bool {
-        self.head.is_none() && self.roll.is_none()
+        self.head.is_none() && self.roll.is_none() && self.looks.is_empty()
     }
 
     #[must_use]
@@ -170,6 +183,7 @@ mod tests {
             head: None,
             roll: None,
             rolled: false,
+            looks: Vec::new(),
         }
     }
 

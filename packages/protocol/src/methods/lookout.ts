@@ -14,7 +14,7 @@ const IntervalSchema = z.int().min(60).max(86_400);
 const OneSchema = z.object({ lookout: LookoutSchema });
 
 /**
- * Lookouts, since 1.117: pages watched for the person for good. Not `watch.*`, which routes what
+ * Lookouts, since 1.118: pages watched for the person for good. Not `watch.*`, which routes what
  * sources report to tasks.
  */
 export const lookoutMethods = defineMethods('lookout', {

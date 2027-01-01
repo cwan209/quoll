@@ -24,7 +24,7 @@ pub struct Near {
 type Line<'a> = (u32, &'a str);
 
 /// One side's lines in a patch: (line number, text).
-fn lines(patch: &str, side: Side) -> Vec<(u32, &str)> {
+pub(super) fn lines(patch: &str, side: Side) -> Vec<(u32, &str)> {
     let mut at: Option<(u32, u32)> = None;
     let mut out = Vec::new();
     for l in patch.lines() {
