@@ -57,10 +57,11 @@ async function delivered(
     at: 'pushed' | 'before' = 'pushed',
     state: 'OPEN' | 'MERGED' = 'OPEN',
     comments: FakePr['comments'] = [],
+    draft = false,
   ) => {
     const headRef = branchOf(task);
     const headSha = commit(at === 'pushed' ? headRef : 'main');
-    gh.set([{ repo: 'acme/app', number: 1, headRef, headSha, checks, state, comments }]);
+    gh.set([{ repo: 'acme/app', number: 1, headRef, headSha, checks, state, comments, draft }]);
     await w.capJson`source poll gh-mine`;
   };
   await w.capJson`run start ${task.id}`;
@@ -88,6 +89,14 @@ describe.skipIf(!realDaemonAvailable())(
       await look('SUCCESS');
       await until('the news', async () => (await news()).length > 0);
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
+    });
+
+    // Exploratory test, 1/1: GitHub adds up checks that were all skipped to "passed".
+    test('does not say that the checks of a draft passed when all were skipped', async () => {
+      const { look, news } = await delivered(true);
+      await look('SKIPPED', 'pushed', 'OPEN', [], true);
+      await until('the news', async () => (await news()).length > 0);
+      expect((await news())[0]).toContain('No check has run on its PR');
     });
 
     // Luke, 12/31: "does quoll report with the output?" It named neither the page's picture nor the file.
