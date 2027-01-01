@@ -81,10 +81,16 @@ pub fn rows(root: &str, tasks: &[Node]) -> Vec<Row> {
 /// there is no page in it. The brief is where its agents look, and they are told that it changed.
 #[must_use]
 pub fn add(n: &Node, typed: &str) -> Option<(&'static str, Value)> {
-    if links_in(typed).is_empty() {
-        return None;
+    let mut typed = typed.trim().to_owned();
+    if links_in(&typed).is_empty() {
+        // An address on this machine or in the company's network counts once it has a title.
+        let (_, name) = typed.split_once("://")?;
+        typed = format!("[{name}]({typed})");
+        if links_in(&typed).is_empty() {
+            return None;
+        }
     }
-    let brief = format!("{}\n\n{}", n.brief.trim_end(), typed.trim());
+    let brief = format!("{}\n\n{typed}", n.brief.trim_end());
     Some((
         "task.update",
         json!({"id": n.id, "expectVersion": n.version, "patch": {"brief": brief.trim_start()}}),
@@ -140,6 +146,14 @@ mod tests {
         assert_eq!(p["patch"]["brief"], "七天。\n\nhttps://a.example/x");
         assert_eq!(p["expectVersion"], 3);
         assert_eq!(add(&n, "a.example"), None);
+        // One on this machine is a page because somebody added it, and the list shows it.
+        let (_, p) = add(&n, "http://127.0.0.1:8296/certificates").unwrap();
+        let brief = p["patch"]["brief"].as_str().unwrap();
+        let shown = rows("t_1", &[node("t_1", "登录", brief)]);
+        assert_eq!(shown[0].url, "http://127.0.0.1:8296/certificates");
+        assert_eq!(shown[0].title, "127.0.0.1:8296/certificates");
+        assert_eq!(add(&n, "https://github.com/acme/shop/pull/12"), None);
+        assert_eq!(add(&n, "see http://localhost:3000 now"), None);
         let empty = node("t_1", "登录", "");
         let (_, p) = add(&empty, "https://a.example/x").unwrap();
         assert_eq!(p["patch"]["brief"], "https://a.example/x");

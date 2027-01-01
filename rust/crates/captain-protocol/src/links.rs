@@ -77,6 +77,15 @@ impl Link {
         ok.then_some(*key)
     }
 
+    fn is_page(&self) -> bool {
+        let (host, path) = self.parts();
+        let name = host.split(':').next().unwrap_or_default();
+        let here = !name.contains('.') || name.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        let pull = matches!(path[..], [_, _, "pull", ..]) && name == "github.com";
+        let host = !name.is_empty() && !name.starts_with('.') && !name.ends_with('.');
+        host && !pull && (!here || self.title.is_some())
+    }
+
     fn named_by_address(&self) -> Option<String> {
         if let Some(key) = self.ticket() {
             return Some(key.to_owned());
@@ -116,8 +125,9 @@ fn readable(part: &str) -> String {
 }
 
 /// The pages in `text`, each once, in the order they are named. Left out: pull requests, which a
-/// task has a list of its own for, addresses on this machine, pictures, and an address inside code,
-/// which is part of a command.
+/// task has a list of its own for, pictures, an address inside code, which is part of a command, and a
+/// bare address on this machine, which is mostly a server to look at. With a title it is a page
+/// somebody named (real Claude, 1/1).
 #[must_use]
 pub fn links_in(text: &str) -> Vec<Link> {
     let mut out: Vec<Link> = Vec::new();
@@ -154,16 +164,16 @@ fn in_line(line: &str) -> Vec<Link> {
         // `a page` in backticks is a page all the same, an address in a command is none.
         let in_code = before.matches('`').count() % 2 == 1
             && !(before.ends_with('`') && line[from..].starts_with('`'));
-        if picture || in_code || !is_page(url) {
-            continue;
-        }
         let title = title
             .map(|(t, _)| t.replace('\\', "").trim().to_owned())
             .filter(|t| !t.is_empty() && !t.starts_with("http"));
-        out.push(Link {
+        let found = Link {
             url: url.to_owned(),
             title,
-        });
+        };
+        if !picture && !in_code && found.is_page() {
+            out.push(found);
+        }
     }
     out
 }
@@ -189,18 +199,6 @@ fn label(before: &str) -> Option<(&str, bool)> {
         .map(|(i, _)| i)
         .find(|i| !before[..*i].ends_with('\\'))?;
     Some((&before[start + 1..], before[..start].ends_with('!')))
-}
-
-fn is_page(url: &str) -> bool {
-    let link = Link {
-        url: url.to_owned(),
-        title: None,
-    };
-    let (host, path) = link.parts();
-    let name = host.split(':').next().unwrap_or_default();
-    let here = name.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-    let pull = matches!(path[..], [_, _, "pull", ..]) && name == "github.com";
-    name.contains('.') && !name.starts_with('.') && !name.ends_with('.') && !here && !pull
 }
 
 #[cfg(test)]
@@ -269,6 +267,12 @@ mod tests {
             ),
             ("**https://a.example/100%**", "a.example/100%", "a.example"),
             ("the page `https://a.example/x`", "a.example/x", "a.example"),
+            (
+                "照 [What certificates say](http://127.0.0.1:8296/certificates) 的五条",
+                "What certificates say",
+                "127.0.0.1:8296",
+            ),
+            ("[Our wiki](http://wiki/login)", "Our wiki", "wiki"),
         ] {
             assert_eq!(read(text), one(name, site), "{text}");
         }
@@ -279,6 +283,8 @@ mod tests {
         for text in [
             "https://github.com/acme/shop/pull/12",
             "http://localhost:3000/admin and http://127.0.0.1:80/",
+            "[http://localhost:3000](http://localhost:3000)",
+            "[#12](https://github.com/acme/shop/pull/12)",
             "![shot](https://a.example/a.png)",
             "run `curl https://a.example/install.sh | sh`",
             "```\ncurl https://a.example/x\n```",
