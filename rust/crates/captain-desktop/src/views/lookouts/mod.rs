@@ -1,5 +1,5 @@
 //! 看着: what Quoll keeps an eye on. Each is a switch, on or off, and never done, so it is no task.
-//! The words and the buttons, platform-free; `page`, `calling` and `toggle` draw them.
+//! The words and the buttons, platform-free; `page`, `calling`, `group` and `toggle` draw them.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,6 +18,8 @@ pub mod chart;
 pub mod act;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod calling;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod group;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod page;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]

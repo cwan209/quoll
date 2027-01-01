@@ -1,0 +1,192 @@
+//! Headless tests of 看着: the switches in the sidebar, a lookout's page and its card.
+#![cfg(any(target_os = "macos", captain_desktop_linux))]
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+mod support;
+
+use captain_desktop::app::routes::Route;
+use captain_desktop::store::model::{Ask, Data};
+use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use serde_json::{Value, json};
+
+fn calling() -> Value {
+    json!({"id": "si_1", "key": "#7", "title": "Checkout fails", "state": "called",
+        "why": "用户付不了款", "askId": "a_1", "seenAt": "2027-01-01T00:00:00Z",
+        "triage": {"headline": "每 5 单有 1 单付不了款", "cause": "#482",
+            "job": {"label": "准备撤回的 PR", "text": "Revert #482"}}})
+}
+
+fn lookouts(calls: bool) -> Value {
+    let one = |id: &str, name: &str, on: bool| {
+        json!({"id": id, "name": name, "on": on,
+        "url": "https://x.example", "callWhen": "用户用不了",
+        "lastLookedAt": "2027-01-01T00:00:00Z"})
+    };
+    let calling = if calls { json!([calling()]) } else { json!([]) };
+    json!([{"lookout": one("lo_0a1b2c3d", "线上事故", true), "calling": calling},
+        {"lookout": one("lo_1a1b2c3d", "测试环境", false), "calling": []}])
+}
+
+fn data(calls: bool) -> Data {
+    let mut d = Data {
+        lookouts: serde_json::from_value(lookouts(calls)).unwrap(),
+        ..support::sample()
+    };
+    d.loose_asks.clear();
+    if calls {
+        d.loose_asks.push(Ask {
+            id: "a_1".into(),
+            kind: "stuck".into(),
+            body: "线上事故: Checkout fails".into(),
+            state: "open".into(),
+            ..Ask::default()
+        });
+    }
+    d
+}
+
+fn open(cx: &mut TestAppContext, calls: bool) -> support::TestApp {
+    let app = support::open(cx, data(calls));
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, _| {
+                Ok(match method {
+                    "lookout.get" => json!({"lookout": lookouts(calls)[0]["lookout"],
+                        "sightings": [
+                            {"id": "si_2", "title": "图片慢", "state": "quiet", "why": "自己好了",
+                                "seenAt": "2027-01-01T00:00:00Z"}]}),
+                    _ => json!({"items": []}),
+                })
+            });
+        });
+    });
+    app
+}
+
+fn page() -> Route {
+    Route::Lookout {
+        id: "lo_0a1b2c3d".into(),
+    }
+}
+
+fn click(app: &support::TestApp, id: &'static str, cx: &mut TestAppContext) {
+    app.window(cx, |w, cx| w.click(id, cx));
+    cx.run_until_parked();
+}
+
+fn last(app: &support::TestApp, method: &str, cx: &mut TestAppContext) -> Option<Value> {
+    let calls = app.calls(cx).into_iter().rev();
+    let mut calls = calls.filter(|c| c.method == method);
+    calls.next().map(|c| c.params)
+}
+
+#[gpui_kit::test]
+fn the_group_is_there_once_something_is_watched(cx: &mut TestAppContext) {
+    let app = support::open(cx, support::sample());
+    app.window(cx, |w, _| assert!(w.try_find("lookouts").is_none()));
+    app.set_data(cx, data(false));
+    app.window(cx, |w, _| assert!(w.try_find("lookouts").is_some()));
+}
+
+#[gpui_kit::test]
+fn the_switch_turns_it_off_and_stays_on_the_page(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    click(&app, "sidebar-switch-lo_0a1b2c3d", cx);
+    let sent = last(&app, "lookout.set", cx);
+    assert_eq!(sent, Some(json!({"id": "lo_0a1b2c3d", "on": false})));
+    assert_eq!(app.route(cx), Route::Home);
+    click(&app, "sidebar-switch-lo_1a1b2c3d", cx);
+    let sent = last(&app, "lookout.set", cx);
+    assert_eq!(sent, Some(json!({"id": "lo_1a1b2c3d", "on": true})));
+    click(&app, "lookout-lo_0a1b2c3d", cx);
+    assert_eq!(app.route(cx), page());
+}
+
+#[gpui_kit::test]
+fn the_page_says_how_it_stands_and_takes_a_new_rule(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    app.go(cx, page());
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("lookout-stands").label(), Some("开着，现在没事"));
+    });
+    click(&app, "lookout-rule", cx);
+    app.window(cx, |w, cx| w.input("。测试不算", cx));
+    click(&app, "lookout-save", cx);
+    let sent = last(&app, "lookout.set", cx).unwrap();
+    assert!(sent["callWhen"].as_str().unwrap().contains("测试不算"));
+    app.window(cx, |w, _| assert!(w.try_find("lookout-save").is_none()));
+    app.window(cx, |w, cx| w.hover("seen-0", cx));
+    click(&app, "teach-0", cx);
+    let sent = last(&app, "lookout.teach", cx);
+    assert_eq!(sent, Some(json!({"sighting": "si_2", "as": "call"})));
+}
+
+#[gpui_kit::test]
+fn the_job_goes_to_quoll_and_the_card_goes(cx: &mut TestAppContext) {
+    let app = open(cx, true);
+    app.go(cx, page());
+    app.window(cx, |w, _| {
+        assert!(w.try_find("lookout-card-a_1").is_some());
+    });
+    click(&app, "lookout-do-0", cx);
+    assert_eq!(app.route(cx), Route::Home);
+    assert_eq!(last(&app, "ask.dismiss", cx), Some(json!({"id": "a_1"})));
+    let said = last(&app, "captain.send", cx).unwrap().to_string();
+    assert!(said.contains("Revert #482"), "{said}");
+    app.go(cx, page());
+    app.window(cx, |w, _| {
+        assert!(w.try_find("lookout-card-a_1").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn deleting_asks_once_more(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    app.go(cx, page());
+    click(&app, "lookout-remove", cx);
+    assert_eq!(last(&app, "lookout.remove", cx), None);
+    click(&app, "lookout-remove", cx);
+    assert!(last(&app, "lookout.remove", cx).is_some());
+    assert_eq!(app.route(cx), Route::Home);
+}
+
+#[gpui_kit::test]
+fn plus_begins_the_sentence(cx: &mut TestAppContext) {
+    let app = open(cx, false);
+    click(&app, "lookout-new", cx);
+    app.window(cx, |w, cx| w.input("事故页", cx));
+    app.window(cx, |w, cx| w.press("enter", cx));
+    let said = last(&app, "captain.send", cx).unwrap().to_string();
+    assert!(said.contains("帮我看着 事故页"), "{said}");
+}
+
+#[gpui_kit::test]
+fn what_quoll_adds_in_the_chat_has_its_switch_there(cx: &mut TestAppContext) {
+    let app = support::open(cx, data(false));
+    let body = "在看着了：[线上事故](captain://lookout/lo_0a1b2c3d)。";
+    let page_of_chat = json!({"nextCursor": null, "items": [{"id": "m_1", "runId": "r_1",
+        "turnId": "t", "origin": "user", "kind": "assistant_text", "body": body, "ok": null,
+        "createdAt": "2026-12-22T00:00:00Z"}]});
+    cx.update(|cx| {
+        app.store.update(cx, |s, cx| {
+            s.answer_with(move |m, _| {
+                Ok(if m == "captain.history" {
+                    page_of_chat.clone()
+                } else {
+                    json!({"items": []})
+                })
+            });
+            let mut d = s.data().clone();
+            d.bumps.insert("captain".into(), 1);
+            s.set_data(d, cx);
+        });
+    });
+    cx.run_until_parked();
+    click(&app, "chat-switch-0-lo_0a1b2c3d", cx);
+    let sent = last(&app, "lookout.set", cx);
+    assert_eq!(sent, Some(json!({"id": "lo_0a1b2c3d", "on": false})));
+    assert_eq!(app.route(cx), Route::Home);
+    click(&app, "chat-switch-0-card-lo_0a1b2c3d", cx);
+    assert_eq!(app.route(cx), page());
+}

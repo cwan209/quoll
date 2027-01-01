@@ -33,14 +33,17 @@ use super::picture::{self, picture};
 use super::quote::{self, OnQuote};
 use super::ran;
 use super::recall::Recall;
+use super::refs;
 use super::rich;
 use super::run_block::{self, OnRun, Place};
 use super::still::Still;
+use crate::app::nav;
 use crate::ui::diagram::with_opening_diagrams;
 use crate::ui::parts;
 use crate::ui::pictures;
 use crate::ui::tone::Tone;
 use crate::views::home::beside as panel;
+use crate::views::lookouts::group::in_chat;
 use crate::views::video::cover::cover;
 use crate::{t, tf};
 
@@ -252,8 +255,14 @@ impl Shown {
         let quote = quote::button(i, line, hover_group(i), &self.marks.on_quote, cx);
         let mark = self.marks.of(i, row, cx);
         let back = self.back.hint(i, hover_group(i), cx);
+        let store = nav::store(cx);
+        let all = &store.read(cx).data().lookouts;
+        let named = (line.who == Who::Captain).then(|| refs::lookouts(&line.text, all));
+        let named = named.into_iter().flatten();
+        let switches = named.map(|w| in_chat(&format!("chat-switch-{i}"), w, cx));
         let below = Below {
             covers: covers.unwrap_or_default(),
+            switches: switches.collect(),
             foot: foot(line.who, stamp(i, at, now, cx), mark, quote, back),
         };
         let bubble = v_flex()
@@ -381,9 +390,11 @@ fn surface(who: Who, cx: &App) -> (BubbleVariant, BubbleContent) {
     }
 }
 
-/// What a message has under its words: the covers of its videos in the bubble, the foot below it.
+/// What a message has under its words: the covers of its videos in the bubble, below it the
+/// switches it names and the foot.
 struct Below {
     covers: Vec<AnyElement>,
+    switches: Vec<AnyElement>,
     foot: AnyElement,
 }
 
@@ -396,7 +407,11 @@ fn message(
     on_link: &OnLink,
     cx: &App,
 ) -> AnyElement {
-    let Below { covers, foot } = below;
+    let Below {
+        covers,
+        switches,
+        foot,
+    } = below;
     let (variant, content) = surface(line.who, cx);
     let on_link = Arc::clone(on_link);
     let (words, images) = attach::pictures(&line.text);
@@ -462,6 +477,7 @@ fn message(
                     b.child(h_flex().flex_wrap().gap_2().py_1().children(covers))
                 }),
         )
+        .children(switches)
         .child(foot)
         .into_any_element()
 }
