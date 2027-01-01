@@ -22,7 +22,7 @@ use crate::domains::captain::service::push_told::{UNCLEAR, not_told_to_push};
 use crate::domains::git::land::has_no_origin;
 use crate::domains::git::worktrees::pre_push;
 use crate::domains::git::worktrees::{OnBranch, Remote};
-use crate::domains::subscriptions::pr_links::{PrLinks, prs_in};
+use crate::domains::subscriptions::pr_links::{PrLinks, prs_in, record_pr};
 use crate::domains::workspace_config::{self, PullRequestMode};
 use crate::run_control::short_id;
 
@@ -267,8 +267,13 @@ impl ShipTrees {
         };
         // Attached like any PR of the task: shown on it, and its CI and reviews wake the worker.
         if let Some((key, url)) = prs_in(&url).into_iter().next() {
-            PrLinks::new(std::sync::Arc::clone(&self.store), None)
-                .attach(&task.id, &key, &url, why)?;
+            let links = PrLinks::new(std::sync::Arc::clone(&self.store), None);
+            // Archived or cancelled while the hooks of the push ran, the task had a PR that it did
+            // not show (exploratory test, 1/1).
+            if !links.attach(&task.id, &key, &url, why)? && created {
+                self.note(&task.id, format!("PR attached ({why}): {url}"))?;
+                record_pr(&self.store, &task.id, &url);
+            }
         }
         tracing::info!(task = task.id, url, created, worker, "PR opened when asked");
         Ok(Opened {
