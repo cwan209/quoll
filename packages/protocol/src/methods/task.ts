@@ -5,7 +5,13 @@ import { TaskReportSchema } from '../entities/report.ts';
 import { ImprovementsSchema } from '../entities/improve.ts';
 import { TaskResultSchema } from '../entities/result.ts';
 import { FailedPrSchema, TaskPrSchema } from '../entities/source.ts';
-import { TaskDepSchema, TaskNodeSchema, TaskPatchSchema, TaskSchema } from '../entities/task.ts';
+import {
+  TaskChoiceSchema,
+  TaskDepSchema,
+  TaskNodeSchema,
+  TaskPatchSchema,
+  TaskSchema,
+} from '../entities/task.ts';
 import { SizeSchema, TaskPhaseSchema, TaskVerifySchema } from '../enums.ts';
 import { IdRefSchema, RunIdSchema, TaskIdSchema } from '../ids.ts';
 import { READ_ANY, USER_ONLY } from '../permissions.ts';
@@ -390,6 +396,31 @@ export const taskMethods = defineMethods('task', {
       positional: ['id'],
       fileArgs: ['text'],
       examples: ['capi task log t_9c1d --kind evidence --text "all 42 tests pass"'],
+    },
+  }),
+
+  /** 1.116. */
+  choices: method({
+    summary:
+      'What the worker decided that nobody told it, each at the line where it is decided: the person sees it there before they read the rest. At most three for a task: each call adds to them, or changes the one at the same line.',
+    params: z.object({
+      id: IdRefSchema,
+      choices: z
+        .array(z.string().trim().min(1).max(600))
+        .max(3)
+        .optional()
+        .describe('"<file>:<line> | <what it does now> | <what else it could do>", at most three'),
+      off: z.boolean().optional().describe('Take off those named before'),
+    }),
+    result: z.object({ choices: z.array(TaskChoiceSchema) }),
+    mutates: true,
+    perm: { user: 'any', captain: 'any', leader: 'subtree', worker: 'own_task' },
+    cli: {
+      positional: ['id'],
+      examples: [
+        'capi task choices t_9c1d --choices "src/login.ts:42 | a wrong password locks the account for 15 minutes | lock it for good, or not at all"',
+        'capi task choices t_9c1d --off',
+      ],
     },
   }),
 

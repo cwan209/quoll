@@ -243,6 +243,7 @@ impl Code {
             overlaps,
             patch: None,
             patches: None,
+            choices: Vec::new(),
             truncated: cut,
             note,
         };

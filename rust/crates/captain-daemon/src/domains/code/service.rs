@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use captain_core::Task;
+use captain_core::domains::tasks::Choice;
 use captain_core::domains::worktrees::WorktreeRecord;
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use crate::store::Store;
 
 mod browse;
 mod changes;
+mod choices;
 mod copy;
 mod copy_pr;
 mod elsewhere;
@@ -110,6 +112,9 @@ pub struct CodeDiff {
     /// Only when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patches: Option<Vec<FilePatch>>,
+    /// What its workers decided by themselves; with the list, not with one file's patch.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
     pub truncated: bool,
     pub note: Option<String>,
 }
@@ -323,6 +328,9 @@ impl Code {
         let task = self.store.query(|c| c.task_row(&p.task_id))?;
         let mut out = self.diff_of(&task, p).await?;
         // A file's patch is asked for on its own: the note belongs to the list.
+        if p.path.is_none() {
+            out.choices = self.store.query(|c| c.task_choices(&task.id))?;
+        }
         if p.path.is_none() && !self.worktrees.is_plain(&task.id)? {
             out.note = self.with_uncommitted(&task, out.note).await?;
         }
@@ -350,6 +358,7 @@ impl Code {
                 overlaps: Vec::new(),
                 patch: None,
                 patches: None,
+                choices: Vec::new(),
                 truncated: false,
                 note: Some(note),
             });
@@ -389,6 +398,7 @@ impl Code {
             overlaps: Vec::new(),
             patch: None,
             patches: None,
+            choices: Vec::new(),
             truncated: c.cut,
             note: c.note.clone(),
         };
@@ -444,6 +454,7 @@ impl Code {
             overlaps: Vec::new(),
             patch: None,
             patches: None,
+            choices: Vec::new(),
             truncated: false,
             note: c.note.clone(),
         };
@@ -617,6 +628,11 @@ impl Domain for Code {
         reg.method("code.diff", move |p: DiffParams, _: Call| {
             let me = Arc::clone(&me);
             async move { me.diff(&p).await }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("task.choices", move |p: choices::Params, call: Call| {
+            let me = Arc::clone(&me);
+            async move { me.name_choices(&p, &call).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("code.read", move |p: ReadParams, _: Call| {

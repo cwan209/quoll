@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TaskChoiceSchema } from '../entities/task.ts';
 import { IdRefSchema, TaskIdSchema } from '../ids.ts';
 import { READ_ANY } from '../permissions.ts';
 import { defineMethods, method } from './define.ts';
@@ -78,6 +79,8 @@ export const CodeDiffSchema = z.object({
    * one that is too long are not in it: ask for the long one by its path.
    */
   patches: z.array(z.object({ path: z.string(), patch: z.string() })).optional(),
+  /** 1.116.0: what the workers of this task and those below it decided by themselves, when any. */
+  choices: z.array(TaskChoiceSchema).optional(),
   /** The patch was cut at `maxBytes`. */
   truncated: z.boolean(),
   /** Why the view is partial or empty, in a line. */

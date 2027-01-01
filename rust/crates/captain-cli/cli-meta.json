@@ -1,5 +1,5 @@
 {
-  "protocol": "1.115.0",
+  "protocol": "1.116.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -900,6 +900,14 @@
       "summary": "The brief an agent starts from: the task, its acceptance, where it sits in the tree, what it waits on.",
       "examples": [
         "capi task brief t_9c1d"
+      ],
+      "hidden": false
+    },
+    "task.choices": {
+      "summary": "What the worker decided that nobody told it, each at the line where it is decided: the person sees it there before they read the rest. At most three for a task: each call adds to them, or changes the one at the same line.",
+      "examples": [
+        "capi task choices t_9c1d --choices \"src/login.ts:42 | a wrong password locks the account for 15 minutes | lock it for good, or not at all\"",
+        "capi task choices t_9c1d --off"
       ],
       "hidden": false
     },
