@@ -86,6 +86,36 @@ const MEASURE: &str = r"(async()=>{
     sidewaysInside:inside.slice(0,8)};
 })()";
 
+/// What a page says, for a lookout: its text, where it links to, and whether it wants a password.
+const READ: &str = r"(()=>{
+  const seen=x=>x.checkVisibility({visibilityProperty:true,opacityProperty:true});
+  const links=[...document.links].filter(a=>/^https?:/.test(a.href)&&seen(a))
+    .map(a=>({text:(a.innerText||a.title||'').replace(/\s+/g,' ').trim().slice(0,120),url:a.href}))
+    .filter(a=>a.text).slice(0,400);
+  const nav=performance.getEntriesByType('navigation')[0];
+  return {text:document.body?document.body.innerText:'', links, status:(nav&&nav.responseStatus)||0,
+    password:[...document.querySelectorAll('input[type=password]')].some(seen)};
+})()";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Link {
+    pub text: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Reading {
+    pub text: String,
+    pub links: Vec<Link>,
+    /// What the server answered; 0 when Chrome does not say.
+    pub status: u16,
+    pub password: bool,
+    /// Where it ended up.
+    #[serde(skip)]
+    pub url: String,
+}
+
 /// An element with more in it than it shows at its width.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Inside {
@@ -215,6 +245,44 @@ impl Session {
             settled,
             pictures,
         })
+    }
+
+    /// Open `url` and read it once it is at rest.
+    pub async fn read(&self, id: &str, url: &str) -> Result<Reading, CaptainError> {
+        self.follow_requests(id, true).await?;
+        self.navigate(id, url).await?;
+        let (session, _) = self.ready(id)?;
+        self.quiet(id, &session, QUIET_WITHIN).await?;
+        self.eval_later(&session, SCROLL_THROUGH).await?;
+        self.quiet(id, &session, QUIET_AGAIN_WITHIN).await?;
+        let read = self.eval_later(&session, READ).await?;
+        Ok(Reading {
+            url: self.where_is(id).await?.0,
+            ..serde_json::from_value(read).unwrap_or_default()
+        })
+    }
+
+    /// A sign-in that lasts until the browser closes would be gone at the next look: give such
+    /// cookies a month.
+    pub async fn keep_sign_ins(&self, now_ms: i64) -> Result<(), CaptainError> {
+        let all = self.cdp.call("Storage.getCookies", json!({}), None).await?;
+        let Some(Value::Array(all)) = all.get("cookies").cloned() else {
+            return Ok(());
+        };
+        let until = now_ms / 1000 + 30 * 86_400;
+        let kept: Vec<Value> = all
+            .into_iter()
+            .filter(|c| c.get("session") == Some(&Value::Bool(true)))
+            .map(|mut c| {
+                c["expires"] = json!(until);
+                c
+            })
+            .collect();
+        if !kept.is_empty() {
+            let p = json!({ "cookies": kept });
+            self.cdp.call("Storage.setCookies", p, None).await?;
+        }
+        Ok(())
     }
 
     /// Shows a page that has no address of its own. `at` is its hash; a page of its own each time,

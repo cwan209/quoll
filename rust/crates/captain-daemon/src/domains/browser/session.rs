@@ -19,7 +19,7 @@ mod page;
 
 pub use dialogs::{Accept, Answered};
 use events::event_loop;
-pub use look::View;
+pub use look::{Link, Reading, View};
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};

@@ -142,7 +142,7 @@ impl TaskDomains {
         Self {
             new_repos: NewRepos::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&worktrees)),
             lessons: LessonBook::new(rt, store, &worktrees, &report),
-            lookouts: LookoutPost::new(store),
+            lookouts: LookoutPost::new(rt, store),
             measured: Measured::new(rt, store, &worktrees),
             worktrees,
             asks,

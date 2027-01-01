@@ -12,7 +12,7 @@ interface Listed {
 
 const list = async (w: World) => (await w.capJson<{ items: Listed[] }>`lookout list`).items;
 
-describe.runIf(realDaemonAvailable)('a lookout', () => {
+describe.skipIf(!realDaemonAvailable())('a lookout', () => {
   test('is on once it is added, goes off and on, and is no task', async () => {
     const w = await world();
     const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Incidents

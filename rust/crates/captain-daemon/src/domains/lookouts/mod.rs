@@ -1,26 +1,74 @@
-//! `lookout.*`: pages watched for the person, for good. Not a task: a lookout is never finished,
-//! stalled or checked, so none of the rules for tasks see it.
+//! `lookout.*`: pages watched for the person while a switch is on. Not a task: a lookout is never
+//! finished, stalled or checked, so none of the rules for tasks see it.
+//!
+//! `looking` opens the page (`page`) every few minutes and compares it with the last time (`lines`);
+//! a model (`judging`) hears only of what changed.
+
+mod cards;
+mod judging;
+mod lines;
+mod looking;
+mod page;
+mod signing_in;
 
 use std::sync::Arc;
 
 use captain_core::domains::lookouts::{AddParams, GetParams, LookoutRef, SetParams, TeachParams};
-use captain_protocol::CaptainError;
+use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
+use self::looking::Looker;
+use super::browser::forget_profile;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
+use crate::runtime::Runtime;
 use crate::store::Store;
 
 #[derive(Debug)]
 pub struct LookoutPost {
     store: Arc<Store>,
+    looker: Arc<Looker>,
 }
 
 impl LookoutPost {
     #[must_use]
-    pub fn new(store: &Arc<Store>) -> Arc<Self> {
+    pub fn new(rt: &Arc<Runtime>, store: &Arc<Store>) -> Arc<Self> {
         Arc::new(Self {
             store: Arc::clone(store),
+            looker: Looker::new(rt, store),
         })
+    }
+
+    /// The one that is meant, by its whole id.
+    fn whole(&self, id: &str) -> Result<String, CaptainError> {
+        Ok(self.looker.get(id)?.lookout.id)
+    }
+
+    async fn remove(&self, p: LookoutRef, call: Call) -> Result<LookoutRef, CaptainError> {
+        let seen = self.looker.get(&p.id)?;
+        // A browser that is open on its profile would write it again.
+        let _turn = self.looker.turn.lock().await;
+        if self.looker.is_signing_in(&seen.lookout.id) {
+            return Err(
+                CaptainError::new(ErrorCode::Conflict, "its sign-in window is open")
+                    .with_hint("close that window first"),
+            );
+        }
+        let gone = self
+            .store
+            .command(&call, |c, ctx| c.lookout_remove(ctx, &p))?;
+        if call.opts.dry_run {
+            return Ok(gone);
+        }
+        let asks = (seen.sightings.iter().map(|s| s.seen.ask_id.as_deref())).chain([seen
+            .lookout
+            .blind
+            .as_ref()
+            .and_then(|b| b.ask_id.as_deref())]);
+        for ask in asks {
+            self.looker.close(ask, "its lookout was removed")?;
+        }
+        forget_profile(&self.looker.rt, &gone.id);
+        Ok(gone)
     }
 }
 
@@ -47,18 +95,49 @@ impl Domain for LookoutPost {
         })?;
         let me = Arc::clone(&self);
         reg.sync("lookout.set", move |p: SetParams, call: &Call| {
-            me.store.command(call, |c, ctx| c.lookout_set(ctx, &p))
+            let blind = me.looker.get(&p.id)?.lookout.blind;
+            let set = me.store.command(call, |c, ctx| c.lookout_set(ctx, &p))?;
+            if !call.opts.dry_run {
+                if let (Some(blind), None) = (blind, &set.lookout.blind) {
+                    me.looker
+                        .close(blind.ask_id.as_deref(), "turned off or changed")?;
+                }
+                me.looker.soon(&set.lookout.id);
+            }
+            Ok(set)
         })?;
         let me = Arc::clone(&self);
         reg.sync("lookout.teach", move |p: TeachParams, call: &Call| {
             me.store.command(call, |c, ctx| c.lookout_teach(ctx, &p))
         })?;
-        reg.sync("lookout.remove", move |p: LookoutRef, call: &Call| {
-            self.store.command(call, |c, ctx| c.lookout_remove(ctx, &p))
+        let me = Arc::clone(&self);
+        reg.method("lookout.look", move |p: LookoutRef, _: Call| {
+            let me = Arc::clone(&me);
+            async move {
+                let id = me.whole(&p.id)?;
+                me.looker.look(&id).await?;
+                me.store
+                    .query(|c| c.lookout_get(&GetParams { id, limit: None }))
+            }
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("lookout.signIn", move |p: LookoutRef, _: Call| {
+            let me = Arc::clone(&me);
+            async move {
+                let id = me.whole(&p.id)?;
+                me.looker.sign_in(&id).await
+            }
+        })?;
+        reg.method("lookout.remove", move |p: LookoutRef, call: Call| {
+            let me = Arc::clone(&self);
+            async move { me.remove(p, call).await }
         })
     }
 
     fn start(self: Arc<Self>) -> BoxFuture<'static, Result<(), CaptainError>> {
+        if self.looker.rt.config.flag("CAPTAIN_LOOKOUTS") {
+            tokio::spawn(Arc::clone(&self.looker).run());
+        }
         Box::pin(async { Ok(()) })
     }
 }

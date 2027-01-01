@@ -1,0 +1,127 @@
+// A lookout reads its page with a real Chrome, and a model hears only of what changed.
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Ask, Lookout, Sighting } from '@captain/protocol';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import { CHROME } from '../../browser.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'lookouts-'));
+const asked = join(dir, 'asked');
+let body = '';
+let signedIn = true;
+let server: Server;
+let url = '';
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    if (!signedIn && req.url !== '/login') {
+      res.writeHead(302, { location: '/login' }).end();
+      return;
+    }
+    res.setHeader('content-type', 'text/html');
+    res.end(req.url === '/login' ? 'Sign in <input type="password">' : body);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
+});
+afterEach(closeAllWorlds);
+afterAll(() => {
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface Item {
+  key: string;
+  title: string;
+  over: boolean;
+  verdict: string;
+  why: string;
+}
+
+const item = (key: string, verdict: string, over = false): Item => ({
+  key,
+  title: `thing ${key}`,
+  over,
+  verdict,
+  why: 'because',
+});
+
+/** What the fake `claude` says from now on. */
+function answers(items: Item[]): void {
+  const printed = { is_error: false, result: JSON.stringify({ items }), total_cost_usd: 0.01 };
+  writeFileSync(join(dir, 'answer'), JSON.stringify(printed));
+}
+
+const times = (): number =>
+  existsSync(asked) ? readFileSync(asked, 'utf8').split('ASKED').length - 1 : 0;
+
+async function start(): Promise<{ w: World; id: string }> {
+  rmSync(asked, { force: true });
+  const claude = join(dir, 'claude');
+  writeFileSync(
+    claude,
+    `#!/bin/sh\n{ echo ASKED; cat; } >> '${asked}'\ncat '${join(dir, 'answer')}'\n`,
+  );
+  chmodSync(claude, 0o755);
+  const w = await world({
+    env: { CAPTAIN_CHROME: CHROME ?? '', CAPTAIN_CLAUDE_PATH: claude },
+  });
+  const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Incidents
+    --asked watch --url ${url} --call-when ${'customers cannot pay'}`;
+  return { w, id: lookout.id };
+}
+
+interface Looked {
+  lookout: Lookout;
+  sightings: Sighting[];
+}
+
+const look = async (w: World, id: string): Promise<Looked> =>
+  await w.capJson<Looked>`lookout look ${id}`;
+
+const states = (l: Looked) =>
+  Object.fromEntries(l.sightings.map((s) => [s.key, [s.state, s.earlier ?? false]]));
+
+const openCards = async (w: World) =>
+  (await w.capJson<{ items: Ask[] }>`ask list --state open`).items.map((a) => a.reason);
+
+describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', () => {
+  test('asks a model only when the page says something new', { timeout: 90_000 }, async () => {
+    body = '<h1>Incidents</h1><p>#1 Images slow, resolved</p><p>Updated 14:02</p>';
+    answers([item('#1', 'call', true)]);
+    const { w, id } = await start();
+    expect(states(await look(w, id))).toEqual({ '#1': ['called', true] });
+    expect(readFileSync(asked, 'utf8')).toContain('#1 Images slow, resolved');
+
+    body = body.replace('14:02', '14:07');
+    const same = await look(w, id);
+    expect(times()).toBe(1);
+    expect(same.lookout.lastLookedAt).toBeDefined();
+
+    body += '<p>#2 Checkout fails</p>';
+    answers([item('#2', 'wait')]);
+    expect(states(await look(w, id))).toEqual({
+      '#1': ['called', true],
+      '#2': ['waiting', false],
+    });
+    expect(times()).toBe(2);
+  });
+
+  test('says that it sees nothing, and takes it back', { timeout: 90_000 }, async () => {
+    body = '<h1>All good</h1>';
+    answers([]);
+    signedIn = false;
+    const { w, id } = await start();
+    const blind = await look(w, id);
+    expect(blind.lookout.blind).toMatchObject({ why: 'sign_in' });
+    expect(await openCards(w)).toEqual(['lookout_blind']);
+
+    signedIn = true;
+    expect((await look(w, id)).lookout.blind).toBeUndefined();
+    expect(await openCards(w)).toEqual([]);
+  });
+});

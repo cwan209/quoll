@@ -1,0 +1,275 @@
+//! The looking itself: every few minutes, one lookout at a time, a model only when the page says
+//! something new.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use captain_core::domains::lookouts::{
+    Blind, BlindWhy, GetParams, Lookout, PageSeen, Seen, Sighting, WithSightings,
+};
+use captain_protocol::{CaptainError, ErrorCode};
+
+use super::judging;
+use super::lines::{News, counters, lines, news};
+use super::page::{self, Unseen};
+use crate::clock::ms_from_iso;
+use crate::runtime::Runtime;
+use crate::store::Store;
+
+const TICK: Duration = Duration::from_secs(5);
+/// After a look that saw nothing.
+const RETRY_MS: i64 = 60_000;
+/// Counters alone are looked into this often: one of them may mean something after all.
+const COUNTERS_MS: i64 = 30 * 60_000;
+/// Everything this lookout saw that the daemon goes by.
+const ALL: u32 = 500;
+const MAX_NOISE: usize = 200;
+
+/// Looks in a row that may fail before the person hears of it. A sign-in does not come back by
+/// itself; a page that is down often does.
+const fn patience(why: BlindWhy) -> u32 {
+    match why {
+        BlindWhy::SignIn => 2,
+        BlindWhy::NotReached | BlindWhy::NotRead => 5,
+    }
+}
+
+#[derive(Debug)]
+pub struct Looker {
+    pub(super) rt: Arc<Runtime>,
+    pub(super) store: Arc<Store>,
+    /// When each is looked at next; absent is now.
+    next: Mutex<HashMap<String, i64>>,
+    /// One browser at a time, and never two on one profile.
+    pub(super) turn: tokio::sync::Mutex<()>,
+    /// Those whose sign-in window is open: it holds their profile.
+    pub(super) signing_in: Mutex<HashSet<String>>,
+}
+
+impl Looker {
+    pub fn new(rt: &Arc<Runtime>, store: &Arc<Store>) -> Arc<Self> {
+        Arc::new(Self {
+            rt: Arc::clone(rt),
+            store: Arc::clone(store),
+            next: Mutex::new(HashMap::new()),
+            turn: tokio::sync::Mutex::new(()),
+            signing_in: Mutex::new(HashSet::new()),
+        })
+    }
+
+    /// Look at the next tick: it was added, turned on or changed.
+    pub fn soon(&self, id: &str) {
+        self.next
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
+    pub(super) fn is_signing_in(&self, id: &str) -> bool {
+        self.signing_in
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(id)
+    }
+
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            tokio::select! {
+                () = self.rt.shutdown.cancelled() => return,
+                () = tokio::time::sleep(TICK) => {}
+            }
+            let due = match self.due() {
+                Ok(due) => due,
+                Err(e) => {
+                    tracing::warn!(error = %e, "lookouts");
+                    continue;
+                }
+            };
+            for id in due {
+                tokio::select! {
+                    () = self.rt.shutdown.cancelled() => return,
+                    done = self.look(&id) => if let Err(e) = done {
+                        tracing::warn!(error = %e, id, "a lookout could not look");
+                    },
+                }
+            }
+        }
+    }
+
+    fn due(&self) -> Result<Vec<String>, CaptainError> {
+        let now = self.rt.clock.now_ms();
+        let all = self.store.query(captain_core::Core::lookout_list)?.items;
+        let mut out = Vec::new();
+        for l in all
+            .into_iter()
+            .map(|i| i.lookout)
+            .filter(|l| l.on && !self.is_signing_in(&l.id))
+        {
+            let waits = || -> Result<bool, CaptainError> {
+                let seen = self.get(&l.id)?.sightings;
+                Ok(l.blind.is_none() && seen.iter().any(|s| judging::is_due(s, now)))
+            };
+            let next = (self.next.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&l.id)
+                .copied();
+            if next.is_none_or(|at| at <= now) || waits()? {
+                out.push(l.id);
+            }
+        }
+        Ok(out)
+    }
+
+    pub(super) fn get(&self, id: &str) -> Result<WithSightings, CaptainError> {
+        let p = GetParams {
+            id: id.to_owned(),
+            limit: Some(ALL),
+        };
+        self.store.query(|c| c.lookout_get(&p))
+    }
+
+    /// Look now. One that is off is left alone.
+    pub async fn look(&self, id: &str) -> Result<(), CaptainError> {
+        let _turn = self.turn.lock().await;
+        let WithSightings { lookout, sightings } = match self.get(id) {
+            // Removed while it waited for its turn.
+            Err(e) if e.code() == ErrorCode::NotFound => return Ok(()),
+            got => got?,
+        };
+        if !lookout.on || self.is_signing_in(&lookout.id) {
+            return Ok(());
+        }
+        let before = self.store.query(|c| c.lookout_page(id))?;
+        let saw = self.saw(&lookout, &sightings, &before).await;
+        // Whoever changed or removed it meanwhile wants another look, not this one's answer.
+        let same =
+            |now: &Lookout| now.on && now.url == lookout.url && now.call_when == lookout.call_when;
+        if !self.get(id).is_ok_and(|now| same(&now.lookout)) {
+            self.soon(id);
+            return Ok(());
+        }
+        let wait = match saw {
+            Ok((page, seen)) => {
+                self.sees_again(&lookout)?;
+                if !seen.is_empty() {
+                    self.store
+                        .command_as("system", |c, ctx| c.lookout_saw(ctx, id, &seen))?;
+                }
+                self.keep(id, &page)?;
+                i64::from(lookout.interval_sec) * 1000
+            }
+            Err(unseen) => {
+                self.missed(&lookout, before, unseen)?;
+                RETRY_MS
+            }
+        };
+        self.next
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned(), self.rt.clock.now_ms() + wait);
+        Ok(())
+    }
+
+    fn keep(&self, id: &str, page: &PageSeen) -> Result<(), CaptainError> {
+        self.store
+            .command_as("system", |c, ctx| c.lookout_page_put(ctx, id, page))
+    }
+
+    /// What the page says now, and what to write down of it.
+    async fn saw(
+        &self,
+        l: &Lookout,
+        all: &[Sighting],
+        before: &PageSeen,
+    ) -> Result<(PageSeen, Vec<Seen>), Unseen> {
+        let page = page::open(&self.rt, &l.id, &l.url).await?;
+        let now = self.rt.clock.now_ms();
+        let found = lines(&page.text);
+        let mut after = PageSeen {
+            looked_at: Some(self.rt.clock.now_iso()),
+            misses: 0,
+            missing_since: None,
+            ..before.clone()
+        };
+        let long_ago = (before.judged_at.as_deref())
+            .and_then(ms_from_iso)
+            .is_none_or(|at| now - at >= COUNTERS_MS);
+        let ask = match news(&before.lines, &found, &before.noise) {
+            News::Nothing => false,
+            News::Counters => long_ago,
+            News::Changed => true,
+        };
+        let first = before.judged_at.is_none();
+        if !first && !ask && !all.iter().any(|s| judging::is_due(s, now)) {
+            // `lines` stays what was last judged, so a counter is still news once it is time.
+            return Ok((after, Vec::new()));
+        }
+        let judged = judging::ask(&self.rt, l, &page, all)
+            .await
+            .map_err(|detail| Unseen {
+                why: BlindWhy::NotRead,
+                detail,
+            })?;
+        let seen = judging::settle(all, &judged, first, now);
+        if judged.is_empty() && !first {
+            let keys: Vec<&str> = all.iter().map(|s| s.seen.key.as_str()).collect();
+            for shape in counters(&before.lines, &found, &keys) {
+                if !after.noise.contains(&shape) && after.noise.len() < MAX_NOISE {
+                    after.noise.push(shape);
+                }
+            }
+        }
+        after.lines = found;
+        after.judged_at = Some(self.rt.clock.now_iso());
+        Ok((after, seen))
+    }
+
+    /// One look that saw nothing. The person hears of it once it has lasted, or at once when it has
+    /// never seen the page.
+    fn missed(&self, l: &Lookout, before: PageSeen, u: Unseen) -> Result<(), CaptainError> {
+        tracing::info!(id = l.id, why = ?u.why, detail = u.detail, "a lookout saw nothing");
+        let since = (before.missing_since.clone())
+            .or_else(|| before.looked_at.clone())
+            .unwrap_or_else(|| self.rt.clock.now_iso());
+        let misses = before.misses + 1;
+        let never = before.looked_at.is_none();
+        self.keep(
+            &l.id,
+            &PageSeen {
+                misses,
+                missing_since: Some(since.clone()),
+                ..before
+            },
+        )?;
+        let known = l.blind.as_ref().is_some_and(|b| b.why == u.why);
+        if known || (misses < patience(u.why) && !never) {
+            return Ok(());
+        }
+        self.blind(l, since, u)
+    }
+
+    fn blind(&self, l: &Lookout, since: String, u: Unseen) -> Result<(), CaptainError> {
+        self.sees_again(l)?;
+        let ask_id = self.card_blind(l, &since, &u)?;
+        let blind = Blind {
+            since,
+            why: u.why,
+            detail: u.detail,
+            ask_id: Some(ask_id),
+        };
+        self.store
+            .command_as("system", |c, ctx| c.lookout_blind(ctx, &l.id, Some(&blind)))
+            .map(drop)
+    }
+
+    fn sees_again(&self, l: &Lookout) -> Result<(), CaptainError> {
+        let Some(blind) = &l.blind else {
+            return Ok(());
+        };
+        self.close(blind.ask_id.as_deref(), "it sees the page again")?;
+        self.store
+            .command_as("system", |c, ctx| c.lookout_blind(ctx, &l.id, None))
+            .map(drop)
+    }
+}

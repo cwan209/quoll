@@ -55,6 +55,10 @@ pub enum AskReason {
     SubmoduleNotPushed,
     /// The database cannot be backed up.
     BackupFailed,
+    /// Something a lookout saw that the person wants to be called for.
+    LookoutCalls,
+    /// A lookout cannot see its page.
+    LookoutBlind,
 }
 
 impl AskReason {
@@ -84,6 +88,8 @@ impl AskReason {
             Self::WorkOffered => "work_offered",
             Self::SubmoduleNotPushed => "submodule_not_pushed",
             Self::BackupFailed => "backup_failed",
+            Self::LookoutCalls => "lookout_calls",
+            Self::LookoutBlind => "lookout_blind",
         }
     }
 }
@@ -118,6 +124,8 @@ mod tests {
             AskReason::WorkOffered,
             AskReason::SubmoduleNotPushed,
             AskReason::BackupFailed,
+            AskReason::LookoutCalls,
+            AskReason::LookoutBlind,
         ] {
             assert_eq!(serde_json::to_value(r).unwrap(), r.as_str());
         }
