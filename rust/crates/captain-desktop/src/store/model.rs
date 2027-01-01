@@ -7,9 +7,13 @@ pub use captain_protocol::agent_log::unix_seconds;
 use std::collections::{HashMap, HashSet};
 
 mod captain;
+mod lookouts;
 
 use super::picks;
 pub use captain::{Captain, CaptainRun, Spent, ago, usd};
+pub use lookouts::{
+    About, Blind, Chart, Job, Link, Lookout, Mark, Point, Sighting, Triage, Watched,
+};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -265,6 +269,8 @@ pub struct Data {
     pub deps: Vec<Dep>,
     pub ask_trees: Vec<AskTree>,
     pub loose_asks: Vec<Ask>,
+    /// What Quoll keeps an eye on, on and off; none with a daemon that cannot.
+    pub lookouts: Vec<Watched>,
     /// Evals that wait for a pick, as asks ([`super::picks`]).
     pub picks: Vec<Ask>,
     /// The tasks with an eval that is still going on.
@@ -336,7 +342,7 @@ impl Data {
     pub fn news(&self, kind: &str) -> u64 {
         // A page that waits for a name no event has never reads again, and nothing says so.
         debug_assert!(
-            kind.contains('.') || super::live::TOPICS.contains(&kind),
+            kind.contains('.') || kind == "lookout" || super::live::TOPICS.contains(&kind),
             "no event has the entity {kind}"
         );
         let looks = if kind == "source" { self.pr_looks } else { 0 };

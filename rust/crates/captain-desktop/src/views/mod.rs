@@ -15,6 +15,7 @@ pub mod home;
 pub mod improve;
 pub mod lessons;
 pub mod library;
+pub mod lookouts;
 pub mod newtask;
 pub mod plan;
 pub mod problem;
