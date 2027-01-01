@@ -22,4 +22,7 @@ more (how many verifiers, which model), and the person's own folder at the end (
 
 Watch in passing (PR 2982): `capi task new` for new work goes through at the first try, and what belongs to an older job still goes under it. If one becomes a main task of its own, note the person's words and the title Quoll gave it.
 
+Two small things to fit in where they come naturally: in job 1 say once that you will look at one point yourself (how it looks on paper, or the like), so that the leader hears it; and, with $3 left at the end, one small wish on 夜校签到, whose marked part passed earlier (PR 2980). For every check
+quote the daemon's log line "a check starts" with its models and `why`.
+
 Quote log lines in `evidence.md`. Give a cause only when a log or a tool's answer shows it. One video of at most 2 minutes that follows job 1 from the first sentence to the result, the waiting cut out and marked with its minutes. End card: what was not tried.
