@@ -264,7 +264,7 @@ impl Captain {
         let (dir, names) = made.unzip();
         let files = dir.as_ref().zip(names);
         let files = files.map_or_else(Vec::new, |(d, names)| to_show(d, &names, since));
-        words(proof.as_ref(), &pictures, &files, dir.as_deref())
+        words(proof.as_ref(), &pictures, &files, dir.as_deref()) + &self.page_words(task_id).await
     }
 }
 

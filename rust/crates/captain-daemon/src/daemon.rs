@@ -515,6 +515,7 @@ pub fn assemble(rt: &Arc<Runtime>) -> Result<(Daemon, Arc<Store>), CaptainError>
     let captain = CaptainDomain::build(rt, &store, &runs, opts, safe_mode);
     captain.captain.plug_worktrees(&tasks.worktrees);
     captain.captain.plug_code(&tasks.code);
+    captain.captain.plug_report(&tasks.report);
     let watch = WatchDomains::build(rt, &store, &tasks, None);
     captain.captain.plug_sources(&watch.sources.service);
     daemon.add(captain);

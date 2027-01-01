@@ -1,5 +1,5 @@
 {
-  "protocol": "1.118.0",
+  "protocol": "1.119.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -1106,6 +1106,13 @@
       "summary": "What a task's agents said when they finished: the closing reply of its own agent, and a shortened one for each direct subtask.",
       "examples": [
         "capi task result t_9c1d"
+      ],
+      "hidden": false
+    },
+    "task.retell": {
+      "summary": "Write a task's result anew, as the person reads it on its page: when work came after its agent's words, or the person did what they left to them. It stands until an agent of the task finishes again.",
+      "examples": [
+        "capi task retell t_9c1d --text \"Certificates can be printed, with the date of issue.\""
       ],
       "hidden": false
     },
