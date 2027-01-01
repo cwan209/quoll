@@ -102,7 +102,7 @@ pub fn gist(c: &Card) -> Option<String> {
     let first = || c.body.iter().flat_map(|b| b.lines());
     let line = match c.kind {
         // What a permission runs is never read as Markdown. Its reason for the terminal is first.
-        Kind::Permission => return said(first().next()?),
+        Kind::Permission | Kind::Lookout | Kind::LookoutBlind => return said(first().next()?),
         Kind::TerminalPermission => return said(first().last()?),
         Kind::Question
         | Kind::TerminalQuestion

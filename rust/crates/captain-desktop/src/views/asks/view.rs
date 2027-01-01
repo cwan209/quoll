@@ -30,7 +30,8 @@ use crate::t;
 use crate::ui::kept;
 use crate::ui::typing::{in_box, sends};
 use crate::views::captain::mention::{self, Target};
-use crate::views::failed;
+use crate::views::captain::mode;
+use crate::views::{failed, lookouts};
 
 /// The box for words under one card.
 pub(super) struct Typing {
@@ -359,6 +360,12 @@ impl Cards {
             ),
             Act::OpenTask(task) => nav::go(Route::task(task.clone()), cx),
             Act::OpenConnectors => nav::go(Route::Connectors, cx),
+            Act::SignIn(id) => lookouts::act::sign_in(id, cx),
+            Act::Hand { words, done } => {
+                self.leave(c, cx);
+                held::answer(c, done.clone(), None, cx);
+                mode::say(words.clone(), cx);
+            }
             Act::Copy(text) => Self::copy(text.clone(), cx),
         }
     }
