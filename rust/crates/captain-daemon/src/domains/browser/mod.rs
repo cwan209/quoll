@@ -158,6 +158,56 @@ impl BrowserOptions {
     }
 }
 
+/// A browser that belongs to no task: for a lookout (`domains/lookouts`). Its profile is its own.
+pub(in crate::domains) async fn start_apart(
+    rt: &Runtime,
+    root: &str,
+    headed: bool,
+) -> Result<Arc<Session>, CaptainError> {
+    let opts = BrowserOptions::from_config(&rt.config);
+    let explicit = opts.chrome_env.clone().or(opts.config().chrome);
+    let exe = chrome::find(
+        explicit.as_deref(),
+        opts.path_var.as_deref(),
+        opts.user_home.as_deref(),
+    )?;
+    let clock = rt.clock.clone();
+    Session::start(StartSpec {
+        host_rules: opts.host_rules.as_deref(),
+        root,
+        exe: &exe,
+        dirs: &SessionDirs::of(&opts.profiles_dir, root),
+        headed,
+        allow: Vec::new(),
+        anywhere: true,
+        ports: own_ports(rt),
+        now_iso: Arc::new(move || clock.now_iso()),
+    })
+    .await
+}
+
+/// Deleted for good, the sign-in with it.
+pub(in crate::domains) fn forget_profile(rt: &Runtime, root: &str) {
+    let dir = BrowserOptions::from_config(&rt.config)
+        .profiles_dir
+        .join(root);
+    if dir.is_dir()
+        && let Err(e) = std::fs::remove_dir_all(&dir)
+    {
+        tracing::warn!(error = %e, dir = %dir.display(), "removing a browser profile");
+    }
+}
+
+/// Quoll's own ports on this machine: no page may reach them.
+fn own_ports(rt: &Runtime) -> Vec<u16> {
+    let mut p = Vec::new();
+    p.extend(rt.web_port());
+    p.extend(rt.config.web_port);
+    p.sort_unstable();
+    p.dedup();
+    p
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TreeFile {
@@ -226,12 +276,7 @@ impl Browser {
     }
 
     fn ports(&self) -> Vec<u16> {
-        let mut p = Vec::new();
-        p.extend(self.rt.web_port());
-        p.extend(self.rt.config.web_port);
-        p.sort_unstable();
-        p.dedup();
-        p
+        own_ports(&self.rt)
     }
 
     /// The top of a task's tree.

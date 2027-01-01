@@ -119,6 +119,8 @@ pub struct PageSeen {
     pub lines: Vec<String>,
     /// Lines that change all the time and never meant anything, without their digits.
     pub noise: Vec<String>,
+    /// When a model last said what the page means.
+    pub judged_at: Option<String>,
     /// Looks in a row that saw nothing, and since when.
     pub misses: u32,
     pub missing_since: Option<String>,

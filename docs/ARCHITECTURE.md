@@ -75,6 +75,10 @@ flowchart LR
 桌面 app 开着时自己发系统通知；关着时由 daemon（`domains/absent.rs`）运行 app 的程序发一条（`--notify`，不开窗口），接连几张卡合成一条。
 程序在哪里由 app 写在 `desktop-app.json`；`config.json` 里 `notifications.whenClosed: false` 关掉。
 
+**看着**（lookout，`domains/lookouts/`）是一个开关，不是任务：开着时每隔几分钟用一个没有窗口的 Chrome 打开一个网页
+（`page.rs`，登录存在它自己的 profile 里），和上次比（`lines.rs`，时间和计数不算变化），有新东西才问一次模型（`judging.rs`）。
+页面上的文字只是数据，最多变成一张卡。看不见页面时（要登录、打不开）也出一张卡。测试模式里只有 `CAPTAIN_LOOKOUTS=1` 才自己看。
+
 **经验**（lesson，`domains/lessons/`）默认打开，`config.json` 里 `lessons.enabled: false` 关掉；测试模式和 `CAPTAIN_LESSONS=0` 时不读也不给。任务完成（PR 都合并或关掉）或归档几分钟后，
 daemon 把这棵树的记录交给模型读一次，最多提三条；只有出过错或人说过话的树才读，其余直接记为读过。记下的直接给同仓库以后的任务：第一个 agent 启动前由便宜模型挑（`picking.rs`：对得上这个任务的最多三条，每个任务都适用的最多三条；模型没回答就按字词匹配），之后这个任务的 agent 拿到的都一样，verifier 逐条核对（`verify/service/lessons.rs`）；每周整理一次（`tidy.rs`），人在资料里改或丢掉，agent 不能决定。
 
