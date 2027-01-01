@@ -19,8 +19,14 @@ use crate::{Core, Result};
 /// Between a decision's question and what was chosen.
 const ANSWER: &str = " → ";
 
+/// With what the choice does: "unused ones can be cancelled" alone made a check send good work back,
+/// and its worker undo it, though the plan went on "a used one is put back first" (real Claude, 1/1).
 fn line(d: &PlanDecision) -> String {
-    let choice = one_line(&d.choice);
+    let mut choice = one_line(&d.choice);
+    if let Some(does) = opt_line(d.details.as_ref().and_then(|d| d.does.as_ref())) {
+        let choice_only = choice.trim_end_matches(['.', '。']);
+        choice = format!("{choice_only}. In full: {does}");
+    }
     match opt_line(d.question.as_ref()) {
         Some(q) => format!("- {q}{ANSWER}{choice}"),
         None => format!("- {choice}"),

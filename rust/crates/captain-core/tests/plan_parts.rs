@@ -108,7 +108,7 @@ fn an_approved_decision_stands_in_every_brief_below_it() {
         "id": root, "expectVersion": 0,
         "parts": {"goal": "g", "decisions": [
             {"question": "In which order?", "choice": "The order\nthey happened in", "why": "w"},
-            {"choice": "One table", "why": "w"}
+            {"choice": "One table", "why": "w", "details": {"does": "Both kinds\nin it", "cons": "c"}}
         ]}
     }))
     .unwrap();
@@ -127,7 +127,7 @@ fn an_approved_decision_stands_in_every_brief_below_it() {
     core.plan_approve(&ctx(), &p).unwrap();
     let lines = [
         "- In which order? → The order they happened in",
-        "- One table",
+        "- One table. In full: Both kinds in it",
     ];
     for id in [&root, &part, &leaf] {
         assert_eq!(core.plan_decided(id).unwrap(), lines);
@@ -142,7 +142,7 @@ fn an_approved_decision_stands_in_every_brief_below_it() {
             "id": root, "expectVersion": version,
             "parts": {"goal": "g", "decisions": [
                 {"question": "In which order?", "choice": choice, "why": "w"},
-                {"choice": "One table", "why": "w"}
+                {"choice": "One table", "why": "w", "details": {"does": "Both kinds in it"}}
             ]}
         }))
         .unwrap();
@@ -164,7 +164,7 @@ fn an_approved_decision_stands_in_every_brief_below_it() {
     // The person's own word, also through Quoll, is.
     write(&mut core, "captain", 2, "Oldest first");
     let told = core.plan_decided(&leaf).unwrap();
-    assert_eq!(told, ["- In which order? → Oldest first", "- One table"]);
+    assert_eq!(told, ["- In which order? → Oldest first", lines[1]]);
     let (gone, new) = core.plan_redecided(&root, seen).unwrap();
     assert_eq!((gone.len(), new.len()), (1, 1), "{gone:?} {new:?}");
 }
