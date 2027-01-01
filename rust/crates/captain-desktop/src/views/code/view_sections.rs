@@ -1,15 +1,16 @@
 //! The changes by subtask inside the code tab: whose files stand where, and reading each
 //! subtask's own change, its PR and what its agent said of it. Part of [`super::CodeView`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::App;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 
-use super::super::model::{DiffResult, Row, rows};
+use super::super::model::{ChangedFile, DiffResult, Row, rows};
 use super::super::review::counts;
 use super::super::sections::{Head, Pr, Section, first_sentence, sections};
+use super::super::stack::key;
 use super::super::test_files::ListChoice;
 use super::CodeView;
 use crate::app::nav;
@@ -35,6 +36,8 @@ pub(in crate::views::code) struct Listed {
     pub from: String,
     pub head: Option<Head>,
     pub rows: Vec<Row>,
+    /// The files that are ticked as read.
+    pub seen: HashSet<String>,
     /// How many comments each file has that are not done with.
     pub comments: HashMap<String, usize>,
 }
@@ -73,6 +76,7 @@ impl CodeView {
                 from: self.task_id.clone(),
                 head: None,
                 rows: self.listed_rows(cx),
+                seen: self.seen_in(&self.task_id, cx),
                 comments: self.commented(cx),
             }];
         }
@@ -104,6 +108,7 @@ impl CodeView {
             }
             if !rows.is_empty() {
                 out.push(Listed {
+                    seen: self.seen_in(&s.task, cx),
                     task: s.task,
                     from: s.from,
                     head: Some(head),
@@ -120,6 +125,17 @@ impl CodeView {
                 .extend(waiting.filter(|r| matches!(r, Row::Pending { .. })));
         }
         out
+    }
+
+    fn seen_in(&self, task: &str, cx: &App) -> HashSet<String> {
+        let stack = self.all.stack.read(cx);
+        let of = |f: &&ChangedFile| stack.seen(&key(task, &f.path));
+        let files = |d: &DiffResult| d.files.iter().filter(of).map(|f| f.path.clone()).collect();
+        let d = self
+            .state
+            .diff(task)
+            .or_else(|| self.state.diff(&self.task_id));
+        d.map(files).unwrap_or_default()
     }
 
     fn head(&self, s: &Section, cx: &App) -> Head {

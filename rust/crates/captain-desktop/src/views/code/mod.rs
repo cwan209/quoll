@@ -40,6 +40,7 @@ pub mod stack;
 pub mod stack_view;
 pub mod state;
 pub mod test_files;
+pub mod ticks;
 pub mod tree;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod view;

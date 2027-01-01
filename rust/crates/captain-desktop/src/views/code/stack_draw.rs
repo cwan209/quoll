@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::diff::{Diff, DiffHunkSeparator};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, FontWeight, TestSupportExt as _, WeakEntity, Window, div, px, relative,
+    AnyElement, App, FontWeight, MouseButton, TestSupportExt as _, WeakEntity, Window, div, px,
+    relative,
 };
 
 use super::super::fold::folds;
@@ -15,6 +17,7 @@ use super::super::inner::named;
 use super::super::model::{FileStatus, binary};
 use super::super::sections::{Head, Pr};
 use super::super::stack::{Item, squares};
+use super::super::ticks::Tick;
 use super::super::{flipped, stack};
 use super::{Asks, CUT, OF, Stack, WARNING};
 use crate::ui::glyph::Glyph;
@@ -30,7 +33,7 @@ const PICTURE: f32 = 420.;
 
 impl Stack {
     /// The bar over a file: its name, how much of it changed, and what can be done with it.
-    fn bar(this: &WeakEntity<Self>, item: &Item, open: bool, cx: &App) -> AnyElement {
+    fn bar(this: &WeakEntity<Self>, item: &Item, open: bool, tick: Tick, cx: &App) -> AnyElement {
         if let Some(head) = &item.head {
             return title(&item.task, head, cx);
         }
@@ -70,7 +73,10 @@ impl Stack {
                     .child(
                         div()
                             .min_w_0()
-                            .truncate()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            // The file's own name is at the end, and is what tells it apart.
+                            .text_ellipsis_start()
                             .font_family(crate::ui::mono(cx))
                             .font_weight(FontWeight::MEDIUM)
                             .child(name),
@@ -81,7 +87,19 @@ impl Stack {
                             .text_xs()
                             .text_color(Tone::Muted.hsla(cx))
                             .child(k)
-                    })),
+                    }))
+                    .when(tick == Tick::Stale, |d| {
+                        let since = t!("你看过之后又改了", "Changed since you read it");
+                        d.child(
+                            div()
+                                .id(id("code-stale"))
+                                .test_support()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(Tone::Caution.hsla(cx))
+                                .child(since),
+                        )
+                    }),
             )
             .children(changed(item, cx))
             .children(folds(text).then(|| {
@@ -108,6 +126,7 @@ impl Stack {
                         let _ = this.update(cx, |_, cx| cx.emit(Asks::Alone(path.clone())));
                     })
             }))
+            .child(seen_box(this, id("code-seen"), k.clone(), tick))
             .into_any_element()
     }
 
@@ -154,11 +173,12 @@ impl Stack {
                 cx,
             );
         }
-        if item.cut {
+        // It is here, and has no lines the diff can draw.
+        if item.text.is_some() {
             return words(
                 t!(
-                    "这个文件的行太长，这里显示不了，请在编辑器里看",
-                    "This file's lines are too long to show here: see them in the editor"
+                    "这个文件的改动在这里显示不了，请在编辑器里看",
+                    "This file's changes cannot be shown here: see them in the editor"
                 ),
                 cx,
             );
@@ -251,6 +271,30 @@ fn pr_link(task: &str, pr: &Pr, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+fn seen_box(
+    this: &WeakEntity<Stack>,
+    id: gpui_kit::SharedString,
+    key: String,
+    tick: Tick,
+) -> AnyElement {
+    let this = this.clone();
+    div()
+        .flex_none()
+        // The bar under it folds the file.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Checkbox::new(id)
+                .small()
+                .label(t!("看过", "Seen"))
+                .checked(tick == Tick::Seen)
+                .on_click(move |on: &bool, _, cx| {
+                    let on = *on;
+                    let _ = this.update(cx, |this, cx| this.tick(&key, on, cx));
+                }),
+        )
+        .into_any_element()
+}
+
 /// `+9 −2` and five squares in the same share.
 fn changed(item: &Item, cx: &App) -> Option<impl IntoElement + use<>> {
     let (added, removed) = (item.file.additions?, item.file.deletions?);
@@ -326,7 +370,7 @@ impl Render for Stack {
         let find =
             |items: &std::rc::Rc<Vec<Item>>, k: &str| items.iter().find(|i| i.key() == k).cloned();
         let (bars, bar_of) = (self.items.clone(), this.clone());
-        let open = self.open.clone();
+        let (open, ticks) = (self.open.clone(), self.ticks.clone());
         let (empty, room_of) = (self.items.clone(), this.clone());
         let (cards, cards_of) = (self.items.clone(), this.clone());
         let (lines, lines_of) = (self.items.clone(), this.clone());
@@ -337,7 +381,11 @@ impl Render for Stack {
             // The files come whole: an `@@` line would only repeat the line numbers.
             .hunk_separator(DiffHunkSeparator::LineInfo)
             .render_header(move |f, _, cx| match find(&bars, f.path()) {
-                Some(item) => Self::bar(&bar_of, &item, open.contains(f.path().as_str()), cx),
+                Some(item) => {
+                    let k = f.path().as_str();
+                    let tick = ticks.get(k).copied().unwrap_or(Tick::No);
+                    Self::bar(&bar_of, &item, open.contains(k), tick, cx)
+                }
                 None => div().into_any_element(),
             })
             .notice(move |f, _, cx| {

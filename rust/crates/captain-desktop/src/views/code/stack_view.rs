@@ -22,10 +22,13 @@ use super::notes_view::NEW;
 use super::picture::{self, Picture};
 use super::review::Side;
 use super::stack::{Item, key};
+use super::ticks::Tick;
 use crate::views::task::editor::first_changed_line;
 
 #[path = "stack_draw.rs"]
 mod draw;
+#[path = "stack_seen.rs"]
+mod seen;
 
 /// Rows the pinned file header hides at the top.
 const HIDDEN: u32 = 2;
@@ -69,6 +72,8 @@ pub struct Stack {
     /// The file last picked in the list: a short one at the end never gets to the top.
     picked: Option<String>,
     pictures: HashMap<String, Option<Picture>>,
+    /// How the person stands to each file, by key.
+    ticks: HashMap<String, Tick>,
     /// Long files asked for.
     asked: HashSet<String>,
     _subs: Vec<Subscription>,
@@ -110,6 +115,7 @@ impl Stack {
             seen: HashMap::new(),
             picked: None,
             pictures: HashMap::new(),
+            ticks: HashMap::new(),
             asked: HashSet::new(),
             _subs: subs,
         }
@@ -122,6 +128,7 @@ impl Stack {
         self.seen.clear();
         self.picked = None;
         self.pictures.clear();
+        self.ticks.clear();
         self.asked.clear();
         self.items = Rc::default();
         self.given.clear();
@@ -185,6 +192,7 @@ impl Stack {
             s.set_files(with_languages(files), cx);
         });
         self.reopen(cx);
+        self.fold_seen(cx);
         match place {
             Some(Place::Line(at)) => self.state.update(cx, |s, cx| s.scroll_to_line(at, cx)),
             Some(Place::File(k)) => self.state.update(cx, |s, cx| s.scroll_to_file(&k, cx)),
@@ -208,7 +216,7 @@ impl Stack {
         let k = was.key();
         let now = next.iter().find(|i| i.key() == k)?;
         if at_start {
-            return Some(Place::File(k));
+            return Some(Place::File(self.over(&k)));
         }
         let to = same_place(old, now.text.as_ref()?, line, HIDDEN as usize)?;
         Some(Place::Line(DiffLinePosition::new(
@@ -363,6 +371,15 @@ impl Stack {
         });
     }
 
+    /// The bar to have at the top for this file's start: its section's title if it is the first.
+    fn over(&self, k: &str) -> String {
+        let i = self.items.iter().position(|i| i.key() == k);
+        let before = i.and_then(|i| self.items.get(i.checked_sub(1)?));
+        before
+            .filter(|b| b.head.is_some())
+            .map_or_else(|| k.to_owned(), Item::key)
+    }
+
     fn keeping_top(
         &mut self,
         cx: &mut Context<Self>,
@@ -376,10 +393,11 @@ impl Stack {
         let k = top.path().to_string();
         let text = self.item(&k).and_then(|i| i.text.clone());
         let start = text.map_or(0, |t| first_shown(&t) as usize);
+        let bar = self.over(&k);
         self.state.update(cx, |s, cx| {
             // A file still at its start: its first line would be under its own header.
             if top.line() <= start {
-                s.scroll_to_file(&k, cx);
+                s.scroll_to_file(&bar, cx);
             } else {
                 s.scroll_to_line(top, cx);
             }

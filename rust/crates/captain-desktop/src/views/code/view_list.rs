@@ -23,10 +23,14 @@ use super::sections::Listed;
 use super::{CodeView, Shown};
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
+use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::task::repo;
 use crate::{t, tf};
+
+/// In the place of a file's letter once it is ticked as read.
+const DONE: &str = "✓";
 
 impl CodeView {
     /// Whether a file is left out of the list as a test. The open one never is: its diff would
@@ -64,17 +68,20 @@ impl CodeView {
             return None;
         }
         let on = hiding(cx);
-        let label = if on {
+        if !on {
+            let name = t!("隐藏测试文件", "Hide test files");
+            let hide = parts::icon("code-hide-tests", Glyph::NoTests, name, cx).small();
+            return Some(hide.on_click(cx.listener(|this, _, _, cx| this.hide_tests(true, cx))));
+        }
+        let label = {
             let commented = self.commented(cx);
             let n = tests.iter().filter(|p| self.hides(p, &commented)).count();
             tf!("已隐藏测试文件：{n}", "Test files hidden: {n}")
-        } else {
-            t!("隐藏测试文件", "Hide test files").to_owned()
         };
         Some(
-            parts::toggle("code-hide-tests", label, on, cx)
+            parts::toggle("code-hide-tests", label, true, cx)
                 .small()
-                .on_click(cx.listener(move |this, _, _, cx| this.hide_tests(!on, cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.hide_tests(false, cx))),
         )
     }
 
@@ -214,7 +221,12 @@ impl CodeView {
                 overlap,
             } => {
                 let letter = status.letter().to_string();
-                let mark = if plain { "" } else { letter.as_str() };
+                let seen = part.seen.contains(&path);
+                let mark = match letter.as_str() {
+                    _ if plain => "",
+                    _ if seen => DONE,
+                    letter => letter,
+                };
                 let mut notes = Vec::new();
                 notes.extend(old.map(|old| tf!("原来是 {old}", "was {old}")));
                 notes.extend(
@@ -223,13 +235,24 @@ impl CodeView {
                     }),
                 );
                 notes.extend(counts.get(&path).map(|n| comments(*n)));
+                let label = if plain {
+                    label
+                } else {
+                    format!("{letter} {label}")
+                };
+                let label = if seen {
+                    tf!("{label}，看过", "{label}, seen")
+                } else {
+                    label
+                };
                 let task = part.task.clone();
                 let selected = self.selected.as_ref() == Some(&path)
                     && self.within.as_ref().is_none_or(|t| *t == task);
                 Self::row(("code-row", i), depth, mark, &name, &changed, cx)
                     .test_support()
                     // The whole path: read out alone, a name does not say which file it is.
-                    .aria_label(format!("{mark} {label}").trim_start().to_owned())
+                    .aria_label(label)
+                    .when(seen, |d| d.opacity(0.6))
                     .aria_selected(selected)
                     .when(selected, |d| d.bg(Tone::Selected.hsla(cx)))
                     .when(!notes.is_empty(), |d| {
@@ -340,6 +363,11 @@ impl CodeView {
         meta: &str,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let tone = if mark == DONE {
+            Tone::Success
+        } else {
+            Tone::Muted
+        };
         let depth = u8::try_from(depth).unwrap_or(u8::MAX);
         // A name may hold a line break, and a row is one line.
         let name = name.replace(char::is_control, " ");
@@ -357,7 +385,7 @@ impl CodeView {
                         div()
                             .min_w(px(14.))
                             .flex_none()
-                            .text_color(Tone::Muted.hsla(cx))
+                            .text_color(tone.hsla(cx))
                             .child(mark.to_owned()),
                     )
                     .child(
