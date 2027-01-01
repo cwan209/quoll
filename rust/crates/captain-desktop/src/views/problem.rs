@@ -141,6 +141,10 @@ fn held_back(rule: &str) -> Option<String> {
             "仓库的规则还不让合：可能还差同事批准、某个检查，或有评论没解决",
             "a rule of the repository holds it back: an approval, a check or a comment that is not resolved"
         ),
+        "running" => t!(
+            "它的检查刚开始跑；等通过了再合并",
+            "its checks have just begun; merge it once they have passed"
+        ),
         "updated" => t!(
             "它的分支缺最新的改动，刚补上了；等检查通过再点一次合并",
             "its branch lacked the newest changes; they are in now, so merge it again once its checks have passed"
