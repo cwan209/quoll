@@ -6,7 +6,7 @@ use captain_protocol::CaptainError;
 use serde::Deserialize;
 
 use super::Captain;
-use super::pr::{Given, PrOrder, Seen, conflict, gh};
+use super::pr::{Given, PrOrder, Seen, conflict, gh, look};
 use super::pr_solved::is_theirs;
 use crate::domains::git::ship::pr_rule::Rule;
 use crate::domains::sources::pace::PrMoved;
@@ -14,6 +14,7 @@ use crate::domains::sources::pace::PrMoved;
 /// `gh` itself proposes this.
 const NOT_AROUND: &str = "Do not go round the rule with `--admin`: that is the person's to decide";
 const APPROVED_FIRST: &str = "The person's words hold: no card. Say in one short line that a colleague has to approve it first and that it is merged by itself then. You get a message when they have: run this again then, with the same --words. Do not go round the rule with `--admin`";
+const CHECKED_FIRST: &str = "The person's words hold: no card. Say in one short line that it follows once its checks have passed. You get a message then: run this again, with the same --words";
 const NEWEST: &str = "The person's words hold: no card. Say in one short line that it follows once its checks have passed with the newest changes in it. You get a message then: run this again, with the same --words";
 
 /// Whether the PR at `url` waits for somebody's approval.
@@ -63,10 +64,16 @@ impl Captain {
                 "not merged yet: this repository wants a colleague's approval first".to_owned(),
                 APPROVED_FIRST,
             ),
+            // They began again as it was made ready.
+            Rule::Blocked if look(url).await.is_ok_and(|s| s.checks() == Some("PENDING")) => (
+                "not merged yet: its checks run again, and this repository waits for them"
+                    .to_owned(),
+                CHECKED_FIRST,
+            ),
             Rule::Blocked => return e.with_hint(NOT_AROUND),
         };
         self.merge_green.keep(url, given, &p.words, false);
-        if rule == Rule::Blocked {
+        if then == APPROVED_FIRST {
             self.merge_green.wait_for_approval(url);
         }
         self.rt.bus.emit(&PrMoved);
