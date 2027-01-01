@@ -8,6 +8,8 @@
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod annotate;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod burn;
 mod compound;
 pub mod erd;
 pub mod erd_layout;
@@ -22,6 +24,7 @@ pub mod notes;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod page;
 pub mod parse;
+pub mod regions;
 pub mod sequence;
 pub mod sequence_layout;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]

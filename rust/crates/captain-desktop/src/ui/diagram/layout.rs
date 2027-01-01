@@ -17,6 +17,17 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Between two corners, whichever they are.
+    #[must_use]
+    pub fn between(a: (f32, f32), b: (f32, f32)) -> Self {
+        Self {
+            x: a.0.min(b.0),
+            y: a.1.min(b.1),
+            w: (a.0 - b.0).abs(),
+            h: (a.1 - b.1).abs(),
+        }
+    }
+
     #[must_use]
     pub fn right(&self) -> f32 {
         self.x + self.w

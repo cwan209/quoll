@@ -10,9 +10,12 @@ use gpui_kit::{
     canvas, div, point, px, size,
 };
 
+use super::fit::scale;
+use super::layout::Rect;
 use super::notes::{Note, Notes};
 use super::page::PicturePage;
-use super::spots::{Area, around_words, hit};
+use super::regions;
+use super::spots::{Area, Spot, around_words, hit};
 use super::zoom::{Pair, Place};
 use crate::t;
 use crate::ui::tone::Tone;
@@ -62,6 +65,17 @@ struct View {
 }
 
 impl View {
+    /// One unit of the picture, in px.
+    fn unit(self) -> f32 {
+        (self.place.scale * self.full).max(0.001)
+    }
+
+    /// A point of the picture's window, in units of the picture.
+    fn inside(self, (x, y): Pair) -> Pair {
+        let k = self.unit();
+        ((x - self.place.at.0) / k, (y - self.place.at.1) / k)
+    }
+
     fn on_screen(self, (x, y): Pair) -> Pair {
         let k = self.place.scale * self.full;
         (self.place.at.0 + x * k, self.place.at.1 + y * k)
@@ -86,7 +100,10 @@ fn beside(spot: (Pair, Pair), own: Pair, window: Pair) -> Pair {
 
 impl PicturePage {
     fn view(&self, window: &Window) -> View {
-        let full = super::fit::scale(window);
+        let full = match self.pixels() {
+            Some(_) => 1.,
+            None => scale(window),
+        };
         View {
             place: self.placed(),
             full,
@@ -106,9 +123,55 @@ impl PicturePage {
         if let Some((i, _)) = pinned {
             return Some(i);
         }
-        let k = (view.place.scale * view.full).max(0.001);
-        let inside = ((at.0 - view.place.at.0) / k, (at.1 - view.place.at.1) / k);
-        hit(&self.spots, inside, NEAR / k)
+        if self.pixels().is_some() {
+            return None; // anywhere else is a new place
+        }
+        hit(&self.spots, view.inside(at), NEAR / view.unit())
+    }
+
+    /// The places in a picture file that have a note or get one now.
+    pub(super) fn places(&self, cx: &mut App) -> Vec<Spot> {
+        let (Some(size), Some(about)) = (self.pixels(), self.about()) else {
+            return Vec::new();
+        };
+        let kept = notes(cx);
+        let kept = kept.read(cx).items().iter().filter(|n| n.about == about);
+        let new = self.writing.as_ref().map(|w| w.what.as_str());
+        let mut all: Vec<&str> = kept.map(|n| n.what.as_str()).collect();
+        if let Some(new) = new.filter(|w| !all.contains(w)) {
+            all.push(new);
+        }
+        all.into_iter()
+            .filter_map(|what| regions::spot(what, size))
+            .collect()
+    }
+
+    /// The place in a picture file just clicked or framed. None: it is beside the picture.
+    fn new_place(
+        &self,
+        at: Point<Pixels>,
+        framed: Option<(Point<Pixels>, Point<Pixels>)>,
+        window: &Window,
+    ) -> Option<String> {
+        let size = self.pixels()?;
+        let view = self.view(window);
+        let inside = |at: Point<Pixels>| {
+            let at = at - self.frame().origin;
+            view.inside((f32::from(at.x), f32::from(at.y)))
+        };
+        if let Some((a, b)) = framed {
+            return Some(regions::frame(inside(a), inside(b), size));
+        }
+        let at = inside(at);
+        let on = (0. ..=size.0).contains(&at.0) && (0. ..=size.1).contains(&at.1);
+        on.then(|| regions::point_at(at, size))
+    }
+
+    pub(super) fn frame_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if let Some((_, to)) = &mut self.framing {
+            *to = at;
+            cx.notify();
+        }
     }
 
     /// The spots that have a note, with its number.
@@ -134,15 +197,19 @@ impl PicturePage {
     pub(super) fn clicked(
         &mut self,
         at: Point<Pixels>,
+        framed: Option<(Point<Pixels>, Point<Pixels>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let spot = self.under(at, window, cx);
+        let spot = (framed.is_none()).then(|| self.under(at, window, cx));
+        let what = match spot.flatten() {
+            Some(i) => Some(self.spots[i].what.clone()),
+            None => self.new_place(at, framed, window),
+        };
         self.put_away(cx);
-        let (Some(spot), Some(about)) = (spot, self.about()) else {
+        let (Some(what), Some(about)) = (what, self.about()) else {
             return;
         };
-        let what = self.spots[spot].what.clone();
         let words = notes(cx).read(cx).on(&about, &what).map(str::to_owned);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -210,6 +277,13 @@ impl PicturePage {
         {
             marked.push((i, 0.6));
         }
+        // Only the frame shows which part a note is on; a box is there anyway.
+        for (i, _) in self.pins(cx) {
+            let framed = matches!(self.spots[i].area, Area::Frame(_)) && self.pixels().is_some();
+            if framed && !marked.iter().any(|(m, _)| *m == i) {
+                marked.push((i, 0.8));
+            }
+        }
         let marks: Vec<AnyElement> = marked
             .into_iter()
             .map(|(i, strong)| mark(view, &self.spots[i].area, strong, cx))
@@ -219,6 +293,13 @@ impl PicturePage {
             .into_iter()
             .map(|(i, number)| pin(pin_at(view, &self.spots[i].area), number, cx))
             .collect();
+        let framing = self.framing.filter(|(a, b)| a != b).map(|(a, b)| {
+            let of = |at: Point<Pixels>| {
+                let at = at - self.frame().origin;
+                view.inside((f32::from(at.x), f32::from(at.y)))
+            };
+            mark(view, &Area::Frame(Rect::between(of(a), of(b))), 1., cx)
+        });
         let all: Size<Pixels> = self.frame().size;
         let window = (f32::from(all.width), f32::from(all.height));
         let writing = self.writing.as_ref().zip(written).map(|(w, i)| {
@@ -233,6 +314,7 @@ impl PicturePage {
             .relative()
             .size_full()
             .children(marks)
+            .children(framing)
             .children(pins)
             .children(writing)
             .into_any_element()
@@ -243,6 +325,9 @@ impl PicturePage {
 fn pin_at(view: View, area: &Area) -> Pair {
     let r = area.rect();
     let (x, y) = view.on_screen((r.right(), r.y));
+    if r.w <= 0. && r.h <= 0. {
+        return (x, y - PIN); // its sharp corner on the point
+    }
     (x - PIN / 3., y - PIN * 0.7)
 }
 
@@ -269,7 +354,7 @@ fn pin((x, y): Pair, number: usize, cx: &App) -> AnyElement {
 
 fn mark(view: View, area: &Area, strong: f32, cx: &App) -> AnyElement {
     let blue = Tone::Series(0).hsla(cx).opacity(strong);
-    let around = |r: super::layout::Rect| {
+    let around = |r: Rect| {
         let (x, y) = view.on_screen((r.x, r.y));
         let (right, bottom) = view.on_screen((r.right(), r.bottom()));
         div()

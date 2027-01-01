@@ -16,6 +16,7 @@ use gpui_kit::{
 
 use super::annotate::{self, Writing};
 use super::fit::{Picture, scale, unit};
+use super::regions;
 use super::spots::Spot;
 use super::view::Drawing;
 use super::zoom::{Pair, Place, Zoom};
@@ -79,6 +80,8 @@ pub struct PicturePage {
     pub(super) spots: Vec<Spot>,
     pub(super) over: Option<usize>,
     pub(super) writing: Option<Writing>,
+    /// The corners of the part being framed, in the app's window.
+    pub(super) framing: Option<(Point<Pixels>, Point<Pixels>)>,
     /// As last laid out: where the picture's window is, and the picture at full size.
     window: Bounds<Pixels>,
     picture: Pair,
@@ -87,17 +90,24 @@ pub struct PicturePage {
 impl PicturePage {
     pub fn drawing(drawing: Arc<Drawing>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            // A note taken off or sent takes its number along.
-            let notes = annotate::notes(cx);
-            cx.observe(&notes, |_, _, cx| cx.notify()).detach();
+            Self::watch(cx);
             Self::new(Shown::Drawing(drawing), Zoom::default())
         })
     }
 
     pub fn file(file: PictureFile, cx: &mut App) -> Entity<Self> {
-        let page = cx.new(|_| Self::new(Shown::File(file), Zoom::of_pixels()));
+        let page = cx.new(|cx| {
+            Self::watch(cx);
+            Self::new(Shown::File(file), Zoom::of_pixels())
+        });
         pictures::hold(&page, cx);
         page
+    }
+
+    /// A note taken off or sent takes its number along.
+    fn watch(cx: &mut Context<Self>) {
+        let notes = annotate::notes(cx);
+        cx.observe(&notes, |_, _, cx| cx.notify()).detach();
     }
 
     fn new(shown: Shown, zoom: Zoom) -> Self {
@@ -109,6 +119,7 @@ impl PicturePage {
             spots: Vec::new(),
             over: None,
             writing: None,
+            framing: None,
             window: Bounds::default(),
             picture: (1., 1.),
         }
@@ -129,7 +140,19 @@ impl PicturePage {
     pub(super) fn about(&self) -> Option<String> {
         match &self.shown {
             Shown::Drawing(drawing) => Some(drawing.about()),
-            Shown::File(_) => None,
+            // The name of a file can be anything; the path of a note is one line of text.
+            Shown::File(file) => {
+                let path = file.path.to_str().filter(|p| !p.contains(['\n', '\r']))?;
+                Some(regions::about(&self.name(), path))
+            }
+        }
+    }
+
+    /// The size of a picture that is a file, in pixels.
+    pub(super) fn pixels(&self) -> Option<Pair> {
+        match &self.shown {
+            Shown::Drawing(_) => None,
+            Shown::File(file) => Some(file.size),
         }
     }
 
@@ -190,6 +213,7 @@ impl PicturePage {
         // Let go outside the app.
         if ev.pressed_button != Some(MouseButton::Left) {
             self.held = None;
+            self.framing = None;
             return;
         }
         let by = ev.position - from;
@@ -197,6 +221,9 @@ impl PicturePage {
             return;
         }
         self.still = false;
+        if self.framing.is_some() {
+            return self.frame_to(ev.position, cx);
+        }
         self.held = Some(ev.position);
         self.drag(by, cx);
     }
@@ -208,8 +235,8 @@ impl PicturePage {
                 "Click to write a note; drag to move; ⌘ wheel or pinch to zoom"
             ),
             Shown::File(_) => t!(
-                "拖动移动，⌘ 滚轮或双指缩放",
-                "Drag to move; ⌘ wheel or pinch to zoom"
+                "点一下写一句，按住 ⇧ 拖可以框一片，拖动移动，⌘ 滚轮或双指缩放",
+                "Click to write a note; ⇧ drag to frame a part; drag to move; ⌘ wheel or pinch to zoom"
             ),
         };
         h_flex()
@@ -255,6 +282,7 @@ impl PicturePage {
 impl Render for PicturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = cx.entity();
+        let places = self.places(cx);
         let what = match &self.shown {
             Shown::Drawing(drawing) => {
                 let mut picture = drawing.picture(window, cx);
@@ -262,6 +290,7 @@ impl Render for PicturePage {
                 What::Drawing(picture)
             }
             Shown::File(file) => {
+                self.spots = places;
                 What::Pixels(pictures::file(page.entity_id(), &file.path, cx), file.size)
             }
         };
@@ -270,11 +299,17 @@ impl Render for PicturePage {
             what: Some(what),
         };
         let let_go = cx.listener(|this, ev: &gpui_kit::MouseUpEvent, window, cx| {
-            if this.held.take().is_some() && this.still {
-                this.clicked(ev.position, window, cx);
+            let still = this.still;
+            let framed = this.framing.take().filter(|_| !still);
+            if this.held.take().is_some() && (still || framed.is_some()) {
+                this.clicked(ev.position, framed, window, cx);
             }
         });
-        let let_go_out = cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.held = None);
+        let let_go_out = cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| {
+            this.held = None;
+            this.framing = None;
+            cx.notify();
+        });
         v_flex().size_full().child(self.bar(cx)).child(
             div()
                 .id("diagram-window")
@@ -284,7 +319,9 @@ impl Render for PicturePage {
                 .w_full()
                 .overflow_hidden()
                 .map(|d| {
-                    if self.over.is_some() && (self.held.is_none() || self.still) {
+                    if self.framing.is_some() {
+                        d.cursor_crosshair()
+                    } else if self.over.is_some() && (self.held.is_none() || self.still) {
                         d.cursor_pointer()
                     } else if self.held.is_some() {
                         d.cursor_grabbing()
@@ -299,6 +336,8 @@ impl Render for PicturePage {
                         window.prevent_default();
                         this.held = Some(ev.position);
                         this.still = true;
+                        this.framing = (ev.modifiers.shift && this.pixels().is_some())
+                            .then_some((ev.position, ev.position));
                         cx.notify();
                     }),
                 )

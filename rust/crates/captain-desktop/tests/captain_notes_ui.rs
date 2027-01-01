@@ -9,8 +9,11 @@ use std::time::Duration;
 
 use captain_desktop::ui::diagram::annotate::notes;
 use captain_desktop::ui::diagram::notes::Note;
+use captain_desktop::ui::diagram::page::PictureFile;
+use captain_desktop::ui::diagram::regions::area;
+use captain_desktop::views::home::beside;
 use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
-use gpui_kit::{MouseButton, Pixels, Point, TestAppContext, point, px};
+use gpui_kit::{Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px};
 use serde_json::json;
 
 const CHART: &str = "```mermaid\ngraph TD\n  A[借书] -->|两周后| B[还书]\n```";
@@ -199,6 +202,67 @@ fn a_drag_writes_no_note(cx: &mut TestAppContext) {
     });
     settle(&app, cx);
     assert_eq!(label(&app, "diagram-note-box", cx), None);
+}
+
+/// A picture file has no boxes: a click is a point, ⇧ with a drag frames a part, and Quoll gets a
+/// copy with the numbers on it.
+#[gpui_kit::test]
+fn a_picture_file_takes_notes_on_a_point_and_a_part(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.png");
+    image::GrayImage::new(200, 100).save(&path).unwrap();
+    let app = home(cx);
+    cx.update(|cx| {
+        let file = PictureFile::read(&path);
+        assert!(beside::show_picture(file, cx));
+    });
+    settle(&app, cx);
+
+    click(&app, 0.5, cx);
+    write(&app, "字太小", "enter", cx);
+    assert_eq!(
+        label(&app, "captain-note-0", cx).as_deref(),
+        Some("图上一处 字太小")
+    );
+    assert!(label(&app, "diagram-note-1", cx).is_some());
+
+    let (from, to) = (
+        at(&app, 0.2, cx),
+        at(&app, 0.8, cx) + point(px(50.), px(0.)),
+    );
+    app.window(cx, |w, cx| {
+        w.change_modifiers(Modifiers::shift(), cx);
+        w.pointer_down(from, MouseButton::Left, cx);
+        w.pointer_move(to, Some(MouseButton::Left), cx);
+        w.pointer_up(to, MouseButton::Left, cx);
+        w.change_modifiers(Modifiers::default(), cx);
+    });
+    settle(&app, cx);
+    write(&app, "换个颜色", "enter", cx);
+    write(&app, "先改这两处", "enter", cx);
+    settle(&app, cx);
+
+    let sent = sent(&app, cx);
+    let (text, copy) = sent[0].rsplit_once("\n\n![").unwrap();
+    let head = format!("图上批注，图片「ui.png」{}：\n", path.display());
+    let rest = text.strip_prefix(&head).unwrap();
+    let places: Vec<&str> = rest.split("**").collect();
+    let [_, point, first, part, last] = places[..] else {
+        panic!("{rest}");
+    };
+    assert_eq!((first, last), ("：字太小\n2. ", "：换个颜色\n\n先改这两处"));
+    // The click is on whole pixels of the window, so it is off by a little.
+    let near = |at: f32, wish: f32| (at - wish).abs() < 1.;
+    let at = area(point, (100., 100.)).unwrap().rect();
+    assert!(near(at.x, 50.) && near(at.y, 50.), "{rest}");
+    let at = area(part, (100., 100.)).unwrap().rect();
+    assert!(
+        near(at.x, 50.) && near(at.y, 20.) && near(at.h, 60.),
+        "{rest}"
+    );
+    let copy = copy.split_once("](").unwrap().1.trim_end_matches(')');
+    assert!(copy.contains("/noted/"), "{copy}");
+    assert_eq!(imagesize::size(copy).unwrap().width, 200);
 }
 
 #[gpui_kit::test]
