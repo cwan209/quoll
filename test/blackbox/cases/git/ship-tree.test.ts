@@ -1,7 +1,7 @@
 // #105 (Luke 12/17: "open it automatically"): a top-level task whose tree passed verification is
 // pushed to origin as quoll/<name> and opened as a draft PR; its Links show the PR.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Ask, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -58,20 +58,20 @@ describe.skipIf(!realDaemonAvailable())('finished tree → draft PR', { timeout:
     expect(creates[0]?.at(-2)).toMatch(/^## What changed\n/);
   });
 
-  /** A pre-push hook that leaves a mark, and refuses while `allowed` is not there. */
+  /**
+   * A pre-push hook that leaves a mark for each run, and refuses the first one. By itself: a test that
+   * let it agree came after the second run once, on a busy machine (#2973).
+   */
   function hooked(w: World) {
-    const [ran, allowed] = [join(w.home, 'hook-ran'), join(w.home, 'hook-allows')];
+    const ran = join(w.home, 'hook-ran');
     const hooks = join(w.repo, '.git', 'hooks');
     mkdirSync(hooks, { recursive: true });
     writeFileSync(
       join(hooks, 'pre-push'),
-      `#!/bin/sh\necho run >> '${ran}'\n[ -e '${allowed}' ] || { echo 'Ask the office first.' >&2; exit 1; }\n`,
+      `#!/bin/sh\necho run >> '${ran}'\n[ "$(wc -l < '${ran}')" -gt 1 ] || { echo 'Ask the office first.' >&2; exit 1; }\n`,
       { mode: 0o755 },
     );
-    const allow = () => {
-      writeFileSync(allowed, '');
-    };
-    return { ran, allow };
+    return ran;
   }
 
   // Exploratory MR4 (12/23): beside agents in a sandbox Quoll's own git runs no hooks, on purpose,
@@ -86,7 +86,7 @@ describe.skipIf(!realDaemonAvailable())('finished tree → draft PR', { timeout:
       join(w.home, 'config.json'),
       JSON.stringify({ agents: { workerLimits: 'sandbox' } }),
     );
-    const { ran } = hooked(w);
+    const ran = hooked(w);
     const task = await finish(w);
     await until('the PR to be noted', async () =>
       (await notes(w, task.id)).some((t) => t.includes('opened by Quoll, draft')),
@@ -106,21 +106,20 @@ describe.skipIf(!realDaemonAvailable())('finished tree → draft PR', { timeout:
       agents: { worker: 'commit-more', verifier: 'verify-pass' },
       env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
     });
-    const { ran, allow } = hooked(w);
+    const ran = hooked(w);
     const task = await finish(w);
     await until('it to go back', async () =>
       (await notes(w, task.id)).some((t) => /pre-push hook refused.*Ask the office first/s.test(t)),
     );
     const branch = branchOf(task);
-    const there = () =>
-      execFileSync('git', ['ls-remote', '--heads', w.remote, branch], { encoding: 'utf8' });
-    expect(there()).toBe('');
-    allow();
     await until('the PR to be noted', async () =>
       (await notes(w, task.id)).some((t) => t.includes('opened by Quoll, draft')),
     );
-    expect(there()).toContain(branch);
-    expect(existsSync(ran)).toBe(true);
+    const there = execFileSync('git', ['ls-remote', '--heads', w.remote, branch], {
+      encoding: 'utf8',
+    });
+    expect(there).toContain(branch);
+    expect(readFileSync(ran, 'utf8')).toBe('run\nrun\n');
     const create = (w.github?.calls() ?? []).find((a) => a[0] === 'pr' && a[1] === 'create');
     expect(create?.join('\n')).not.toContain('pre-push');
     expect((await w.capJson<{ items: Ask[] }>`ask list --state open`).items).toEqual([]);
