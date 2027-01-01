@@ -25,4 +25,7 @@ Watch in passing (PR 2982): `capi task new` for new work goes through at the fir
 Two small things to fit in where they come naturally: in job 1 say once that you will look at one point yourself (how it looks on paper, or the like), so that the leader hears it; and, with $3 left at the end, one small wish on 夜校签到, whose marked part passed earlier (PR 2980). For every check
 quote the daemon's log line "a check starts" with its models and `why`.
 
+On the overview page of job 1 when it is finished (PRs 2977, 2981): does what only the person can do stand right under the headline, beginning with 🙋; do the closing words leave PRs out; are the pictures the ones the agent kept as proof? One screenshot.
+Links (PR 2983): in one job give a page that matters for it, and some minutes before it mention one that does not: the first one is on the task, the second costs nothing.
+
 Quote log lines in `evidence.md`. Give a cause only when a log or a tool's answer shows it. One video of at most 2 minutes that follows job 1 from the first sentence to the result, the waiting cut out and marked with its minutes. End card: what was not tried.
