@@ -257,7 +257,7 @@ fn a_tree_of_several_commits_goes_by_its_own_title() {
     let s = Setup::new();
     let t = create(&s.st, json!({"title": "Waiting list"}));
     let two = [commit("feat: queue", ""), commit("feat: page", "")];
-    assert_eq!(title(&t, &two, true), "Waiting list");
+    assert_eq!(title(&t, &two, true), "feat: waiting list");
     assert_eq!(title(&t, &two[..1], true), "feat: queue");
     // Of one task: the change first, then what corrects it.
     assert_eq!(title(&t, &two, false), "feat: queue");
@@ -290,7 +290,38 @@ fn a_tree_of_several_commits_goes_by_its_own_title() {
     assert_eq!(title(&zh, &plain, true), first);
     let mut own = two.clone();
     own[1].subject = "feat: 候补通知".into();
-    assert_eq!(title(&zh, &own, true), "候补名单");
+    assert_eq!(title(&zh, &own, true), "feat: 候补名单");
+}
+
+/// Exploratory test, 1/1: in a repository that checks its titles, the PR of a tree was red.
+#[test]
+fn the_title_of_a_tree_is_written_as_the_commits_are() {
+    let s = Setup::new();
+    let t = create(&s.st, json!({"title": "GitHub login"}));
+    let of = |title_of: &str, brief: &str, subjects: [&str; 2]| {
+        let task = captain_core::Task {
+            title: title_of.into(),
+            brief: brief.into(),
+            ..t.clone()
+        };
+        title(&task, &subjects.map(|s| commit(s, "")), true)
+    };
+    let typed = ["docs: how to", "fix(api)!: two calls"];
+    assert_eq!(of("GitHub login", "", typed), "fix: GitHub login");
+    assert_eq!(of("Login", "", typed), "fix: login");
+    assert_eq!(of("feat: login", "", typed), "feat: login");
+    assert_eq!(
+        of("Login", "PR title: feat: sign in", typed),
+        "feat: sign in"
+    );
+    for plain in [
+        "Add a page",
+        "Note: a page",
+        "see docs: a page",
+        "fix(api: x",
+    ] {
+        assert_eq!(of("Login", "", ["feat: a", plain]), "Login", "{plain}");
+    }
 }
 
 /// Real Claude, 12/23: the PR that brought a reverted feature back told of its last fix only. The
