@@ -20,4 +20,6 @@ Measure, for each job, and put it at the top of the report:
 Then judge in five lines: what would annoy somebody who uses this every day? What was asked twice, said too long, or hidden? Worst first. Look also at, without forcing it: the plan page (is the first screen enough to decide?), the overview page, the result page, the last check of job 1 after the small thing
 more (how many verifiers, which model), and the person's own folder at the end (nothing of Quoll's left uncommitted in it).
 
+Watch in passing (PR 2982): `capi task new` for new work goes through at the first try, and what belongs to an older job still goes under it. If one becomes a main task of its own, note the person's words and the title Quoll gave it.
+
 Quote log lines in `evidence.md`. Give a cause only when a log or a tool's answer shows it. One video of at most 2 minutes that follows job 1 from the first sentence to the result, the waiting cut out and marked with its minutes. End card: what was not tried.
