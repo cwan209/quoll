@@ -513,9 +513,7 @@ pub fn assemble(rt: &Arc<Runtime>) -> Result<(Daemon, Arc<Store>), CaptainError>
     // After runs: it resumes Captain once runs are reconciled, and stops before runs stop.
     let opts = CaptainOptions::from_config(&rt.config);
     let captain = CaptainDomain::build(rt, &store, &runs, opts, safe_mode);
-    captain.captain.plug_worktrees(&tasks.worktrees);
-    captain.captain.plug_code(&tasks.code);
-    captain.captain.plug_ship(&tasks.ship);
+    plug(&captain.captain, &tasks);
     let watch = WatchDomains::build(rt, &store, &tasks, None);
     captain.captain.plug_sources(&watch.sources.service);
     daemon.add(captain);
@@ -571,6 +569,14 @@ pub fn assemble(rt: &Arc<Runtime>) -> Result<(Daemon, Arc<Store>), CaptainError>
         daemon.add_background(d);
     }
     Ok((daemon, store))
+}
+
+/// What Quoll reads of a task for its news.
+fn plug(captain: &crate::domains::captain::service::Captain, tasks: &TaskDomains) {
+    captain.plug_worktrees(&tasks.worktrees);
+    captain.plug_code(&tasks.code);
+    captain.plug_report(&tasks.report);
+    captain.plug_ship(&tasks.ship);
 }
 
 /// Connectors over the local HTTP port (their OAuth redirect and MCP proxy live on it) and

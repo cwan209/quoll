@@ -26,6 +26,7 @@ use crate::domains::git::Worktrees;
 use crate::domains::git::repo_guard::repo_dir;
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::git::ship::{ShipTrees, auto_pr};
+use crate::domains::report::Report;
 use crate::domains::sources::pr_checks::{has_checks, newest_pr};
 use crate::domains::verify::service::one_unseen;
 use crate::domains::workspace_config::PullRequestMode;
@@ -200,6 +201,7 @@ pub(super) struct Waiting {
     news: Mutex<Option<BTreeMap<String, Held>>>,
     worktrees: OnceLock<Arc<Worktrees>>,
     code: OnceLock<Arc<Code>>,
+    report: OnceLock<Arc<Report>>,
     ship: OnceLock<Arc<ShipTrees>>,
 }
 
@@ -210,6 +212,10 @@ impl Waiting {
 
     pub(super) fn code(&self) -> Option<&Arc<Code>> {
         self.code.get()
+    }
+
+    pub(super) fn report(&self) -> Option<&Arc<Report>> {
+        self.report.get()
     }
 
     fn lock(&self) -> OwnGuard<'_, Option<BTreeMap<String, Held>>> {
@@ -224,6 +230,10 @@ impl Captain {
 
     pub fn plug_code(&self, code: &Arc<Code>) {
         let _ = self.done_news.code.set(Arc::clone(code));
+    }
+
+    pub fn plug_report(&self, report: &Arc<Report>) {
+        let _ = self.done_news.report.set(Arc::clone(report));
     }
 
     pub fn plug_ship(&self, ship: &Arc<ShipTrees>) {

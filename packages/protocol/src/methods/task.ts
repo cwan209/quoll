@@ -548,6 +548,24 @@ export const taskMethods = defineMethods('task', {
     cli: { positional: ['id'], examples: ['capi task result t_9c1d'] },
   }),
 
+  /** 1.119. */
+  retell: method({
+    summary:
+      "Write a task's result anew, as the person reads it on its page: when work came after its agent's words, or the person did what they left to them. It stands until an agent of the task finishes again.",
+    params: z.object({ id: IdRefSchema, text: z.string().trim().min(1).max(4000) }),
+    /** The result as it reads now: its `role` is `captain`. */
+    result: TaskResultSchema,
+    mutates: true,
+    perm: { user: 'any', captain: 'any' },
+    cli: {
+      positional: ['id'],
+      fileArgs: ['text'],
+      examples: [
+        'capi task retell t_9c1d --text "Certificates can be printed, with the date of issue."',
+      ],
+    },
+  }),
+
   archive: method({
     summary: 'Archive a subtree (reversible). Removes worktrees, keeps logs and branches.',
     params: z.object({
