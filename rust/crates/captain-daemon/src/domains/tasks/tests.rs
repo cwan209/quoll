@@ -173,6 +173,27 @@ async fn agents_are_limited_in_depth() {
     assert_eq!(e.data.unwrap()["limit"], "maxTreeDepth");
 }
 
+/// The person archived a tree while the folder of one of its parts was being taken away: git looked
+/// into it, and they read its words (exploratory test, 1/1).
+#[tokio::test]
+async fn a_tree_is_archived_while_a_part_of_it_is() {
+    let h = Harness::new(true).await;
+    for step in 0..8 {
+        let top = crate::testkit::create(&h.store, json!({"title": "top"})).id;
+        let part = crate::testkit::create(&h.store, json!({"title": "part", "parentId": top})).id;
+        let wt = h.domains.worktrees.ensure(&part).await.unwrap();
+        let archive = |id: &str| h.user("task.archive", json!({"id": id}));
+        let (one, all) = tokio::join!(archive(&part), async {
+            tokio::time::sleep(std::time::Duration::from_millis(step * 15)).await;
+            archive(&top).await
+        });
+        for r in [one, all] {
+            assert!(r.is_ok(), "{step}: {:?}", r.err().map(|e| e.message));
+        }
+        assert!(!Path::new(&wt.path).exists());
+    }
+}
+
 #[tokio::test]
 async fn archive_keeps_uncommitted_work_and_delete_says_it_goes() {
     let h = Harness::new(true).await;

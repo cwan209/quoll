@@ -57,6 +57,19 @@ describe.skipIf(!realDaemonAvailable())('task report', { timeout: 90_000 }, () =
     expect((await w.cap`task result ${kid.id}`).stdout.trim()).toBe('Built it.');
   });
 
+  test('a result written anew is what the page shows, and there has to be one first', async () => {
+    const w = await world({ agents: { worker: 'report-work' } });
+    const { task } = await w.capJson<{ task: Task }>`task new ${'Build it'}`;
+    const early = await w.cap`task retell ${task.id} --text ${'Built.'}`;
+    expect(early.stderr).toContain('no agent of this task has said a result yet');
+
+    await w.capJson`run start ${task.id}`;
+    const result = () => w.capJson<TaskResult>`task result ${task.id}`;
+    await until('the closing words', async () => (await result()).reply !== null);
+    await w.capJson`task retell ${task.id} --text ${'Built, with a date.'}`;
+    expect((await result()).reply).toMatchObject({ role: 'captain', text: 'Built, with a date.' });
+  });
+
   test('what a deleted subtask had cost stays in the report, as on every other page', async () => {
     const w = await world({ agents: { worker: 'spend' } });
     const { task: root } = await w.capJson<{ task: Task }>`task new ${'Ship the build'}`;

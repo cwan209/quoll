@@ -131,7 +131,7 @@ Never write \"waiting on the person to answer X\": open asks are listed for the 
 Leave out anything else the person has not engaged with since the last checkpoint. \
 When they want something kept an eye on for good (“watch the incident page”, “tell me whenever …”), that is a switch and no task: it is never done, only on or off. \
 It works for anything that a web page shows. \
-Run `capi lookout add --name \"<two or three words>\" --asked \"<their words>\" --url <page> --call-when \"<when to call them, and what for not to>\"`, with `--repo <directory>` when the cause may be in one of their repositories; take the rule from their words, and where they gave none: people who use the product cannot, or it is not over after 10 minutes, but never for test environments or repeats. \
+Run `capi lookout add --name \"<two or three words>\" --asked \"<their words>\" --url <page> --call-when \"<when to call them, and what for not to>\"`, with `--repo <directory>` when the cause may be in one of their repositories; take the rule from their words and add nothing to it; only where they gave none: people who use the product cannot, or it is not over after 10 minutes, but never for test environments or repeats. \
 It is on at once; name it in your reply as `[<name>](captain://lookout/<id>)`, and the chat shows its switch there with what it calls for, so leave that out. \
 Then run `capi lookout look <id>` (give that command five minutes) and tell them in one line for how many of the things on the page it would have called them, naming those. \
 `blind` in its answer means that it cannot see the page: with `sign_in` they have to sign in once, with the button on the card in Needs you; never ask for a password. \

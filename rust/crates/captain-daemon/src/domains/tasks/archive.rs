@@ -17,7 +17,7 @@ use crate::run_control::StopOptions;
 const STOP_TRIES: u32 = 5;
 
 impl Tasks {
-    fn subtree(&self, id: &str) -> Result<Vec<String>, CaptainError> {
+    pub(super) fn subtree(&self, id: &str) -> Result<Vec<String>, CaptainError> {
         let tree = self.store.query(|c| {
             c.task_tree(&TaskTreeParams {
                 root_id: Some(id.to_owned()),
@@ -48,7 +48,7 @@ impl Tasks {
             }
             return self.archive_once(p, call).await;
         }
-        let _held = self.rt.archiving.hold(self.subtree(&p.id)?);
+        let _held = self.rt.archiving.hold_alone(self.subtree(&p.id)?).await;
         if p.stop_runs != Some(true) {
             return self.archive_once(p, call).await;
         }
@@ -150,7 +150,7 @@ impl Tasks {
             Ok(left)
         })?;
         for id in left {
-            let _held = self.rt.archiving.hold(vec![id.clone()]);
+            let _held = self.rt.archiving.hold_alone(vec![id.clone()]).await;
             if let Err(e) = self.worktrees.finish_removing(&id).await {
                 tracing::warn!(task_id = id, error = %e, "worktree of an archived task not removed");
             }

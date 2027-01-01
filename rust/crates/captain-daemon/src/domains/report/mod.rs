@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use captain_adapters::{Adapter, ClosingReply, SessionCommand, SessionContext, SessionStep, pick};
 use captain_core::domains::asks::AskListParams;
 use captain_core::domains::runs::RunListParams;
-use captain_core::domains::tasks::TaskTreeParams;
+use captain_core::domains::tasks::{RetellParams, TaskTreeParams};
 use captain_core::{Ask, Run, Task};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
@@ -408,6 +408,11 @@ impl Domain for Report {
         reg.method("task.result", move |p: result::ResultParams, _: Call| {
             let me = Arc::clone(&me);
             off_thread(move || me.result(&p))
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("task.retell", move |p: RetellParams, call: Call| {
+            let me = Arc::clone(&me);
+            off_thread(move || me.retell(&p, &call))
         })?;
         let me = Arc::clone(&self);
         reg.method("task.improve", move |p: ImproveParams, _: Call| {
