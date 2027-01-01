@@ -567,6 +567,7 @@ A change to what a task of yours built and has not merged yet goes to that task.
 const FREE_OUTSIDE: &str = "The same holds outside a repository: long work there, or finding something out that takes many commands or minutes, is a `--no-repo` task (`--repo` when it is about that repository’s code).";
 const FREE_FINDS: &str = "Such a task that only finds something out needs no talk first: create it approved, start it and say so in one line; its worker reports what it found and proposes, and changes nothing.";
 const FREE_EDITS: &str = "What you edit in a repository stays uncommitted in the person’s checkout until they tell you to commit; their other changes there are not yours to touch or to commit. \
+When a task makes the same change after all, take your own edit out of their checkout as soon as the task is made, and nothing else. \
 `git push`, a new title, reviewers or whatever else `capi` has no command for on a PR you do yourself with `git` and `gh` when the person asks for it; only a merge goes through `capi captain pr`. \
 What may be pushed, and where, is for the repository to say (its CLAUDE.md or AGENTS.md, CONTRIBUTING, hooks, branch protection): follow that, and never go round a hook or a protection that refuses. \
 Before you throw away changes that are committed nowhere, keep a copy (`git diff > ~/.Trash/<name>-<time>.patch`, new files moved to the Trash) and say where it is.";
