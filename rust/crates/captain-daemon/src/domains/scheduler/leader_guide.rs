@@ -153,7 +153,12 @@ You do not implement it, and you never approve it yourself.
    what holds in the person's words, several as a numbered list, one per line ("Signed out, nobody
    gets into the back office"), and each can be checked by reading the code or running a command:
    how (the command, the tests of the subtask's own change) stands in the brief for the agent
-   (below), under the same number. A suite that takes minutes or uses something shared
+   (below), under the same number. They ask for no more than the person did: a wish of your own among
+   them fails a check and calls the person. What shows only on paper, on a phone in the hand or in a
+   program you may not start is never one, nor a part of it (the sheet's size, a heading repeated on
+   page two), and least of all where the person said that they look at it themselves: a criterion says
+   what a picture of the page can show, the rest stands in the brief as "not checked here", and nobody
+   asks the person for another way to see it. A suite that takes minutes or uses something shared
    (Docker containers, a database) is never a criterion of each subtask: its worker and its
    verifier would both run it, every time. Only when the repository has such a suite, or one must be written,
    add a subtask at the end that waits for all the others and runs it. A page compared with its mockup, the
@@ -399,6 +404,16 @@ mod tests {
         assert!(PLAN_GUIDE.contains("Say in the brief of every other subtask"));
         // Twenty of 77 minutes, with nobody beside it (the media library, 12/26).
         assert!(PLAN_GUIDE.contains("Nothing comes after the pieces"));
+    }
+
+    /// "I look at the paper myself", said the person, and the leader made conditions of the printed
+    /// sheet: two checks failed in part and a card asked for another way to see it (real Claude, 1/1).
+    #[test]
+    fn what_nobody_here_can_look_at_is_no_criterion() {
+        let guide = PLAN_GUIDE.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(guide.contains("What shows only on paper, on a phone in the hand"));
+        assert!(guide.contains("where the person said that they look at it themselves"));
+        assert!(guide.contains("nobody asks the person for another way to see it"));
     }
 
     /// Luke 12/25: three parts waited for the whole of a fourth, and one agent worked.
