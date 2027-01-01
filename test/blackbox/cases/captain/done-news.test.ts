@@ -106,6 +106,21 @@ describe.skipIf(!realDaemonAvailable())(
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
     });
 
+    // Exploratory test, 1/1: "Quoll goes on trying by itself", and then not a word once it was there.
+    test.each([true, false])('tells a PR that came after the news (checks: %s)', async (checks) => {
+      const { w, look, news, push } = await delivered(checks, false, false, 'captain', true);
+      await w.clock.advance('11m');
+      await until('the news', async () => (await news()).length > 0);
+      expect((await news())[0]).toContain('not there yet');
+      await push();
+      await look(checks ? 'SUCCESS' : '');
+      await until('the PR in the news', async () => (await news()).length > 1);
+      expect((await news())[1]).toContain('is open now');
+      await w.clock.advance('1m');
+      await new Promise((r) => setTimeout(r, 6000));
+      expect(await news()).toHaveLength(2);
+    });
+
     // Real Claude, 1/1: three times "done; I do not see its PR yet", up to 33 s before it was there.
     test.each([true, false])('waits for a slow push (checks: %s)', async (checks) => {
       const { w, look, news, push } = await delivered(checks, false, false, 'captain', true);
