@@ -64,6 +64,12 @@ impl Seen {
         self.all_checks().iter().any(|c| c.word() == "SKIPPED")
     }
 
+    /// Whether it is a draft on which no check ran: GitHub's sum of them is "passed" all the same.
+    pub(super) fn is_unchecked_draft(&self) -> bool {
+        let all = self.all_checks();
+        self.is_draft && !all.is_empty() && all.iter().all(|c| c.word() == "SKIPPED")
+    }
+
     /// How the checks stand right now, in the words a source has for it; `None` without any.
     pub(super) fn checks(&self) -> Option<&'static str> {
         let all = self.all_checks();

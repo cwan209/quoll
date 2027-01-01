@@ -1,5 +1,6 @@
-//! One question to a model, without tools: for lessons and for `task.improve`.
+//! One question to a model that can do nothing but answer: for lessons, `task.improve` and lookouts.
 
+use std::path::Path;
 use std::time::Duration;
 
 use captain_adapters::{Answer, NoAnswer, Question};
@@ -15,6 +16,8 @@ pub struct Asked<'a> {
     pub model: &'a str,
     pub max_cost_usd: f64,
     pub within: Duration,
+    /// A folder whose files it may read; without one it has no tools at all.
+    pub reads: Option<&'a Path>,
 }
 
 pub async fn ask(rt: &Runtime, asked: Asked<'_>) -> Result<Answer, NoAnswer> {
@@ -24,6 +27,7 @@ pub async fn ask(rt: &Runtime, asked: Asked<'_>) -> Result<Answer, NoAnswer> {
         prompt: asked.prompt,
         model: asked.model.into(),
         max_cost_usd: asked.max_cost_usd,
+        reads: asked.reads.is_some(),
         host_env: cfg.vars().clone(),
         agent_path: cfg.var("CAPTAIN_CLAUDE_PATH").map(str::to_owned),
     };
@@ -40,7 +44,7 @@ pub async fn ask(rt: &Runtime, asked: Asked<'_>) -> Result<Answer, NoAnswer> {
     let out = proc::run(Spec {
         program: &plan.file,
         args: plan.args,
-        cwd: Some(&cfg.home),
+        cwd: Some(asked.reads.unwrap_or(&cfg.home)),
         env: plan.env,
         stdin: Some(&plan.stdin),
         timeout: asked.within,

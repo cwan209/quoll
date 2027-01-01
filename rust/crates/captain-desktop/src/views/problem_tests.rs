@@ -279,6 +279,7 @@ fn a_rule_that_holds_back_a_merge_says_what_to_do() {
         known(&e)
     };
     assert!(said("blocked").unwrap().contains("同事批准"));
+    assert!(said("running").unwrap().contains("刚开始跑"));
     assert!(said("updated").unwrap().contains("再点一次合并"));
     assert!(said("behind").unwrap().contains("GitHub"));
     assert_eq!(said("new"), None);

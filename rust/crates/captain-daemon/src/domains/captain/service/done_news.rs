@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Captain;
 use super::part_pr::{STILL_CHECKED, whole_in_check};
+use super::pr_github::look;
 use super::pr_list::{LOOK_BACK, beside_news};
 use super::reviewed::no_answer_yet;
 use super::together::Ready;
@@ -43,6 +44,7 @@ const FORGET_MS: i64 = 24 * 3_600_000;
 const WHOLE_MS: i64 = 30 * 60_000;
 const NOT_SENT: &str =
     " Its PR is not there yet: Quoll goes on trying by itself, also without the person.";
+const NONE_RAN: &str = "No check has run on its PR: this repository skips them on a draft. Do not say that they passed. They run once the person asks to merge it, before it is merged:";
 
 /// Kept on disk: the news must outlive a restart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +88,8 @@ enum Pr {
     Running(String),
     Failed(String),
     Passed(String),
+    /// It is a draft, and none of its checks looks at one (exploratory test, 1/1).
+    Skipped(String),
     /// Merged or closed: the person was there.
     Over,
 }
@@ -120,6 +124,7 @@ fn next(held: &Held, age_ms: i64, wait_ms: i64, pr: &Pr) -> Next {
             Pr::Passed(url) => Next::Say(format!(
                 "The checks of {url} have passed; you told the person before that they were not through. {plain}\nBring your list of PRs up to date with it (`capi captain say --pr-list`): the link, and that it can be merged. No other step."
             )),
+            Pr::Skipped(url) => Next::Say(format!("{NONE_RAN} {url}")),
             Pr::Over => Next::Drop,
             _ if age_ms > FORGET_MS => Next::Drop,
             _ => Next::Wait,
@@ -127,6 +132,7 @@ fn next(held: &Held, age_ms: i64, wait_ms: i64, pr: &Pr) -> Next {
     }
     match pr {
         Pr::Passed(url) => Next::Say(format!("{plain} The checks of its PR passed: {url}")),
+        Pr::Skipped(url) => Next::Say(format!("{plain} {NONE_RAN} {url}")),
         // Merged or closed meanwhile, a part's PR belongs in no list.
         Pr::Over if held.part.is_some() => Next::Drop,
         Pr::Over => Next::Say(plain.clone()),
@@ -164,13 +170,23 @@ fn pr_of(c: &Core, task_id: &str) -> Result<(Pr, String), CaptainError> {
     Ok((pr, head.unwrap_or_default()))
 }
 
+/// The source knows only GitHub's sum of the checks, which is "passed" when all were skipped.
+async fn passed(url: String) -> Pr {
+    match look(&url).await {
+        Ok(now) if now.is_unchecked_draft() => Pr::Skipped(url),
+        _ => Pr::Passed(url),
+    }
+}
+
 /// The task has commits since that look: the result is about older work, and a merged PR is not
 /// the one that brings them (real Claude, 12/23: "passed" one second after a push).
 fn outdated(pr: Pr) -> Pr {
     match pr {
-        Pr::Passed(url) | Pr::Failed(url) | Pr::Running(url) | Pr::Unchecked(url) => {
-            Pr::Running(url)
-        }
+        Pr::Passed(url)
+        | Pr::Skipped(url)
+        | Pr::Failed(url)
+        | Pr::Running(url)
+        | Pr::Unchecked(url) => Pr::Running(url),
         Pr::Over | Pr::None => Pr::None,
     }
 }
@@ -401,7 +417,7 @@ impl Captain {
             let open_too = self.left_open(&id)
                 + if in_check { STILL_CHECKED } else { "" }
                 + if to_come { NOT_SENT } else { "" };
-            let look = self.store.query(|c| {
+            let found = self.store.query(|c| {
                 let done = c.task_get(&id)?.task.task.intent == TaskIntent::Done;
                 // Taken up again, it will be done again.
                 let repo = c.worktree_for_task(&id)?.map(|w| w.repo);
@@ -411,7 +427,7 @@ impl Captain {
                     None
                 })
             });
-            let step = match look {
+            let step = match found {
                 Ok(Some(_)) if h.plain => Next::Say(h.text.clone()),
                 Ok(Some((_, _, open))) if h.no_ci => {
                     next_unchecked(&h, now - h.since_ms, self.opts.done_wait_ms, open)
@@ -423,7 +439,11 @@ impl Captain {
                         }
                         _ => false,
                     };
-                    let pr = if old { outdated(pr) } else { pr };
+                    let pr = match pr {
+                        pr if old => outdated(pr),
+                        Pr::Passed(url) => Box::pin(passed(url)).await,
+                        pr => pr,
+                    };
                     next(&h, now - h.since_ms, self.opts.done_wait_ms, &pr)
                 }
                 // A part taken up again before anybody heard of its PR: still to be told.

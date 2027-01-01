@@ -161,6 +161,7 @@ impl ShipTrees {
             return Err(CaptainError::new(ErrorCode::Conflict, why)
                 .with_data(serde_json::json!({ "mergeFirst": first })));
         }
+        self.not_checked_yet(&task, &p.url).await?;
         let args = ["repo", "view", repo, "--json", "viewerDefaultMergeMethod"];
         let asked = self.gh_on(&task, &args).await?;
         if asked.code != 0 {
