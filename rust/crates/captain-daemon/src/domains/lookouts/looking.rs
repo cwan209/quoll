@@ -18,7 +18,7 @@ use crate::runtime::Runtime;
 use crate::store::Store;
 
 const TICK: Duration = Duration::from_secs(5);
-/// After a look that saw nothing.
+/// The first try after a look that saw nothing.
 const RETRY_MS: i64 = 60_000;
 /// Counters alone are looked into this often: one of them may mean something after all.
 const COUNTERS_MS: i64 = 30 * 60_000;
@@ -31,8 +31,29 @@ const MAX_NOISE: usize = 200;
 const fn patience(why: BlindWhy) -> u32 {
     match why {
         BlindWhy::SignIn => 2,
-        BlindWhy::NotReached | BlindWhy::NotRead => 5,
+        BlindWhy::NotRead => 3,
+        BlindWhy::NotReached => 5,
     }
+}
+
+/// How long to wait after the look number `misses` in a row that saw nothing. Each try at a page
+/// that no model could read costs a whole answer, so those come further and further apart.
+fn pause(why: BlindWhy, misses: u32) -> i64 {
+    let minutes = match (why, misses) {
+        (_, ..=1) => 1,
+        (BlindWhy::NotRead, 2) => 2,
+        (BlindWhy::NotRead, 3) => 5,
+        (BlindWhy::NotRead, 4) => 15,
+        (BlindWhy::NotRead, _) => 30,
+        (_, ..=5) => 1,
+        _ => 5,
+    };
+    minutes * RETRY_MS
+}
+
+/// This computer has no network at all: that is no news about the page, and the person knows.
+fn is_offline(u: &Unseen) -> bool {
+    u.detail.contains("ERR_INTERNET_DISCONNECTED")
 }
 
 #[derive(Debug)]
@@ -167,9 +188,11 @@ impl Looker {
                 self.call(&now.lookout, &now.sightings);
                 i64::from(lookout.interval_sec) * 1000
             }
+            Err(u) if is_offline(&u) && before.looked_at.is_some() => RETRY_MS,
             Err(unseen) => {
+                let pause = pause(unseen.why, before.misses + 1);
                 self.missed(&lookout, before, unseen)?;
-                RETRY_MS
+                pause
             }
         };
         self.next
@@ -298,5 +321,30 @@ impl Looker {
         self.store
             .command_as("system", |c, ctx| c.lookout_blind(ctx, &l.id, None))
             .map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_no_model_can_read_is_tried_less_and_less_often() {
+        let minutes = |why, misses| pause(why, misses) / 60_000;
+        let read: Vec<_> = (1..7).map(|n| minutes(BlindWhy::NotRead, n)).collect();
+        assert_eq!(read, [1, 2, 5, 15, 30, 30]);
+        // Looking costs next to nothing, so a page that is down is seen soon after it is back.
+        assert_eq!(minutes(BlindWhy::NotReached, 5), 1);
+        assert_eq!(minutes(BlindWhy::NotReached, 60), 5);
+    }
+
+    #[test]
+    fn only_a_computer_without_network_is_offline() {
+        let u = |detail: &str| Unseen {
+            why: BlindWhy::NotReached,
+            detail: detail.into(),
+        };
+        assert!(is_offline(&u("net::ERR_INTERNET_DISCONNECTED")));
+        assert!(!is_offline(&u("net::ERR_NAME_NOT_RESOLVED")));
     }
 }
