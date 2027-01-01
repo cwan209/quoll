@@ -7,6 +7,7 @@ pub mod cleanup;
 pub mod comments;
 pub mod lessons;
 pub mod look_back;
+pub mod lookouts;
 pub mod meta;
 pub mod plans;
 pub mod pr_moved;

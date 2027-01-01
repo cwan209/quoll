@@ -311,7 +311,15 @@ fn replay(file: &Path) -> Vec<String> {
     let rust_only = |k: &str| {
         k.starts_with("trial")
             || k.starts_with("lesson")
-            || ["wiki_pages", "artifacts", "links"].contains(&k)
+            || [
+                "wiki_pages",
+                "artifacts",
+                "links",
+                "lookouts",
+                "lookout_pages",
+                "sightings",
+            ]
+            .contains(&k)
     };
     let tables = Value::Object(
         c.dump_tables()

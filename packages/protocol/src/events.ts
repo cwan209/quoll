@@ -109,6 +109,14 @@ export const EVENT_TYPES = [
   /** By the weekly tidy-up, since 1.70. */
   'lesson.removed',
   'lesson.dropped',
+  /**
+   * Lookouts, since 1.117. Entity `lookout`. Payload { lookout } or { sighting }, the whole row, so a
+   * replay rebuilds it; removed has neither.
+   */
+  'lookout.added',
+  'lookout.updated',
+  'lookout.sighted',
+  'lookout.removed',
 ] as const;
 
 export const EventTypeSchema = z.enum(EVENT_TYPES);
@@ -126,6 +134,8 @@ export const EntityKindSchema = z.enum([
   'wiki',
   /** Since 1.56. Not a subscription topic either. */
   'lesson',
+  /** Since 1.117. Not a subscription topic either. */
+  'lookout',
 ]);
 export type EntityKind = z.infer<typeof EntityKindSchema>;
 

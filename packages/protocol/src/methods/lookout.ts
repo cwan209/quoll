@@ -1,0 +1,131 @@
+import { z } from 'zod';
+import { LookoutSchema, SightingSchema } from '../entities/lookout.ts';
+import { IdRefSchema } from '../ids.ts';
+import { READ_ANY, USER_ONLY, type PermRule } from '../permissions.ts';
+import { defineMethods, method } from './define.ts';
+
+/** Agents at work on a task start nothing that goes on for good. */
+const PERSON_AND_QUOLL: PermRule = { user: 'any', captain: 'any' };
+
+const NameSchema = z.string().trim().min(1).max(60);
+const UrlSchema = z.url({ protocol: /^https?$/ }).max(2000);
+const RuleSchema = z.string().trim().min(1).max(1000);
+const IntervalSchema = z.int().min(60).max(86_400);
+const OneSchema = z.object({ lookout: LookoutSchema });
+
+/**
+ * Lookouts, since 1.117: pages watched for the person for good. Not `watch.*`, which routes what
+ * sources report to tasks.
+ */
+export const lookoutMethods = defineMethods('lookout', {
+  add: method({
+    summary:
+      'Keep an eye on a web page for the person, from now on. It is on at once; lookout look says what it sees.',
+    params: z.object({
+      name: NameSchema,
+      /** The person's own words. */
+      asked: z.string().trim().min(1).max(2000),
+      url: UrlSchema,
+      callWhen: RuleSchema,
+      repo: z.string().min(1).optional(),
+      intervalSec: IntervalSchema.optional(),
+    }),
+    result: OneSchema,
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: {
+      examples: [
+        'capi lookout add --name "Incidents" --asked "Watch the incident page" --url https://status.example.com --call-when "customers cannot use it, or it lasts over 10 minutes; never for staging"',
+      ],
+    },
+  }),
+
+  list: method({
+    summary: 'The lookouts, each with the calls that still wait for the person.',
+    params: z.object({}),
+    result: z.object({
+      items: z.array(z.object({ lookout: LookoutSchema, calling: z.array(SightingSchema) })),
+    }),
+    mutates: false,
+    perm: READ_ANY,
+    cli: { examples: ['capi lookout list'] },
+  }),
+
+  get: method({
+    summary: 'One lookout and what it saw, newest first.',
+    params: z.object({ id: IdRefSchema, limit: z.int().min(1).max(500).optional() }),
+    result: z.object({ lookout: LookoutSchema, sightings: z.array(SightingSchema) }),
+    mutates: false,
+    perm: READ_ANY,
+    cli: { positional: ['id'], examples: ['capi lookout get lo_4a1b'] },
+  }),
+
+  look: method({
+    summary:
+      'Look now, and say what was seen and whether it calls. Takes up to two minutes. With things that were over before it was turned on, it says what it would have done.',
+    params: z.object({ id: IdRefSchema }),
+    result: z.object({ lookout: LookoutSchema, sightings: z.array(SightingSchema) }),
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: { positional: ['id'], examples: ['capi lookout look lo_4a1b'] },
+  }),
+
+  set: method({
+    summary: 'Turn a lookout on or off, or change when it calls.',
+    params: z.object({
+      id: IdRefSchema,
+      on: z.boolean().optional(),
+      name: NameSchema.optional(),
+      url: UrlSchema.optional(),
+      callWhen: RuleSchema.optional(),
+      repo: z.string().min(1).optional(),
+      intervalSec: IntervalSchema.optional(),
+    }),
+    result: OneSchema,
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: {
+      positional: ['id'],
+      examples: [
+        'capi lookout set lo_4a1b --no-on',
+        'capi lookout set lo_4a1b --call-when "only when customers cannot pay"',
+      ],
+    },
+  }),
+
+  teach: method({
+    summary: 'Say that things like this one should call the person, or should not.',
+    params: z.object({ sighting: IdRefSchema, as: z.enum(['call', 'quiet']) }),
+    result: z.object({ sighting: SightingSchema }),
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: {
+      positional: ['sighting', 'as'],
+      examples: ['capi lookout teach si_4a1b quiet'],
+    },
+  }),
+
+  signIn: method({
+    summary:
+      "Open the page in a window of Quoll's browser, for the person to sign in. It goes on looking when the window is closed.",
+    params: z.object({ id: IdRefSchema }),
+    result: OneSchema,
+    mutates: true,
+    perm: USER_ONLY,
+    cli: {
+      path: ['lookout', 'sign-in'],
+      positional: ['id'],
+      examples: ['capi lookout sign-in lo_4a1b'],
+    },
+  }),
+
+  remove: method({
+    summary: 'Delete a lookout, what it saw, and its sign-in.',
+    params: z.object({ id: IdRefSchema }),
+    result: z.object({ id: z.string() }),
+    mutates: true,
+    destructive: true,
+    perm: PERSON_AND_QUOLL,
+    cli: { positional: ['id'], examples: ['capi lookout remove lo_4a1b --yes'] },
+  }),
+});

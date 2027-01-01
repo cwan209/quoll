@@ -28,10 +28,12 @@ pub enum IdKind {
     Token,
     Trial,
     Lesson,
+    Lookout,
+    Sighting,
 }
 
 impl IdKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Task,
         Self::Run,
         Self::Ask,
@@ -49,6 +51,8 @@ impl IdKind {
         Self::Token,
         Self::Trial,
         Self::Lesson,
+        Self::Lookout,
+        Self::Sighting,
     ];
 
     /// The name the snapshot's `idPrefixes` uses.
@@ -72,6 +76,8 @@ impl IdKind {
             Self::Token => "token",
             Self::Trial => "trial",
             Self::Lesson => "lesson",
+            Self::Lookout => "lookout",
+            Self::Sighting => "sighting",
         }
     }
 
@@ -95,6 +101,8 @@ impl IdKind {
             Self::Token => "tk",
             Self::Trial => "tr",
             Self::Lesson => "l",
+            Self::Lookout => "lo",
+            Self::Sighting => "si",
         }
     }
 
