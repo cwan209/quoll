@@ -28,10 +28,20 @@ fn open(cx: &mut TestAppContext) -> support::TestApp {
 
 fn home(cx: &mut TestAppContext) -> support::TestApp {
     let app = support::open_wide(cx, support::sample(), 1440.);
-    let page = json!({"nextCursor": null, "items": [
-        {"id": "m_1", "runId": "r_1", "turnId": "t_1", "origin": "user", "kind": "assistant_text",
-            "body": CHART, "ok": null, "createdAt": "2026-12-22T00:00:00Z"}
-    ]});
+    says(&app, &[("assistant_text", CHART)], cx);
+    app
+}
+
+/// The chat is now these messages, by their kind and words.
+fn says(app: &support::TestApp, all: &[(&str, &str)], cx: &mut TestAppContext) {
+    let items: Vec<_> = (all.iter().enumerate())
+        .map(|(i, (kind, body))| {
+            json!({"id": format!("m_{i}"), "runId": "r_1", "turnId": format!("t_{i}"),
+                "origin": "user", "kind": kind, "body": body, "ok": null,
+                "createdAt": format!("2026-12-22T00:00:0{i}Z")})
+        })
+        .collect();
+    let page = json!({"nextCursor": null, "items": items});
     cx.update(|cx| {
         app.store.update(cx, |s, cx| {
             s.answer_with(move |m, _| {
@@ -48,7 +58,6 @@ fn home(cx: &mut TestAppContext) -> support::TestApp {
     });
     cx.run_until_parked();
     app.window(cx, |_, _| ());
-    app
 }
 
 fn settle(app: &support::TestApp, cx: &mut TestAppContext) {
@@ -130,6 +139,53 @@ fn notes_go_with_the_next_message(cx: &mut TestAppContext) {
     );
     assert_eq!(label(&app, "captain-notes", cx), None);
     assert_eq!(label(&app, "diagram-note-1", cx), None);
+}
+
+/// The open diagram is the one Quoll drew again, but not under a note that is being written.
+#[gpui_kit::test]
+fn the_open_diagram_follows_the_answer(cx: &mut TestAppContext) {
+    const NOTES: &str = "图上批注，流程图「借书」：\n1. **还书**：提醒一句";
+    const NEW: &str = "```mermaid\ngraph TD\n  A[借书] -->|两周后| B[提醒还书]\n```";
+    let app = open(cx);
+    let old = ("assistant_text", CHART);
+    let noted = ("user_text", NOTES);
+    says(&app, &[old, noted], cx);
+    click(&app, FIRST, cx);
+    app.window(cx, |w, cx| w.input("先登记", cx));
+    says(&app, &[old, noted, ("assistant_text", NEW)], cx);
+    settle(&app, cx);
+    assert_eq!(label(&app, "diagram-note-box", cx).as_deref(), Some("借书"));
+    app.window(cx, |w, cx| w.press("enter", cx));
+    settle(&app, cx);
+    assert_eq!(
+        label(&app, "captain-note-0", cx).as_deref(),
+        Some("借书 先登记")
+    );
+    click(&app, LAST, cx);
+    assert_eq!(
+        label(&app, "diagram-note-box", cx).as_deref(),
+        Some("提醒还书")
+    );
+}
+
+#[gpui_kit::test]
+fn an_open_picture_written_again_is_read_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ui.png");
+    image::GrayImage::new(200, 100).save(&path).unwrap();
+    let app = home(cx);
+    cx.update(|cx| assert!(beside::show_picture(PictureFile::read(&path), cx)));
+    settle(&app, cx);
+    let shape = |cx: &mut TestAppContext| {
+        let size = app.window(cx, |w, _| w.find("diagram-sheet").bounds().size);
+        size.width / size.height
+    };
+    assert!((shape(cx) - 2.).abs() < 0.1);
+    image::GrayImage::new(100, 100).save(&path).unwrap();
+    let all = [("assistant_text", CHART), ("assistant_text", "改好了")];
+    says(&app, &all, cx);
+    settle(&app, cx);
+    assert!((shape(cx) - 1.).abs() < 0.1);
 }
 
 #[gpui_kit::test]
