@@ -11,6 +11,8 @@ pub mod annotate;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod burn;
 mod compound;
+mod drawing;
+pub use drawing::Drawing;
 pub mod erd;
 pub mod erd_layout;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
@@ -19,6 +21,7 @@ mod finish;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod fit;
 pub mod layout;
+pub mod redrawn;
 pub use compound::layout;
 pub mod notes;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
@@ -32,6 +35,6 @@ mod sequence_view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 mod view;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-pub use view::{Drawing, OnOpen, Pick, clickable, with_diagrams, with_opening_diagrams};
+pub use view::{OnOpen, Pick, clickable, with_diagrams, with_opening_diagrams};
 pub mod spots;
 pub mod zoom;

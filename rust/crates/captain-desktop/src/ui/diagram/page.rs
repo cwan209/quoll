@@ -15,10 +15,10 @@ use gpui_kit::{
 };
 
 use super::annotate::{self, Writing};
+use super::drawing::Drawing;
 use super::fit::{Picture, scale, unit};
 use super::regions;
 use super::spots::Spot;
-use super::view::Drawing;
 use super::zoom::{Pair, Place, Zoom};
 use crate::t;
 use crate::ui::glyph::Glyph;
@@ -276,6 +276,18 @@ impl PicturePage {
                 )
             })
             .child(div().text_xs().text_color(Tone::Muted.hsla(cx)).child(hint))
+            .when(
+                matches!(&self.shown, Shown::Drawing(d) if d.is_redrawn()),
+                |d| {
+                    let said = t!("绿色是这次改的", "Green: changed this time");
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(Tone::Success.hsla(cx))
+                            .child(said),
+                    )
+                },
+            )
     }
 }
 

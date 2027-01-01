@@ -136,6 +136,15 @@ fn split(message: &str) -> (Vec<Note>, &str) {
     }
 }
 
+/// The pictures a sent message has notes on. A quote can stand before them.
+#[must_use]
+pub fn noted(message: &str) -> Vec<String> {
+    let blocks = message.split("\n\n").filter_map(block_of);
+    blocks
+        .filter_map(|b| b.into_iter().next().map(|n| n.about))
+        .collect()
+}
+
 fn block_of(block: &str) -> Option<Vec<Note>> {
     let (head, lines) = block.split_once('\n')?;
     let about = HEADS

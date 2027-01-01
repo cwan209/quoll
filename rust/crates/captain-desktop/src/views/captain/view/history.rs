@@ -13,7 +13,7 @@ use super::super::bubbles::OnOldest;
 use super::super::chat::{self, Line, Who};
 use super::super::links::Links;
 use super::super::refs::Known;
-use super::super::{attach, pages, ran, rich};
+use super::super::{attach, pages, ran, redrawn, rich};
 use super::CaptainPanel;
 use crate::ui::meant::as_meant;
 use crate::ui::pictures;
@@ -88,8 +88,10 @@ impl CaptainPanel {
             let had = old.iter().position(|(o, _)| o.same_message(&l));
             let md = match had.and_then(|at| old.drain(..=at).next_back()) {
                 Some((_, md)) => md,
-                None => (live.then(|| self.arrived(&l)).flatten())
-                    .unwrap_or_else(|| markdown(&l.text, &self.links.known, cx)),
+                None => (live.then(|| self.arrived(&l)).flatten()).unwrap_or_else(|| {
+                    let before = self.chat.iter().map(|(l, _)| l);
+                    markdown(&redrawn::shown(before, &l), &self.links.known, cx)
+                }),
             };
             self.chat.push((l, md));
         }
@@ -191,8 +193,9 @@ impl CaptainPanel {
         if !self.links.sync(&self.store, texts(), cx) {
             return;
         }
-        for (line, md) in shown() {
-            let text = shown_text(&attach::pictures(&line.text).0, &self.links.known);
+        for (i, (line, md)) in shown().enumerate() {
+            let text = redrawn::shown(self.chat.iter().take(i).map(|(l, _)| l), line);
+            let text = shown_text(&attach::pictures(&text).0, &self.links.known);
             md.update(cx, |md, cx| md.set_text(&text, cx));
         }
     }
