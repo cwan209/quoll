@@ -14,6 +14,8 @@ fn github_must_have_nothing_against_it() {
     let ok = r#"[{"conclusion":"SUCCESS"},{"conclusion":"SKIPPED"},{"state":"SUCCESS"}]"#;
     assert_eq!(why(true, &with(ok)), None);
     assert_eq!(why(false, &with("[]")), None);
+    let draft = with("[]").replace('{', r#"{"isDraft":true,"#);
+    assert_eq!(why(true, &draft), None);
     for (ci, checks) in [
         (true, "[]"),
         (false, r#"[{"conclusion":"","status":"IN_PROGRESS"}]"#),
