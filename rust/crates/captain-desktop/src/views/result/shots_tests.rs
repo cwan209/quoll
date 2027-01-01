@@ -6,7 +6,7 @@ use crate::store::model::Node;
 
 /// A picture of that size, taken `minute` minutes in: its header is all that is read.
 fn take(dir: &Path, run: &str, name: &str, (w, h): (u32, u32), minute: u64) {
-    let dir = dir.join("artifacts/browser/shots").join(run);
+    let dir = dir.join("artifacts/browser").join(run);
     create_dir_all(&dir).unwrap();
     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     png.extend(w.to_be_bytes());
@@ -26,12 +26,12 @@ fn names(s: &Shots) -> [Option<&str>; 2] {
 #[test]
 fn the_top_of_the_page_as_it_was_last_at_each_width() {
     let home = tempfile::tempdir().unwrap();
-    let take = |run, name, size, at| take(home.path(), run, name, size, at);
+    let take = |run, name, size, at| take(home.path(), &format!("shots/{run}"), name, size, at);
     let runs = ["r_1".to_owned(), "r_2".to_owned(), "r_none".to_owned()];
-    assert_eq!(read(home.path(), &runs), Shots::default());
+    assert_eq!(read(home.path(), &[], &runs), Shots::default());
 
     take("r_1", "t1-2026-12-25T10-00-00-000Z.png", (1280, 800), 9);
-    let shots = read(home.path(), &runs);
+    let shots = read(home.path(), &[], &runs);
     assert_eq!(
         names(&shots),
         [Some("t1-2026-12-25T10-00-00-000Z.png"), None]
@@ -43,7 +43,7 @@ fn the_top_of_the_page_as_it_was_last_at_each_width() {
     take("r_2", "t3-390x844-1-new.png", (390, 844), 5);
     take("r_other", "t4-1280x900-1-x.png", (1280, 900), 8);
     take("r_2", "notes.txt", (1, 1), 9);
-    let shots = read(home.path(), &runs);
+    let shots = read(home.path(), &[], &runs);
     let want = [Some("t3-1280x900-1-new.png"), Some("t3-390x844-1-new.png")];
     assert_eq!(names(&shots), want);
 }
@@ -54,7 +54,7 @@ fn a_broken_picture_is_left_out() {
     let dir = home.path().join("artifacts/browser/shots/r_1");
     create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t-1280x900-1-x.png"), "no picture").unwrap();
-    assert_eq!(read(home.path(), &["r_1".into()]), Shots::default());
+    assert_eq!(read(home.path(), &[], &["r_1".into()]), Shots::default());
 }
 
 #[test]
@@ -87,4 +87,30 @@ fn a_task_and_all_below_it() {
     };
     assert_eq!(tasks(&data, "a"), ["a", "b", "c"]);
     assert_eq!(tasks(&data, "c"), ["c"]);
+}
+
+/// The page a task printed was kept as proof, and a later look at another page was shown (round 63).
+#[test]
+fn what_an_agent_kept_comes_before_what_it_looked_at() {
+    let home = tempfile::tempdir().unwrap();
+    let take = |dir, name, size, at| take(home.path(), dir, name, size, at);
+    let tasks = ["t_a".to_owned(), "t_b".to_owned(), "t_none".to_owned()];
+    take("shots/r_1", "t3-1280x900-1-new.png", (1280, 900), 20);
+    take("t_a", "b-page.png", (1280, 713), 5);
+    take("t_b", "b-before.png", (1280, 713), 6);
+    take("t_b", "b-print.png", (718, 1047), 11);
+    take("t_b", "b-long.png", (718, 1047), 12);
+    let shots = read(home.path(), &tasks, &["r_1".into()]);
+    let names = |s: &Shots| -> Vec<String> {
+        let name = |s: &Shot| s.file.file_name().unwrap().to_string_lossy().into_owned();
+        s.kept.iter().map(name).collect()
+    };
+    assert_eq!(names(&shots), ["b-print.png", "b-long.png"]);
+    assert!(shots.desktop.is_none());
+
+    // No more than can be read side by side, the last ones.
+    for (name, at) in [("b-1.png", 13), ("b-2.png", 13), ("b-3.png", 14)] {
+        take("t_b", name, (1280, 713), at);
+    }
+    assert_eq!(names(&read(home.path(), &tasks, &[])).len(), 2);
 }

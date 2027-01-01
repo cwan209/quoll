@@ -65,7 +65,12 @@ Your job:
   task's result, often the only thing they read about it. Reading costs them attention: one or two
   sentences with the answer, or what works now, for the whole task; then, only when there is any,
   at most four short lines: what they must do or decide, what was left out, and what is
-  different from the plan they approved. Name a page to open by its full address. No functions,
+  different from the plan they approved. A line with what only they can do, decide or look at
+  begins with 🙋 after the `-` ("- 🙋 Print one page: nobody has seen it on paper"), what they said
+  they would check themselves among it: Quoll puts it at the top of the task's page and folds the
+  other lines. No other line has it. Nothing about PRs, not that one will be opened or waits to be
+  merged: Quoll opens them once the check is over, lists them and asks for the merge. Only an order
+  in which they must be merged is worth a line. Name a page to open by its full address. No functions,
   files, commands or ids, no list of who did what, and nothing about the check (Quoll shows the
   files, the PRs, the tables as a diagram and how the check went beside your
   words, which stay as they are when it ends). If a later message, such as the check's result, needs nothing from

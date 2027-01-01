@@ -21,6 +21,8 @@ pub(super) struct Briefs {
     pub again: Option<Vec<String>>,
     /// The work changed nothing but text files.
     pub texts: bool,
+    /// It looks only at a little that came after a pass (`not_a_little`).
+    pub light: bool,
 }
 
 impl From<String> for Briefs {
@@ -30,6 +32,7 @@ impl From<String> for Briefs {
             breaks: None,
             again: None,
             texts: false,
+            light: false,
         }
     }
 }
@@ -51,6 +54,7 @@ impl Briefs {
             breaks: self.breaks.as_deref().map(f),
             again: self.again,
             texts: self.texts,
+            light: self.light,
         }
     }
 }

@@ -3,7 +3,7 @@
 //! 12/25). They lie in Quoll's home by run, on the machine the app runs on. Platform-free.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,6 +13,13 @@ use crate::views::task::menu::calls::Call;
 
 /// Of a tree, the tasks looked at.
 const MOST_TASKS: usize = 30;
+
+/// Pictures kept within this time of the last one are of the same work, as it was handed over.
+const TOGETHER: Duration = Duration::from_secs(120);
+
+/// How wide all pictures side by side may be, as a multiple of their height: with more in the row
+/// none can be read.
+const ROW: f32 = 3.6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shot {
@@ -24,11 +31,23 @@ pub struct Shot {
     whole: bool,
 }
 
-/// The last picture at a desktop's width and at a phone's.
+/// The last picture at a desktop's width and at a phone's, and instead of them what was kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shots {
+    /// What an agent kept to prove its work (`capi browser evidence`), oldest first. It chose the page
+    /// and the moment; the last picture taken in passing was of another page (daily use, round 63).
+    pub kept: Vec<Shot>,
     pub desktop: Option<Shot>,
     pub phone: Option<Shot>,
+}
+
+impl Shot {
+    /// Its width as a multiple of its height.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)] // pixels of a picture
+    pub fn shape(&self) -> f32 {
+        self.width as f32 / self.height.max(1) as f32
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -78,11 +97,44 @@ pub fn runs(list: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Reads the pictures `runs` took. Blocks.
+/// The last pictures kept on one of `tasks`.
+fn kept(dir: &Path, tasks: &[String]) -> Vec<Shot> {
+    let of = |task: &String| -> Vec<Shot> {
+        let files = std::fs::read_dir(dir.join(task)).into_iter().flatten();
+        files.filter_map(|f| shot(f.ok()?.path())).collect()
+    };
+    let last = |shots: &Vec<Shot>| shots.iter().map(|s| s.at).max();
+    let Some(mut shots) = tasks.iter().map(of).max_by_key(last) else {
+        return Vec::new();
+    };
+    shots.sort_by_key(|s| std::cmp::Reverse(s.at));
+    let end = shots.first().map(|s| s.at);
+    let mut wide = 0.;
+    let mut row: Vec<Shot> = shots
+        .into_iter()
+        .take_while(|s| {
+            let same = end.and_then(|end| end.duration_since(s.at).ok());
+            let first = wide == 0.;
+            wide += s.shape();
+            same.is_some_and(|t| t <= TOGETHER) && (first || wide <= ROW)
+        })
+        .collect();
+    row.reverse();
+    row
+}
+
+/// Reads the pictures kept on `tasks`, or else those `runs` took. Blocks.
 #[must_use]
-pub fn read(home: &Path, runs: &[String]) -> Shots {
-    let dir = home.join("artifacts").join("browser").join("shots");
-    let mut out = Shots::default();
+pub fn read(home: &Path, tasks: &[String], runs: &[String]) -> Shots {
+    let dir = home.join("artifacts").join("browser");
+    let mut out = Shots {
+        kept: kept(&dir, tasks),
+        ..Shots::default()
+    };
+    if !out.kept.is_empty() {
+        return out;
+    }
+    let dir = dir.join("shots");
     for run in runs {
         for file in std::fs::read_dir(dir.join(run)).into_iter().flatten() {
             let Some(shot) = file.ok().and_then(|f| shot(f.path())) else {
