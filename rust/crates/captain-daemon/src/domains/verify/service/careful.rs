@@ -13,7 +13,9 @@ use std::collections::HashSet;
 use captain_core::{Core, Run, RunRole, Task, TaskIntent, TaskNode, TaskVerify, VerdictResult};
 use captain_protocol::{CaptainError, ErrorCode};
 
+use super::added::Part;
 use super::{RecordParams, Verify, only_merged};
+use crate::domains::git::worktrees::OwnWork;
 use crate::domains::verify::careful_model;
 
 /// The check of a sign-in took 22 seconds and only read the code (real Claude, 12/25).
@@ -234,6 +236,34 @@ impl Verify {
         } else {
             self.model.clone()
         })
+    }
+
+    /// Whether this check looks only at a little that came after a pass: the usual model does that, and
+    /// nobody else beside it. One small wish on a job of three parts cost 0.35 dollars instead of
+    /// 0.01, on an old big one 1.68 (real Claude, 12/31). Not where a mistake costs a lot, nor where
+    /// so many parts are new that nobody tried those together.
+    pub(super) async fn looks_at_little(
+        &self,
+        task: &Task,
+        own: Option<&OwnWork>,
+        path: &str,
+        part: Option<&Part>,
+    ) -> Result<bool, CaptainError> {
+        let Some(own) = own else {
+            return Ok(false);
+        };
+        if self.is_careful(task)? {
+            return Ok(false);
+        }
+        match part {
+            Some(Part::Added(a)) => {
+                let parts = self.store.query(|c| many_parts(c, task))?;
+                let new = parts.iter().filter(|t| t.created_at > a.passed_at);
+                Ok(new.count() < MANY)
+            }
+            Some(Part::Repair(_)) => Ok(false),
+            None => Ok(!self.only_merged(task, own, path).await?.is_empty()),
+        }
     }
 
     pub(super) fn accounts_for_what_can_go_wrong(

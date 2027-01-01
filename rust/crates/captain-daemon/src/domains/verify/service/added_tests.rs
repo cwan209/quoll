@@ -167,3 +167,81 @@ fn numbers_do_not_count_and_a_line_under_an_item_does() {
     assert_eq!(new, ["b\n   less"]);
     assert_eq!(new_items(old, "1. c"), None);
 }
+
+async fn part(h: &Harness, under: &str, title: &str, patch: Value) -> String {
+    let p = json!({"title": title, "brief": "b", "acceptance": "1. ok", "phase": "approved",
+        "parentId": under});
+    let id = h.ok("task.create", p).await["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    set(h, &id, patch).await;
+    set_intent_as(&h.store, "user", &id, TaskIntent::Done);
+    id
+}
+
+/// The third small wish made a small job a big one, and its check cost 0.35 dollars instead of 0.01
+/// (real Claude, 12/31).
+#[tokio::test]
+async fn a_little_more_on_a_big_job_is_for_the_usual_model() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    for title in ["a", "b", "c"] {
+        part(&h, &id, title, json!({"model": "haiku"})).await;
+    }
+    commit_file(&at, "a.py", "zero\n");
+    let (run, first) = check(&h, &id).await;
+    let whole = started(&h);
+    assert!(!first.contains(TITLE), "{first}");
+    assert_eq!(whole.len(), 2, "one more only makes things go wrong");
+    assert!(whole.iter().all(|r| r.model == "opus"));
+    let runs = h.store.query(|c| {
+        c.run_list(&captain_core::domains::runs::RunListParams {
+            task_id: Some(id.clone()),
+            ..Default::default()
+        })
+    });
+    let mut others = runs.unwrap().items.into_iter().map(|r| r.id);
+    let other = others.find(|r| *r != run).unwrap();
+    let v =
+        json!({"result": "pass", "passed": 1, "total": 1, "summary": super::super::careful::TRIES});
+    record(&h, &other, &id, v).await;
+    passes(&h, &id, &run).await;
+
+    h.rt.clock.advance(1000);
+    part(&h, &id, "d", json!({"model": "haiku"})).await;
+    commit_file(&at, "a.py", "two\n");
+    let (run, again) = check(&h, &id).await;
+    let runs = started(&h);
+    assert!(told(&again).contains("Since then came"), "{again}");
+    assert_eq!((runs.len(), runs[2].model.as_str()), (3, "haiku"));
+    passes(&h, &id, &run).await;
+
+    // So many new ones nobody tried together; nor is it little where a mistake costs a lot.
+    h.rt.clock.advance(1000);
+    for title in ["e", "f", "g"] {
+        part(&h, &id, title, json!({"model": "haiku"})).await;
+    }
+    commit_file(&at, "a.py", "three\n");
+    check(&h, &id).await;
+    let models: Vec<String> = started(&h).into_iter().map(|r| r.model).collect();
+    assert_eq!(models[3..], ["opus", "opus"]);
+}
+
+#[tokio::test]
+async fn a_little_more_where_a_mistake_costs_a_lot_is_not_for_the_usual_model() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    set(&h, &id, json!({"verify": "own"})).await;
+    let (run, _) = check(&h, &id).await;
+    let strong = started(&h)[0].model.clone();
+    assert_ne!(strong, "haiku");
+    let v =
+        json!({"result": "pass", "passed": 2, "total": 2, "summary": super::super::careful::TRIES});
+    record(&h, &run, &id, v).await;
+    until(|| intent(&h, &id) == TaskIntent::Done).await;
+    commit_file(&at, "a.py", "two\n");
+    let (_, again) = check(&h, &id).await;
+    told(&again);
+    assert_eq!(started(&h)[1].model, strong);
+}
