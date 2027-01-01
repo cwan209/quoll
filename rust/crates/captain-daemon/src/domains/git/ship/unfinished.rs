@@ -48,6 +48,11 @@ pub(super) struct Left {
 }
 
 impl ShipTrees {
+    /// Whether one of these tasks is being pushed or opened as a PR, or waits for the network to be.
+    pub fn is_on_its_way(&self, task_ids: &[String]) -> bool {
+        task_ids.iter().any(|id| self.saved.get(id).is_some())
+    }
+
     pub(super) fn begun(&self, task_id: &str) {
         // Not `set`: what the last daemon wrote about a landing is still needed.
         self.saved.update(|m| {

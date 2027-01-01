@@ -23,8 +23,8 @@ use crate::domains::asks::goes_on::still_asked;
 use crate::domains::code::service::Code;
 use crate::domains::git::Worktrees;
 use crate::domains::git::repo_guard::repo_dir;
-use crate::domains::git::ship::auto_pr;
 use crate::domains::git::ship::recheck::pending;
+use crate::domains::git::ship::{ShipTrees, auto_pr};
 use crate::domains::sources::pr_checks::{has_checks, newest_pr};
 use crate::domains::verify::service::one_unseen;
 use crate::domains::workspace_config::PullRequestMode;
@@ -41,6 +41,8 @@ pub(super) const CHECKS_BEGIN_MS: i64 = 150_000;
 const FORGET_MS: i64 = 24 * 3_600_000;
 /// The PR of the last part is told of after the last check of the whole, unless that takes longer.
 const WHOLE_MS: i64 = 30 * 60_000;
+const NOT_SENT: &str =
+    " Its PR is not there yet: Quoll goes on trying by itself, also without the person.";
 
 /// Kept on disk: the news must outlive a restart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +181,7 @@ pub(super) struct Waiting {
     news: Mutex<Option<BTreeMap<String, Held>>>,
     worktrees: OnceLock<Arc<Worktrees>>,
     code: OnceLock<Arc<Code>>,
+    ship: OnceLock<Arc<ShipTrees>>,
 }
 
 impl Waiting {
@@ -202,6 +205,23 @@ impl Captain {
 
     pub fn plug_code(&self, code: &Arc<Code>) {
         let _ = self.done_news.code.set(Arc::clone(code));
+    }
+
+    pub fn plug_ship(&self, ship: &Arc<ShipTrees>) {
+        let _ = self.done_news.ship.set(Arc::clone(ship));
+    }
+
+    /// Whether the PR of the task or of a part of it is still to come. "Done; I do not see its PR yet"
+    /// left the person with nothing to do next, three times in one morning (real Claude, 1/1).
+    fn pr_to_come(&self, task_id: &str) -> bool {
+        let Some(ship) = self.done_news.ship.get() else {
+            return false;
+        };
+        let found = self.store.query(|c| {
+            let all = c.worktrees_in_subtree(task_id)?;
+            Ok(all.into_iter().map(|w| w.task_id).collect::<Vec<_>>())
+        });
+        ship.is_on_its_way(&found.unwrap_or_default())
     }
 
     pub(super) fn with_waiting<T>(&self, f: impl FnOnce(&mut BTreeMap<String, Held>) -> T) -> T {
@@ -303,7 +323,10 @@ impl Captain {
         if task.parent_id.is_some() {
             return None;
         }
-        if no_ci && !self.store.query(|c| pending(c, &task.id)).unwrap_or(false) {
+        if no_ci
+            && !self.store.query(|c| pending(c, &task.id)).unwrap_or(false)
+            && !self.pr_to_come(&task.id)
+        {
             return None;
         }
         Some(no_ci)
@@ -371,7 +394,13 @@ impl Captain {
             if in_check && now - h.since_ms < WHOLE_MS {
                 continue;
             }
-            let open_too = self.left_open(&id) + if in_check { STILL_CHECKED } else { "" };
+            let to_come = h.part.is_none() && !h.told && self.pr_to_come(&id);
+            if to_come && now - h.since_ms < self.opts.done_wait_ms {
+                continue;
+            }
+            let open_too = self.left_open(&id)
+                + if in_check { STILL_CHECKED } else { "" }
+                + if to_come { NOT_SENT } else { "" };
             let look = self.store.query(|c| {
                 let done = c.task_get(&id)?.task.task.intent == TaskIntent::Done;
                 // Taken up again, it will be done again.

@@ -1,7 +1,7 @@
 // Real use 12/23: half of Captain's "done" messages ended on "its checks still run", and when they
 // had passed nobody said so. The news waits for the checks, and only then.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CaptainMessage, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -17,6 +17,7 @@ async function delivered(
   checkoutBehind = false,
   ofAPlan = false,
   captain = 'captain',
+  slowPush = false,
 ) {
   const w = await world({
     github: { viewer: 'luke' },
@@ -33,6 +34,13 @@ async function delivered(
     git('-c', 'user.name=x', '-c', 'user.email=x@example.com', 'commit', '-qm', 'Add CI');
     git('push', '-q', 'origin', 'HEAD:main');
     if (checkoutBehind) git('reset', '-q', '--hard', 'HEAD~1');
+  }
+  const wait = join(w.repo, '.git/wait');
+  if (slowPush) {
+    writeFileSync(wait, '');
+    const hook = `#!/bin/sh\nwhile [ -e "${wait}" ]; do sleep 0.2; done\n`;
+    mkdirSync(join(w.repo, '.git/hooks'), { recursive: true });
+    writeFileSync(join(w.repo, '.git/hooks/pre-push'), hook, { mode: 0o755 });
   }
   await w.capJson`captain send ${'hello'}`;
   await w.capJson`source add gh-mine --kind github-pr`;
@@ -64,18 +72,24 @@ async function delivered(
     await w.capJson`source poll gh-mine`;
   };
   await w.capJson`run start ${task.id}`;
-  await until('the PR', () =>
-    Promise.resolve(gh.calls().some((a) => a[0] === 'pr' && a[1] === 'create')),
-  );
+  const opened = () =>
+    until('the PR', () =>
+      Promise.resolve(gh.calls().some((a) => a[0] === 'pr' && a[1] === 'create')),
+    );
+  if (!slowPush) await opened();
   await until('the task to be done', async () => (await node(w, task.id)).intent === 'done');
-  await look('PENDING');
+  if (!slowPush) await look('PENDING');
+  const push = async () => {
+    rmSync(wait);
+    await opened();
+  };
   const says = ofAPlan ? 'its own PR is open' : 'is now done';
   const news = async () =>
     (await w.capJson<{ items: CaptainMessage[] }>`captain history`).items
       .filter((m) => m.origin === 'agent' && m.kind === 'user_text')
       .map((m) => m.body)
       .filter((b) => b.includes('"Greeting"') && b.includes(says));
-  return { w, task, look, news };
+  return { w, task, look, news, push };
 }
 
 describe.skipIf(!realDaemonAvailable())(
@@ -88,6 +102,20 @@ describe.skipIf(!realDaemonAvailable())(
       await look('SUCCESS');
       await until('the news', async () => (await news()).length > 0);
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
+    });
+
+    // Real Claude, 1/1: three times "done; I do not see its PR yet", up to 33 s before it was there.
+    test.each([true, false])('waits for a slow push (checks: %s)', async (checks) => {
+      const { w, look, news, push } = await delivered(checks, false, false, 'captain', true);
+      await w.clock.advance('1m');
+      // Longer than the news takes to come.
+      await new Promise((r) => setTimeout(r, 7000));
+      expect(await news()).toEqual([]);
+      await push();
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      expect(await news()).toHaveLength(1);
+      expect((await news())[0]).not.toContain('not there yet');
     });
 
     // Luke, 12/31: "does quoll report with the output?" It named neither the page's picture nor the file.
