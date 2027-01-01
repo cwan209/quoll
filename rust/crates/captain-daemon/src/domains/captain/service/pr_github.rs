@@ -59,6 +59,11 @@ impl Seen {
         self.status_check_rollup.as_deref().unwrap_or_default()
     }
 
+    /// Whether a check did not run on it, as many do on a draft.
+    pub(super) fn has_skipped(&self) -> bool {
+        self.all_checks().iter().any(|c| c.word() == "SKIPPED")
+    }
+
     /// How the checks stand right now, in the words a source has for it; `None` without any.
     pub(super) fn checks(&self) -> Option<&'static str> {
         let all = self.all_checks();
