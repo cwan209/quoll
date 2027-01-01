@@ -34,11 +34,12 @@ impl PublishedEvent {
         })
     }
 
-    /// `task` matches every task event, `task:t_…` one task's.
+    /// `task` matches every task event, `task:t_…` one task's. What Quoll keeps an eye on comes with
+    /// the sources: the topics are a closed list in protocol v1, so it cannot have its own.
     #[must_use]
     pub fn matches(&self, topic: &str) -> bool {
         match topic.split_once(':') {
-            None => self.entity == topic,
+            None => self.entity == topic || (topic == "source" && self.entity == "lookout"),
             Some((entity, id)) => self.entity == entity && self.entity_id == id,
         }
     }
@@ -130,5 +131,11 @@ mod tests {
         assert!(e.matches("task:t_1"));
         assert!(!e.matches("task:t_2"));
         assert!(!e.matches("run"));
+        let e = PublishedEvent::from_json(serde_json::json!({
+            "seq": 4, "entity": "lookout", "entityId": "lo_1"
+        }))
+        .unwrap();
+        assert!(e.matches("source"));
+        assert!(!e.matches("task"));
     }
 }
