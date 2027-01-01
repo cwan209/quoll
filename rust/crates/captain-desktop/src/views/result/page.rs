@@ -26,7 +26,7 @@ use super::shots_view;
 use super::tables::Drawn;
 use super::tables_view::{self, TablesView};
 use super::web::MadePage;
-use super::words::split;
+use super::words::{self, split};
 use crate::app::nav;
 use crate::app::routes::{Route, TaskTab};
 use crate::store::Store;
@@ -75,6 +75,10 @@ struct Read {
 
 struct Body {
     words: String,
+    /// What only the person can do or look at.
+    left: Option<Entity<TextViewState>>,
+    /// The first paragraph is short enough to stand under the headline of an overview.
+    leads: bool,
     first: Entity<TextViewState>,
     rest: Option<Entity<TextViewState>>,
 }
@@ -277,9 +281,15 @@ impl ResultTab {
         if self.body.as_ref().map(|b| &b.words) != words.as_ref() {
             self.body = words.map(|words| {
                 let mut md = |text: &str| cx.new(|cx| TextViewState::markdown(&said(text), cx));
-                let (first, rest) = split(&words);
-                let (first, rest) = (md(first), (!rest.is_empty()).then(|| md(rest)));
-                Body { words, first, rest }
+                let (left, others) = words::left(&words);
+                let (first, rest) = split(&others);
+                Body {
+                    left: (!left.is_empty()).then(|| md(&left)),
+                    leads: overview::leads(&others),
+                    first: md(first),
+                    rest: (!rest.is_empty()).then(|| md(rest)),
+                    words,
+                }
             });
         }
         let why = model::why(&read.verdicts);
@@ -363,7 +373,7 @@ impl ResultTab {
             |r| model::signature(r, done, now_secs()),
         );
         // On the overview short ones stand under the headline.
-        let leads = overview && overview::leads(&body.words);
+        let leads = overview && body.leads;
         let first = (!leads).then(|| Self::words("result-answer", &body.first, cx));
         let Some(rest) = &body.rest else {
             // Who wrote them says nothing when they stand elsewhere on the page.
@@ -402,14 +412,16 @@ impl ResultTab {
         Route::has_overview(self.store.read(cx).data(), &self.task)
     }
 
+    /// What stands right under the headline.
+    fn opening(&self, n: &Node, cx: &Context<Self>) -> impl Iterator<Item = AnyElement> + use<> {
+        let lead = self.is_overview(cx).then(|| self.lead(n, cx)).flatten();
+        self.left(&n.display_state, cx).into_iter().chain(lead)
+    }
+
     /// Under the overview's headline: what the task is for, and once it is done, what came of it.
     fn lead(&self, n: &Node, cx: &Context<Self>) -> Option<AnyElement> {
         let done = matches!(&*n.display_state, "done" | "cancelled");
-        if let Some(body) = self
-            .body
-            .as_ref()
-            .filter(|b| done && overview::leads(&b.words))
-        {
+        if let Some(body) = self.body.as_ref().filter(|b| done && b.leads) {
             return Some(Self::words("result-answer", &body.first, cx));
         }
         let goal = SharedString::from(overview::goal(n)?);
@@ -417,6 +429,15 @@ impl ResultTab {
         let line = line.aria_label(goal.clone()).text_sm();
         // A brief may be one long paragraph.
         Some(line.line_clamp(3).child(goal).into_any_element())
+    }
+
+    /// What is left to the person once the work is done, where it is seen before any tick.
+    fn left(&self, state: &str, cx: &Context<Self>) -> Option<AnyElement> {
+        let done = matches!(state, "done" | "cancelled");
+        let said = done || state != "draft" && !self.is_overview(cx);
+        let left = self.body.as_ref().filter(|_| said)?.left.as_ref()?;
+        let row = div().py_1().child(Self::words("result-left", left, cx));
+        Some(row.into_any_element())
     }
 
     /// What it asks the person, on the overview.
@@ -717,13 +738,12 @@ impl Render for ResultTab {
         // The sidebar has those of a main task (Luke 12/31: "redundant information").
         let subs = subs.iter().filter(|_| !overview);
         let subs = subs.map(|s| subtask(s, cx)).collect();
-        let lead = overview.then(|| self.lead(n, cx)).flatten();
         let about = overview.then(|| self.about(n, cx));
         let asks = overview.then(|| self.questions(cx)).flatten();
         let head = v_flex()
             .gap_1()
             .child(top_line(title, tone, cx))
-            .children(lead)
+            .children(self.opening(n, cx))
             .children(judge.map(|by| muted("result-by", by, cx)))
             .children(way.map(|(text, tone)| line("result-shipped", text, tone, cx)))
             .children(dropped.map(|text| muted("result-dropped", text, cx)))
