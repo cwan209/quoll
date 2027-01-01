@@ -310,9 +310,23 @@ impl CaptainPanel {
                 self.send_text(&text, window, cx);
                 self.go_to_newest(cx);
             }
+            Some(Switch::Write(text)) => self.begin(text, window, cx),
             Some(Switch::Find(words)) => self.find(words.as_deref(), window, cx),
             None => {}
         }
+    }
+
+    /// The chat with `text` in its box, unless a message is begun there already.
+    fn begin(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(false, window, cx);
+        self.input.update(cx, |s, cx| {
+            if s.value().trim().is_empty() {
+                let end = text.len();
+                s.set_value(text, window, cx);
+                s.set_selections(vec![(end..end, false)], cx);
+            }
+            s.focus(window, cx);
+        });
     }
 
     /// Shows the terminal or the conversation, ready to type in.

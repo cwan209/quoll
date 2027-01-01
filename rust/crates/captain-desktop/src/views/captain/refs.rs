@@ -10,8 +10,34 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use super::mention::links as links_in;
+use crate::store::model::Watched;
 
 pub(super) const TASK: &str = "captain://task/";
+
+/// `[name](captain://lookout/<id>)`: what Quoll keeps an eye on. Its switch stands under the message.
+const LOOKOUT: &str = "captain://lookout/";
+
+/// The one of `all` that a link's destination leads to; its id may be the short form.
+#[must_use]
+pub fn lookout<'a>(url: &str, all: &'a [Watched]) -> Option<&'a Watched> {
+    let id = url.trim().strip_prefix(LOOKOUT)?.trim_end_matches('/');
+    let hex = id.strip_prefix("lo_").filter(|hex| hex.len() >= SHORT)?;
+    all.iter().find(|w| w.lookout.id.ends_with(hex))
+}
+
+/// Those a message names, each once.
+#[must_use]
+pub fn lookouts<'a>(text: &str, all: &'a [Watched]) -> Vec<&'a Watched> {
+    let mut out: Vec<&Watched> = Vec::new();
+    let urls = text.match_indices(LOOKOUT).map(|(at, _)| &text[at..]);
+    let urls = urls.filter_map(|rest| rest.split([')', ' ', '\n']).next());
+    for w in urls.filter_map(|url| lookout(url, all)) {
+        if !out.iter().any(|o| o.lookout.id == w.lookout.id) {
+            out.push(w);
+        }
+    }
+    out
+}
 
 /// `[title](captain://task/<id>)`, for any title.
 #[must_use]

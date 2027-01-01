@@ -248,6 +248,12 @@ fn open_with(
         nav::go(to, cx);
         return Task::ready(None);
     }
+    let store = nav::store(cx);
+    if let Some(w) = refs::lookout(url, &store.read(cx).data().lookouts) {
+        let id = w.lookout.id.clone();
+        nav::go(Route::Lookout { id }, cx);
+        return Task::ready(None);
+    }
     match paths::from_uri(paths::without_part(url)) {
         Some(target) => go(target, cx),
         None => Task::ready(Some((

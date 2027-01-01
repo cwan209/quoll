@@ -90,6 +90,8 @@ mod improve_ui;
 mod launch_ui;
 #[path = "lessons_ui.rs"]
 mod lessons_ui;
+#[path = "lookouts_ui.rs"]
+mod lookouts_ui;
 #[path = "newtask_ui.rs"]
 mod newtask_ui;
 #[path = "notify_ui.rs"]

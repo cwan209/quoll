@@ -26,6 +26,7 @@ use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::lessons::waiting;
 use crate::views::library::{self, Shelf};
+use crate::views::lookouts::group;
 use crate::views::problem::was_offline;
 use crate::views::settings::browser;
 use crate::{t, tf};
@@ -423,6 +424,9 @@ impl Render for Sidebar {
             _ => tasks.chosen,
         };
         let pill = self.pill.draw(chosen, window, cx);
+        let watched = &self.store.read(cx).data().lookouts;
+        let under = group::height(watched);
+        let lookouts = group::group(watched, &route, sized, window, cx);
         v_flex()
             .id("sidebar-list")
             .size_full()
@@ -458,8 +462,12 @@ impl Render for Sidebar {
                                         div()
                                             .relative()
                                             .w_full()
-                                            .h(sized(tasks.height))
-                                            .children(tasks.rows),
+                                            .h(sized(tasks.height + under))
+                                            .children(tasks.rows)
+                                            .children(lookouts.map(|l| {
+                                                let at = sized(tasks.height);
+                                                div().absolute().top(at).w_full().child(l)
+                                            })),
                                     ),
                             ),
                     ),
