@@ -50,6 +50,29 @@ fn the_page_as_it_loads_comes_before_a_later_look_at_it() {
 }
 
 #[test]
+fn the_last_picture_kept_as_proof_is_found() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("artifacts/browser");
+    let put = |name: &str, bytes: &[u8], ago| put(&dir.join(name), bytes, ago);
+    put("t_1/b_1-2026-12-31T22-00-00-000Z.png", &png(1280, 900), 60);
+    put("t_2/b_2-2026-12-31T22-01-00-000Z.png", &png(1280, 900), 50);
+    put("t_2/b_2-2026-12-31T22-02-00-000Z.png", &png(390, 844), 40);
+    put(
+        "t_other/b_3-2026-12-31T22-03-00-000Z.png",
+        &png(1280, 900),
+        30,
+    );
+    let tasks = ["t_1".to_owned(), "t_2".to_owned(), "t_none".to_owned()];
+    let found = proof(home.path(), &tasks, UNIX_EPOCH);
+    assert_eq!(
+        names(found.as_slice()),
+        ["b_2-2026-12-31T22-01-00-000Z.png"]
+    );
+    let since = SystemTime::now() - Duration::from_secs(45);
+    assert_eq!(proof(home.path(), &tasks, since), None);
+}
+
+#[test]
 fn what_a_person_opens_is_named_and_not_code_or_what_a_product_ships() {
     let dir = tempfile::tempdir().unwrap();
     let all = [
@@ -74,8 +97,9 @@ fn what_a_person_opens_is_named_and_not_code_or_what_a_product_ships() {
 
 #[test]
 fn nothing_to_look_at_adds_nothing() {
-    assert_eq!(words(&[], &[], Some(Path::new("/w"))), "");
+    assert_eq!(words(None, &[], &[], Some(Path::new("/w"))), "");
     let text = words(
+        Some(&"/p/b.png".into()),
         &["/s/a.png".into()],
         &["/w/a.pdf".into()],
         Some(Path::new("/w")),
@@ -84,5 +108,6 @@ fn nothing_to_look_at_adds_nothing() {
         text.contains("not missing): /s/a.png\n- file: /w/a.pdf\n"),
         "{text}"
     );
+    assert!(text.find("/p/b.png") < text.find("/s/a.png"), "{text}");
     assert!(text.ends_with("from: /w"), "{text}");
 }
