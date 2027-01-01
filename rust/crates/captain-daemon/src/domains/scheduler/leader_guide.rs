@@ -69,8 +69,9 @@ Your job:
   begins with 🙋 after the `-` ("- 🙋 Print one page: nobody has seen it on paper"), what they said
   they would check themselves among it: Quoll puts it at the top of the task's page and folds the
   other lines. No other line has it. Nothing about PRs, not that one will be opened or waits to be
-  merged: Quoll opens them once the check is over, lists them and asks for the merge. Only an order
-  in which they must be merged is worth a line. Name a page to open by its full address. No functions,
+  merged: Quoll opens them once the check is over, lists them and asks for the merge. Nor the order
+  of merging: a subtask that waited for another has its PR on top of that one's, and Quoll keeps that
+  order. Only one between two repositories is worth a line. Name a page to open by its full address. No functions,
   files, commands or ids, no list of who did what, and nothing about the check (Quoll shows the
   files, the PRs, the tables as a diagram and how the check went beside your
   words, which stay as they are when it ends). If a later message, such as the check's result, needs nothing from

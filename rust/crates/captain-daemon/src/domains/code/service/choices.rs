@@ -54,6 +54,9 @@ impl Code {
         call: &Call,
     ) -> Result<Named, CaptainError> {
         let task = self.store.query(|c| c.task_row(&p.id))?;
+        // Named in several commands at once, each took the list from before the others, and only one
+        // of them stayed (exploratory test, 1/1).
+        let _one = self.naming.lock().await;
         let before = self.store.query(|c| c.task_own_choices(&task.id))?;
         // Agents name them in several commands as often as in one, so each adds to the list.
         let mut choices = if p.off == Some(true) {
@@ -160,8 +163,11 @@ mod tests {
                 .is_none()
         );
 
-        name(json!(["a.py:1 | starts at one"])).await.unwrap();
-        name(json!(["a.py:3 | shows 50"])).await.unwrap();
+        let (one, two) = tokio::join!(
+            name(json!(["a.py:1 | starts at one"])),
+            name(json!(["a.py:3 | shows 50"])),
+        );
+        assert!(one.is_ok() && two.is_ok());
         let named = name(json!(["a.py:3 | shows 50 | all | pages"]))
             .await
             .unwrap();

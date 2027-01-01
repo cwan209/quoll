@@ -45,9 +45,9 @@ describe.skipIf(!realDaemonAvailable())(
       const state = join(w.home, 'captain-prompt.json');
       const seen = JSON.parse(readFileSync(state, 'utf8')) as { session: string; hash: string };
 
-      // As if this session started under an older daemon.
+      // As if this session started under an older daemon, in lively mode, which is off by now.
       await w.daemon.kill9();
-      writeFileSync(state, `${JSON.stringify({ session: seen.session, hash: 'older' })}\n`);
+      writeFileSync(state, `${JSON.stringify({ session: seen.session, hash: 'older-lively' })}\n`);
       await w.daemon.start();
       const run = await idle(w, before.id);
       expect(run.sessionRef).toBe(seen.session);
@@ -66,6 +66,7 @@ describe.skipIf(!realDaemonAvailable())(
       const first = await beside('still there?');
       expect(first).toContain('Your instructions changed since this session started');
       expect(first).toContain('instructions.md');
+      expect(first).toContain('Lively mode is off');
       const text = readFileSync(join(w.home, 'captain', 'instructions.md'), 'utf8');
       expect(text).toContain('You are Quoll');
       expect(JSON.parse(readFileSync(state, 'utf8'))).toEqual(seen);
