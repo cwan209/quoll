@@ -60,8 +60,8 @@ pub struct Frame {
     beside: Entity<Beside>,
     /// The tray had something to show when last looked at.
     trayful: bool,
-    /// Permission cards seen so far: each opens the tray once.
-    permissions: HashSet<String>,
+    /// Cards that cannot wait, seen so far: each opens the tray once.
+    urgent: HashSet<String>,
     /// Cards that pages asked for so far.
     wants: usize,
     /// The page the tray was last set for.
@@ -130,7 +130,7 @@ impl Frame {
             cards: CardsAt::Shut,
             beside,
             trayful: false,
-            permissions: HashSet::new(),
+            urgent: HashSet::new(),
             wants: answers.read(cx).wants,
             slot: String::new(),
             pages: Vec::new(),
@@ -179,7 +179,7 @@ impl Frame {
         // Another tab of the same task leaves the tray as it is.
         if std::mem::replace(&mut self.slot, slot) != self.slot {
             self.trayful = self.tray.read(cx).shows(cx);
-            self.new_permission(cx);
+            self.new_urgent(cx);
             let open = self.trayful && self.opens_itself(window, cx);
             self.set_tray(open, cx);
             if self.trayful && !self.room_beside(window, cx) {
@@ -223,12 +223,12 @@ impl Frame {
         self.tray.update(cx, |t, cx| t.turn(window, cx));
     }
 
-    /// A permission card that was not there before.
-    fn new_permission(&mut self, cx: &App) -> Option<String> {
-        let now = self.tray.read(cx).permissions(cx);
-        let new = now.iter().find(|id| !self.permissions.contains(*id));
+    /// A card that cannot wait and was not there before.
+    fn new_urgent(&mut self, cx: &App) -> Option<String> {
+        let now = self.tray.read(cx).urgent(cx);
+        let new = now.iter().find(|id| !self.urgent.contains(*id));
         let new = new.cloned();
-        self.permissions.extend(now);
+        self.urgent.extend(now);
         new
     }
 
@@ -238,12 +238,21 @@ impl Frame {
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.tray.read(cx).shows(cx);
         let first = now && !std::mem::replace(&mut self.trayful, now);
-        let permission = self.new_permission(cx).filter(|_| !self.tray_open());
-        let came = first || permission.is_some();
+        let urgent = self.new_urgent(cx);
+        // In an open tray the card under the person's hands stays, but for an incident: it lay
+        // folded over whatever they had answered last (Mac mini 1/1).
+        if let Some(id) = urgent.clone().filter(|_| self.tray_open()) {
+            let incident = self.store.read(cx).data().lookout_of(&id).is_some();
+            if incident && !self.tray.read(cx).unsent(cx) {
+                self.tray.update(cx, |t, cx| t.point_at(id, cx));
+            }
+        }
+        let urgent = urgent.filter(|_| !self.tray_open());
+        let came = first || urgent.is_some();
         if came && !self.tray_open() && self.opens_itself(window, cx) {
             // The keyboard stays where it is: what is being typed answers no card.
             self.set_tray(true, cx);
-            if let Some(id) = permission {
+            if let Some(id) = urgent {
                 self.tray.update(cx, |t, cx| t.point_at(id, cx));
             }
         } else if came && !self.tray_open() && !self.room_beside(window, cx) {

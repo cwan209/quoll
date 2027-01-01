@@ -190,3 +190,56 @@ fn what_quoll_adds_in_the_chat_has_its_switch_there(cx: &mut TestAppContext) {
     click(&app, "chat-switch-0-card-lo_0a1b2c3d", cx);
     assert_eq!(app.route(cx), page());
 }
+
+/// The tray with two old cards, the second open.
+fn open_at_an_old_card(cx: &mut TestAppContext) -> support::TestApp {
+    let app = open(cx, false);
+    let mut d = data(false);
+    d.loose_asks = vec![old("a_7"), old("a_8")];
+    app.set_data(cx, d);
+    click(&app, "ask-a_8-head", cx);
+    // It unfolds.
+    support::wait(cx, 1000);
+    app
+}
+
+fn old(id: &str) -> Ask {
+    Ask {
+        id: id.into(),
+        kind: "question".into(),
+        body: "哪个价目表？".into(),
+        state: "open".into(),
+        ..Ask::default()
+    }
+}
+
+fn an_incident_comes(app: &support::TestApp, cx: &mut TestAppContext) {
+    let mut d = data(true);
+    d.loose_asks.extend([old("a_7"), old("a_8")]);
+    app.set_data(cx, d);
+    cx.run_until_parked();
+}
+
+/// A button pressed before had left the card under it open for good, and the next incident lay
+/// folded over it (Mac mini 1/1).
+#[gpui_kit::test]
+fn an_incident_opens_over_the_card_the_person_was_left_at(cx: &mut TestAppContext) {
+    let app = open_at_an_old_card(cx);
+    an_incident_comes(&app, cx);
+    app.window(cx, |w, _| {
+        assert!(w.try_find("ask-a_1-gist").is_none(), "folded");
+        assert!(w.try_find("ask-a_8-gist").is_some(), "the old one is open");
+    });
+}
+
+#[gpui_kit::test]
+fn an_answer_being_written_stays_open_when_an_incident_comes(cx: &mut TestAppContext) {
+    let app = open_at_an_old_card(cx);
+    click(&app, "ask-a_8-input", cx);
+    app.window(cx, |w, cx| w.input("新的", cx));
+    an_incident_comes(&app, cx);
+    app.window(cx, |w, _| {
+        assert!(w.try_find("ask-a_8-gist").is_none(), "its card closed");
+        assert!(w.try_find("ask-a_1-gist").is_some());
+    });
+}

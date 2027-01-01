@@ -17,6 +17,7 @@ fn the_week_counts_what_was_new_since_it_is_on() {
         seen_at: at.into(),
         state: state.into(),
         earlier,
+        ask_id: Some("a_1".into()),
         ..Sighting::default()
     };
     let mut all = Shown::default();
@@ -28,6 +29,10 @@ fn the_week_counts_what_was_new_since_it_is_on() {
         s("2026-12-20T11:00:00Z", "called", false),
     ];
     assert_eq!(week(&all, now), "这 7 天 2 件，叫了你 1 次");
+    // Its card is not there yet.
+    all.sightings[1].ask_id = None;
+    assert_eq!(week(&all, now), "这 7 天 2 件，没叫过你");
+    assert_eq!(outcome(&all.sightings[1]), "正在查");
 }
 
 #[test]
