@@ -489,6 +489,40 @@ fn the_site_it_built_is_seen_before_anything_is_read(cx: &mut TestAppContext) {
     });
 }
 
+/// Pictures with the last day of vouchers stayed after the person had said that none expires (real
+/// Claude, 1/1).
+#[gpui_kit::test]
+fn pictures_from_before_a_change_of_mind_are_gone(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("artifacts/browser/t_a");
+    std::fs::create_dir_all(&dir).unwrap();
+    let picture = image::RgbImage::new(1280, 900);
+    picture.save(dir.join("b-old.png")).unwrap();
+    for (changed, shown) in [("2020-01-01", true), ("2099-01-01", false)] {
+        let app = open(cx, json!({}));
+        cx.update(|cx| {
+            cx.set_global(Home(home.path().to_owned()));
+            app.store.update(cx, |s, _| {
+                s.answer_with(move |method, params| {
+                    Ok(match method {
+                        "task.result" => json!({"reply": reply("t_a", "做好了。"), "subtasks": []}),
+                        "task.history" if params["id"] == "t_a" => json!({"items": [{"seq": 1,
+                            "ts": format!("{changed}T00:00:00.000Z"), "actor": "captain",
+                            "type": "task.updated", "text": "brief: a → b"}]}),
+                        _ => json!({"items": []}),
+                    })
+                });
+            });
+        });
+        show(&app, cx, |_| {});
+        support::wait(cx, 1_000);
+        app.window(cx, |w, _| {
+            assert!(w.try_find("result-answer").is_some());
+            assert_eq!(w.try_find("result-shot-0").is_some(), shown, "{changed}");
+        });
+    }
+}
+
 /// Its tick in the list of tasks is grey until the PR is in (12/30); this page said a green "Done"
 /// over a PR with conflicts.
 #[gpui_kit::test]

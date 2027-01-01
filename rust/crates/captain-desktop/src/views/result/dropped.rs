@@ -110,6 +110,7 @@ mod tests {
 
     fn item(kind: &str, actor: &str, text: &str) -> Item {
         Item {
+            ts: String::new(),
             kind: kind.into(),
             actor: actor.into(),
             text: text.into(),

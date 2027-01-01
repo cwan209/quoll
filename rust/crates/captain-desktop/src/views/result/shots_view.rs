@@ -11,12 +11,14 @@ use gpui_kit::{
     TestSupportExt as _, div, img, px,
 };
 
-use super::shots::{self, Shot, Shots};
+use super::shots::{self, Shot, Shots, Took};
 use crate::store::Store;
 use crate::store::model::ago;
 use crate::ui::open_path;
 use crate::ui::paths::{PathRef, Target};
 use crate::ui::tone::Tone;
+use crate::views::task::menu::calls::Call;
+use crate::views::task::shipped;
 use crate::{t, tf};
 
 /// Both stand side by side in the page's width.
@@ -37,17 +39,40 @@ pub async fn read(store: &Entity<Store>, task: &str, cx: &mut AsyncApp) -> Shots
         let home = home.unwrap_or_else(|| Env::from_process().captain_home());
         (home, shots::tasks(store.read(cx).data(), task))
     });
-    let mut runs = Vec::new();
-    for task in &tasks {
-        let c = shots::runs_call(task);
-        let list = cx.update(|cx| {
+    let ask = |c: Call, cx: &mut AsyncApp| {
+        cx.update(|cx| {
             let store = store.read(cx);
             store.call(c.method, &c.params, &CallOptions::default(), cx)
-        });
-        runs.extend(list.await.map(|l| shots::runs(&l)).unwrap_or_default());
+        })
+    };
+    let mut all = Vec::new();
+    for task in tasks {
+        let list = ask(shots::runs_call(&task), cx).await;
+        let took = Took {
+            runs: list.map(|l| shots::runs(&l)).unwrap_or_default(),
+            task,
+            since: None,
+        };
+        // Most tasks have none, and a history can be long.
+        if took.any(&home) {
+            all.push(took);
+        }
     }
-    let read = async move { shots::read(&home, &tasks, &runs) };
-    cx.background_spawn(read).await
+    for took in &mut all {
+        let (mut items, mut cursor) = (Vec::new(), None::<String>);
+        for _ in 0..shipped::MAX_PAGES {
+            let page = ask(shipped::history_call(&took.task, cursor.as_deref()), cx).await;
+            let (more, next) = page.map(|v| shipped::read_page(&v)).unwrap_or_default();
+            items.extend(more);
+            cursor = next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        took.since = shots::asked_anew(&items);
+    }
+    cx.background_spawn(async move { shots::read(&home, &all) })
+        .await
 }
 
 pub fn show(s: &Shots, cx: &App) -> Option<AnyElement> {
