@@ -58,6 +58,8 @@ export const FakePrSchema = z.object({
   checks: z.string().nullable().default(null),
   mergeable: z.string().default('MERGEABLE'),
   reviewDecision: z.string().nullable().default(null),
+  /** Main has moved on, and the repository takes only branches that have all of it. */
+  behind: z.boolean().default(false),
   comments: z.array(CommentSchema).default([]),
 });
 export type FakePr = z.input<typeof FakePrSchema>;

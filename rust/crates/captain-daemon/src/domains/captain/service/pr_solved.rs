@@ -9,6 +9,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::Captain;
 use super::pr::{Given, PrOrder, Seen, gh, merge};
 use super::pr_green::Green;
+use super::pr_rule::Rule;
 use super::pr_when_done::but_read;
 use crate::domains::captain::pr_words::urls;
 use crate::domains::git::ship::pr_buttons::repo_of;
@@ -37,6 +38,7 @@ pub(super) async fn is_theirs(url: &str) -> bool {
 fn is_conflict(e: &CaptainError) -> bool {
     let why = e.body.message.to_lowercase();
     e.body.code == ErrorCode::Conflict
+        && Rule::of(e).is_none()
         && [
             "not mergeable",
             "cannot be cleanly created",
@@ -58,6 +60,7 @@ impl Captain {
     ) -> Result<bool, CaptainError> {
         let e = match merge(&p.url, seen, own).await {
             Err(e) if is_conflict(&e) => e,
+            Err(e) => return Err(Box::pin(self.by_the_rules(p, given, seen, own, e)).await),
             done => return done,
         };
         if !own && !is_theirs(&p.url).await {
@@ -116,7 +119,7 @@ mod tests {
         ));
         assert!(!said(
             ErrorCode::Conflict,
-            "GitHub refused: the base branch policy prohibits the merge."
+            "GitHub refused: X Pull request acme/app#14 is not mergeable: the base branch policy prohibits the merge."
         ));
         assert!(!said(
             ErrorCode::Internal,

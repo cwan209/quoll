@@ -424,6 +424,17 @@ function change(args: readonly string[], stateFile: string, url: (n: number) => 
     const seen = flag(args, '--match-head-commit');
     if (pr['draft'] === true) return fail('GraphQL: Pull Request is still a draft');
     if (pr['mergeable'] === 'CONFLICTING') return fail('Pull request is not mergeable');
+    const rule =
+      pr['behind'] === true
+        ? 'the head branch is not up to date with the base branch'
+        : pr['reviewDecision'] === 'REVIEW_REQUIRED'
+          ? 'the base branch policy prohibits the merge'
+          : undefined;
+    if (rule !== undefined) {
+      return fail(
+        `X Pull request acme/app#${String(pr['number'])} is not mergeable: ${rule}.\nTo have the pull request merged after all the requirements have been met, add the \`--auto\` flag.`,
+      );
+    }
     if (seen !== undefined && seen !== (pr['headSha'] ?? '0000000aaaa')) {
       return fail('GraphQL: Head branch was modified. Review and try the merge again.');
     }
@@ -459,7 +470,7 @@ function updateBranch(args: readonly string[], stateFile: string): number {
   pr.headSha = `${old}2`;
   pr.parents = [old, raw.landed.at(-1)?.sha ?? 'main'];
   pr.files[pr.headSha] = pr.files[old] ?? [];
-  [pr.headAt, pr.pushedAt, pr.checks] = [at, at, 'PENDING'];
+  [pr.headAt, pr.pushedAt, pr.checks, pr.behind] = [at, at, 'PENDING', false];
   writeState(stateFile, raw);
   return 0;
 }

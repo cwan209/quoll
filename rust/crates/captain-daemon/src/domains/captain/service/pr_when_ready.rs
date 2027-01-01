@@ -24,7 +24,8 @@ use crate::domains::verify::in_flight::InFlightFile;
 const TRIES: u8 = 5;
 /// What the chat agent reads after the reason why it cannot merge yet.
 pub(super) const HOLDS: &str = "The person's words hold: no card. You hear when nothing is in the way any more; run this again then";
-const FORGET_MS: i64 = 24 * 3_600_000;
+/// A colleague who has to approve it may be away over the weekend.
+const FORGET_MS: i64 = 7 * 24 * 3_600_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Later {
@@ -76,7 +77,10 @@ fn next(pr: &PrStatus, ci: bool) -> Next {
         Next::Drop
     } else if green
         && pr.mergeable != "CONFLICTING"
-        && pr.review.as_deref() != Some("CHANGES_REQUESTED")
+        && !matches!(
+            pr.review.as_deref(),
+            Some("CHANGES_REQUESTED" | "REVIEW_REQUIRED")
+        )
     {
         Next::Say
     } else {
@@ -195,6 +199,9 @@ mod tests {
         assert_eq!(next(&pr(None, "MERGEABLE"), true), Next::Wait);
         assert_eq!(next(&pr(Some("PENDING"), "MERGEABLE"), true), Next::Wait);
         assert_eq!(next(&pr(Some("SUCCESS"), "CONFLICTING"), true), Next::Wait);
+        let mut unapproved = pr(Some("SUCCESS"), "MERGEABLE");
+        unapproved.review = Some("REVIEW_REQUIRED".into());
+        assert_eq!(next(&unapproved, true), Next::Wait);
         let merged = PrStatus {
             state: "MERGED".into(),
             ..pr(Some("SUCCESS"), "UNKNOWN")

@@ -214,6 +214,8 @@ fn not_yet(now: &Now, ci: bool) -> Option<&'static str> {
         )
     } else if now.review_decision.as_deref() == Some("CHANGES_REQUESTED") {
         Some("a reviewer asked for changes")
+    } else if now.review_decision.as_deref() == Some("REVIEW_REQUIRED") {
+        Some("a colleague has to approve it first")
     } else if checks.iter().any(|c| is(c, &["", "PENDING", "EXPECTED"]))
         || (ci && checks.is_empty())
     {

@@ -18,6 +18,8 @@ use crate::domains::verify::in_flight::InFlightFile;
 
 /// Checks that take longer than this come back to another day's work.
 const HOLDS_MS: i64 = 24 * 3_600_000;
+/// A colleague may be away over the weekend.
+const HOLDS_FOR_APPROVAL_MS: i64 = 7 * HOLDS_MS;
 /// How many of their later messages Quoll is shown, and how much of each.
 const SINCE: usize = 8;
 const SINCE_CHARS: usize = 200;
@@ -32,6 +34,20 @@ pub(super) struct Kept {
     /// It did not wait for the checks: a conflict was in the way (`pr_solved.rs`).
     #[serde(default)]
     at_once: bool,
+    /// A colleague has to approve it first (`pr_rule.rs`).
+    #[serde(default)]
+    for_approval: bool,
+}
+
+impl Kept {
+    fn holds(&self, now_ms: i64) -> bool {
+        let limit = if self.for_approval {
+            HOLDS_FOR_APPROVAL_MS
+        } else {
+            HOLDS_MS
+        };
+        now_ms - self.at_ms < limit
+    }
 }
 
 /// An order kept for when the checks have passed, once they ended.
@@ -63,16 +79,26 @@ impl Green {
             source: given.source.clone(),
             at_ms: given.at,
             at_once,
+            for_approval: false,
         });
         self.0.update(|m| {
-            m.retain(|_, k| given.at - k.at_ms < HOLDS_MS);
+            m.retain(|_, k| k.holds(given.at));
             m.insert(url.to_owned(), Kept { at_once, ..kept });
         });
         new
     }
 
     pub(super) fn kept(&self, url: &str, now_ms: i64) -> Option<Kept> {
-        self.0.get(url).filter(|k| now_ms - k.at_ms < HOLDS_MS)
+        self.0.get(url).filter(|k| k.holds(now_ms))
+    }
+
+    /// The order kept for the PR at `url` waits for a colleague.
+    pub(super) fn wait_for_approval(&self, url: &str) {
+        self.0.update(|m| {
+            if let Some(k) = m.get_mut(url) {
+                k.for_approval = true;
+            }
+        });
     }
 
     /// The order kept for the PR `key` (`owner/repo#7`), with what the person wrote since: "its checks have
@@ -88,9 +114,12 @@ impl Green {
         }))
     }
 
-    /// Whether the order for the PR at `url` waits for the checks.
+    /// Whether the order for the PR at `url` waits for the checks. Once one waited for a colleague, GitHub has
+    /// looked at it with the rules of its repository: without checks there it has none.
     pub(super) fn waits(&self, url: &str) -> bool {
-        self.0.get(url).is_some_and(|k| !k.at_once)
+        self.0
+            .get(url)
+            .is_some_and(|k| !k.at_once && !k.for_approval)
     }
 
     /// The words of an order that only a conflict held up, and what they wrote since.
@@ -209,6 +238,7 @@ mod tests {
             source: "m_0".into(),
             at_ms: NOW,
             at_once: false,
+            for_approval: false,
         }
     }
 
@@ -250,6 +280,22 @@ mod tests {
         assert_eq!(green.0.get(URL), Some(kept()));
         green.over(URL);
         assert_eq!(Green::new(home.path()).0.get(URL), None);
+    }
+
+    #[test]
+    fn a_colleague_may_take_a_few_days() {
+        let home = tempfile::tempdir().unwrap();
+        let given = Given {
+            source: "m_0".into(),
+            at: NOW,
+        };
+        let green = Green::new(home.path());
+        green.keep(URL, &given, "合了吧", false);
+        let after = |days: i64| green.kept(URL, NOW + days * HOLDS_MS).is_some();
+        assert!(!after(3));
+        green.wait_for_approval(URL);
+        assert!(after(3) && !after(7));
+        assert!(!green.waits(URL), "the checks are GitHub's to judge then");
     }
 
     #[test]
