@@ -24,8 +24,8 @@ use crate::domains::asks::goes_on::still_asked;
 use crate::domains::code::service::Code;
 use crate::domains::git::Worktrees;
 use crate::domains::git::repo_guard::repo_dir;
-use crate::domains::git::ship::auto_pr;
 use crate::domains::git::ship::recheck::pending;
+use crate::domains::git::ship::{ShipTrees, auto_pr};
 use crate::domains::sources::pr_checks::{has_checks, newest_pr};
 use crate::domains::verify::service::one_unseen;
 use crate::domains::workspace_config::PullRequestMode;
@@ -42,6 +42,11 @@ pub(super) const CHECKS_BEGIN_MS: i64 = 150_000;
 const FORGET_MS: i64 = 24 * 3_600_000;
 /// The PR of the last part is told of after the last check of the whole, unless that takes longer.
 const WHOLE_MS: i64 = 30 * 60_000;
+/// The delivery hears of the finished task at the same moment as this news: no sooner is it known
+/// that no PR is to come.
+const DELIVERY_BEGINS_MS: i64 = 2_000;
+const NOT_SENT: &str =
+    " Its PR is not there yet: Quoll goes on trying by itself, also without the person.";
 const NONE_RAN: &str = "No check has run on its PR: this repository skips them on a draft. Do not say that they passed. They run once the person asks to merge it, before it is merged:";
 
 /// Kept on disk: the news must outlive a restart.
@@ -195,6 +200,7 @@ pub(super) struct Waiting {
     news: Mutex<Option<BTreeMap<String, Held>>>,
     worktrees: OnceLock<Arc<Worktrees>>,
     code: OnceLock<Arc<Code>>,
+    ship: OnceLock<Arc<ShipTrees>>,
 }
 
 impl Waiting {
@@ -218,6 +224,23 @@ impl Captain {
 
     pub fn plug_code(&self, code: &Arc<Code>) {
         let _ = self.done_news.code.set(Arc::clone(code));
+    }
+
+    pub fn plug_ship(&self, ship: &Arc<ShipTrees>) {
+        let _ = self.done_news.ship.set(Arc::clone(ship));
+    }
+
+    /// Whether the PR of the task or of a part of it is still to come. "Done; I do not see its PR yet"
+    /// left the person with nothing to do next, three times in one morning (real Claude, 1/1).
+    fn pr_to_come(&self, task_id: &str) -> bool {
+        let Some(ship) = self.done_news.ship.get() else {
+            return false;
+        };
+        let found = self.store.query(|c| {
+            let all = c.worktrees_in_subtree(task_id)?;
+            Ok(all.into_iter().map(|w| w.task_id).collect::<Vec<_>>())
+        });
+        ship.is_on_its_way(&found.unwrap_or_default())
     }
 
     pub(super) fn with_waiting<T>(&self, f: impl FnOnce(&mut BTreeMap<String, Held>) -> T) -> T {
@@ -313,13 +336,10 @@ impl Captain {
         found.unwrap_or(false)
     }
 
-    /// `None`: it does not. Whether no CI looks at its PR.
+    /// `None`: it does not. Whether no CI looks at its PR; that it is opened is waited for all the same.
     fn waits_for_checks(&self, task_id: &str) -> Option<bool> {
         let (task, no_ci) = self.checks_expected(task_id)?;
         if task.parent_id.is_some() {
-            return None;
-        }
-        if no_ci && !self.store.query(|c| pending(c, &task.id)).unwrap_or(false) {
             return None;
         }
         Some(no_ci)
@@ -374,6 +394,19 @@ impl Captain {
         self.keep(h);
     }
 
+    /// What the news says of a delivery that still goes on. `None`: it waits for it.
+    fn delivery_of(&self, id: &str, held: &Held, now: i64) -> Option<&'static str> {
+        if held.part.is_some() || held.told {
+            return Some("");
+        }
+        let (wait_ms, says) = if self.pr_to_come(id) {
+            (self.opts.done_wait_ms, NOT_SENT)
+        } else {
+            (DELIVERY_BEGINS_MS, "")
+        };
+        (now - held.since_ms >= wait_ms).then_some(says)
+    }
+
     async fn say_done_news(&self) {
         let held = self.with_waiting(|w| w.clone());
         // Off, Captain hears it when it is back.
@@ -387,7 +420,11 @@ impl Captain {
             if in_check && now - h.since_ms < WHOLE_MS {
                 continue;
             }
-            let open_too = self.left_open(&id) + if in_check { STILL_CHECKED } else { "" };
+            let Some(not_sent) = self.delivery_of(&id, &h, now) else {
+                continue;
+            };
+            let open_too =
+                self.left_open(&id) + if in_check { STILL_CHECKED } else { "" } + not_sent;
             let found = self.store.query(|c| {
                 let done = c.task_get(&id)?.task.task.intent == TaskIntent::Done;
                 // Taken up again, it will be done again.
