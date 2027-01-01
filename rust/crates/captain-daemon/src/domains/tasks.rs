@@ -279,7 +279,6 @@ impl Tasks {
                 }
             }
         }
-        self.ask_for_links(&p, call)?;
         self.ask_which_tree(&p, call).await?;
         if p.model.is_none() && p.parent_id.is_some() && p.option != Some(true) {
             let found = self.rt.programs.known(&self.rt.config).await;
@@ -295,7 +294,12 @@ impl Tasks {
         {
             giving::look_ahead(&self.rt, &self.store, task.id.clone());
         }
-        to_json(&out)
+        let hint = self.pages_left_out(&out.task, call);
+        let mut made = to_json(&out)?;
+        if let (Some(hint), Some(made)) = (hint, made.as_object_mut()) {
+            made.insert("hint".into(), hint.into());
+        }
+        Ok(made)
     }
 
     pub async fn update(&self, mut p: UpdateParams, call: &Call) -> Result<Value, CaptainError> {

@@ -69,7 +69,11 @@ export const taskMethods = defineMethods('task', {
       /** What a verifier checks here (1.78.0). */
       verify: TaskVerifySchema.optional(),
     }),
-    result: z.object({ task: TaskSchema }),
+    result: z.object({
+      task: TaskSchema,
+      /** 1.117.0: something the one who made it may have left out. The task is made either way. */
+      hint: z.string().optional(),
+    }),
     mutates: true,
     perm: { user: 'any', captain: 'any', leader: 'subtree', worker: 'own_task', external: 'token' },
     cli: {
