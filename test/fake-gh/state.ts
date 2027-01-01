@@ -58,6 +58,10 @@ export const FakePrSchema = z.object({
   checks: z.string().nullable().default(null),
   mergeable: z.string().default('MERGEABLE'),
   reviewDecision: z.string().nullable().default(null),
+  /** Its repository checks a PR only once it is no draft: `checks` is "SKIPPED" until then. */
+  checksOnceReady: z.boolean().default(false),
+  /** Its repository merges nothing whose checks have not passed. */
+  mustPass: z.boolean().default(false),
   /** Main has moved on, and the repository takes only branches that have all of it. */
   behind: z.boolean().default(false),
   /** Whether its repository lets GitHub merge a PR by itself, once it may. */
