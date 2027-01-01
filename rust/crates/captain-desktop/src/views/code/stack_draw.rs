@@ -13,14 +13,14 @@ use gpui_kit::{
 };
 
 use super::super::boilerplate::Roll;
+use super::super::flipped;
 use super::super::fold::folds;
 use super::super::inner::named;
 use super::super::model::{FileStatus, binary};
 use super::super::sections::{Head, Pr};
 use super::super::stack::{Item, squares};
 use super::super::ticks::Tick;
-use super::super::{flipped, stack};
-use super::{Asks, CUT, OF, Stack, WARNING};
+use super::{Asks, CUT, OF, Stack, WARNING, look};
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
@@ -37,6 +37,9 @@ impl Stack {
     fn bar(this: &WeakEntity<Self>, item: &Item, open: bool, tick: Tick, cx: &App) -> AnyElement {
         if let Some(head) = &item.head {
             return title(&item.task, head, cx);
+        }
+        if !item.looks.is_empty() {
+            return look::heading(cx);
         }
         if let Some(roll) = &item.roll {
             return boilerplate(&item.task, roll, cx);
@@ -136,6 +139,9 @@ impl Stack {
 
     /// In the place of a file's lines when it has none to show.
     fn instead(&self, item: &Item, this: &WeakEntity<Self>, cx: &mut App) -> AnyElement {
+        if !item.looks.is_empty() {
+            return look::list(&item.looks, this, cx);
+        }
         if !item.is_file() {
             return div().into_any_element();
         }
@@ -393,7 +399,7 @@ impl Render for Stack {
         let (open, ticks) = (self.open.clone(), self.ticks.clone());
         let (empty, room_of) = (self.items.clone(), this.clone());
         let (cards, cards_of) = (self.items.clone(), this.clone());
-        let (lines, lines_of) = (self.items.clone(), this.clone());
+        let lines_of = this.clone();
         let diff = Diff::new(&self.state)
             .line_number(true)
             .sticky_header(true)
@@ -422,6 +428,11 @@ impl Render for Stack {
                 if id.starts_with(WARNING) {
                     return warning(find(&cards, a.path()).as_ref(), cx);
                 }
+                if id.starts_with(look::LOOK) {
+                    let card =
+                        cards_of.read_with(cx, |page, cx| page.look_card(&id, &cards_of, cx));
+                    return card.unwrap_or_else(|_| div().into_any_element());
+                }
                 let (task, id) = id.split_once(OF).unwrap_or_default();
                 let notes = cards_of.read_with(cx, |page, _| page.notes_of(task).clone());
                 notes.map_or_else(
@@ -430,21 +441,7 @@ impl Render for Stack {
                 )
             })
             .on_add_annotation(move |range, window, cx| {
-                let Some(item) = find(&lines, range.path()) else {
-                    return;
-                };
-                let range = stack::plain_range(range, &item.file.path);
-                let text = item.text.unwrap_or_default();
-                let _ = lines_of.update(cx, |page, cx| {
-                    let here = page.notes_of(&item.task).clone();
-                    // One box at a time: the words in another are kept as a comment not sent.
-                    for n in page.all_notes().filter(|n| **n != here) {
-                        n.update(cx, |n, cx| {
-                            n.put_away(cx);
-                        });
-                    }
-                    here.update(cx, |n, cx| n.comment_on(&range, &text, window, cx));
-                });
+                let _ = lines_of.update(cx, |page, cx| page.write_on(range, window, cx));
             });
         div()
             .id("code-diff")

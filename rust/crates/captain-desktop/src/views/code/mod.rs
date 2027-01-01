@@ -4,6 +4,7 @@
 
 pub mod boilerplate;
 pub mod changed;
+pub mod choices;
 pub mod editor_line;
 pub mod flipped;
 pub mod fold;
