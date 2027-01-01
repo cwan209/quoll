@@ -128,7 +128,7 @@ pub(super) fn first_check_to_come(c: &Core, moved: &[String]) -> Result<bool, Ca
     Ok(to_come)
 }
 
-/// Whether the repository of the task with the PR `key` has a workflow for GitHub.
+/// Whether the repository of the task with the PR `key` has a workflow for its PRs.
 fn gets_checks(c: &Core, key: &str) -> Result<bool, CaptainError> {
     let prs = c.artifact_list(&ArtifactListParams {
         kind: Some("pr".into()),
