@@ -311,7 +311,7 @@ fn what_the_agents_decided_by_themselves_comes_first(cx: &mut TestAppContext) {
         let at = |id: &'static str| w.find(id).bounds().top();
         assert!(at("code-looks") < at("code-look-1"));
         assert!(at("code-look-2") < at("code-section-t_1"));
-        // In the page's order; the line that is gone is not named.
+        // By section; the line that is gone is not named.
         assert_eq!(
             w.find("code-look-1").label(),
             Some("过期不提醒，在 a_test.rs")
@@ -329,10 +329,17 @@ fn what_the_agents_decided_by_themselves_comes_first(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("code-look-2", cx));
     assert_eq!(selected(&app, cx).as_deref(), Some("M src/b.rs"));
 
-    // The answer to it goes to the agent that decided it, at that line.
+    // Opened and left as it was: nobody's words, so no comment waits to be sent.
+    app.window(cx, |w, cx| w.click("code-look-change-2", cx));
+    app.window(cx, |w, cx| w.press("escape", cx));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-notes-send-all").is_none());
+    });
+
+    // The answer to it goes to the agent that decided it, at that line, and is written already.
     app.window(cx, |w, cx| w.click("code-look-change-2", cx));
     app.window(cx, |w, cx| {
-        w.input("默认不要勾", cx);
+        w.input("，别的不动", cx);
         w.press("enter", cx);
     });
     app.window(cx, |_, _| ());
@@ -345,6 +352,7 @@ fn what_the_agents_decided_by_themselves_comes_first(cx: &mut TestAppContext) {
         "{sent}"
     );
     assert_eq!(sent["comments"][0]["path"], "src/b.rs");
+    assert_eq!(sent["comments"][0]["body"], "改成：默认不勾，别的不动");
 
     // By folder they are there too.
     app.window(cx, |w, cx| w.click("code-by-folder", cx));
@@ -356,6 +364,42 @@ fn what_the_agents_decided_by_themselves_comes_first(cx: &mut TestAppContext) {
             "a file of its own there"
         );
     });
+}
+
+/// The same with many files before the one the choice is in.
+fn with_many(p: &Value) -> Value {
+    let mut out = with_choices(p);
+    if out["taskId"] == "t_1" {
+        let files = out["files"].as_array_mut().unwrap();
+        for n in 0..80 {
+            let mut file = files[0].clone();
+            file["path"] = format!("src/more_{n}.rs").into();
+            files.push(file);
+        }
+    }
+    out
+}
+
+#[gpui_kit::test]
+fn the_list_goes_along_to_the_file_gone_to(cx: &mut TestAppContext) {
+    let app = open_with(cx, with_many);
+    app.window(cx, |_, _| ());
+    let in_sight = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            let list = w.find("code-files").bounds();
+            let row = (0..120usize)
+                .filter_map(|i| w.try_find(("code-row", i)))
+                .find(|r| r.selected() == Some(true));
+            let row = row.expect("a marked row");
+            (
+                row.label().map(str::to_owned),
+                row.bounds().bottom() <= list.bottom(),
+            )
+        })
+    };
+    app.window(cx, |w, cx| w.click("code-look-2", cx));
+    app.window(cx, |_, _| ());
+    assert_eq!(in_sight(cx), (Some("M src/b.rs".into()), true));
 }
 
 fn selected(app: &support::TestApp, cx: &mut TestAppContext) -> Option<String> {

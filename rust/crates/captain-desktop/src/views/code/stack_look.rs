@@ -55,10 +55,11 @@ impl Stack {
         cx.emit(Asks::At(l.task, l.path));
     }
 
-    /// Opens the box for a comment on these lines, which are under the page's own name for the file.
+    /// Opens the box, with `words` in it, for a comment on these lines, which are under the page's own name for the file.
     pub(super) fn write_on(
         &mut self,
         range: &DiffLineRange,
+        words: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -71,10 +72,10 @@ impl Stack {
         // One box at a time: the words in another are kept as a comment not sent.
         for n in self.all_notes().filter(|n| **n != here) {
             n.update(cx, |n, cx| {
-                n.put_away(cx);
+                n.leave(cx);
             });
         }
-        here.update(cx, |n, cx| n.comment_on(&range, &text, window, cx));
+        here.update(cx, |n, cx| n.comment_on(&range, &text, words, window, cx));
     }
 
     /// The words under the line.
@@ -85,6 +86,21 @@ impl Stack {
         };
         let (this, k) = (this.clone(), key(&l.task, &l.path));
         let line = l.line.unwrap_or_default() as usize;
+        // What else it could do is what they most likely want: a few words changed and it is sent.
+        let wish = match l.instead.as_str() {
+            "" => String::new(),
+            other => tf!("改成：{}", "Change it to: {}", other),
+        };
+        let change = parts::secondary(
+            SharedString::from(format!("code-look-change-{}", l.n)),
+            t!("让它改", "Change it"),
+            cx,
+        )
+        .small()
+        .on_click(move |_, window, cx| {
+            let at = DiffLineRange::new(k.clone(), DiffSide::Modified, line, line);
+            let _ = this.update(cx, |this, cx| this.write_on(&at, &wish, window, cx));
+        });
         h_flex()
             .id(SharedString::from(format!("code-look-at-{}", l.n)))
             .test_support()
@@ -102,18 +118,15 @@ impl Stack {
             .border_color(Tone::Caution.hsla(cx))
             .bg(Tone::Background.hsla(cx))
             .child(number(l.n, cx))
-            .child(words(&l, cx))
             .child(
-                parts::secondary(
-                    SharedString::from(format!("code-look-change-{}", l.n)),
-                    t!("让它改", "Change it"),
-                    cx,
-                )
-                .small()
-                .on_click(move |_, window, cx| {
-                    let at = DiffLineRange::new(k.clone(), DiffSide::Modified, line, line);
-                    let _ = this.update(cx, |this, cx| this.write_on(&at, window, cx));
-                }),
+                // Under the words: side by side there is half the page for both.
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .items_start()
+                    .child(words(&l, cx))
+                    .child(change),
             )
             .into_any_element()
     }
@@ -172,7 +185,7 @@ pub(super) fn list(looks: &[Look], this: &WeakEntity<Stack>, cx: &App) -> AnyEle
                 .cursor_pointer()
                 .hover(|d| d.bg(hover))
                 .child(number(n, cx))
-                .child(words(l, cx))
+                .child(div().flex_1().min_w_0().child(words(l, cx)))
                 .child(
                     div()
                         .flex_none()
@@ -200,8 +213,6 @@ fn number(n: usize, cx: &App) -> impl IntoElement + use<> {
 
 fn words(l: &Look, cx: &App) -> impl IntoElement + use<> {
     v_flex()
-        .flex_1()
-        .min_w_0()
         .text_sm()
         .child(div().child(l.what.clone()))
         .children((!l.instead.is_empty()).then(|| {

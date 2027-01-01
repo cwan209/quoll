@@ -441,7 +441,7 @@ impl Render for Stack {
                 )
             })
             .on_add_annotation(move |range, window, cx| {
-                let _ = lines_of.update(cx, |page, cx| page.write_on(range, window, cx));
+                let _ = lines_of.update(cx, |page, cx| page.write_on(range, "", window, cx));
             });
         div()
             .id("code-diff")

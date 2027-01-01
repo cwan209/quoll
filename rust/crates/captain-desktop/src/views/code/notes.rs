@@ -36,6 +36,8 @@ pub struct Notes {
     pub(super) threads: Vec<Thread>,
     pub(super) writing: Option<Writing>,
     pub(super) input: Option<(Entity<TextareaState>, Subscription)>,
+    /// What a new comment's box opened with, which the person did not write.
+    given: Option<String>,
     /// Resolved threads the person unfolded.
     pub(super) unfolded: HashSet<String>,
     /// Drafts on their way, by id.
@@ -96,6 +98,7 @@ impl Notes {
             threads: Vec::new(),
             writing: None,
             input: None,
+            given: None,
             unfolded: HashSet::new(),
             sending: Vec::new(),
             busy: false,
@@ -107,7 +110,9 @@ impl Notes {
         };
         // Leaving the page is no reason to lose a comment half written.
         cx.on_release(|this, cx| {
-            this.keep(cx);
+            if !this.untouched(cx) {
+                this.keep(cx);
+            }
         })
         .detach();
         this.fetch(cx);
@@ -141,7 +146,7 @@ impl Notes {
 
     pub fn set_task(&mut self, task: &str, cx: &mut Context<Self>) {
         if self.task != task {
-            self.put_away(cx);
+            self.leave(cx);
             task.clone_into(&mut self.task);
             self.threads.clear();
             self.notice = None;
@@ -193,18 +198,19 @@ impl Notes {
 
     // ---- the box ----
 
-    /// The diff's + beside a line, or at the end of the selected ones.
+    /// The diff's + beside a line, or at the end of the selected ones. `text`: what the box opens with.
     pub fn comment_on(
         &mut self,
         range: &DiffLineRange,
         patch: &str,
+        text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let at = spot(range, patch);
         let q = quote(patch, &at);
         let around = near(patch, &at, &q);
-        self.open(Writing::New(at, q, around), "", window, cx);
+        self.open(Writing::New(at, q, around), text, window, cx);
     }
 
     pub(super) fn open(
@@ -214,7 +220,8 @@ impl Notes {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.put_away(cx);
+        self.leave(cx);
+        self.given = (matches!(w, Writing::New(..)) && !text.is_empty()).then(|| text.to_owned());
         let hint = match &w {
             Writing::Reply(_) if self.finished(cx) => t!(
                 "只是提问，任务不会重开。回车发送，⇧回车换行",
@@ -230,11 +237,14 @@ impl Notes {
             ),
         };
         let input = cx.new(|cx| {
-            TextareaState::new(window, cx)
+            let mut state = TextareaState::new(window, cx)
                 .auto_grow(2, 10)
                 .submit_on_enter(true)
                 .placeholder(hint)
-                .default_value(text.to_owned())
+                .default_value(text.to_owned());
+            // Written on from there.
+            state.set_selected_range(text.len()..text.len(), cx);
+            state
         });
         let sub = cx.subscribe_in(
             &input,
@@ -280,6 +290,20 @@ impl Notes {
             self.changed(cx);
         }
         kept
+    }
+
+    /// The open box still says only what it opened with.
+    fn untouched(&self, cx: &App) -> bool {
+        self.writing.is_some() && self.given.as_ref().is_some_and(|g| *g == self.text(cx))
+    }
+
+    /// The person went on without closing the box. Words they never wrote are not kept as theirs.
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.untouched(cx) {
+            self.cancel(cx);
+        } else {
+            self.put_away(cx);
+        }
     }
 
     /// The comment in the open box, if it says anything.

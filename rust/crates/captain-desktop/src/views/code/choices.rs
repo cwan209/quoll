@@ -23,7 +23,7 @@ pub struct Choice {
 /// One of them on the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Look {
-    /// From 1, in the page's order.
+    /// From 1, in the list's order.
     pub n: usize,
     /// Whose section it is in.
     pub task: String,
@@ -34,7 +34,7 @@ pub struct Look {
     pub instead: String,
 }
 
-/// The choices in the order their lines are on the page. One whose file is not there any more was
+/// The choices by section, and in each as its agent gave them: the likeliest to be wrong first. One whose file is not there any more was
 /// taken back since.
 #[must_use]
 pub fn looks(items: &[Item], choices: &[Choice]) -> Vec<Look> {
@@ -57,10 +57,11 @@ pub fn looks(items: &[Item], choices: &[Choice]) -> Vec<Look> {
                 what: c.what.clone(),
                 instead: c.instead.clone(),
             };
-            Some((at, look))
+            let section = items.iter().position(|i| i.task == item.task)?;
+            Some((section, look))
         })
         .collect();
-    out.sort_by_key(|(at, l)| (*at, l.line));
+    out.sort_by_key(|(section, _)| *section);
     (out.into_iter().enumerate())
         .map(|(i, (_, l))| Look { n: i + 1, ..l })
         .collect()
@@ -80,7 +81,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_is_found_where_its_line_is_now_in_the_order_of_the_page() {
+    fn each_is_found_where_its_line_is_now_by_section_in_its_agents_order() {
         let item = |task: &str, path: &str, text: &str| {
             let mut i = Item::boilerplate(task, super::super::boilerplate::Roll::default());
             i.roll = None;
