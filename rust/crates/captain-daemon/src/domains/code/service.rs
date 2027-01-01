@@ -276,6 +276,8 @@ pub struct Code {
     worktrees: Arc<Worktrees>,
     /// One review copy is made, brought up to date or cleared away at a time.
     copying: tokio::sync::Mutex<()>,
+    /// One list of choices is added to at a time.
+    naming: tokio::sync::Mutex<()>,
     clearing: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -286,6 +288,7 @@ impl Code {
             store,
             worktrees,
             copying: tokio::sync::Mutex::default(),
+            naming: tokio::sync::Mutex::default(),
             clearing: Mutex::default(),
         })
     }
