@@ -119,7 +119,7 @@ pub fn week(s: &Shown, now: i64) -> String {
     let (mut all, mut called) = (0, 0);
     for s in recent {
         all += 1;
-        called += i32::from(s.state == "called");
+        called += i32::from(s.state == "called" && !finding_out(s));
     }
     match (all, called) {
         (0, _) => t!("这 7 天没有新的事", "Nothing new in the last 7 days").to_owned(),
@@ -145,6 +145,7 @@ pub fn outcome(s: &Sighting) -> String {
         )
         .to_owned(),
         ("called", false) if over => t!("叫了你，已经好了", "Called you; over now").to_owned(),
+        ("called", false) if finding_out(s) => t!("正在查", "Finding out").to_owned(),
         ("called", false) => t!("叫了你", "Called you").to_owned(),
         ("waiting", _) if !over => tf!("先等等看：{}", "Waiting a little: {}", s.why),
         _ => s.why.clone(),

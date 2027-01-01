@@ -76,17 +76,27 @@ impl Tray {
         self.review.read(cx).waiting(cx)
     }
 
-    /// The asks of the cards an agent stands still for until the person allows something.
+    /// The asks of the cards that cannot wait behind others: an agent stands still until the person
+    /// allows something, or users are hit right now.
     #[must_use]
-    pub fn permissions(&self, cx: &App) -> Vec<String> {
+    pub fn urgent(&self, cx: &App) -> Vec<String> {
         let mut cards = self.cards.read(cx).cards(cx);
         cards.retain(|c| {
             matches!(
                 c.kind,
-                Kind::Permission | Kind::TerminalPermission | Kind::TerminalQuestion
+                Kind::Permission
+                    | Kind::TerminalPermission
+                    | Kind::TerminalQuestion
+                    | Kind::Lookout
             )
         });
         cards.into_iter().map(|c| c.ask_id).collect()
+    }
+
+    /// The person is in the middle of an answer.
+    #[must_use]
+    pub fn unsent(&self, cx: &App) -> bool {
+        self.cards.read(cx).unsent(cx)
     }
 
     /// The card of ask `id` is the open one. Nobody turned to it: the number keys stay off.
