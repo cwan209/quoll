@@ -1,6 +1,5 @@
-//! Which finished or open tree the words of a new task speak of: its PR, its id, its title, its
-//! ticket. "Make a walkthrough of #9812", said of a finished task's PR, became a tree of its own
-//! (Luke, 12/31): the list of trees shows once in half an hour, and it had no PR numbers.
+//! Which PRs and tasks the words of a new task speak of. "Make a walkthrough of #9812", said of a
+//! finished task's PR, became a tree of its own (Luke, 12/31).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -11,23 +10,17 @@ use captain_protocol::CaptainError;
 
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{names, says_number};
-use crate::domains::git::worktrees::tickets_in;
 use crate::domains::subscriptions::pr_links::prs_in;
 use crate::run_control::short_id;
 
 /// An older message is not what the new task is about.
 const SAID_MS: i64 = 30 * 60_000;
-/// A shorter title is a word of many sentences ("Shop", "导出").
-const TITLE: usize = 4;
-pub(super) const TITLE_NAMED: &str = "its title";
 
 /// What was said of the new task.
 #[derive(Debug, Default)]
 pub(super) struct Words {
     /// The person's newest message.
     said: String,
-    /// When they said it.
-    at: Option<i64>,
     /// Its title, brief and criteria.
     written: String,
 }
@@ -45,7 +38,6 @@ impl Words {
         let parts = [Some(&p.title), p.brief.as_ref(), p.acceptance.as_ref()];
         let parts: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
         Ok(Self {
-            at: last.as_ref().and_then(|m| ms_from_iso(&m.created_at)),
             said: last.map_or_else(String::new, |m| m.body),
             written: parts.join("\n"),
         })
@@ -68,41 +60,21 @@ impl Words {
             .find(|n| !n.is_empty())
             .unwrap_or_default()
     }
+}
 
-    /// What in the words names the tree of `root`, whose tasks are `ids` and PRs `prs`.
-    pub(super) fn name(&self, root: &TaskNode, ids: &[&str], prs: &[String]) -> Option<String> {
-        // Made since they spoke, so for this very message: the first of two tasks has its title from
-        // the words that ask for the second.
-        let made = ms_from_iso(&root.task.created_at);
-        if self.at.zip(made).is_some_and(|(said, made)| made > said) {
-            return None;
-        }
-        let known: BTreeSet<String> = prs.iter().cloned().collect();
-        let both = [self.said.as_str(), self.written.as_str()];
-        for url in prs {
-            if both.iter().any(|w| names(w, url, &known)) || says_number(&self.said, url) {
-                return Some(format!("its PR {}", number(url)));
-            }
-        }
-        if let Some(id) = ids.iter().find(|id| {
-            let short = short_id(id);
-            both.iter().any(|w| w.contains(**id) || w.contains(&short))
-        }) {
-            return Some(format!("its task {}", short_id(id)));
-        }
-        let about = format!("{}\n{}", root.task.title, root.task.brief);
-        let its = tickets_in(&about);
-        let ticket = both.iter().flat_map(|w| tickets_in(w));
-        if let Some(t) = ticket.into_iter().find(|t| its.contains(t)) {
-            return Some(format!("its ticket {t}"));
-        }
-        let title = root.task.title.trim().to_lowercase();
-        if title.chars().count() >= TITLE && both.iter().any(|w| w.to_lowercase().contains(&title))
-        {
-            return Some(TITLE_NAMED.to_owned());
-        }
-        None
+/// What in the title of a new task names a tree, whose tasks are `ids` and PRs `prs`.
+pub(super) fn in_title(title: &str, ids: &[&str], prs: &[String]) -> Option<String> {
+    let known: BTreeSet<String> = prs.iter().cloned().collect();
+    let pr = |url: &&String| {
+        names(title, url, &known) || says_number(title, url) || has_number(title, url)
+    };
+    if let Some(url) = prs.iter().find(pr) {
+        return Some(format!("its PR {}", number(url)));
     }
+    let id = |id: &&&str| title.contains(**id) || title.contains(&short_id(id));
+    ids.iter()
+        .find(id)
+        .map(|i| format!("its task {}", short_id(i)))
 }
 
 /// Whether a long number of a PR stands in `text` by itself, whatever follows it: "Draw 9811 three
