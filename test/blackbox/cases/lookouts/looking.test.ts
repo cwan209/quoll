@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Ask, Lookout, Sighting } from '@captain/protocol';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 import { CHROME } from '../../browser.ts';
 
@@ -56,6 +56,12 @@ function answers(items: Item[]): void {
   writeFileSync(join(dir, 'answer'), JSON.stringify(printed));
 }
 
+/** What it says when it is asked to find out about something. */
+function findsOut(found: object): void {
+  const printed = { is_error: false, result: JSON.stringify(found), total_cost_usd: 0.01 };
+  writeFileSync(join(dir, 'found'), JSON.stringify(printed));
+}
+
 const times = (): number =>
   existsSync(asked) ? readFileSync(asked, 'utf8').split('ASKED').length - 1 : 0;
 
@@ -64,7 +70,11 @@ async function start(): Promise<{ w: World; id: string }> {
   const claude = join(dir, 'claude');
   writeFileSync(
     claude,
-    `#!/bin/sh\n{ echo ASKED; cat; } >> '${asked}'\ncat '${join(dir, 'answer')}'\n`,
+    `#!/bin/sh
+case "$*" in *'"headline"'*) cat > '${join(dir, 'told')}'; exec cat '${join(dir, 'found')}';; esac
+{ echo ASKED; cat; } >> '${asked}'
+cat '${join(dir, 'answer')}'
+`,
   );
   chmodSync(claude, 0o755);
   const w = await world({
@@ -85,6 +95,16 @@ const look = async (w: World, id: string): Promise<Looked> =>
 
 const states = (l: Looked) =>
   Object.fromEntries(l.sightings.map((s) => [s.key, [s.state, s.earlier ?? false]]));
+
+const until = async (w: World, id: string, done: (s: Sighting[]) => boolean): Promise<Sighting[]> =>
+  await vi.waitFor(
+    async () => {
+      const { sightings } = await w.capJson<Looked>`lookout get ${id}`;
+      expect(done(sightings)).toBe(true);
+      return sightings;
+    },
+    { timeout: 20_000, interval: 300 },
+  );
 
 const openCards = async (w: World) =>
   (await w.capJson<{ items: Ask[] }>`ask list --state open`).items.map((a) => a.reason);
@@ -123,5 +143,53 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     signedIn = true;
     expect((await look(w, id)).lookout.blind).toBeUndefined();
     expect(await openCards(w)).toEqual([]);
+  });
+
+  test('calls once for one thing, with what it found out', { timeout: 90_000 }, async () => {
+    body = '<h1>Incidents</h1><p>All good</p>';
+    answers([]);
+    const { w, id } = await start();
+    await look(w, id);
+
+    body += `<p><a href="${url}7">#7 Checkout fails</a></p>`;
+    answers([item('#7', 'call')]);
+    findsOut({
+      headline: '1 of 5 orders cannot be paid',
+      links: [
+        { title: '#7', url: `${url}7` },
+        { title: 'Sign in', url: 'https://evil.example' },
+      ],
+    });
+    await look(w, id);
+    const [told] = await until(w, id, (all) => all[0]?.triage !== undefined);
+    expect(told?.triage).toMatchObject({
+      headline: '1 of 5 orders cannot be paid',
+      links: [{ title: '#7' }],
+    });
+    expect(readFileSync(join(dir, 'told'), 'utf8')).toContain('There is no repository');
+    expect(await openCards(w)).toEqual(['lookout_calls']);
+
+    body += '<p>#7 we are looking into it</p>';
+    await look(w, id);
+    expect(await openCards(w)).toEqual(['lookout_calls']);
+
+    body += '<p>#7 resolved</p>';
+    answers([item('#7', 'call', true)]);
+    await look(w, id);
+    expect(await openCards(w)).toEqual([]);
+  });
+
+  test('calls without it when nothing can be found out', { timeout: 90_000 }, async () => {
+    body = '<h1>Incidents</h1>';
+    answers([]);
+    const { w, id } = await start();
+    await look(w, id);
+    body += '<p>#8 Checkout fails</p>';
+    answers([item('#8', 'call')]);
+    writeFileSync(join(dir, 'found'), 'I give up');
+    await look(w, id);
+    const [told] = await until(w, id, (all) => all[0]?.askId !== undefined);
+    expect(told?.triage).toBeUndefined();
+    expect(await openCards(w)).toEqual(['lookout_calls']);
   });
 });

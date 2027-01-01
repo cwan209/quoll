@@ -109,6 +109,7 @@ async fn asked(rt: &Runtime, task: &Task, lessons: Vec<Lesson>, prompt: String) 
         model: rt.config.var("CAPTAIN_LESSONS_PICKER").unwrap_or("haiku"),
         max_cost_usd: MAX_COST_USD,
         within: WITHIN,
+        reads: None,
     };
     let why = match ask(rt, asked).await {
         Ok(a) => match picked(&a.text, &lessons) {

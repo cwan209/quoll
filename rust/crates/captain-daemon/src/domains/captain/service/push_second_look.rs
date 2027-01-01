@@ -131,6 +131,7 @@ impl PushRead {
             model: (rt.config.var("CAPTAIN_MERGE_READER_MODEL")).unwrap_or(MODEL),
             max_cost_usd: MAX_COST_USD,
             within: WITHIN,
+            reads: None,
         };
         let failed =
             |why: &str| CaptainError::new(captain_protocol::ErrorCode::Internal, why.to_owned());

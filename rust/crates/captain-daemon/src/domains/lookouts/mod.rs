@@ -2,23 +2,28 @@
 //! finished, stalled or checked, so none of the rules for tasks see it.
 //!
 //! `looking` opens the page (`page`) every few minutes and compares it with the last time (`lines`);
-//! a model (`judging`) hears only of what changed.
+//! a model (`judging`) hears only of what changed. For what the person wants to be called for, another
+//! finds out more (`triage`) before the card (`calling`).
 
+mod calling;
 mod cards;
 mod judging;
 mod lines;
 mod looking;
 mod page;
 mod signing_in;
+mod triage;
 
 use std::sync::Arc;
 
 use captain_core::domains::lookouts::{AddParams, GetParams, LookoutRef, SetParams, TeachParams};
-use captain_protocol::{CaptainError, ErrorCode};
+use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::Deserialize;
 
 use self::looking::Looker;
 use super::browser::forget_profile;
+use super::git::repo_guard;
+use super::workspace_config;
 use crate::domain::{BoxFuture, Call, Domain, Registry};
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -41,6 +46,25 @@ impl LookoutPost {
     /// The one that is meant, by its whole id.
     fn whole(&self, id: &str) -> Result<String, CaptainError> {
         Ok(self.looker.get(id)?.lookout.id)
+    }
+
+    /// The folder of the repository it may look for a cause in.
+    fn repo(&self, named: Option<&str>, call: &Call) -> Result<Option<String>, CaptainError> {
+        let Some(named) = named else {
+            return Ok(None);
+        };
+        let cfg = &self.looker.rt.config;
+        let workspace = workspace_config::workspace(cfg);
+        let dir = repo_guard::repo_dir(&workspace, named);
+        let no = |why: String| Err(CaptainError::new(ErrorCode::Validation, why));
+        if !dir.join(".git").exists() {
+            return no(format!("{} is no repository", dir.display()));
+        }
+        let outside = repo_guard::outside_workspace(&workspace, &cfg.home, &dir);
+        if call.caller.kind != Role::User && outside.is_some() {
+            return no(format!("{} is outside the workspace", dir.display()));
+        }
+        Ok(Some(dir.to_string_lossy().into_owned()))
     }
 
     async fn remove(&self, p: LookoutRef, call: Call) -> Result<LookoutRef, CaptainError> {
@@ -90,11 +114,13 @@ impl Domain for LookoutPost {
             me.store.query(|c| c.lookout_get(&p))
         })?;
         let me = Arc::clone(&self);
-        reg.sync("lookout.add", move |p: AddParams, call: &Call| {
+        reg.sync("lookout.add", move |mut p: AddParams, call: &Call| {
+            p.repo = me.repo(p.repo.as_deref(), call)?;
             me.store.command(call, |c, ctx| c.lookout_add(ctx, &p))
         })?;
         let me = Arc::clone(&self);
-        reg.sync("lookout.set", move |p: SetParams, call: &Call| {
+        reg.sync("lookout.set", move |mut p: SetParams, call: &Call| {
+            p.repo = me.repo(p.repo.as_deref(), call)?;
             let blind = me.looker.get(&p.id)?.lookout.blind;
             let set = me.store.command(call, |c, ctx| c.lookout_set(ctx, &p))?;
             if !call.opts.dry_run {

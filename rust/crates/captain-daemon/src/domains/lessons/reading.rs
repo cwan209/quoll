@@ -252,6 +252,7 @@ impl Reading {
             model: model.unwrap_or("sonnet"),
             max_cost_usd: MAX_COST_USD,
             within: ANSWERS_WITHIN,
+            reads: None,
         };
         asking::ask(&self.rt, asked).await
     }
