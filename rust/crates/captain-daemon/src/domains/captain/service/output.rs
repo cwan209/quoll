@@ -141,14 +141,27 @@ fn pictures(home: &Path, runs: &[String], since: SystemTime) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The runs that saw the finished thing, of the task and those below it. A leader and a plan check look
+/// The last picture an agent kept on one of `tasks` to prove its work (`capi browser evidence`): it chose
+/// the moment, such as the search with its result, which a picture in passing shows by luck.
+fn proof(home: &Path, tasks: &[String], since: SystemTime) -> Option<PathBuf> {
+    let dir = home.join("artifacts").join("browser");
+    let kept = tasks
+        .iter()
+        .filter_map(|task| std::fs::read_dir(dir.join(task)).ok())
+        .flatten()
+        .filter_map(|f| shot(f.ok()?.path()))
+        .filter(|s| s.at > since);
+    kept.max_by_key(|s| s.at).map(|s| s.path)
+}
+
+/// Of the task and those below it: the tasks, and the runs that saw the finished thing. A leader and a plan check look
 /// at drawings of it, and of an eval's runs only the one the person picked was taken.
-fn saw_it(c: &Core, task_id: &str) -> Result<Vec<String>, CaptainError> {
+fn saw_it(c: &Core, task_id: &str) -> Result<(Vec<String>, Vec<String>), CaptainError> {
     let tree = c.task_tree(&TaskTreeParams {
         root_id: Some(task_id.to_owned()),
         ..TaskTreeParams::default()
     })?;
-    let mut out = Vec::new();
+    let (mut tasks, mut out) = (Vec::new(), Vec::new());
     for t in tree.nodes.iter().map(|n| &n.task).take(MOST_TASKS) {
         let runs = c.run_list(&RunListParams {
             task_id: Some(t.id.clone()),
@@ -160,8 +173,9 @@ fn saw_it(c: &Core, task_id: &str) -> Result<Vec<String>, CaptainError> {
                 && (r.trial_id.is_none() || t.picked_run_id.as_ref() == Some(&r.id))
         };
         out.extend(runs.items.into_iter().filter(saw).map(|r| r.id));
+        tasks.push(t.id.clone());
     }
-    Ok(out)
+    Ok((tasks, out))
 }
 
 /// The folder a task worked in, and the files it added there.
@@ -190,16 +204,24 @@ async fn files_of(code: &Code, task_id: &str) -> Result<(PathBuf, Vec<String>), 
     Ok((dir.path.into(), names))
 }
 
-fn words(pictures: &[PathBuf], files: &[PathBuf], dir: Option<&Path>) -> String {
-    if pictures.is_empty() && files.is_empty() {
+fn words(
+    proof: Option<&PathBuf>,
+    pictures: &[PathBuf],
+    files: &[PathBuf],
+    dir: Option<&Path>,
+) -> String {
+    if proof.is_none() && pictures.is_empty() && files.is_empty() {
         return String::new();
     }
     let line = |what: &str, p: &PathBuf| format!("\n- {what}: {}", p.display());
     // Taken for the whole page, the days below its edge "were missing", and an agent was sent to add them
     // (real Claude, 12/31).
     let top = "picture of the top of a page (what stands lower is not in it, and not missing)";
+    let kept = "picture an agent kept as proof, the likeliest to show what was asked for (only a part of the page; the rest is not missing)";
+    let proof = proof.into_iter().map(|p| line(kept, p));
     let pictures = pictures.iter().map(|p| line(top, p));
-    let lines: String = pictures
+    let lines: String = proof
+        .chain(pictures)
         .chain(files.iter().map(|p| line("file", p)))
         .collect();
     let dir = dir.map_or_else(String::new, |d| {
@@ -222,7 +244,7 @@ impl Captain {
                 None
             })
         });
-        let (runs, before) = match found {
+        let ((tasks, runs), before) = match found {
             Ok(Some(found)) => found,
             Ok(None) => return String::new(),
             Err(e) => {
@@ -233,6 +255,7 @@ impl Captain {
         // Done again, it is news of what came since.
         let since = ms_from_iso(&before).and_then(|ms| u64::try_from(ms).ok());
         let since = since.map_or(UNIX_EPOCH, |ms| UNIX_EPOCH + Duration::from_millis(ms));
+        let proof = proof(&self.opts.home, &tasks, since);
         let pictures = pictures(&self.opts.home, &runs, since);
         let made = match self.done_news.code() {
             Some(code) => files_of(code, task_id).await.ok(),
@@ -241,7 +264,7 @@ impl Captain {
         let (dir, names) = made.unzip();
         let files = dir.as_ref().zip(names);
         let files = files.map_or_else(Vec::new, |(d, names)| to_show(d, &names, since));
-        words(&pictures, &files, dir.as_deref())
+        words(proof.as_ref(), &pictures, &files, dir.as_deref())
     }
 }
 
