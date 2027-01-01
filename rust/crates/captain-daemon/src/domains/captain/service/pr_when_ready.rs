@@ -71,7 +71,8 @@ enum Next {
 fn next(pr: &PrStatus, ci: bool) -> Next {
     let green = match pr.checks.as_deref() {
         Some(checks) => checks == "SUCCESS",
-        None => !ci,
+        // See `pr_when_done::not_yet`.
+        None => !ci || pr.draft,
     };
     if pr.state != "OPEN" {
         Next::Drop
@@ -185,7 +186,7 @@ mod tests {
     fn it_goes_on_when_github_has_nothing_against_it() {
         let pr = |checks: Option<&str>, mergeable: &str| PrStatus {
             state: "OPEN".into(),
-            draft: true,
+            draft: false,
             checks: checks.map(str::to_owned),
             review: None,
             mergeable: mergeable.into(),
@@ -197,6 +198,11 @@ mod tests {
         assert_eq!(next(&pr(Some("SUCCESS"), "MERGEABLE"), true), Next::Say);
         assert_eq!(next(&pr(None, "MERGEABLE"), false), Next::Say);
         assert_eq!(next(&pr(None, "MERGEABLE"), true), Next::Wait);
+        let draft = PrStatus {
+            draft: true,
+            ..pr(None, "MERGEABLE")
+        };
+        assert_eq!(next(&draft, true), Next::Say);
         assert_eq!(next(&pr(Some("PENDING"), "MERGEABLE"), true), Next::Wait);
         assert_eq!(next(&pr(Some("SUCCESS"), "CONFLICTING"), true), Next::Wait);
         let mut unapproved = pr(Some("SUCCESS"), "MERGEABLE");

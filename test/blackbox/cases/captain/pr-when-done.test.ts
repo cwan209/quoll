@@ -1,7 +1,7 @@
 // Luke 12/25: "merge it when it is done" holds for the one task it was said for: Quoll keeps it with the
 // person's words, and the PR is merged by itself once it is checked, green and without conflicts.
 import type { CaptainMessage, Task } from '@captain/protocol';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -143,6 +143,20 @@ describe.skipIf(!realDaemonAvailable())('merge it when it is done', { timeout: 1
     const again = await keep(`--words '${WORDS}'`);
     expect(again).toContain('for this task only');
     expect(again).not.toContain(MERGE);
+  });
+
+  // Exploratory test, 1/1: a workflow that only deploys main gives a PR no check, and the merge
+  // waited for one for good.
+  test('does not wait for checks that a draft never gets', async () => {
+    const { w, show, finish, told, keep } = await wished(WISH);
+    const workflows = join(w.repo, '.github', 'workflows');
+    mkdirSync(workflows, { recursive: true });
+    writeFileSync(join(workflows, 'deploy.yml'), 'on: { push: { branches: [main] } }\n');
+    await keep(`--words '${WORDS}'`);
+    await finish();
+    await until('the news', async () => (await told(MERGE)).length > 0);
+    await show({ draft: true });
+    expect(await mergeAfterCheck(w)).toContain('已合并');
   });
 
   // Exploratory test 12/25: the merge failed that once, and nothing brought it up again.

@@ -197,9 +197,13 @@ struct Now {
     review_decision: Option<String>,
     #[serde(default)]
     status_check_rollup: Option<Vec<Check>>,
+    #[serde(default)]
+    is_draft: bool,
 }
 
-/// Why the PR is not to be merged yet as GitHub has it. `ci`: its repository has checks.
+/// Why the PR is not to be merged yet as GitHub has it. `ci`: its repository has checks. Those may be
+/// for what is on main only, or for PRs that are no draft: a draft without any waited for them for
+/// good (exploratory test, 1/1). `pr_undraft.rs` looks for them once it is none.
 fn not_yet(now: &Now, ci: bool) -> Option<&'static str> {
     let checks = now.status_check_rollup.as_deref().unwrap_or_default();
     let word = |c: &Check| {
@@ -217,7 +221,7 @@ fn not_yet(now: &Now, ci: bool) -> Option<&'static str> {
     } else if now.review_decision.as_deref() == Some("REVIEW_REQUIRED") {
         Some("a colleague has to approve it first")
     } else if checks.iter().any(|c| is(c, &["", "PENDING", "EXPECTED"]))
-        || (ci && checks.is_empty())
+        || (ci && checks.is_empty() && !now.is_draft)
     {
         Some("its checks still run")
     } else if !checks.iter().all(good) {
@@ -275,7 +279,7 @@ impl Captain {
         head: &str,
         (task, repo): (&str, &str),
     ) -> Result<Option<&'static str>, CaptainError> {
-        let fields = "headRefOid,mergeable,reviewDecision,statusCheckRollup";
+        let fields = "headRefOid,mergeable,reviewDecision,statusCheckRollup,isDraft";
         let out = gh(&["pr", "view", url, "--json", fields]).await?;
         let now: Now = serde_json::from_str(&out.stdout).map_err(|_| {
             CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read")
