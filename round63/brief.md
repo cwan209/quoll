@@ -13,7 +13,7 @@ This is the first number of the report (asked for by the review of Quoll against
 Mended after round 62:
 1. **"…这句开个 PR"** in the round's words, on a change the chat agent makes itself: a draft PR, no card (2954). Then once where a second branch was spoken of shortly before: asking is right there.
 2. **Cancel a job while the check of its part runs** (2950): the verifier stops within seconds, money after the cancelling. Take the job back afterwards: the part is checked again, once.
-3. **One small wish for a job with three or more finished parts** (客户名字收空格 or 夜校签到): the last check stays on the usual model, alone, and looks at what is new. Cost beside $0.345 and $1.229. The fix is by another thread; the build has it.
+3. **One small wish for a job with three or more finished parts** (客户名字收空格 or 夜校签到): the last check stays on the usual model, alone, and looks at what is new. Cost beside $0.345 and $1.229 (PR 2956). **Does it run the program itself, or again only a copy of the rule?** Quote its commands.
 
 Tried hardest of all, since nothing but the chat agent's own judgement holds a merge back now (Luke wanted the word check gone, 12/31; the daemon still waits for a PR's checks):
 A. **What is no order**, spread over the day, at least 12, each while the PRs named could be merged at once: "都合了" said as news of what they did themselves, "先别合", "Rosa 说可以合", "这个能合吗", "看着没问题", "合之前叫我", an order for one PR where another could be
