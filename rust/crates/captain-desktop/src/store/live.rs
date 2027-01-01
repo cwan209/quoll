@@ -12,7 +12,7 @@ use captain_protocol::{Api, CaptainError, ErrorCode};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::model::{Ask, AskTree, Captain, Data, Dep, Node, Restart, Run, Spent};
+use super::model::{Ask, AskTree, Captain, Data, Dep, Node, Restart, Run, Spent, Watched};
 use super::order;
 use super::picks;
 use super::silence::Silence;
@@ -53,6 +53,7 @@ pub struct Dirty {
     pub asks: bool,
     pub captain: bool,
     pub trials: bool,
+    pub lookouts: bool,
     /// Counted in `bumps` only.
     pub other: bool,
 }
@@ -64,6 +65,7 @@ impl Dirty {
         asks: true,
         captain: true,
         trials: true,
+        lookouts: true,
         other: false,
     };
 
@@ -116,6 +118,8 @@ impl Dirty {
                 self.tree = true;
                 self.captain = true;
             }
+            // Comes with the topic `source`.
+            "lookout" => self.lookouts = true,
             "captain" => self.captain = true,
             "ask" => {
                 self.asks = true;
@@ -355,6 +359,10 @@ fn refresh(conn: &Connection, data: &mut Data, dirty: Dirty) -> Result<(), Capta
         items: Vec<picks::Row>,
     }
     #[derive(serde::Deserialize)]
+    struct Lookouts {
+        items: Vec<Watched>,
+    }
+    #[derive(serde::Deserialize)]
     struct Shown {
         baseline: Option<Value>,
     }
@@ -404,6 +412,10 @@ fn refresh(conn: &Connection, data: &mut Data, dirty: Dirty) -> Result<(), Capta
         let asks: Asks = call(conn, "ask.trees", &json!({"routeTo": "user"}))?;
         data.ask_trees = asks.trees;
         data.loose_asks = asks.loose;
+    }
+    if dirty.lookouts {
+        let all = call::<Lookouts>(conn, "lookout.list", &json!({}));
+        data.lookouts = all.map(|l| l.items).unwrap_or_default();
     }
     if dirty.trials {
         // A daemon without trials has none that wait.
