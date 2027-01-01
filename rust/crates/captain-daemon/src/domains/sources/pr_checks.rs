@@ -105,10 +105,67 @@ pub fn checks_seen(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
 #[must_use]
 pub fn has_checks(dir: &Path) -> bool {
     std::fs::read_dir(dir.join(".github/workflows")).is_ok_and(|files| {
-        files.flatten().any(|f| {
-            f.path()
-                .extension()
-                .is_some_and(|e| e == "yml" || e == "yaml")
+        files.flatten().map(|f| f.path()).any(|p| {
+            p.extension().is_some_and(|e| e == "yml" || e == "yaml")
+                && std::fs::read_to_string(&p).is_ok_and(|text| runs_on_prs(&text))
         })
     })
+}
+
+/// Whether the workflow `text` runs for a PR; also when that cannot be told. One that only deploys main
+/// held up the news of each task for minutes, and "merge it when it is done" for good (exploratory
+/// test, 1/1).
+fn runs_on_prs(text: &str) -> bool {
+    let lines = text.lines().map(|l| l.split(" #").next().unwrap_or(l));
+    let mut lines = lines.filter(|l| !l.trim().is_empty() && !l.starts_with('#'));
+    let is_on = |l: &&str| ["on:", "\"on\":", "'on':"].iter().any(|k| l.starts_with(k));
+    let Some(first) = lines.find(is_on) else {
+        return true;
+    };
+    let more = lines.take_while(|l| l.starts_with([' ', '\t', '-', '}', ']']));
+    let on: String = std::iter::once(first)
+        .chain(more)
+        .fold(String::new(), |all, l| all + l + "\n");
+    if on.contains("pull_request") || on.contains("merge_group") {
+        return true;
+    }
+    if !on.contains("push") {
+        return false;
+    }
+    // For the branches it names, or for tags only.
+    if on.contains("branches:") {
+        on.contains('*')
+    } else {
+        !on.contains("tags:")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_workflow_for_main_checks_no_pr() {
+        for none in [
+            "name: x\non:\n  push:\n    branches: [main]\njobs:\n  a: pull_request\n",
+            "on: { push: { branches: [main] } }\n",
+            "on:\n  push:\n    branches:\n    - main # not pull_request\n  workflow_dispatch:\n",
+            "on:\n  push:\n    tags: ['v*']\n",
+            "'on': [workflow_dispatch]\n",
+            "on:\n  schedule:\n    - cron: '0 3 * * *'\n",
+        ] {
+            assert!(!runs_on_prs(none), "{none}");
+        }
+        for some in [
+            "on: push\n",
+            "on: [push, pull_request]\n",
+            "on:\n  pull_request:\n    types: [ready_for_review]\n",
+            "on:\n  push:\n    branches: ['**']\n",
+            "on:\n  push:\n    branches-ignore: [main]\n",
+            "",
+            "jobs: {}\n",
+        ] {
+            assert!(runs_on_prs(some), "{some}");
+        }
+    }
 }
