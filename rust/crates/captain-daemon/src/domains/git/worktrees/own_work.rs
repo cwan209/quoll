@@ -11,6 +11,7 @@ use captain_core::domains::tasks::lands_alone;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::merged_branch;
 use crate::domains::git::land::landing_of;
 use crate::domains::git::send_back::logged;
 
@@ -254,13 +255,13 @@ impl Worktrees {
             &range,
         ];
         let log = self.raw(Path::new(&rec.repo), &log).await;
-        let subject = format!("Merge {}", rec.branch);
         log.stdout
             .lines()
             .filter_map(|l| {
                 let mut words = l.splitn(4, ' ');
                 let (before, _, merge) = (words.next()?, words.next()?, words.next()?);
-                (words.next()? == subject).then(|| (before.to_owned(), merge.to_owned()))
+                (merged_branch(words.next()?) == Some(&rec.branch))
+                    .then(|| (before.to_owned(), merge.to_owned()))
             })
             .collect()
     }

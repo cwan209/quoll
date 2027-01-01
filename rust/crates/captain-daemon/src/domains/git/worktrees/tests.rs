@@ -421,7 +421,10 @@ async fn merges_and_language_follow_the_repository_not_the_title() {
     assert!(f.wt.integrate(&root.id).await.unwrap().is_empty());
     let wr = f.wt.ensure(&root.id).await.unwrap();
     let msg = sh_git(Path::new(&wr.path), &["log", "-1", "--format=%B"]);
-    assert!(msg.starts_with(&format!("Merge {}\n", wa.branch)), "{msg}");
+    assert!(
+        msg.starts_with(&format!("Merge branch '{}'\n", wa.branch)),
+        "{msg}"
+    );
     assert!(!msg.contains("解析复合时长"), "{msg}");
 }
 

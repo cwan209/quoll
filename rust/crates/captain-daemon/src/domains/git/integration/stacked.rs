@@ -13,6 +13,7 @@ use super::Integration;
 use crate::domains::git::cmd::{GitOptions, git_ok};
 use crate::domains::git::ship::again::delivered;
 use crate::domains::git::ship::recheck::UNCHECKED;
+use crate::domains::git::worktrees::merge_subject::merge_of;
 use crate::domains::git::worktrees::{MergeProblem, Restacked};
 
 /// What a conflict of a subtask with its own PR is about.
@@ -179,7 +180,7 @@ impl Integration {
         };
         let old = Box::pin(git_ok(repo, &["rev-parse", &full], &opts)).await?;
         let other = format!("refs/heads/{below}");
-        let message = format!("Merge {below}");
+        let message = merge_of(&below);
         let moved = match self
             .worktrees
             .merged_commit(repo, &old, &other, None, &message)

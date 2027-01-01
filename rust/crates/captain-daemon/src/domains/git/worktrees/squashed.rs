@@ -14,6 +14,7 @@ use std::path::Path;
 use captain_core::Task;
 use captain_protocol::CaptainError;
 
+use super::merge_subject::merge_of;
 use super::{Restacked, Worktrees, internal};
 use crate::domains::git::cmd::{GitOptions, git};
 
@@ -81,7 +82,7 @@ impl Worktrees {
             Ok(tree) => tree,
             Err(files) => return Ok(Restacked::Conflicts(files)),
         };
-        let message = format!("Merge {}", self.default_branch(repo).await);
+        let message = merge_of(&self.default_branch(repo).await);
         let mut args = self.ident(repo).await;
         args.extend(
             [

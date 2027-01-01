@@ -10,6 +10,7 @@ use captain_core::domains::worktrees::WorktreeRecord;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::merge_of;
 use super::pin::refs;
 use super::restack::Restacked;
 use crate::domains::git::ship::again::landed_whole;
@@ -66,10 +67,7 @@ impl Worktrees {
             return Ok(false);
         };
         let old = self.g(cwd, &["rev-parse", "HEAD"]).await?;
-        let (tree, message) = (
-            format!("{whole}^{{tree}}"),
-            format!("Merge {}", child.branch),
-        );
+        let (tree, message) = (format!("{whole}^{{tree}}"), merge_of(&child.branch));
         let mut args = self.ident(repo).await;
         args.extend(
             [

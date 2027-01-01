@@ -616,6 +616,7 @@ mod made_here;
 mod making;
 mod maven;
 mod merge;
+pub(in crate::domains::git) mod merge_subject;
 mod moved;
 mod named_tokens;
 mod naming;

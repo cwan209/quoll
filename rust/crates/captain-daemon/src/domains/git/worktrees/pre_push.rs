@@ -71,9 +71,21 @@ fn hook_in(dir: &Path) -> Option<PathBuf> {
     (!lfs).then_some(file)
 }
 
+/// `text` without the colours that lefthook prints also where nothing shows them.
+fn without_colours(text: &str) -> String {
+    let mut parts = text.split("\u{1b}[");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |mut plain, part| {
+        let ends = part.find(|c: char| ('@'..='~').contains(&c));
+        plain.push_str(ends.map_or("", |at| &part[at + 1..]));
+        plain
+    })
+}
+
 /// The end of what the hook printed, whole lines.
 fn said(out: &Output) -> String {
     let all = format!("{}\n{}", out.stdout.trim(), out.stderr.trim());
+    let all = without_colours(&all);
     let all = all.trim();
     let from = all.len().saturating_sub(TAIL);
     let end = all.char_indices().find(|(i, _)| *i >= from);
