@@ -106,6 +106,10 @@ pub fn card_buttons(ask: &str, about: About<'_>) -> Vec<Button> {
                 let done = close(&label);
                 out.push(button(label, Act::Hand { words, done }));
             }
+            out.push(button(
+                t!("看详情", "See details"),
+                Act::OpenLookout(l.id.clone()),
+            ));
             out.push(button(mine, Act::Call(close(mine))));
             if let Some((label, call)) = teach(s) {
                 out.push(button(label, Act::Call(sends(label, call))));

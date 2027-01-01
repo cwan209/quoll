@@ -146,6 +146,7 @@ pub enum Act {
     OpenResult(String),
     OpenTask(String),
     OpenConnectors,
+    OpenLookout(String),
     /// Open a lookout's page in a window, to sign in there.
     SignIn(String),
     /// Hands these words to Quoll and closes the card.

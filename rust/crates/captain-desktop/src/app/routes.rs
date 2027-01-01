@@ -102,6 +102,10 @@ pub enum Route {
     Connectors,
     /// What finished tasks taught: the library's 经验 shelf.
     Lessons,
+    /// One thing Quoll keeps an eye on: its switch, its rule and what it saw.
+    Lookout {
+        id: String,
+    },
     /// Only the Needs-you cards (H).
     NeedsYou,
     /// ⌘N (N).
@@ -170,6 +174,7 @@ impl Route {
             Self::Artifacts => "artifacts".into(),
             Self::Connectors => "connectors".into(),
             Self::Lessons => "lessons".into(),
+            Self::Lookout { id } => format!("lookout-{id}"),
             Self::NeedsYou => "needs-you".into(),
             Self::NewTask => "new-task".into(),
             Self::Problems => "problems".into(),
@@ -204,6 +209,7 @@ impl Route {
                 format!("{} › {}", library::name(), t!("页面", "Page"))
             }
             Self::Reader { .. } => t!("文件", "File").to_owned(),
+            Self::Lookout { .. } => t!("看着", "Keeping an eye on").to_owned(),
             // The fixed pages: their last crumb is their name.
             fixed => fixed
                 .crumbs(&Data::default())
@@ -230,6 +236,10 @@ impl Route {
             Self::Lessons => {
                 out.push((library::name().to_owned(), Shelf::Knowledge.route()));
                 fixed(Shelf::Lessons.label(), &mut out);
+            }
+            Self::Lookout { id } => {
+                let name = data.lookout(id).map(|w| w.lookout.name.as_str());
+                fixed(name.unwrap_or(t!("看着", "Keeping an eye on")), &mut out);
             }
             Self::Connectors => fixed(t!("连接器", "Connectors"), &mut out),
             Self::NeedsYou => fixed(t!("等你处理", "Needs you"), &mut out),

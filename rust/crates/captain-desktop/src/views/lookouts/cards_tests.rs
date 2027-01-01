@@ -36,7 +36,7 @@ fn labels(d: &Data) -> Vec<String> {
 fn a_call_says_what_is_wrong_and_offers_the_job_first() {
     let mut w = watched();
     let plain = data(w.clone());
-    assert_eq!(labels(&plain), ["我自己来", "这种不用叫我"]);
+    assert_eq!(labels(&plain), ["看详情", "我自己来", "这种不用叫我"]);
     w.calling[0].triage = Some(Triage {
         headline: "每 5 单有 1 单付不了款".into(),
         cause: Some("#482 改了优惠券".into()),

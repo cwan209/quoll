@@ -195,6 +195,7 @@ fn no_page_redraws_for_a_running_task(cx: &mut TestAppContext) {
         Route::Archive,
         Route::Artifacts,
         Route::Lessons,
+        Route::Lookout { id: "lo_1".into() },
         Route::Connectors,
         Route::NeedsYou,
         Route::NewTask,

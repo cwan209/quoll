@@ -8,6 +8,9 @@ use serde_json::json;
 use super::switch;
 use crate::app::{nav, strip};
 use crate::t;
+use crate::views::asks::card::{Act, Button, Card};
+use crate::views::asks::held;
+use crate::views::captain::mode;
 use crate::views::{Call, failed};
 
 /// Makes `call`; `label` names it when it does not work.
@@ -63,4 +66,17 @@ pub fn sign_in(id: &str, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Presses button `b` of card `c` on the lookout's own page.
+pub fn press(c: &Card, b: &Button, cx: &mut App) {
+    match &b.act {
+        Act::Call(send) => held::answer(c, send.clone(), None, cx),
+        Act::Hand { words, done } => {
+            held::answer(c, done.clone(), None, cx);
+            mode::say(words.clone(), cx);
+        }
+        Act::SignIn(id) => sign_in(id, cx),
+        _ => {}
+    }
 }

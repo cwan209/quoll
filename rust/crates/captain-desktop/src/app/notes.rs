@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::routes::{Route, TaskTab};
-use crate::store::model::{Ask, Data};
+use crate::store::model::{About, Ask, Data};
 use crate::store::picks;
 use crate::views::asks::card::card;
 use crate::views::asks::quiet::plain;
@@ -160,6 +160,9 @@ pub fn target(tag: &str, d: &Data) -> Route {
         return page(id, TaskTab::Result).unwrap_or_default();
     }
     let id = tag.strip_prefix(ASK).unwrap_or(tag);
+    if let Some(About::Call(l, _) | About::Blind(l, _)) = d.lookout_of(id) {
+        return Route::Lookout { id: l.id.clone() };
+    }
     d.all_asks()
         .find(|a| a.id == id)
         .and_then(|a| {
