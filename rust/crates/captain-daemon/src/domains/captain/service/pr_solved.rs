@@ -9,10 +9,10 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::Captain;
 use super::pr::{Given, PrOrder, Seen, gh, merge};
 use super::pr_green::Green;
-use super::pr_rule::Rule;
 use super::pr_when_done::but_read;
 use crate::domains::captain::pr_words::urls;
 use crate::domains::git::ship::pr_buttons::repo_of;
+use crate::domains::git::ship::pr_rule::Rule;
 use crate::domains::sources::pace::PrMoved;
 
 /// What the chat agent does while the order is kept.

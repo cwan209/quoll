@@ -2,7 +2,8 @@
 // person's `gh` login, through the daemon, and no agent may.
 import type { Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
-import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import type { FakePr } from '../../../fake-gh/state.ts';
+import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 
 afterEach(closeAllWorlds);
 
@@ -100,6 +101,36 @@ describe.skipIf(!realDaemonAvailable())('the person and a PR', { timeout: 120_00
 
     await w.capJson`task ready-pr ${root.id} ${URL}`;
     await w.capJson`task merge-pr ${root.id} ${URL} --yes`;
+  });
+
+  // Exploratory test, 1/1: `gh` only said to add `--auto` or `--admin`.
+  test('a branch that must have the newest main first gets it', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { worker: 'commit-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1', CAPTAIN_AUTO_PR: '1' },
+    });
+    const task = await shipped(w);
+    const headSha = 'a'.repeat(40);
+    const show = (pr: Partial<FakePr>) =>
+      w.github?.set([{ repo: 'acme/app', number: 1, headRef: branchOf(task), headSha, ...pr }]);
+    const merge = () => w.cap`task merge-pr ${task.id} ${URL} --yes`;
+
+    show({ behind: true });
+    const first = await merge();
+    expect(first.stderr + first.stdout).toContain('merge it once its checks have passed');
+    const done = await w.capJson<{ merged: boolean }>`task merge-pr ${task.id} ${URL} --yes`;
+    expect(done.merged).toBe(true);
+
+    // Where the repository lets it, GitHub merges by itself then: no second press.
+    show({ behind: true, autoMerge: true });
+    const left = await w.capJson<{ merged: boolean }>`task merge-pr ${task.id} ${URL} --yes`;
+    expect(left.merged).toBe(false);
+    expect(calls(w, 'merge').at(-1)).toEqual(['pr', 'merge', URL, '--squash', '--auto']);
+
+    show({ reviewDecision: 'REVIEW_REQUIRED' });
+    const early = await merge();
+    expect(early.stderr + early.stdout).toContain('a rule of this repository');
   });
 
   test("only the task's own PRs", async () => {

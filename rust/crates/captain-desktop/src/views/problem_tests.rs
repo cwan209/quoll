@@ -272,6 +272,19 @@ fn a_stacked_pr_names_the_one_to_merge_first() {
 }
 
 #[test]
+fn a_rule_that_holds_back_a_merge_says_what_to_do() {
+    let said = |rule: &str| {
+        let e = CaptainError::new(ErrorCode::Conflict, "a rule of this repository")
+            .with_data(serde_json::json!({ "rule": rule }));
+        known(&e)
+    };
+    assert!(said("blocked").unwrap().contains("同事批准"));
+    assert!(said("updated").unwrap().contains("再点一次合并"));
+    assert!(said("behind").unwrap().contains("GitHub"));
+    assert_eq!(said("new"), None);
+}
+
+#[test]
 fn a_reason_that_stands_alone_starts_like_a_sentence() {
     let say = |m: &str| sentence(&CaptainError::new(ErrorCode::Validation, m));
     assert_eq!(say("the odd thing"), "The odd thing");

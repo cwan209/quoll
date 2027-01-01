@@ -69,6 +69,10 @@ pub fn known(e: &CaptainError) -> Option<String> {
             "it is stacked on #{n}, so it would go into #{n} and not into the default branch; merge #{n} first"
         ));
     }
+    let rule = e.body.data.as_ref().and_then(|d| d["rule"].as_str());
+    if let Some(why) = rule.and_then(held_back) {
+        return Some(why);
+    }
     if let Some(why) = no_room(m).or_else(|| settings(m)) {
         return Some(why);
     }
@@ -128,6 +132,25 @@ pub fn known(e: &CaptainError) -> Option<String> {
 
 fn own(s: &str) -> String {
     s.to_owned()
+}
+
+/// What of a repository's rules holds back a merge (the daemon's `git/ship/pr_rule.rs`).
+fn held_back(rule: &str) -> Option<String> {
+    Some(own(match rule {
+        "blocked" => t!(
+            "仓库的规则还不让合：可能还差同事批准、某个检查，或有评论没解决",
+            "a rule of the repository holds it back: an approval, a check or a comment that is not resolved"
+        ),
+        "updated" => t!(
+            "它的分支缺最新的改动，刚补上了；等检查通过再点一次合并",
+            "its branch lacked the newest changes; they are in now, so merge it again once its checks have passed"
+        ),
+        "behind" => t!(
+            "它的分支缺最新的改动，GitHub 没能补上；到 GitHub 上看一下",
+            "its branch lacks the newest changes and GitHub could not add them; have a look on GitHub"
+        ),
+        _ => return None,
+    }))
 }
 
 /// The system's own words when it starts no further program or opens no further file. Three limits
