@@ -54,7 +54,16 @@ function node(pr: z.infer<typeof FakePrSchema>, viewer: string) {
     author: { login: pr.author ?? viewer },
     repository: { nameWithOwner: pr.repo },
     commits: {
-      nodes: [{ commit: { statusCheckRollup: pr.checks === null ? null : { state: pr.checks } } }],
+      nodes: [
+        {
+          commit: {
+            statusCheckRollup:
+              pr.checks === null
+                ? null
+                : { state: pr.checks === 'SKIPPED' ? 'SUCCESS' : pr.checks },
+          },
+        },
+      ],
     },
     comments: { nodes: pr.comments.filter((c) => c.review === undefined).map(comment) },
     reviews: { nodes: pr.comments.filter((c) => c.review !== undefined).map(comment) },
@@ -413,8 +422,10 @@ function change(args: readonly string[], stateFile: string, url: (n: number) => 
     return 1;
   };
   if (pr === undefined) return fail('no pull requests found');
-  if (args[1] === 'ready') pr['draft'] = false;
-  else if (args[1] === 'close') pr['state'] = 'CLOSED';
+  if (args[1] === 'ready') {
+    pr['draft'] = false;
+    if (pr['checksOnceReady'] === true) pr['checks'] = 'PENDING';
+  } else if (args[1] === 'close') pr['state'] = 'CLOSED';
   else if (args[1] === 'comment') {
     const all = CommentSchema.array().parse(pr['comments'] ?? []);
     const id = Math.max(0, ...all.map((c) => c.id)) + 1;
@@ -427,7 +438,8 @@ function change(args: readonly string[], stateFile: string, url: (n: number) => 
     const rule =
       pr['behind'] === true
         ? 'the head branch is not up to date with the base branch'
-        : pr['reviewDecision'] === 'REVIEW_REQUIRED'
+        : pr['reviewDecision'] === 'REVIEW_REQUIRED' ||
+            (pr['mustPass'] === true && pr['checks'] !== 'SUCCESS')
           ? 'the base branch policy prohibits the merge'
           : undefined;
     if (args.includes('--auto')) {

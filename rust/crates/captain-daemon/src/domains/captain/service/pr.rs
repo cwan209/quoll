@@ -147,6 +147,11 @@ impl Captain {
         if !done {
             self.nothing_new(heard.as_ref())?;
         }
+        let seen = if !done && p.action == Action::Merge {
+            Box::pin(self.out_of_draft(p, &given, seen, own)).await?
+        } else {
+            seen
+        };
         begun.begin(&order, self.rt.clock.now_ms());
         let mut merged = done;
         match p.action {
