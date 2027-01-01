@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CaptainMessage, Task } from '@captain/protocol';
+import type { CaptainMessage, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakePr } from '../../../fake-gh/state.ts';
 import { branchOf, closeAllWorlds, realDaemonAvailable, world } from '../../harness.ts';
@@ -75,7 +75,7 @@ async function delivered(
       .filter((m) => m.origin === 'agent' && m.kind === 'user_text')
       .map((m) => m.body)
       .filter((b) => b.includes('"Greeting"') && b.includes(says));
-  return { w, look, news };
+  return { w, task, look, news };
 }
 
 describe.skipIf(!realDaemonAvailable())(
@@ -88,6 +88,25 @@ describe.skipIf(!realDaemonAvailable())(
       await look('SUCCESS');
       await until('the news', async () => (await news()).length > 0);
       expect((await news())[0]).toContain('The checks of its PR passed: https://github.com/');
+    });
+
+    // Luke, 12/31: "does quoll report with the output?" It named neither the page's picture nor the file.
+    test('names the picture and the document that the task left', async () => {
+      const { w, task, look, news } = await delivered(true);
+      const { items } = await w.capJson<{ items: Run[] }>`run list --task-id ${task.id}`;
+      const worker = items.find((r) => r.role === 'worker');
+      if (worker === undefined) throw new Error('no worker ran');
+      const shots = join(w.home, 'artifacts/browser/shots', worker.id);
+      mkdirSync(shots, { recursive: true });
+      const picture = join(shots, 'b_1-1280x900-1-now.png');
+      writeFileSync(picture, 'png');
+      const { path } = await w.capJson<{ path: string }>`code dir --task-id ${task.id}`;
+      writeFileSync(join(path, 'REPORT.md'), '# Report\n');
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      const [first] = await news();
+      expect(first).toContain(`: ${picture}\n`);
+      expect(first).toContain(`\n- file: ${join(path, 'REPORT.md')}\n`);
     });
 
     // Real Claude, 12/29: the answer to "37 那个冲突你解决吧" waited 47 s for other news.

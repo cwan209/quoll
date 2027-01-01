@@ -35,6 +35,7 @@ mod made;
 pub(in crate::domains) mod open_told;
 mod options;
 mod outage;
+mod output;
 mod part_pr;
 mod policy;
 mod pr;

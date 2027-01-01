@@ -111,7 +111,7 @@ impl Captain {
             && !(done && self.hold_done(&e.entity_id, &t))
         {
             let t = if done && !needs_no_answer(&t) {
-                t + &self.left_open(&e.entity_id)
+                t + &self.left_open(&e.entity_id) + &self.output_of(&e.entity_id).await
             } else {
                 t
             };

@@ -20,6 +20,7 @@ use super::reviewed::no_answer_yet;
 use super::together::Ready;
 use crate::clock::ms_from_iso;
 use crate::domains::asks::goes_on::still_asked;
+use crate::domains::code::service::Code;
 use crate::domains::git::Worktrees;
 use crate::domains::git::repo_guard::repo_dir;
 use crate::domains::git::ship::auto_pr;
@@ -177,11 +178,16 @@ fn outdated(pr: Pr) -> Pr {
 pub(super) struct Waiting {
     news: Mutex<Option<BTreeMap<String, Held>>>,
     worktrees: OnceLock<Arc<Worktrees>>,
+    code: OnceLock<Arc<Code>>,
 }
 
 impl Waiting {
     pub(super) fn worktrees(&self) -> Option<&Arc<Worktrees>> {
         self.worktrees.get()
+    }
+
+    pub(super) fn code(&self) -> Option<&Arc<Code>> {
+        self.code.get()
     }
 
     fn lock(&self) -> OwnGuard<'_, Option<BTreeMap<String, Held>>> {
@@ -192,6 +198,10 @@ impl Waiting {
 impl Captain {
     pub fn plug_worktrees(&self, worktrees: &Arc<Worktrees>) {
         let _ = self.done_news.worktrees.set(Arc::clone(worktrees));
+    }
+
+    pub fn plug_code(&self, code: &Arc<Code>) {
+        let _ = self.done_news.code.set(Arc::clone(code));
     }
 
     pub(super) fn with_waiting<T>(&self, f: impl FnOnce(&mut BTreeMap<String, Held>) -> T) -> T {
@@ -411,6 +421,11 @@ impl Captain {
                     (Some(text), Some(told))
                 }
             };
+            let output = match &text {
+                // Told before that it is done, they have seen it.
+                Some(_) if !h.told => self.output_of(&id).await,
+                _ => String::new(),
+            };
             let merges = self.may_be_merged(&id);
             if let Some(text) = &text
                 && !merges
@@ -418,7 +433,7 @@ impl Captain {
                 && !h.with.is_empty()
             {
                 together.push(Ready {
-                    text: format!("{text}{open_too}"),
+                    text: format!("{text}{open_too}{output}"),
                     id,
                     held: h,
                     then,
@@ -426,7 +441,10 @@ impl Captain {
                 continue;
             }
             if let Some(text) = text {
-                let more = open_too + &self.beside_the_merge(&id, &h) + &self.unread_lists(&text);
+                let more = open_too
+                    + &output
+                    + &self.beside_the_merge(&id, &h)
+                    + &self.unread_lists(&text);
                 if !self.tell_kept(&text, &more, h.since_ms).await {
                     continue;
                 }

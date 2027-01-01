@@ -10,7 +10,7 @@ use crate::domains::sources::pr_checks::newest_pr;
 use crate::domains::sources::pr_status::pr_key_of;
 
 /// When the task was done before this time; empty the first time. Older comments were news then.
-fn done_before(c: &Core, task_id: &str) -> Result<String, CaptainError> {
+pub(super) fn done_before(c: &Core, task_id: &str) -> Result<String, CaptainError> {
     let events = c.read_events(&ReadEventsParams {
         limit: Some(10_000),
         entity: Some("task".into()),
