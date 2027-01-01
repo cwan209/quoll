@@ -10,21 +10,18 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, ScrollHandle, SharedString,
-    Subscription, Task, TestSupportExt as _, WeakEntity, Window, base::MarkdownExtensions, div, px,
-    rems,
+    AnyElement, App, Context, Entity, FontWeight, ScrollHandle, SharedString, Subscription, Task,
+    TestSupportExt as _, Window, base::MarkdownExtensions, div, px, rems,
 };
 use serde_json::Value;
 
 use super::beside::{self, Links};
 use super::dropped;
 use super::made::Made;
-use super::model::{self, Criterion, Replies, Sub};
+use super::model::{self, Criterion, Sub};
 use super::overview;
-use super::shots::Shots;
 use super::shots_view;
-use super::tables::Drawn;
-use super::tables_view::{self, TablesView};
+use super::tables_view::TablesView;
 use super::web::MadePage;
 use super::words::{self, split};
 use crate::app::nav;
@@ -40,38 +37,21 @@ use crate::views::asks::verdict::Mark;
 use crate::views::asks::view::Cards;
 use crate::views::captain::bubbles::{now_secs, text_style};
 use crate::views::captain::links;
-use crate::views::problem::reason;
 use crate::views::reader::text::said;
 use crate::views::sidebar::menu::Say;
 use crate::views::status_mark::StatusMark;
 use crate::views::task::menu::calls::Call;
 use crate::views::task::prs_view::PrStrip;
-use crate::views::task::shipped::Item;
-use crate::views::task::{shipped, verdicts};
 use crate::{t, tf};
+
+mod reading;
+
+use reading::Read;
 
 /// Between two reads: news comes in bursts, and a read opens the agents' logs.
 const PAUSE: Duration = Duration::from_secs(3);
 /// About 45 Chinese characters a line.
 const WIDTH: f32 = 760.;
-
-/// What the last read found.
-#[derive(Debug, Default)]
-struct Read {
-    replies: Replies,
-    verdicts: Value,
-    /// The worker's evidence note, when no last words are left.
-    note: Option<String>,
-    /// Where the work went when no PR has it, e.g. straight onto main.
-    shipped: Option<(String, Tone)>,
-    /// The subtasks an agent dropped, in one line.
-    dropped: Option<String>,
-    /// The task was reopened after its verdict, which is then an earlier round's.
-    old_verdict: bool,
-    tables: Option<Drawn>,
-    shots: Shots,
-    failed: Option<String>,
-}
 
 struct Body {
     words: String,
@@ -199,74 +179,6 @@ impl ResultTab {
         store.call(c.method, &c.params, &CallOptions::default(), cx)
     }
 
-    fn fetch(&mut self, cx: &mut Context<Self>) {
-        let result = self.call(&model::result_call(&self.task), cx);
-        let (method, params) = verdicts::fetch(&self.task);
-        let judged = self.call(&Call::new(method, params, ""), cx);
-        let (store, task) = (self.store.clone(), self.task.clone());
-        let cancelled = self.cancelled.clone();
-        self.reading = Some(cx.spawn(async move |this, cx| {
-            let mut read = Read::default();
-            match result.await {
-                Ok(v) => read.replies = model::replies(&v),
-                Err(e) => {
-                    let why = reason(&e);
-                    read.failed =
-                        Some(tf!("读不到结果：{why}", "Could not read the result: {why}"));
-                }
-            }
-            read.verdicts = judged.await.unwrap_or_default();
-            let Some(items) = Self::history(&this, &task, cx).await else {
-                return;
-            };
-            let mut by_agents = Vec::new();
-            for (id, title) in cancelled {
-                let Some(items) = Self::history(&this, &id, cx).await else {
-                    return;
-                };
-                by_agents.extend(dropped::by_agent(&title, &items));
-            }
-            read.dropped = dropped::line(&by_agents);
-            if read.replies.reply.is_none() {
-                read.note = model::evidence_note(&items);
-            }
-            read.old_verdict = shipped::verdict_is_old(&items);
-            let way = shipped::read(&items);
-            read.shipped = way
-                .outcome
-                .filter(|_| !way.outcome_old)
-                .map(|(text, tone, _)| (text, tone));
-            read.tables = tables_view::read(&store, &task, cx).await;
-            read.shots = shots_view::read(&store, &task, cx).await;
-            let _ = this.update(cx, |this, cx| this.show(read, cx));
-            cx.background_executor().timer(PAUSE).await;
-            let _ = this.update(cx, |this, cx| {
-                this.reading = None;
-                // Drawn again, `open` looks for news that came meanwhile.
-                cx.notify();
-            });
-        }));
-    }
-
-    /// The whole history of `task`; `None` when the page is gone.
-    async fn history(this: &WeakEntity<Self>, task: &str, cx: &mut AsyncApp) -> Option<Vec<Item>> {
-        let (mut items, mut cursor) = (Vec::new(), None::<String>);
-        for _ in 0..shipped::MAX_PAGES {
-            let call = shipped::history_call(task, cursor.as_deref());
-            let page = this.update(cx, |this, cx| this.call(&call, cx)).ok()?;
-            let (more, next) = page
-                .await
-                .map(|v| shipped::read_page(&v))
-                .unwrap_or_default();
-            items.extend(more);
-            cursor = next;
-            if cursor.is_none() {
-                break;
-            }
-        }
-        Some(items)
-    }
-
     fn show(&mut self, mut read: Read, cx: &mut Context<Self>) {
         self.tables = TablesView::next(self.tables.take(), read.tables.take(), cx);
         let words = match &read.replies.reply {
@@ -332,6 +244,9 @@ impl ResultTab {
             return None;
         }
         let Some(body) = &self.body else {
+            if !read.whole && read.failed.is_none() {
+                return None;
+            }
             if self.store.read(cx).data().waits_for_pick(&self.task) {
                 return Some(self.to_pick(cx));
             }
@@ -744,6 +659,7 @@ impl Render for ResultTab {
             .gap_1()
             .child(top_line(title, tone, cx))
             .children(self.opening(n, cx))
+            .children(self.still_reading(cx))
             .children(judge.map(|by| muted("result-by", by, cx)))
             .children(way.map(|(text, tone)| line("result-shipped", text, tone, cx)))
             .children(dropped.map(|text| muted("result-dropped", text, cx)))

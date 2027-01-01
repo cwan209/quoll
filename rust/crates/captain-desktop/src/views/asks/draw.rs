@@ -18,13 +18,23 @@ use super::quiet::{self, columns};
 use super::texts::Texts;
 use super::view::{Cards, box_words, inline};
 use crate::app::nav;
-use crate::app::routes::Route;
+use crate::app::routes::{Route, TaskTab};
 use crate::t;
 use crate::ui::motion;
 use crate::ui::parts;
 use crate::ui::status_ring::{Ring, StatusRing};
 use crate::ui::tone::Tone;
 use crate::ui::typing::one_line_tall;
+
+/// What a card of this kind is about: a click on "计划等你批准" led to the leader's terminal, full of
+/// what agents say to each other, and the plan was one more click away (real Claude, 1/1).
+fn about(kind: Kind, task: String) -> Route {
+    let tab = match kind {
+        Kind::PlanReview => TaskTab::Plan,
+        _ => TaskTab::Work,
+    };
+    Route::Task { id: task, tab }
+}
 
 impl Cards {
     /// One of a card's buttons; its number shows on hover, not in the label (Luke 12/21). Not while
@@ -179,6 +189,7 @@ impl Cards {
             .task_id
             .clone()
             .filter(|t| nav::store(cx).read(cx).data().node(t).is_some());
+        let kind = c.kind;
         div()
             .id(SharedString::from(format!("ask-{}-title", c.ask_id)))
             .test_support()
@@ -197,7 +208,7 @@ impl Cards {
                         cx.stop_propagation();
                         // The card just answered may have moved this one under the pointer.
                         if !held::settling(cx) {
-                            nav::go(Route::task(task.clone()), cx);
+                            nav::go(about(kind, task.clone()), cx);
                         }
                     }))
                     .child(format!("{title}\u{a0}›")),

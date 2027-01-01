@@ -30,7 +30,7 @@ Cards, briefs, titles, PRs and commits stay as plain as before.";
 
 /// For a running chat, once the person switched it off.
 pub const OFF: &str = "Lively mode is off: the person switched it off in the settings. \
-From now on no emoji but the six for states, and the plain tone.";
+From now on no emoji but the six for states, and the plain tone: your lively messages above are no example any more.";
 
 #[cfg(test)]
 mod tests {
