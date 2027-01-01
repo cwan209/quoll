@@ -28,7 +28,7 @@ pub fn plan(q: &Question) -> QuestionPlan {
         "--model",
         &q.model,
         "--tools",
-        "",
+        if q.reads { "Read,Grep,Glob" } else { "" },
         "--system-prompt",
         &q.system,
         "--setting-sources",
@@ -39,10 +39,23 @@ pub fn plan(q: &Question) -> QuestionPlan {
         &cap,
         "--output-format",
         "json",
-    ];
+    ]
+    .map(str::to_owned);
+    // It refuses what would need a yes, such as files outside the folder, and the hooks in the
+    // folder's own settings do not run.
+    let reading = [
+        "--permission-mode",
+        "dontAsk",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ]
+    .map(str::to_owned);
     QuestionPlan {
         file: q.agent_path.clone().unwrap_or_else(|| "claude".into()),
-        args: args.map(str::to_owned).to_vec(),
+        args: args
+            .into_iter()
+            .chain(reading.into_iter().filter(|_| q.reads))
+            .collect(),
         env,
         stdin: q.prompt.clone(),
     }
@@ -128,12 +141,18 @@ mod tests {
             prompt: "p".into(),
             model: "sonnet".into(),
             max_cost_usd: 0.5,
+            reads: false,
             host_env: host.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
             agent_path: None,
         };
         let p = plan(&q);
         let tools = p.args.iter().position(|a| a == "--tools").unwrap();
         assert_eq!(p.args[tools + 1], "");
+        let reading = plan(&Question {
+            reads: true,
+            ..q.clone()
+        });
+        assert_eq!(reading.args[tools + 1], "Read,Grep,Glob");
         assert_eq!(p.env.get("CLAUDE_CONFIG_DIR").unwrap(), "/c");
         assert!(!p.env.contains_key("SECRET"));
         assert_eq!((p.file.as_str(), p.stdin.as_str()), ("claude", "p"));

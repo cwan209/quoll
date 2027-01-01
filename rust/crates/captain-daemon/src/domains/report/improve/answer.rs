@@ -119,6 +119,7 @@ impl Report {
                     .unwrap_or("opus"),
                 max_cost_usd: MAX_COST_USD,
                 within: WITHIN,
+                reads: None,
             };
             let answer = ask(&self.rt, asked).await.map_err(|no| {
                 CaptainError::new(

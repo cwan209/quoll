@@ -135,6 +135,7 @@ async fn read(rt: &Runtime, prompt: String) -> Result<Answer, CaptainError> {
         model: (rt.config.var("CAPTAIN_MERGE_READER_MODEL")).unwrap_or(MODEL),
         max_cost_usd: MAX_COST_USD,
         within: WITHIN,
+        reads: None,
     };
     let answer = Box::pin(ask(rt, asked)).await;
     let answer = answer.map_err(|no| failed(&no.why))?;

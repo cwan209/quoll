@@ -9,6 +9,8 @@ pub struct Question {
     pub prompt: String,
     pub model: String,
     pub max_cost_usd: f64,
+    /// It may read the files of the folder it is started in.
+    pub reads: bool,
     /// The daemon's environment; only an allow-list is copied.
     pub host_env: BTreeMap<String, String>,
     pub agent_path: Option<String>,

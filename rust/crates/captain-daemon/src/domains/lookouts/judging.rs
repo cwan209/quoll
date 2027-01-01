@@ -155,6 +155,7 @@ pub async fn ask(
         model: MODEL,
         max_cost_usd: MAX_COST_USD,
         within: ANSWERS_WITHIN,
+        reads: None,
     };
     let answer = asking::ask(rt, asked).await.map_err(|no| no.why)?;
     let mut out: Answered = serde_json::from_str(asking::json(&answer.text))
@@ -180,7 +181,10 @@ pub fn settle(all: &[Sighting], judged: &[Judged], first: bool, now_ms: i64) -> 
             continue;
         }
         let old = all.iter().find(|k| k.seen.key == j.key).map(|k| &k.seen);
-        let called = old.is_some_and(|o| o.state == SightingState::Called);
+        // One that is over before its card came needs none.
+        let called = old.is_some_and(|o| {
+            o.state == SightingState::Called && (!j.over || o.earlier || o.ask_id.is_some())
+        });
         let earlier = old.map_or(first && j.over, |o| o.earlier);
         let state = match j.verdict {
             _ if called => SightingState::Called,

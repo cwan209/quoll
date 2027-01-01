@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use captain_core::domains::lookouts::{
-    Blind, BlindWhy, GetParams, Lookout, PageSeen, Seen, Sighting, WithSightings,
+    Blind, BlindWhy, GetParams, Lookout, PageSeen, Sighting, WithSightings,
 };
 use captain_protocol::{CaptainError, ErrorCode};
 
-use super::judging;
+use super::judging::{self, Judged};
 use super::lines::{News, counters, lines, news};
 use super::page::{self, Unseen};
 use crate::clock::ms_from_iso;
@@ -45,6 +45,8 @@ pub struct Looker {
     pub(super) turn: tokio::sync::Mutex<()>,
     /// Those whose sign-in window is open: it holds their profile.
     pub(super) signing_in: Mutex<HashSet<String>>,
+    /// What the person is being called for right now.
+    pub(super) calling: Mutex<HashSet<String>>,
 }
 
 impl Looker {
@@ -55,6 +57,7 @@ impl Looker {
             next: Mutex::new(HashMap::new()),
             turn: tokio::sync::Mutex::new(()),
             signing_in: Mutex::new(HashSet::new()),
+            calling: Mutex::new(HashSet::new()),
         })
     }
 
@@ -130,7 +133,7 @@ impl Looker {
     }
 
     /// Look now. One that is off is left alone.
-    pub async fn look(&self, id: &str) -> Result<(), CaptainError> {
+    pub async fn look(self: &Arc<Self>, id: &str) -> Result<(), CaptainError> {
         let _turn = self.turn.lock().await;
         let WithSightings { lookout, sightings } = match self.get(id) {
             // Removed while it waited for its turn.
@@ -145,18 +148,23 @@ impl Looker {
         // Whoever changed or removed it meanwhile wants another look, not this one's answer.
         let same =
             |now: &Lookout| now.on && now.url == lookout.url && now.call_when == lookout.call_when;
-        if !self.get(id).is_ok_and(|now| same(&now.lookout)) {
-            self.soon(id);
-            return Ok(());
-        }
+        // Read again: a card or a triage may have come while the model answered.
+        let now = match self.get(id) {
+            Ok(now) if same(&now.lookout) => now,
+            _ => {
+                self.soon(id);
+                return Ok(());
+            }
+        };
         let wait = match saw {
-            Ok((page, seen)) => {
+            Ok((page, judged)) => {
                 self.sees_again(&lookout)?;
-                if !seen.is_empty() {
-                    self.store
-                        .command_as("system", |c, ctx| c.lookout_saw(ctx, id, &seen))?;
+                if let Some(judged) = judged {
+                    self.write_down(&now, &judged, before.judged_at.is_none())?;
                 }
                 self.keep(id, &page)?;
+                let now = self.get(id)?;
+                self.call(&now.lookout, &now.sightings);
                 i64::from(lookout.interval_sec) * 1000
             }
             Err(unseen) => {
@@ -171,6 +179,26 @@ impl Looker {
         Ok(())
     }
 
+    fn write_down(
+        &self,
+        now: &WithSightings,
+        judged: &[Judged],
+        first: bool,
+    ) -> Result<(), CaptainError> {
+        let seen = judging::settle(&now.sightings, judged, first, self.rt.clock.now_ms());
+        if seen.is_empty() {
+            return Ok(());
+        }
+        let id = &now.lookout.id;
+        let wrote = self
+            .store
+            .command_as("system", |c, ctx| c.lookout_saw(ctx, id, &seen))?;
+        for s in wrote.iter().filter(|s| s.seen.over_at.is_some()) {
+            self.close(s.seen.ask_id.as_deref(), "it is over")?;
+        }
+        Ok(())
+    }
+
     fn keep(&self, id: &str, page: &PageSeen) -> Result<(), CaptainError> {
         self.store
             .command_as("system", |c, ctx| c.lookout_page_put(ctx, id, page))
@@ -182,7 +210,7 @@ impl Looker {
         l: &Lookout,
         all: &[Sighting],
         before: &PageSeen,
-    ) -> Result<(PageSeen, Vec<Seen>), Unseen> {
+    ) -> Result<(PageSeen, Option<Vec<Judged>>), Unseen> {
         let page = page::open(&self.rt, &l.id, &l.url).await?;
         let now = self.rt.clock.now_ms();
         let found = lines(&page.text);
@@ -203,7 +231,7 @@ impl Looker {
         let first = before.judged_at.is_none();
         if !first && !ask && !all.iter().any(|s| judging::is_due(s, now)) {
             // `lines` stays what was last judged, so a counter is still news once it is time.
-            return Ok((after, Vec::new()));
+            return Ok((after, None));
         }
         let judged = judging::ask(&self.rt, l, &page, all)
             .await
@@ -211,7 +239,6 @@ impl Looker {
                 why: BlindWhy::NotRead,
                 detail,
             })?;
-        let seen = judging::settle(all, &judged, first, now);
         if judged.is_empty() && !first {
             let keys: Vec<&str> = all.iter().map(|s| s.seen.key.as_str()).collect();
             for shape in counters(&before.lines, &found, &keys) {
@@ -222,7 +249,7 @@ impl Looker {
         }
         after.lines = found;
         after.judged_at = Some(self.rt.clock.now_iso());
-        Ok((after, seen))
+        Ok((after, Some(judged)))
     }
 
     /// One look that saw nothing. The person hears of it once it has lasted, or at once when it has
@@ -251,7 +278,7 @@ impl Looker {
 
     fn blind(&self, l: &Lookout, since: String, u: Unseen) -> Result<(), CaptainError> {
         self.sees_again(l)?;
-        let ask_id = self.card_blind(l, &since, &u)?;
+        let ask_id = self.card_blind(l, &u)?;
         let blind = Blind {
             since,
             why: u.why,
