@@ -130,12 +130,16 @@ pub fn is_part(d: &Data, n: &Node) -> bool {
 /// Under the answer: who wrote it, when, and what it is while the task goes on.
 #[must_use]
 pub fn signature(r: &Reply, done: bool, now: i64) -> String {
+    let model = &r.model;
     let role = match r.role.as_str() {
         "leader" => t!("负责人", "leader"),
         _ => t!("执行者", "worker"),
     };
-    let model = &r.model;
-    let mut s = tf!("{role} {model} 写的", "written by the {role}, {model}");
+    let mut s = match r.role.as_str() {
+        // Anew, after the agent's own words.
+        "captain" => t!("Quoll 写的", "written by Quoll").to_owned(),
+        _ => tf!("{role} {model} 写的", "written by the {role}, {model}"),
+    };
     if let Some(at) = unix_seconds(&r.at) {
         s.push_str(" · ");
         s.push_str(&ago(now - at));
@@ -516,6 +520,16 @@ mod tests {
             first_line("## **三家**里 `A` 最便宜").as_deref(),
             Some("三家里 A 最便宜")
         );
+    }
+
+    #[test]
+    fn what_quoll_wrote_anew_is_not_signed_by_the_agent() {
+        let r = Reply {
+            role: "captain".into(),
+            text: "It has the date.".into(),
+            ..Reply::default()
+        };
+        assert_eq!(signature(&r, true, 0), "Quoll 写的");
     }
 
     #[test]

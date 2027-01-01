@@ -2,11 +2,14 @@
 //! Captain records that a task is done and how its check went, but the answer itself, all there is
 //! of a task that only finds something out, was in the agent's terminal and nowhere else.
 
+use captain_core::domains::tasks::{RetellParams, Retold};
 use captain_core::{Run, RunPurpose, RunRole, Task};
-use captain_protocol::CaptainError;
+use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 use super::Report;
+use crate::clock::ms_from_iso;
+use crate::domain::Call;
 
 /// A closing reply is a page at most; a runaway one must not fill the wire.
 const MAX_CHARS: usize = 60_000;
@@ -61,19 +64,45 @@ impl Report {
 
     fn reply_of(&self, task: &Task, max: usize) -> Result<Option<TaskReply>, CaptainError> {
         let runs = speakers(self.runs_of(&task.id)?, task.picked_run_id.as_deref());
-        Ok(runs.into_iter().find_map(|run| {
+        let said = runs.into_iter().find_map(|run| {
             let said = self.closing_of(&run)?;
-            let (text, text_cut) = cut(said.text, max);
             Some(TaskReply {
                 task_id: task.id.clone(),
                 run_id: run.id,
                 role: run.role,
                 model: run.model,
-                text,
-                text_cut,
+                text: said.text,
+                text_cut: None,
                 at: said.at,
             })
-        }))
+        });
+        let Some(said) = said else { return Ok(None) };
+        let retold = self.store.query(|c| c.task_retold(&task.id))?;
+        let mut reply = newest(said, retold);
+        (reply.text, reply.text_cut) = cut(reply.text, max);
+        Ok(Some(reply))
+    }
+
+    /// What the task's own agent said last, whole.
+    pub fn own_reply(&self, task: &Task) -> Result<Option<TaskReply>, CaptainError> {
+        self.reply_of(task, MAX_CHARS)
+    }
+
+    /// `task.retell` (1.119).
+    pub fn retell(&self, p: &RetellParams, call: &Call) -> Result<TaskResult, CaptainError> {
+        let task = self.store.query(|c| c.task_row(&p.id))?;
+        if self.own_reply(&task)?.is_none() {
+            return Err(CaptainError::new(
+                ErrorCode::Conflict,
+                "no agent of this task has said a result yet, so there is none to write anew",
+            ));
+        }
+        let p = RetellParams {
+            id: task.id,
+            text: p.text.trim().to_owned(),
+        };
+        self.store.command(call, |c, ctx| c.task_retell(ctx, &p))?;
+        self.result(&ResultParams { id: p.id })
     }
 }
 
@@ -90,6 +119,20 @@ fn speakers(runs: Vec<Run>, picked: Option<&str>) -> Vec<Run> {
         .collect();
     runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     runs
+}
+
+/// Quoll's words in place of the agent's, until the agent finishes again.
+fn newest(said: TaskReply, retold: Option<Retold>) -> TaskReply {
+    match retold {
+        Some(r) if ms_from_iso(&r.at) >= ms_from_iso(&said.at) => TaskReply {
+            role: RunRole::Captain,
+            model: String::new(),
+            text: r.text,
+            at: r.at,
+            ..said
+        },
+        _ => said,
+    }
 }
 
 fn cut(text: String, max: usize) -> (String, Option<bool>) {
@@ -149,6 +192,33 @@ mod tests {
         let mut more = runs();
         more.push(run("r_fix", "worker", 8, None));
         assert_eq!(order(more, Some("r_a")), ["r_fix", "r_a", "r_first"]);
+    }
+
+    #[test]
+    fn what_quoll_wrote_anew_stands_until_the_agent_finishes_again() {
+        let said = |at: &str| TaskReply {
+            task_id: "t_a".into(),
+            run_id: "r_1".into(),
+            role: RunRole::Leader,
+            model: "opus".into(),
+            text: "Print one.".into(),
+            text_cut: None,
+            at: at.into(),
+        };
+        let retold = || {
+            Some(Retold {
+                text: "It has the date.".into(),
+                at: "2027-01-01T04:56:00.000Z".into(),
+            })
+        };
+        let now = newest(said("2027-01-01T04:41:00Z"), retold());
+        assert_eq!(
+            (&*now.text, now.role),
+            ("It has the date.", RunRole::Captain)
+        );
+        let later = said("2027-01-01T05:10:00.120Z");
+        assert_eq!(newest(later.clone(), retold()), later);
+        assert_eq!(newest(later.clone(), None), later);
     }
 
     #[test]

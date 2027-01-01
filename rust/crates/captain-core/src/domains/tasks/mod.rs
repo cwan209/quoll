@@ -9,6 +9,7 @@ mod passed_on;
 mod pr_units;
 mod put_away;
 mod queries;
+mod retold;
 mod rows;
 mod scope;
 
@@ -26,6 +27,7 @@ pub use queries::{
     BriefResult, HistoryItem, HistoryPage, HistoryParams, TaskGet, TaskNodes, TaskTree,
     TaskTreeParams,
 };
+pub use retold::{RetellParams, Retold};
 
 pub(crate) use commands::write_change;
 pub(crate) use rows::{COLUMNS, all_tasks, columns, depth_of, find_task, load_task, subtree_ids};

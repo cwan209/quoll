@@ -214,6 +214,7 @@ fn only_these_commands_have_a_dry_run() {
         "task.merge",
         "task.move",
         "task.removeDep",
+        "task.retell",
         "task.split",
         "task.unarchive",
         "task.update",
