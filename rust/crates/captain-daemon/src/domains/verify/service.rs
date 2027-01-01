@@ -494,20 +494,19 @@ impl Verify {
             Some(own) => self.only_part(task, own, place.path()).await?,
             None => None,
         };
-        let light = ours
-            && alone
-            && self
-                .looks_at_little(task, own.as_ref(), place.path(), part.as_ref())
-                .await?;
-        let models = if light {
-            vec![self.model.clone()]
-        } else {
-            models
-        };
+        let work = (own.as_ref(), place.path(), part.as_ref());
+        let (models, light) = self
+            .for_this_much(task, work, models, ours && alone)
+            .await?;
         let breaks = self.to_break(task, own.as_ref(), alone && !light, part.as_ref())?;
         let commands = (!untouched).then_some(commands.as_slice());
         let brief = self
-            .briefs(task, (own.as_ref(), place.path()), commands, (breaks, part))
+            .briefs(
+                task,
+                (own.as_ref(), place.path()),
+                commands,
+                (breaks, part, light),
+            )
             .await?;
         let runs = self
             .start_panel(&task.id, models, brief, Kept::first(since, worded), judge)
@@ -526,7 +525,7 @@ impl Verify {
         task: &Task,
         (own, path): (Option<&OwnWork>, &str),
         commands: Option<&[String]>,
-        (breaks, part): (Option<String>, Option<added::Part>),
+        (breaks, part, light): (Option<String>, Option<added::Part>, bool),
     ) -> Result<Briefs, CaptainError> {
         let only = match own {
             Some(own) => self.worktrees.only_texts(Path::new(path), &own.base).await,
@@ -538,7 +537,7 @@ impl Verify {
             _ => None,
         };
         let mut judge = self
-            .brief_at(task, own, path, commands, breaks.is_none())
+            .brief_at(task, own, path, commands, breaks.is_none() && !light)
             .await?;
         judge.push_str(&shown::of_texts(&only, &task.acceptance));
         if let Some(p) = &part {
@@ -549,6 +548,7 @@ impl Verify {
             breaks,
             again: part.map(added::Part::must_see),
             texts: !only.is_empty(),
+            light,
         })
     }
 

@@ -378,8 +378,10 @@ Numbers stay numbers (“0.04 seconds”, not “almost at once”), and names (
 const WORKER_RESULT: &str = "The message that ends your turn after you hand the task over is what the person reads as the task’s result, often the only thing they read about it. \
 Reading costs them attention, so write it for them alone and as short as it can be: one or two sentences that begin with the answer to what was asked, or what works now that did not before, never with the state of the work (“the report is written and submitted for the check”, “I just wrote X, the tests pass, only the summary is left”): it is read later, when all that is over, so no words before the answer. \
 Then, only when there is any, a list of at most four short lines: what they must do or decide, and what you left out or could not check. \
+A line with what only they can do, decide or look at begins with 🙋 after the `-` (“- 🙋 Print one page: nobody has seen it on paper”): Quoll puts it at the top of the task’s page, and folds the other lines. \
+No other line has it, and a pull request that waits to be merged is none: Quoll asks for that itself. \
 When the task was to find something out, the main findings or numbers come first in that list. \
-Quoll shows beside your words, so leave out: the files and pictures you added, the PR, the tables your SQL files make (drawn as a diagram), how the check went. \
+Quoll shows beside your words, so leave out: the files and pictures you added, the PRs (that one was or will be opened, or waits to be merged), the tables your SQL files make (drawn as a diagram), how the check went. \
 A page to open is named by its full address (`http://localhost:3000`), which becomes a button. \
 You stopped its server, so name the one command that starts it too, in backticks (`npm start`), run from the top of the repository: the person copies it from there. \
 How parts connect or a flow branches is one small ```mermaid `flowchart` instead of sentences, and only when it is what they asked about. \
