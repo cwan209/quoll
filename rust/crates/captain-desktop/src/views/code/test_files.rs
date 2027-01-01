@@ -1,5 +1,5 @@
-//! Hiding the tests among the changed files (Luke 12/24): which files are tests, and whether they
-//! are hidden, kept in `<captain home>/desktop-code-list.json` for every task and the next start.
+//! Hiding the tests among the changed files (Luke 12/24): which files are tests, and how the list
+//! was left, kept in `<captain home>/desktop-code-list.json` for every task and the next start.
 
 use std::path::{Path, PathBuf};
 
@@ -52,10 +52,11 @@ pub fn is_test(path: &str) -> bool {
                 .any(|end| stem.ends_with(end)))
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 struct Saved {
     hide_tests: bool,
+    by_folder: bool,
 }
 
 #[must_use]
@@ -63,35 +64,50 @@ pub fn path(captain_home: &Path) -> PathBuf {
     captain_home.join("desktop-code-list.json")
 }
 
-/// The choice, one for all tasks. `file`: none in tests, which write nothing.
+/// How the list was left, one for all tasks. `file`: none in tests, which write nothing.
 #[derive(Debug, Default)]
-pub struct HideTests {
-    on: bool,
+pub struct ListChoice {
+    now: Saved,
     file: Option<PathBuf>,
 }
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-impl gpui_kit::Global for HideTests {}
+impl gpui_kit::Global for ListChoice {}
 
-impl HideTests {
+impl ListChoice {
     /// Reads the last choice.
     #[must_use]
     pub fn kept_in(file: PathBuf) -> Self {
         Self {
-            on: saved::read::<Saved>(&file).is_some_and(|s| s.hide_tests),
+            now: saved::read(&file).unwrap_or_default(),
             file: Some(file),
         }
     }
 
     #[must_use]
-    pub const fn on(&self) -> bool {
-        self.on
+    pub const fn hides_tests(&self) -> bool {
+        self.now.hide_tests
     }
 
-    pub fn set(&mut self, on: bool) {
-        self.on = on;
+    /// The files under their folders, whoever changed them, instead of by subtask.
+    #[must_use]
+    pub const fn by_folder(&self) -> bool {
+        self.now.by_folder
+    }
+
+    pub fn hide_tests(&mut self, on: bool) {
+        self.now.hide_tests = on;
+        self.keep();
+    }
+
+    pub fn set_by_folder(&mut self, on: bool) {
+        self.now.by_folder = on;
+        self.keep();
+    }
+
+    fn keep(&self) {
         if let Some(file) = &self.file {
-            saved::write(file, &Saved { hide_tests: on });
+            saved::write(file, &self.now);
         }
     }
 }
@@ -142,9 +158,11 @@ mod tests {
     #[test]
     fn the_choice_is_there_at_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
-        let mut hide = HideTests::kept_in(path(dir.path()));
-        assert!(!hide.on());
-        hide.set(true);
-        assert!(HideTests::kept_in(path(dir.path())).on());
+        let mut list = ListChoice::kept_in(path(dir.path()));
+        assert!(!list.hides_tests() && !list.by_folder());
+        list.hide_tests(true);
+        list.set_by_folder(true);
+        let again = ListChoice::kept_in(path(dir.path()));
+        assert!(again.hides_tests() && again.by_folder());
     }
 }

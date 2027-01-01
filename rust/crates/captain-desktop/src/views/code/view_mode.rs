@@ -102,6 +102,7 @@ impl CodeView {
         };
         // The whole repository is for reading anything, tests too.
         let tests = (!self.repo.on).then(|| self.tests_switch(cx)).flatten();
+        let groups = (!self.repo.on).then(|| self.group_switch(cx)).flatten();
         Some(
             h_flex()
                 .flex_none()
@@ -113,6 +114,7 @@ impl CodeView {
                 .border_color(Tone::Border.hsla(cx))
                 .child(choice("code-mode-changes", t!("改动", "Changes"), false))
                 .child(choice("code-mode-repo", t!("整个仓库", "Whole repo"), true))
+                .children(groups.map(|g| div().ml_4().child(g)))
                 .children(tests.map(|b| div().ml_auto().child(b))),
         )
     }

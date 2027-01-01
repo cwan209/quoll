@@ -64,6 +64,8 @@ mod code_comments;
 mod code_fold;
 #[path = "code_inner.rs"]
 mod code_inner;
+#[path = "code_sections.rs"]
+mod code_sections;
 #[path = "code_view.rs"]
 mod code_view;
 #[path = "connectors_ui.rs"]

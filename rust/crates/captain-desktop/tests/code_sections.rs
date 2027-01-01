@@ -1,0 +1,173 @@
+//! The code tab's page by subtask: whose change is where, and where a comment on it goes.
+#![cfg(any(target_os = "macos", captain_desktop_linux))]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod support;
+
+use captain_desktop::app::routes::{Route, TaskTab};
+use captain_desktop::store::model::Node;
+use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use serde_json::{Value, json};
+
+fn patch(path: &str, new: &str) -> String {
+    format!(
+        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,2 +1,2 @@\n keep\n-old\n+{new}\n"
+    )
+}
+
+/// The main task's diff, and those of its two subtasks, which both changed `src/a.rs`.
+fn diff(p: &Value) -> Value {
+    let task = p["taskId"].as_str().unwrap();
+    let file = |path: &str, tasks: Value| {
+        json!({"path": path, "oldPath": null, "status": "modified", "additions": 1,
+            "deletions": 1, "binary": false, "tasks": tasks})
+    };
+    let files = match task {
+        "t_1" => json!([file("src/a.rs", json!([]))]),
+        "t_2" => json!([file("src/a.rs", json!([])), file("src/b.rs", json!([]))]),
+        _ => json!([
+            file("src/a.rs", json!(["t_1", "t_2"])),
+            file("src/b.rs", json!(["t_2"])),
+            file("notes.txt", json!([]))
+        ]),
+    };
+    json!({"taskId": task, "view": "tree", "base": "x", "head": "y", "truncated": false,
+        "note": null, "pending": [], "overlaps": [], "files": files,
+        "patch": p["path"].as_str().map(|path| patch(path, task))})
+}
+
+fn open(cx: &mut TestAppContext) -> support::TestApp {
+    let mut data = support::sample();
+    let node = |id: &str, parent: Option<&str>, title: &str| Node {
+        id: id.into(),
+        title: title.into(),
+        parent_id: parent.map(Into::into),
+        display_state: "done".into(),
+        ..Node::default()
+    };
+    data.nodes = vec![
+        node("t", None, "登录保持 7 天"),
+        node("t_1", Some("t"), "记住登录"),
+        node("t_2", Some("t"), "登录页加勾选"),
+    ];
+    let app = support::open(cx, data);
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(|method, params| {
+                Ok(match method {
+                    "code.diff" => support::code_diff(params, diff),
+                    "comment.list" => json!({"threads": []}),
+                    "comment.review" => {
+                        json!({"threads": [], "to": "agent", "runId": "r_1", "reopened": false})
+                    }
+                    "task.prs" => json!({"failed": [], "items": [{"taskId": "t_1",
+                        "url": "https://github.com/o/r/pull/214", "key": "o/r#214", "title": "x",
+                        "doing": {"state": "none"}, "status": {"state": "MERGED", "draft": false,
+                            "checks": "SUCCESS", "review": null, "mergeable": "MERGEABLE",
+                            "headSha": "a"}}]}),
+                    "task.result" => json!({"reply": null, "subtasks": [{"taskId": "t_1",
+                        "role": "worker", "model": "opus", "text": "勾了就保持 7 天。还有别的。",
+                        "textCut": false, "at": "2026-12-31T00:00:00Z"}]}),
+                    _ => json!({}),
+                })
+            });
+        });
+    });
+    let (id, tab) = ("t".into(), TaskTab::Code);
+    app.go(cx, Route::Task { id, tab });
+    app.window(cx, |_, _| ());
+    app
+}
+
+fn rows(app: &support::TestApp, cx: &mut TestAppContext) -> Vec<String> {
+    app.window(cx, |w, _| {
+        (0..9usize)
+            .map_while(|i| Some(w.try_find(("code-row", i))?.label()?.to_owned()))
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn each_subtask_has_its_own_files_its_pr_and_what_it_did(cx: &mut TestAppContext) {
+    let app = open(cx);
+    assert_eq!(
+        rows(&app, cx),
+        ["M src/a.rs", "M src/a.rs", "M src/b.rs", "M notes.txt"]
+    );
+    app.window(cx, |w, _| {
+        assert_eq!(w.find("code-section-t_1").label(), Some("记住登录"));
+        assert_eq!(w.find("code-pr-t_1").label(), Some("#214"));
+        assert!(w.try_find("code-pr-t_2").is_none());
+        assert_eq!(w.find("code-said-t_1").label(), Some("勾了就保持 7 天"));
+        let at = |id: &'static str| w.find(id).bounds().top();
+        assert!(at("code-section-t_1") < at("code-file-t_1/src/a.rs"));
+        assert!(at("code-file-t_1/src/a.rs") < at("code-section-t_2"));
+        assert!(at("code-section-t_2") < at("code-file-t_2/src/a.rs"));
+        assert!(at("code-file-t_2/src/b.rs") < at("code-section-t"));
+        assert_eq!(w.find(("code-row", 0usize)).selected(), Some(true));
+        assert_eq!(w.find(("code-row", 1usize)).selected(), Some(false));
+    });
+    // The same file under the other subtask is another place.
+    app.window(cx, |w, cx| w.click(("code-row", 1usize), cx));
+    app.window(cx, |w, _| {
+        assert_eq!(w.find(("code-row", 0usize)).selected(), Some(false));
+        assert_eq!(w.find(("code-row", 1usize)).selected(), Some(true));
+    });
+    // The branch did not move: nobody's own change is read twice.
+    let read = app.calls(cx);
+    let read = read
+        .iter()
+        .filter(|c| c.params["taskId"] == "t_1" && c.method == "code.diff");
+    assert_eq!(read.count(), 1);
+}
+
+#[gpui_kit::test]
+fn by_folder_each_file_is_there_once(cx: &mut TestAppContext) {
+    let app = open(cx);
+    app.window(cx, |w, cx| w.click("code-by-folder", cx));
+    assert_eq!(rows(&app, cx), ["M src/a.rs", "M src/b.rs", "M notes.txt"]);
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-section-t_1").is_none());
+        assert!(w.try_find("code-file-t/src/a.rs").is_some());
+    });
+    app.window(cx, |w, cx| w.click("code-by-task", cx));
+    assert_eq!(rows(&app, cx).len(), 4);
+}
+
+#[gpui_kit::test]
+fn a_section_folds_with_its_files(cx: &mut TestAppContext) {
+    let app = open(cx);
+    app.window(cx, |w, cx| w.click("code-part-t_1", cx));
+    assert_eq!(rows(&app, cx), ["M src/a.rs", "M src/b.rs", "M notes.txt"]);
+    // Folded in the list only: the page is for reading on.
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-file-t_1/src/a.rs").is_some());
+    });
+}
+
+/// It goes to the agent that wrote the code, not to the one that leads.
+#[gpui_kit::test]
+fn a_comment_goes_to_the_subtask_that_made_the_change(cx: &mut TestAppContext) {
+    let app = open(cx);
+    app.window(cx, |w, cx| {
+        let mut file = w.within(("diff-file", 1usize));
+        let mut line = file.within(("new", 1usize));
+        line.hover("source", cx);
+        line.click(("add-annotation", 1usize), cx);
+    });
+    app.window(cx, |w, cx| {
+        w.input("一周太长了", cx);
+        w.press("enter", cx);
+    });
+    app.window(cx, |_, _| ());
+    let calls = app.calls(cx);
+    let sent = calls.iter().find(|c| c.method == "comment.review");
+    let sent = &sent.expect("sent").params;
+    assert_eq!(
+        sent["id"].as_str().or(sent["taskId"].as_str()),
+        Some("t_1"),
+        "{sent}"
+    );
+    assert_eq!(sent["comments"][0]["path"], "src/a.rs");
+}

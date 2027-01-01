@@ -10,8 +10,9 @@ use std::sync::Arc;
 use gpui_kit::component::diff::DiffLineRange;
 
 use super::model::{ChangedFile, FileStatus};
+use super::sections::Head;
 
-/// A file on the page.
+/// A file on the page, or what stands over a subtask's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     /// Whose change it is.
@@ -21,9 +22,27 @@ pub struct Item {
     pub text: Option<Arc<str>>,
     /// The end of the patch is missing.
     pub cut: bool,
+    pub head: Option<Head>,
 }
 
+/// The diff draws files only, so a section's title is one too, under a name no file has.
+const HEAD: &str = "/section";
+
 impl Item {
+    #[must_use]
+    pub fn heading(task: &str, head: Head) -> Self {
+        Self {
+            task: task.to_owned(),
+            file: ChangedFile {
+                path: HEAD.to_owned(),
+                ..ChangedFile::default()
+            },
+            text: None,
+            cut: false,
+            head: Some(head),
+        }
+    }
+
     #[must_use]
     pub fn key(&self) -> String {
         key(&self.task, &self.file.path)
@@ -112,6 +131,7 @@ mod tests {
             },
             text: text.map(Into::into),
             cut: false,
+            head: None,
         }
     }
 
