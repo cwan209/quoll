@@ -14,7 +14,8 @@ use captain_core::{Core, Run, RunRole, Task, TaskIntent, TaskNode, TaskVerify, V
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::added::Part;
-use super::{RecordParams, Verify, only_merged};
+use super::only_answered::moved_after;
+use super::{Flight, RecordParams, Verify, only_merged};
 use crate::domains::git::worktrees::OwnWork;
 use crate::domains::verify::careful_model;
 
@@ -238,32 +239,64 @@ impl Verify {
         })
     }
 
-    /// Whether this check looks only at a little that came after a pass: the usual model does that, and
-    /// nobody else beside it. One small wish on a job of three parts cost 0.35 dollars instead of
-    /// 0.01, on an old big one 1.68 (real Claude, 12/31). Not where a mistake costs a lot, nor where
-    /// so many parts are new that nobody tried those together.
-    pub(super) async fn looks_at_little(
+    /// Why this check is not one of a little that came after a pass; `None` where it is: the usual model
+    /// does that, and nobody else beside it. One small wish on a job of three parts cost 0.35 dollars
+    /// instead of 0.01, on an old big one 1.68, and 1.75 on one that had a part where a mistake costs a
+    /// lot, which had passed the day before (real Claude, 12/31 and 1/1).
+    async fn not_a_little(
         &self,
         task: &Task,
-        own: Option<&OwnWork>,
-        path: &str,
-        part: Option<&Part>,
-    ) -> Result<bool, CaptainError> {
-        let Some(own) = own else {
-            return Ok(false);
+        (own, path, part): (Option<&OwnWork>, &str, Option<&Part>),
+    ) -> Result<Option<&'static str>, CaptainError> {
+        const WHOLE: &str = "it is checked whole";
+        const MARKED: &str = "a part where a mistake costs a lot is new";
+        let (Some(own), false) = (own, task.verify == Some(TaskVerify::Own)) else {
+            return Ok(Some(WHOLE));
         };
-        if self.is_careful(task)? {
-            return Ok(false);
-        }
         match part {
-            Some(Part::Added(a)) => {
-                let parts = self.store.query(|c| many_parts(c, task))?;
-                let new = parts.iter().filter(|t| t.created_at > a.passed_at);
-                Ok(new.count() < MANY)
+            Some(Part::Added(a)) => self.store.query(|c| {
+                for t in marked(c, task)? {
+                    if moved_after(c, &t.id, a.since)? {
+                        return Ok(Some(MARKED));
+                    }
+                }
+                let mut new = 0;
+                for t in many_parts(c, task)? {
+                    new += usize::from(moved_after(c, &t.id, a.since)?);
+                }
+                Ok((new >= MANY).then_some("many parts are new, and nobody tried them together"))
+            }),
+            Some(Part::Repair(_)) => Ok(Some("it is a repair after a failed check")),
+            None if self.is_careful(task)? => Ok(Some(WHOLE)),
+            None => {
+                let whole = self.only_merged(task, own, path).await?.is_empty();
+                Ok(whole.then_some(WHOLE))
             }
-            Some(Part::Repair(_)) => Ok(false),
-            None => Ok(!self.only_merged(task, own, path).await?.is_empty()),
         }
+    }
+
+    /// The models of a check, and whether it is one of a little. `ours`: nobody chose them.
+    pub(super) async fn for_this_much(
+        &self,
+        task: &Task,
+        work: (Option<&OwnWork>, &str, Option<&Part>),
+        models: Vec<String>,
+        ours: bool,
+    ) -> Result<(Vec<String>, bool), CaptainError> {
+        let strong = if ours {
+            self.not_a_little(task, work).await?
+        } else {
+            Some("its verifiers were chosen")
+        };
+        let light = strong.is_none();
+        let models = if light {
+            vec![self.model.clone()]
+        } else {
+            models
+        };
+        let why = strong.unwrap_or("only a little came since it passed");
+        tracing::info!(task = task.id, ?models, why, "a check starts");
+        Ok((models, light))
     }
 
     pub(super) fn accounts_for_what_can_go_wrong(
@@ -282,7 +315,15 @@ impl Verify {
         if run.role != RunRole::Verifier || !self.is_careful(task)? || self.only_took_in(task)? {
             return Ok(());
         }
+        if self.is_light(&task.id) {
+            return Ok(());
+        }
         check(p)
+    }
+
+    /// Whether the check under way is one of a little (`not_a_little`).
+    fn is_light(&self, task_id: &str) -> bool {
+        matches!(self.lock().in_flight.get(task_id), Some(Flight::Panel(p)) if p.brief.light)
     }
 }
 

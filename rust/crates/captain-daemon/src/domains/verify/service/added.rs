@@ -34,8 +34,8 @@ pub(super) struct Added {
     words: Words,
     checked: String,
     committed: bool,
-    /// When it passed.
-    pub passed_at: String,
+    /// The event with which the check that passed began.
+    pub since: i64,
 }
 
 /// A check that looks at a part of the work only.
@@ -99,7 +99,7 @@ fn began(c: &Core, last: &Verdict) -> Result<Option<i64>, CaptainError> {
 
 /// The last check of a verifier, of a task that is or was done, and what its words got since. `None`: it has none, or
 /// nobody can tell here what changed.
-fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words)>, CaptainError> {
+fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words, i64)>, CaptainError> {
     if since_done(c, task_id)?.is_none_or(|e| e.actor != "system") {
         return Ok(None);
     }
@@ -145,7 +145,7 @@ fn passed_before(c: &Core, task_id: &str) -> Result<Option<(Verdict, Words)>, Ca
         brief,
         person,
     };
-    Ok(Some((last, words)))
+    Ok(Some((last, words, seq)))
 }
 
 fn list(head: &str, lines: &[String]) -> Option<String> {
@@ -243,7 +243,7 @@ impl Verify {
         let (passed, rec) = self
             .store
             .query(|c| Ok((passed_before(c, &task.id)?, c.worktree_for_task(&task.id)?)))?;
-        let (Some((last, words)), Some(rec)) = (passed, rec) else {
+        let (Some((last, words, seq)), Some(rec)) = (passed, rec) else {
             return Ok(None);
         };
         let dirty = self.worktrees.left_uncommitted(Path::new(path)).await?;
@@ -261,7 +261,7 @@ impl Verify {
             words,
             checked,
             committed,
-            passed_at: last.created_at,
+            since: seq,
         }))
     }
 }

@@ -168,6 +168,18 @@ fn numbers_do_not_count_and_a_line_under_an_item_does() {
     assert_eq!(new_items(old, "1. c"), None);
 }
 
+/// The other verifier of the check with `run`.
+fn other_of(h: &Harness, id: &str, run: &str) -> String {
+    let runs = h.store.query(|c| {
+        c.run_list(&captain_core::domains::runs::RunListParams {
+            task_id: Some(id.to_owned()),
+            ..Default::default()
+        })
+    });
+    let mut others = runs.unwrap().items.into_iter().map(|r| r.id);
+    others.find(|r| r != run).unwrap()
+}
+
 async fn part(h: &Harness, under: &str, title: &str, patch: Value) -> String {
     let p = json!({"title": title, "brief": "b", "acceptance": "1. ok", "phase": "approved",
         "parentId": under});
@@ -195,14 +207,7 @@ async fn a_little_more_on_a_big_job_is_for_the_usual_model() {
     assert!(!first.contains(TITLE), "{first}");
     assert_eq!(whole.len(), 2, "one more only makes things go wrong");
     assert!(whole.iter().all(|r| r.model == "opus"));
-    let runs = h.store.query(|c| {
-        c.run_list(&captain_core::domains::runs::RunListParams {
-            task_id: Some(id.clone()),
-            ..Default::default()
-        })
-    });
-    let mut others = runs.unwrap().items.into_iter().map(|r| r.id);
-    let other = others.find(|r| *r != run).unwrap();
+    let other = other_of(&h, &id, &run);
     let v =
         json!({"result": "pass", "passed": 1, "total": 1, "summary": super::super::careful::TRIES});
     record(&h, &other, &id, v).await;
@@ -244,4 +249,36 @@ async fn a_little_more_where_a_mistake_costs_a_lot_is_not_for_the_usual_model() 
     let (_, again) = check(&h, &id).await;
     told(&again);
     assert_eq!(started(&h)[1].model, strong);
+}
+
+/// One small wish on a job whose marked part had passed the day before cost 1.75 dollars (real
+/// Claude, 1/1).
+#[tokio::test]
+async fn a_marked_part_that_passed_before_makes_no_later_wish_dear() {
+    let h = Harness::new(true).await;
+    let (id, at) = made(&h).await;
+    part(&h, &id, "sign-in", json!({"verify": "own"})).await;
+    commit_file(&at, "a.py", "zero\n");
+    let (run, _) = check(&h, &id).await;
+    assert_eq!(started(&h).len(), 2);
+    let other = other_of(&h, &id, &run);
+    let v =
+        json!({"result": "pass", "passed": 1, "total": 1, "summary": super::super::careful::TRIES});
+    record(&h, &other, &id, v).await;
+    passes(&h, &id, &run).await;
+
+    part(&h, &id, "a title", json!({"model": "haiku"})).await;
+    commit_file(&at, "a.py", "two\n");
+    let (run, again) = check(&h, &id).await;
+    let runs = started(&h);
+    assert_eq!((runs.len(), runs[2].model.as_str()), (3, "haiku"));
+    assert!(!again.contains("A mistake here"), "{again}");
+    // It need not have made things go wrong.
+    passes(&h, &id, &run).await;
+
+    part(&h, &id, "password", json!({"verify": "own"})).await;
+    commit_file(&at, "a.py", "three\n");
+    check(&h, &id).await;
+    let models: Vec<String> = started(&h).into_iter().map(|r| r.model).collect();
+    assert_eq!(models[3..], ["opus", "opus"]);
 }
