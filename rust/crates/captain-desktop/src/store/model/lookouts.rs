@@ -8,6 +8,7 @@ pub struct Blind {
     pub since: String,
     /// `sign_in`, `not_reached` or `not_read`.
     pub why: String,
+    pub detail: String,
     pub ask_id: Option<String>,
 }
 
@@ -17,6 +18,8 @@ pub struct Lookout {
     pub id: String,
     pub name: String,
     pub url: String,
+    /// Read instead of the page; `url` may then be empty.
+    pub script: Option<String>,
     pub call_when: String,
     pub on: bool,
     pub blind: Option<Blind>,

@@ -184,16 +184,18 @@ impl LookoutPage {
                                     .aria_label(stands)
                                     .child(stands),
                             )
-                            .child(
-                                parts::icon(
-                                    "lookout-open",
-                                    Glyph::External,
-                                    t!("打开这个网页", "Open the page"),
-                                    cx,
+                            .when(!url.is_empty(), |d| {
+                                d.child(
+                                    parts::icon(
+                                        "lookout-open",
+                                        Glyph::External,
+                                        t!("打开这个网页", "Open the page"),
+                                        cx,
+                                    )
+                                    .xsmall()
+                                    .on_click(move |_, _, cx| cx.open_url(&url)),
                                 )
-                                .xsmall()
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                            ),
+                            }),
                     ),
             )
             .child(

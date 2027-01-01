@@ -37,9 +37,9 @@ pub fn card(c: &Card, about: About<'_>, cx: &App) -> AnyElement {
         .border_color(amber.opacity(0.45))
         .bg(Tone::Background.hsla(cx).blend(amber.opacity(0.06)));
     match about {
-        About::Blind(_, b) => frame
+        About::Blind(l, b) => frame
             .child(title(blind_since(b)))
-            .child(div().whitespace_normal().child(blind_words(b))),
+            .child(div().whitespace_normal().child(blind_words(l, b))),
         About::Call(_, s) => frame.child(head(s, cx)).children(finding(s, cx)),
     }
     .child(buttons(c, cx))

@@ -69,6 +69,7 @@ fn a_page_that_wants_a_sign_in_offers_it() {
     w.lookout.blind = Some(Blind {
         since: "2027-01-01T00:00:00Z".into(),
         why: "sign_in".into(),
+        detail: String::new(),
         ask_id: Some("a_1".into()),
     });
     assert_eq!(needs(&w), Some("看不见了"));
@@ -79,6 +80,24 @@ fn a_page_that_wants_a_sign_in_offers_it() {
     assert_eq!(labels(&data(w.clone()))[0], "知道了");
     w.lookout.on = false;
     assert_eq!((needs(&w), stands(&w, true)), (None, "关着，出事不会叫你"));
+}
+
+#[test]
+fn a_script_that_failed_says_why_in_its_own_words() {
+    let mut w = watched();
+    w.calling.clear();
+    w.lookout.url = String::new();
+    w.lookout.script = Some("/bin/incidents".into());
+    w.lookout.blind = Some(Blind {
+        since: "2027-01-01T00:00:00Z".into(),
+        why: "not_reached".into(),
+        detail: "登录过期了，重新登录".into(),
+        ask_id: Some("a_1".into()),
+    });
+    let d = data(w);
+    let c = card::card(&d, &d.loose_asks[0]);
+    assert!(c.body[1].starts_with("脚本没跑成：登录过期了，重新登录。"));
+    assert_eq!(labels(&d), ["知道了", "先关掉"]);
 }
 
 #[test]
