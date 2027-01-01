@@ -430,6 +430,11 @@ function change(args: readonly string[], stateFile: string, url: (n: number) => 
         : pr['reviewDecision'] === 'REVIEW_REQUIRED'
           ? 'the base branch policy prohibits the merge'
           : undefined;
+    if (args.includes('--auto')) {
+      return pr['autoMerge'] === true
+        ? 0
+        : fail('GraphQL: Auto merge is not allowed for this repository');
+    }
     if (rule !== undefined) {
       return fail(
         `X Pull request acme/app#${String(pr['number'])} is not mergeable: ${rule}.\nTo have the pull request merged after all the requirements have been met, add the \`--auto\` flag.`,
@@ -464,7 +469,9 @@ function updateBranch(args: readonly string[], stateFile: string): number {
   const number = /\/pulls\/(\d+)\/update-branch$/.exec(args[3] ?? '')?.[1];
   const raw = StateSchema.parse(JSON.parse(readFileSync(stateFile, 'utf8')));
   const pr = raw.prs.find((p) => p.number === Number(number));
-  if (pr === undefined || !args.includes(`expected_head_sha=${pr.headSha}`)) return 1;
+  const expected = args.find((a) => a.startsWith('expected_head_sha='));
+  if (pr === undefined) return 1;
+  if (expected !== undefined && expected !== `expected_head_sha=${pr.headSha}`) return 1;
   const [old, at] = [pr.headSha, new Date().toISOString()];
   pr.earlier = [{ sha: old, at: pr.pushedAt ?? pr.headAt, parents: pr.parents }, ...pr.earlier];
   pr.headSha = `${old}2`;

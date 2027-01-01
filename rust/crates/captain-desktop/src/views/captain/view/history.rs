@@ -17,6 +17,7 @@ use super::super::{attach, pages, ran, redrawn, rich};
 use super::CaptainPanel;
 use crate::ui::meant::as_meant;
 use crate::ui::pictures;
+use crate::views::home::beside;
 use crate::views::video::cover::Video;
 
 impl CaptainPanel {
@@ -86,6 +87,11 @@ impl CaptainPanel {
         // list of empty states scrolled "to the bottom" ended up at the top.
         for l in chat::lines(&joined) {
             let had = old.iter().position(|(o, _)| o.same_message(&l));
+            // Only a message that came while the person was here, no older page.
+            if live && newest.is_some() && old.is_empty() {
+                let before = self.chat.iter().map(|(l, _)| l);
+                beside::follow(|open| redrawn::successor(open, before, &l), cx);
+            }
             let md = match had.and_then(|at| old.drain(..=at).next_back()) {
                 Some((_, md)) => md,
                 None => (live.then(|| self.arrived(&l)).flatten()).unwrap_or_else(|| {

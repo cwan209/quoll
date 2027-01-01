@@ -192,7 +192,8 @@ impl CodeView {
                     })
                     .on_add_annotation(move |range, window, cx| {
                         if let Some(range) = on.outer(&path, range) {
-                            notes.update(cx, |n, cx| n.comment_on(&range, &on.full, window, cx));
+                            notes
+                                .update(cx, |n, cx| n.comment_on(&range, &on.full, "", window, cx));
                         }
                     })
             },

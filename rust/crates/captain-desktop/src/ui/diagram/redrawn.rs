@@ -13,15 +13,15 @@ const SIZE: (f32, f32) = (80., 30.);
 /// `text` with the changes marked in each of its diagrams that is one of `old` drawn again.
 #[must_use]
 pub fn mark(text: &str, old: &[&str]) -> String {
-    let old: Vec<Vec<Spot>> = old.iter().filter_map(|src| parts(src)).collect();
+    let old: Vec<Vec<Spot>> = old.iter().filter_map(|src| parts_of(src)).collect();
     let mut out = String::new();
     let mut done = 0;
     for (at, src) in blocks(text) {
-        let Some(new) = parts(src) else { continue };
+        let Some(new) = parts_of(src) else { continue };
         // Nothing in common: another diagram.
         let best = old
             .iter()
-            .map(|o| (o, new.iter().filter(|s| has(o, s)).count()))
+            .map(|o| (o, shared(o, &new)))
             .filter(|(_, same)| *same > 0)
             .max_by_key(|(_, same)| *same);
         let changes = best.map(|(o, _)| changes(o, &new)).unwrap_or_default();
@@ -38,6 +38,32 @@ pub fn mark(text: &str, old: &[&str]) -> String {
     }
     out.push_str(&text[done..]);
     out
+}
+
+/// What `open` became in `text`, whose changes are marked ([`mark`]). None: `open` is not one of
+/// `old`, or is not drawn again there.
+#[must_use]
+pub fn successor(open: &Drawing, text: &str, old: &[&str]) -> Option<Drawing> {
+    let open = parts(open);
+    let is_it = |o: &Vec<Spot>| o.len() == open.len() && shared(o, &open) == open.len();
+    let old: Vec<Vec<Spot>> = old.iter().filter_map(|src| parts_of(src)).collect();
+    if !old.iter().any(is_it) {
+        return None;
+    }
+    let mut best = None;
+    for (_, src) in blocks(text) {
+        let Some(new) = Drawing::read(src) else {
+            continue;
+        };
+        let spots = parts(&new);
+        let same = shared(&open, &spots);
+        // With several in one answer, each goes to the old one it is most like.
+        let other = old.iter().any(|o| !is_it(o) && shared(o, &spots) > same);
+        if same > 0 && !other && best.as_ref().is_none_or(|(most, _)| same > *most) {
+            best = Some((same, new));
+        }
+    }
+    best.map(|(_, new)| new)
 }
 
 /// The names a diagram's text marks as changed.
@@ -83,6 +109,11 @@ fn has(old: &[Spot], spot: &Spot) -> bool {
     old.iter().any(|o| o.what == spot.what)
 }
 
+/// How many parts of `new` the old one has too.
+fn shared(old: &[Spot], new: &[Spot]) -> usize {
+    new.iter().filter(|s| has(old, s)).count()
+}
+
 fn changes(old: &[Spot], new: &[Spot]) -> Vec<String> {
     let is_line = |s: &&Spot| matches!(s.area, Area::Line(..));
     let new: Vec<&Spot> = new.iter().filter(|s| !has(old, s)).collect();
@@ -102,28 +133,32 @@ fn changes(old: &[Spot], new: &[Spot]) -> Vec<String> {
     new.iter().filter(told).map(|s| s.what.clone()).collect()
 }
 
-fn parts(src: &str) -> Option<Vec<Spot>> {
-    Some(match Drawing::read(src)?.what {
+fn parts_of(src: &str) -> Option<Vec<Spot>> {
+    Drawing::read(src).map(|d| parts(&d))
+}
+
+fn parts(drawing: &Drawing) -> Vec<Spot> {
+    match &drawing.what {
         What::Flow(g) => {
             let labels: Vec<_> = (g.edges.iter())
                 .map(|e| e.label.as_ref().map(|_| SIZE))
                 .collect();
-            let placed = compound::layout(&g, &vec![SIZE; g.nodes.len()], &labels);
-            spots::flow(&g, &placed)
+            let placed = compound::layout(g, &vec![SIZE; g.nodes.len()], &labels);
+            spots::flow(g, &placed)
         }
-        What::Sequence(s) => spots::sequence(&s, &sequence_layout::layout(&s, &|_| SIZE.0)),
+        What::Sequence(s) => spots::sequence(s, &sequence_layout::layout(s, &|_| SIZE.0)),
         What::Erd(e) => {
             let sizes = vec![SIZE; e.tables.len()];
             let labels: Vec<_> = (e.relations.iter())
                 .map(|r| r.label.as_ref().map(|_| SIZE))
                 .collect();
-            let placed = erd_layout::layout(&e, e.across(), &sizes, &labels);
+            let placed = erd_layout::layout(e, e.across(), &sizes, &labels);
             let rows: Vec<Vec<_>> = (e.tables.iter().zip(&placed.nodes))
                 .map(|(t, r)| vec![*r; t.fields.len()])
                 .collect();
-            spots::erd(&e, &placed, &rows)
+            spots::erd(e, &placed, &rows)
         }
-    })
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +197,19 @@ mod tests {
             ["检查"]
         );
         assert!(marked("graph TD\nX[别的] --> Y[图]\n").is_empty());
+    }
+
+    #[test]
+    fn the_open_diagram_is_told_from_the_others() {
+        let open = Drawing::read(OLD).unwrap();
+        let other = "graph TD\nX[问] --> Y[答]\n";
+        // A part taken away: nothing is marked, and it is another picture all the same.
+        let new = "graph TD\nA[借书] -->|两周后| B[还书]\n";
+        let text = format!("```mermaid\n{other}```\n\n```mermaid\n{new}```");
+        let found = successor(&open, &text, &[other, OLD]).unwrap();
+        assert_eq!(parts(&found).len(), 3);
+        assert!(successor(&open, &text, &[other]).is_none());
+        assert!(successor(&open, &format!("```mermaid\n{other}```"), &[OLD]).is_none());
     }
 
     #[test]

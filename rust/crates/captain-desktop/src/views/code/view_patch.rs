@@ -352,7 +352,7 @@ impl CodeView {
                 cards.update(cx, |n, cx| n.card(&id, placed, cx))
             })
             .on_add_annotation(move |range, window, cx| {
-                notes.update(cx, |n, cx| n.comment_on(range, &text, window, cx));
+                notes.update(cx, |n, cx| n.comment_on(range, &text, "", window, cx));
             });
         div()
             .id("code-diff")

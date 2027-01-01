@@ -67,9 +67,13 @@ describe.skipIf(!realDaemonAvailable())('work on a PR of one step', { timeout: 1
       await quoll(w, 'go on', `capi task new '${title}' --parent ${root.id} --phase approved`);
       expect(await under(title), title).toBe(split.id);
     }
-    // A new tree is refused, and names the one it belongs to.
+    // A new tree of that name is refused, and names the one it belongs to.
     const said = join(w.home, 'said.txt');
-    await quoll(w, '讲讲 9811', `capi task new 'Explain' --phase approved > ${said} 2>&1 || true`);
+    await quoll(
+      w,
+      '讲讲 9811',
+      `capi task new 'Explain 9811' --phase approved > ${said} 2>&1 || true`,
+    );
     expect(readFileSync(said, 'utf8')).toContain('named: its PR #9811');
     await quoll(w, 'go on', `capi task new 'Rename flags' --parent ${root.id} --phase approved`);
     expect(await under('Rename flags')).toBe(root.id);

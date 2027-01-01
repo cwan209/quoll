@@ -60,6 +60,8 @@ export const FakePrSchema = z.object({
   reviewDecision: z.string().nullable().default(null),
   /** Main has moved on, and the repository takes only branches that have all of it. */
   behind: z.boolean().default(false),
+  /** Whether its repository lets GitHub merge a PR by itself, once it may. */
+  autoMerge: z.boolean().default(false),
   comments: z.array(CommentSchema).default([]),
 });
 export type FakePr = z.input<typeof FakePrSchema>;

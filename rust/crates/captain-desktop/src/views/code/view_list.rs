@@ -44,7 +44,7 @@ impl CodeView {
         }
     }
 
-    pub(super) fn list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let plain = self.state.is_plain(&self.task_id);
         let notes = self.notes.read(cx);
         let (threads, drafts) = (notes.threads(), notes.drafts(cx));
@@ -72,6 +72,7 @@ impl CodeView {
             .collect();
         let (mut dirs, mut files) = (0, 0);
         let mut rows: Vec<AnyElement> = Vec::new();
+        let mut marked = None;
         for part in self.listed(cx) {
             if let Some(head) = &part.head {
                 rows.push(self.part_row(&part, head, cx));
@@ -95,13 +96,24 @@ impl CodeView {
                     &mut files
                 };
                 *n += 1;
+                if matches!(&line, Line::File { path, .. } if self.marked(&part.task, path)) {
+                    marked = Some((rows.len(), part.task.clone()));
+                }
                 rows.push(self.line(*n - 1, line, plain, &part, cx));
             }
         }
         let note = self.list_note(plain);
+        // Only when another row is marked: the person may scroll the list away from it.
+        let row = marked.zip(self.selected.clone());
+        let row = row.map(|((i, task), path)| (i, (task, path)));
+        if let Some((i, row)) = row.filter(|(_, row)| self.list_row.as_ref() != Some(row)) {
+            self.list_at.scroll_to_item(i + usize::from(note.is_some()));
+            self.list_row = Some(row);
+        }
         let column = v_flex().id("code-files").test_support();
         sized(column, self.stacked, Over::Most(0.3), cx.entity_id(), cx)
             .overflow_y_scroll()
+            .track_scroll(&self.list_at)
             .children(note.map(|n| {
                 div()
                     .p_2()
@@ -111,6 +123,10 @@ impl CodeView {
             }))
             .children(rows)
             .children(lost)
+    }
+
+    fn marked(&self, task: &str, path: &str) -> bool {
+        self.selected.as_deref() == Some(path) && self.within.as_ref().is_none_or(|t| t == task)
     }
 
     /// One line of the tree. `i` counts folders apart from the rest.
@@ -188,8 +204,7 @@ impl CodeView {
                     label
                 };
                 let task = part.task.clone();
-                let selected = self.selected.as_ref() == Some(&path)
-                    && self.within.as_ref().is_none_or(|t| *t == task);
+                let selected = self.marked(&task, &path);
                 Self::row(("code-row", i), depth, mark, &name, &changed, cx)
                     .test_support()
                     // The whole path: read out alone, a name does not say which file it is.

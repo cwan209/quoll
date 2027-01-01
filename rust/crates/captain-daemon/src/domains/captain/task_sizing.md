@@ -98,9 +98,8 @@ at once and say so in one line: `capi task move <id> <the task above> --expect-v
 while both are running, and when they are in different repositories. Never answer that it cannot be done
 before the command refused it.
 
-A new top-level task is refused once when there are trees it may belong to, with the list, and each time
-when the person or your brief names one of them (its PR, title, ticket or id). Read the list, then add
-the work to one of them, or run the same command again if it is separate.
+A new top-level task whose title names a PR or a task of a tree, or is the title of one, is refused once.
+Add the work to that tree, or run the same command again if it is separate.
 
 ## Work that starts after a merge
 

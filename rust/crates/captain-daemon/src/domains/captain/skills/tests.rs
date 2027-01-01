@@ -43,9 +43,17 @@ async fn a_skill_the_person_wrote_is_kept() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
 }
 
+/// The one before 1/1, when each new tree was asked about.
+fn old_asking_each_time() -> String {
+    TASK_SIZING_SKILL.replace(
+        "A new top-level task whose title names a PR or a task of a tree, or is the title of one, is refused once.\nAdd the work to that tree, or run the same command again if it is separate.\n",
+        "A new top-level task is refused once when there are trees it may belong to, with the list, and each time\nwhen the person or your brief names one of them (its PR, title, ticket or id). Read the list, then add\nthe work to one of them, or run the same command again if it is separate.\n",
+    )
+}
+
 /// The default when the daemon checked whether the person's words order a merge (12/31).
 fn old_with_checked_merges() -> String {
-    let now = TASK_SIZING_SKILL;
+    let now = old_asking_each_time();
     let start = now.find("## No task: one thing on a PR").unwrap();
     let end = now.find("### Send a PR out for review").unwrap();
     let old = include_str!("../testdata/task_sizing_checked_merges_1231.md");
@@ -551,10 +559,11 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "a59d19faff14084aaad3c5ff734794ec4a9880f1fdbe78b3339125ac480653a1",
+        "4f5b1d6410bed4dcbc280dfbaeca891b828c5a91394e7d51f4840427168149a3",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [
+        old_asking_each_time(),
         old_with_checked_merges(),
         old_with_cards_for_comments(),
         old_with_checked_words(),
