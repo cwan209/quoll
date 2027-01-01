@@ -149,9 +149,11 @@ impl Route {
         let node = data.node(id);
         let tab = if node.is_some_and(|n| Status::work(data, n) == Status::Done) {
             TaskTab::Result
+        } else if node.is_some_and(|n| handed_in(data, n)) {
+            TaskTab::Plan
         } else if !Self::has_overview(data, id) {
             TaskTab::Work
-        } else if node.is_some_and(|n| n.display_state == "draft" || handed_in(data, n)) {
+        } else if node.is_some_and(|n| n.display_state == "draft") {
             TaskTab::Plan
         } else {
             TaskTab::Result
@@ -384,6 +386,11 @@ mod tests {
             ..Data::default()
         };
         assert_eq!(Route::opening(&alone, "a"), Route::task("a"));
+        let one = Data {
+            loose_asks: again.loose_asks.clone(),
+            ..alone
+        };
+        assert_eq!(Route::opening(&one, "a"), at(TaskTab::Plan));
         // A finished one on its result, until it is taken up again.
         let mut done = data.clone();
         for n in &mut done.nodes {
