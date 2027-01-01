@@ -55,6 +55,7 @@ mod pr_mend_first;
 mod pr_promised;
 mod pr_read;
 mod pr_red;
+mod pr_rule;
 pub(in crate::domains) mod pr_solved;
 mod pr_stacked;
 mod pr_theirs;

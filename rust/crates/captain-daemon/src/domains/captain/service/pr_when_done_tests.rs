@@ -25,11 +25,11 @@ fn github_must_have_nothing_against_it() {
     }
     let bad = with(ok).replace("MERGEABLE", "CONFLICTING");
     assert!(why(true, &bad).is_some());
-    let bad = with(ok).replace(
-        r#""reviewDecision":"""#,
-        r#""reviewDecision":"CHANGES_REQUESTED""#,
-    );
-    assert!(why(true, &bad).is_some());
+    for decision in ["CHANGES_REQUESTED", "REVIEW_REQUIRED"] {
+        let now = format!(r#""reviewDecision":"{decision}""#);
+        let bad = with(ok).replace(r#""reviewDecision":"""#, &now);
+        assert!(why(true, &bad).is_some(), "{decision}");
+    }
 }
 
 #[test]

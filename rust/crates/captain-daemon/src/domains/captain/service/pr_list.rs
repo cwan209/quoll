@@ -583,6 +583,10 @@ impl Captain {
         let approves = o.change.data.get("approves") == Some(&Value::Bool(true));
         if approves || matches!(kind, "pr.merged" | "pr.closed" | "pr.approved") {
             self.ended_prs.keys.set(&o.item_key, now);
+            // What a kept order waited for (`pr_rule.rs`).
+            if self.merge_green.keeps(&o.item_key, now) {
+                self.ended_prs.passed.set(&o.item_key, now);
+            }
         }
         // They may have asked to hear of its checks: how those ended, or that nothing is left to wait for.
         if ["pr.ci_passed", "pr.ci_failed", "pr.merged", "pr.closed"].contains(&kind) {
