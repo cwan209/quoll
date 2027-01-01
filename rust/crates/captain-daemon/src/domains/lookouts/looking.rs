@@ -278,7 +278,7 @@ impl Looker {
 
     fn blind(&self, l: &Lookout, since: String, u: Unseen) -> Result<(), CaptainError> {
         self.sees_again(l)?;
-        let ask_id = self.card_blind(l, &since, &u)?;
+        let ask_id = self.card_blind(l, &u)?;
         let blind = Blind {
             since,
             why: u.why,

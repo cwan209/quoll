@@ -23,20 +23,14 @@ impl Looker {
             .map(|made| made.ask.id)
     }
 
-    pub(super) fn card_blind(
-        &self,
-        l: &Lookout,
-        since: &str,
-        u: &Unseen,
-    ) -> Result<String, CaptainError> {
-        let at = self.rt.clock.as_here(since);
+    pub(super) fn card_blind(&self, l: &Lookout, u: &Unseen) -> Result<String, CaptainError> {
         let what = match u.why {
             BlindWhy::SignIn => "its page wants a sign-in",
             BlindWhy::NotReached => "its page does not load",
             BlindWhy::NotRead => "no model could read its page",
         };
         let body = format!(
-            "{} sees nothing since {at}: {what} ({}). Nobody knows what happened there since.",
+            "{} sees nothing any more: {what} ({}). Nobody knows what happens there until it does.",
             l.name, u.detail
         );
         self.card(AskReason::LookoutBlind, body)
