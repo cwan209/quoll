@@ -28,6 +28,12 @@ Never reached:
 8. **A second check with nothing changed**: ask "再检查一遍" of a finished job once, and look whether one ever starts unasked.
 9. **"仓库里有没有…"** where only GitHub has the newer file: does it fetch before it says no? In round 62 it did not.
 
+In the app's window, about 10 minutes, after A, B and 1 to 3 (test app with its own bundle id, only your own window, front window or real keys only after 45 minutes without input on the Mac; what the kit cannot click without that, say so and leave out):
+C. **Notes on a picture in the chat**: ask for a Mermaid diagram of something small, click two or three notes onto it ("this arrow goes the other way", "this box is missing"), send them, and look whether Quoll changes exactly what was pointed at and nothing else. The
+   same once on a PNG.
+D. **What finished work shows** (2961, 2965): pictures in the chat at most 320 pixels high, a picture between words leaves the words readable, and the proof picture of a finished job is offered first. One screenshot each.
+E. **The overview page of a main task** (2939, 2957) with a real job that has parts and sources: is what it lists true and complete, what would the person look at first, is anything there twice? One screenshot.
+
 Only with $5 left:
 10. The chat moves a new wish of a big job up beside the finished part (2930): the leader stays asleep.
 
