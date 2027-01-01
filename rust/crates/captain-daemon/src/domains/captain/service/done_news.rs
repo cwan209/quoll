@@ -48,7 +48,16 @@ const WHOLE_MS: i64 = 30 * 60_000;
 const DELIVERY_BEGINS_MS: i64 = 2_000;
 const NOT_SENT: &str =
     " Its PR is not there yet: Quoll goes on trying by itself, also without the person.";
+const LIST_IT: &str = "Bring your list of PRs up to date with it (`capi captain say --pr-list`): the link, and that it can be merged. No other step.";
 const NONE_RAN: &str = "No check has run on its PR: this repository skips them on a draft. Do not say that they passed. They run once the person asks to merge it, before it is merged:";
+
+/// Whether the PR was there when the person was told that the task is done.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Sent {
+    #[default]
+    Yes,
+    NotYet,
+}
 
 /// Kept on disk: the news must outlive a restart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +67,9 @@ pub(super) struct Held {
     since_ms: i64,
     /// Captain knows that the task is done, not that the checks passed.
     told: bool,
+    /// Told while its PR was still to come: that it is there now is news too.
+    #[serde(default)]
+    sent: Sent,
     /// No CI looks at its PR: the news waits only while Captain checks again what it merged in
     /// (`git/ship/recheck.rs`).
     #[serde(default)]
@@ -80,6 +92,16 @@ impl Held {
 
     pub(super) fn with(&self) -> &[String] {
         &self.with
+    }
+
+    /// What still waits once this was told with `not_sent`: a push behind a slow hook, or one that
+    /// waited for the network, arrived and nobody heard of it (exploratory test, 1/1).
+    fn until_sent(&self, not_sent: &str) -> Option<Self> {
+        (!not_sent.is_empty() && !self.plain).then(|| Self {
+            told: true,
+            sent: Sent::NotYet,
+            ..self.clone()
+        })
     }
 }
 
@@ -125,8 +147,16 @@ fn next(held: &Held, age_ms: i64, wait_ms: i64, pr: &Pr) -> Next {
     let plain = &held.text;
     if held.told {
         return match pr {
+            Pr::Passed(url) if held.sent == Sent::NotYet => Next::Say(format!(
+                "The PR that was not there yet when you told the person is open now, and its checks have passed: {url}. {plain}\n{LIST_IT}"
+            )),
+            Pr::Running(url) | Pr::Unchecked(url) if held.sent == Sent::NotYet && held.no_ci => {
+                Next::Say(format!(
+                    "The PR that was not there yet when you told the person is open now: {url}. No checks run on it. {plain}\n{LIST_IT}"
+                ))
+            }
             Pr::Passed(url) => Next::Say(format!(
-                "The checks of {url} have passed; you told the person before that they were not through. {plain}\nBring your list of PRs up to date with it (`capi captain say --pr-list`): the link, and that it can be merged. No other step."
+                "The checks of {url} have passed; you told the person before that they were not through. {plain}\n{LIST_IT}"
             )),
             Pr::Skipped(url) => Next::Say(format!("{NONE_RAN} {url}")),
             Pr::Over => Next::Drop,
@@ -309,6 +339,7 @@ impl Captain {
             text: text.to_owned(),
             since_ms: self.rt.clock.now_ms(),
             told: false,
+            sent: Sent::Yes,
             no_ci: no_ci.unwrap_or(false),
             plain: no_ci.is_none(),
             with,
@@ -332,6 +363,7 @@ impl Captain {
             text: text.to_owned(),
             since_ms: self.rt.clock.now_ms(),
             told: false,
+            sent: Sent::Yes,
             no_ci,
             plain: false,
             with: Vec::new(),
@@ -447,7 +479,7 @@ impl Captain {
             });
             let step = match found {
                 Ok(Some(_)) if h.plain => Next::Say(h.text.clone()),
-                Ok(Some((_, _, open))) if h.no_ci => {
+                Ok(Some((_, _, open))) if h.no_ci && h.sent == Sent::Yes => {
                     next_unchecked(&h, now - h.since_ms, self.opts.done_wait_ms, open)
                 }
                 Ok(Some(((pr, seen_at), repo, _))) => {
@@ -475,7 +507,7 @@ impl Captain {
             let (text, then) = match step {
                 Next::Wait => continue,
                 Next::Drop => (None, None),
-                Next::Say(text) => (Some(text), None),
+                Next::Say(text) => (Some(text), h.until_sent(not_sent)),
                 Next::SayAndFollow(text) => {
                     let told = Held {
                         told: true,
@@ -566,6 +598,7 @@ mod tests {
             text: "Task t_1 \"Cart\" is now done (by run r_1).".into(),
             since_ms: 0,
             told,
+            sent: Sent::Yes,
             no_ci: false,
             plain: false,
             with: Vec::new(),
@@ -641,6 +674,20 @@ mod tests {
         assert!(matches!(at(WAIT, &Pr::Passed(url())), Next::Say(t) if t.contains("have passed")));
         assert_eq!(at(WAIT, &Pr::Over), Next::Drop);
         assert_eq!(at(FORGET_MS + 1, &Pr::Running(url())), Next::Drop);
+    }
+
+    #[test]
+    fn a_pr_that_came_after_the_news_is_told() {
+        let url = || "https://github.com/a/b/pull/1".to_owned();
+        assert_eq!(held(false).until_sent(""), None);
+        let ci = held(false).until_sent(NOT_SENT).unwrap();
+        let at = |h: &Held, pr: &Pr| next(h, WAIT, WAIT, pr);
+        assert_eq!(at(&ci, &Pr::None), Next::Wait);
+        assert_eq!(at(&ci, &Pr::Running(url())), Next::Wait);
+        assert!(matches!(at(&ci, &Pr::Passed(url())), Next::Say(t) if t.contains("open now")));
+        let none = Held { no_ci: true, ..ci };
+        assert_eq!(at(&none, &Pr::None), Next::Wait);
+        assert!(matches!(at(&none, &Pr::Unchecked(url())), Next::Say(t) if t.contains("open now")));
     }
 
     #[test]
