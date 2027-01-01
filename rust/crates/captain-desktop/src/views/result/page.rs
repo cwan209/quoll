@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+use super::beside::{self, Links};
 use super::dropped;
 use super::made::Made;
 use super::model::{self, Criterion, Replies, Sub};
@@ -87,6 +88,8 @@ pub struct ResultTab {
     made: Entity<Made>,
     /// What the task and its subtasks wait for the person with.
     asks: Entity<Cards>,
+    /// The pages the work is based on, of the main task it names.
+    links: Option<Links>,
     web: Option<MadePage>,
     read: Option<Read>,
     /// The words shown, laid out.
@@ -133,6 +136,7 @@ impl ResultTab {
             task: String::new(),
             made,
             asks,
+            links: None,
             web: None,
             read: None,
             body: None,
@@ -165,6 +169,8 @@ impl ResultTab {
             self.read_at = None;
             self.reading = None;
         }
+        let main = self.is_overview(cx).then_some(task);
+        Links::follow(&mut self.links, &self.store, main, cx);
         self.made.update(cx, |m, cx| m.follow(task, cx));
         let page = self.made.read(cx).page(cx).map(Path::to_owned);
         MadePage::follow(&mut self.web, task, page, cx);
@@ -652,11 +658,11 @@ fn top_line(title: SharedString, tone: Tone, cx: &App) -> impl IntoElement {
 }
 
 impl Render for ResultTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = v_flex().id("result-tab");
         let data = self.store.read(cx).data();
         let Some(n) = data.node(&self.task) else {
-            return v_flex().size_full().child(page);
+            return div().size_full().child(page);
         };
         // Finished again since that read: the verdict is the new one, and the next read says so.
         let stale = self.reading.is_some() || self.read_at != Some(Self::news(data));
@@ -726,6 +732,8 @@ impl Render for ResultTab {
         // The page itself says more than its picture.
         let shots = self.read.as_ref().filter(|_| web.is_none());
         let shots = shots.and_then(|r| shots_view::show(&r.shots, cx));
+        let room = web.is_none() && window.viewport_size().width >= px(beside::ROOM);
+        let (column, under) = beside::place(self.links.as_ref(), room, cx);
         let (above, head) = match &web {
             Some(_) => (Some(head), None),
             None => (None, Some(head)),
@@ -747,12 +755,16 @@ impl Render for ResultTab {
             .children(more_tables)
             .children(checks)
             .children(section(t!("子任务", "Subtasks"), subs, cx))
+            .children(under)
             .children(about);
         let words = scroll::page(&self.scroll, page.child(words));
-        v_flex()
-            .size_full()
+        let main = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .children(above.map(|head| head.flex_none().px_6().pt_4().pb_3()))
             .children(web)
-            .child(div().flex_1().min_h_0().w_full().child(words))
+            .child(div().flex_1().min_h_0().w_full().child(words));
+        div().flex().size_full().child(main).children(column)
     }
 }
