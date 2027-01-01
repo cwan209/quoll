@@ -227,7 +227,11 @@ fn quiet(text: impl IntoElement, cx: &App) -> impl IntoElement {
 }
 
 fn is_raw(c: &Card) -> bool {
-    matches!(c.kind, Kind::Permission | Kind::TerminalPermission)
+    // Nor what a lookout read on a page: a link in it would be somebody else's.
+    matches!(
+        c.kind,
+        Kind::Permission | Kind::TerminalPermission | Kind::Lookout | Kind::LookoutBlind
+    )
 }
 
 /// The unfolded evidence. It goes under the card's buttons, so opening it never moves them: above,

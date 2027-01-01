@@ -8,9 +8,9 @@ use super::buttons::{buttons, said_buttons};
 use super::choices::{self, Asked};
 use super::daemon_text;
 use super::{quiet, verdict, wording};
-use crate::store::model::{Ask, Data, Node};
+use crate::store::model::{About, Ask, Data, Node};
 use crate::store::picks;
-use crate::views::Call;
+use crate::views::{Call, lookouts};
 use crate::{t, tf};
 
 /// How the daemon marks a command that asks to leave the sandbox (`approval.rs`).
@@ -51,6 +51,10 @@ pub enum Kind {
     Handover,
     /// The worker set its task blocked: it could not finish it.
     Blocked,
+    /// A lookout calls: what is wrong, why, and what to do about it.
+    Lookout,
+    /// A lookout cannot see its page.
+    LookoutBlind,
 }
 
 impl Kind {
@@ -66,6 +70,8 @@ impl Kind {
             || a.body.starts_with(ASK_USER_QUESTION);
         match a.kind.as_str() {
             _ if a.is_note() => Self::Note,
+            _ if matches!(d.lookout_of(&a.id), Some(About::Call(..))) => Self::Lookout,
+            _ if matches!(d.lookout_of(&a.id), Some(About::Blind(..))) => Self::LookoutBlind,
             "permission" if asks_question => Self::TerminalQuestion,
             "permission" if a.body.ends_with(ANSWER_IN_TERMINAL) => Self::TerminalPermission,
             "permission" => Self::Permission,
@@ -95,6 +101,8 @@ impl Kind {
             Self::Question => t!("问你", "Asks you"),
             Self::Blocked => t!("任务没完成", "Not done"),
             Self::Handover => t!("agent 停下来了", "The agent stopped"),
+            Self::Lookout => t!("出事了", "Something is wrong"),
+            Self::LookoutBlind => t!("看不见了", "Cannot see it"),
         }
     }
 }
@@ -138,6 +146,13 @@ pub enum Act {
     OpenResult(String),
     OpenTask(String),
     OpenConnectors,
+    /// Open a lookout's page in a window, to sign in there.
+    SignIn(String),
+    /// Hands these words to Quoll and closes the card.
+    Hand {
+        words: String,
+        done: Send,
+    },
     Copy(String),
 }
 
@@ -187,6 +202,7 @@ pub fn card(d: &Data, a: &Ask) -> Card {
     let kind = Kind::of(d, a);
     let node = a.task_id.as_deref().and_then(|t| d.node(t));
     let said = daemon_text::said(a);
+    let about = d.lookout_of(&a.id);
     let asked = (kind == Kind::Question && said.is_none())
         .then(|| choices::read(&body(a, kind).concat()))
         .flatten();
@@ -202,8 +218,9 @@ pub fn card(d: &Data, a: &Ask) -> Card {
         _ => kind.label(),
     };
     let daemons = said.is_some() || kind == Kind::Interrupted;
-    let shown = said
-        .map(|s| vec![daemon_text::laid_out(&s.text)])
+    let shown = about
+        .map(lookouts::cards::card_body)
+        .or_else(|| said.as_ref().map(|s| vec![daemon_text::laid_out(&s.text)]))
         .or_else(|| report.as_ref().map(|r| lead(r, a, stopped.is_some())))
         .unwrap_or_else(|| body(a, kind));
     let mut report = report.unwrap_or_default();
@@ -231,7 +248,11 @@ pub fn card(d: &Data, a: &Ask) -> Card {
         task_id: a.task_id.clone(),
         kind,
         label: asker(d, a, kind).unwrap_or(label),
-        title: node.map_or_else(|| "Quoll".to_owned(), |n| n.title.clone()),
+        title: match (node, d.lookout_of(&a.id)) {
+            (Some(n), _) => n.title.clone(),
+            (None, Some(About::Call(l, _) | About::Blind(l, _))) => l.name.clone(),
+            (None, None) => "Quoll".to_owned(),
+        },
         path: node.map(|n| path(d, n)).unwrap_or_default(),
         version: quiet::version(d, a),
         body: shown,

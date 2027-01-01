@@ -193,7 +193,8 @@ fn asked(d: &Data, n: &Node) -> Option<&'static str> {
                 "stuck" => t!("看卡片", "see the card"),
                 _ => question(),
             }),
-        Kind::TerminalQuestion => question(),
+        // No task has a card of a lookout.
+        Kind::TerminalQuestion | Kind::Lookout | Kind::LookoutBlind => question(),
         // In the words of its card, which knows whether anything failed.
         Kind::VerifyFail => match verdict::read(&ask.body) {
             r if r.unread || r.unsure => r.label(),

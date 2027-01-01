@@ -63,6 +63,11 @@ pub fn changes(before: &Data, after: &Data) -> Vec<Note> {
 
 fn about(d: &Data, ask: &Ask) -> Note {
     let task = ask.task_id.as_deref().and_then(|t| d.node(t));
+    if let Some(a) = d.lookout_of(&ask.id) {
+        let (title, body) = crate::views::lookouts::cards::note(a);
+        let tag = format!("{ASK}{}", ask.id);
+        return Note { tag, title, body };
+    }
     Note {
         tag: format!("{ASK}{}", ask.id),
         title: task.map_or_else(

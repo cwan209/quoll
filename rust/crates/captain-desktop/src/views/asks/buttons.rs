@@ -9,7 +9,7 @@ use super::choices::Asked;
 use super::daemon_text::{self, Next, Said};
 use super::{verdict, wording};
 use crate::store::model::{Ask, Data, Node};
-use crate::views::Call;
+use crate::views::{Call, lookouts};
 use crate::{t, tf};
 
 fn allow_button(label: &'static str, params: serde_json::Value) -> Button {
@@ -138,6 +138,10 @@ pub(super) fn buttons(
             ])
             .collect(),
         Kind::Note => vec![dismiss(t!("知道了", "Got it"))],
+        Kind::Lookout | Kind::LookoutBlind => d
+            .lookout_of(&a.id)
+            .map(|about| lookouts::cards::card_buttons(&a.id, about))
+            .unwrap_or_default(),
         Kind::Blocked | Kind::Handover => {
             handover_buttons(a, node, dismiss(t!("不处理", "Dismiss")))
         }

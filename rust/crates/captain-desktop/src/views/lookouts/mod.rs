@@ -1,5 +1,5 @@
 //! 看着: what Quoll keeps an eye on. Each is a switch, on or off, and never done, so it is no task.
-//! Its words, platform-free.
+//! Its words, platform-free; `act` makes its calls.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -9,8 +9,13 @@ use crate::ui::tone::Tone;
 use crate::views::Call;
 use crate::{t, tf};
 
+/// What its card says and offers.
+pub mod cards;
 /// The line over the time it went wrong.
 pub mod chart;
+
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod act;
 
 const WEEK: i64 = 7 * 24 * 3600;
 
