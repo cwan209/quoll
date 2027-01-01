@@ -31,6 +31,8 @@ pub mod pages;
 mod path_links;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod picker;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
+mod picture;
 mod quiet;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod quote;

@@ -8,9 +8,8 @@
 //! they mean "needs you" and "success" everywhere in the app.
 
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
-pub use gui::{extensions, image_source};
+pub use gui::{extensions, image_source, local};
 
-use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -93,7 +92,18 @@ pub fn sanitize(text: &str, known: &Known) -> String {
             continue;
         }
         let video = videos::as_link(line);
-        let line = &*picture_to_click(video.as_deref().unwrap_or(line));
+        let line = video.as_deref().unwrap_or(line);
+        if let Some(picture) = picture_to_click(line) {
+            // A paragraph of its own, which `picture::extend` draws.
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            out.push_str(&sanitize_line(&picture, known));
+            if lines.get(ix + 1).is_some_and(|n| !n.trim().is_empty()) {
+                out.push('\n');
+            }
+            continue;
+        }
         // A chat keeps the line breaks as typed: Markdown would join two lines into one.
         let next_has_text = lines.get(ix + 1).is_some_and(|n| !n.trim().is_empty());
         match line.strip_suffix('\n') {
@@ -109,7 +119,7 @@ pub fn sanitize(text: &str, known: &Known) -> String {
 
 /// A picture on this Mac alone on its line, as a link to its file: a click opens it, as it does one
 /// at the end of the message (`attach::pictures`).
-fn picture_to_click(line: &str) -> Cow<'_, str> {
+fn picture_to_click(line: &str) -> Option<String> {
     let picture = line.trim();
     let path = picture
         .strip_prefix("![")
@@ -119,9 +129,7 @@ fn picture_to_click(line: &str) -> Cow<'_, str> {
         .filter(|p| {
             (p.starts_with('/') || p.starts_with("~/")) && !p.contains(['(', ')', ' ', '"'])
         });
-    path.map_or(Cow::Borrowed(line), |path| {
-        Cow::Owned(line.replacen(picture, &format!("[{picture}]({path})"), 1))
-    })
+    path.map(|path| line.replacen(picture, &format!("[{picture}]({path})"), 1))
 }
 
 /// `> [!tip]` must stay alone on its line to open a callout.
@@ -338,23 +346,27 @@ mod gui {
             )
     }
 
+    /// The file on this Mac that an image's address names.
+    #[must_use]
+    pub fn local(address: &str) -> Option<PathBuf> {
+        if let Some(path) = address.strip_prefix("file://") {
+            return Some(path.into());
+        }
+        if address.starts_with('/') {
+            return Some(address.into());
+        }
+        let rest = address.strip_prefix("~/")?;
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest))
+    }
+
     /// Where an image in a message is read from: a local path (Captain's screenshots) as a file,
     /// anything else as the URI it is.
     #[must_use]
     pub fn image_source(uri: &SharedUri) -> ImageSource {
-        let s = uri.as_ref();
-        let path = s
-            .strip_prefix("file://")
-            .map(PathBuf::from)
-            .or_else(|| s.starts_with('/').then(|| PathBuf::from(s)))
-            .or_else(|| {
-                s.strip_prefix("~/")
-                    .and_then(|rest| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest)))
-            });
-        match path {
-            Some(p) => ImageSource::Resource(Resource::Path(p.into())),
-            None => ImageSource::Resource(Resource::Uri(uri.clone())),
-        }
+        ImageSource::Resource(match local(uri.as_ref()) {
+            Some(p) => Resource::Path(p.into()),
+            None => Resource::Uri(uri.clone()),
+        })
     }
 }
 
@@ -451,7 +463,7 @@ mod tests {
     fn a_picture_alone_on_its_line_is_a_link_to_its_file() {
         assert_eq!(
             sanitize("a\n![x](/t/x.png)\nb"),
-            "a  \n[![x](/t/x.png)](/t/x.png)  \nb"
+            "a  \n\n[![x](/t/x.png)](/t/x.png)\n\nb"
         );
         for as_it_was in ["![x](https://a.b/x.png)", "see ![x](/t/x.png)"] {
             assert_eq!(sanitize(as_it_was), as_it_was);
