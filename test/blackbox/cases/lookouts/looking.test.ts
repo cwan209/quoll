@@ -191,5 +191,8 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     const [told] = await until(w, id, (all) => all[0]?.askId !== undefined);
     expect(told?.triage).toBeUndefined();
     expect(await openCards(w)).toEqual(['lookout_calls']);
+
+    await w.capJson`lookout teach ${told?.id ?? ''} quiet`;
+    expect(await openCards(w)).toEqual([]);
   });
 });

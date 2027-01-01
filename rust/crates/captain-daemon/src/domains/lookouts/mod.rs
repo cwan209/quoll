@@ -16,7 +16,9 @@ mod triage;
 
 use std::sync::Arc;
 
-use captain_core::domains::lookouts::{AddParams, GetParams, LookoutRef, SetParams, TeachParams};
+use captain_core::domains::lookouts::{
+    AddParams, GetParams, LookoutRef, SetParams, Taught, TeachParams,
+};
 use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::Deserialize;
 
@@ -134,7 +136,13 @@ impl Domain for LookoutPost {
         })?;
         let me = Arc::clone(&self);
         reg.sync("lookout.teach", move |p: TeachParams, call: &Call| {
-            me.store.command(call, |c, ctx| c.lookout_teach(ctx, &p))
+            let taught = me.store.command(call, |c, ctx| c.lookout_teach(ctx, &p))?;
+            let s = &taught.sighting;
+            if s.taught == Some(Taught::Quiet) && !call.opts.dry_run {
+                me.looker
+                    .close(s.seen.ask_id.as_deref(), "not to be called for")?;
+            }
+            Ok(taught)
         })?;
         let me = Arc::clone(&self);
         reg.method("lookout.look", move |p: LookoutRef, _: Call| {
