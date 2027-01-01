@@ -13,6 +13,7 @@ use captain_core::{Task, TaskIntent};
 use captain_protocol::{CaptainError, ErrorCode};
 
 use super::both_added::attributes;
+use super::merge_subject::merge_of;
 use super::pin::refs;
 use super::{MergeProblem, Worktrees, internal};
 use crate::domains::git::land::has_no_origin;
@@ -233,7 +234,7 @@ impl Worktrees {
                 continue;
             }
             // Its own worktree does not exist before its branch does.
-            let message = format!("Merge {branch}");
+            let message = merge_of(branch);
             match self.merged_commit(repo, &sha, tip, None, &message).await? {
                 Ok(new) => sha = new,
                 Err(files) => return Ok(Err((branch.clone(), files))),

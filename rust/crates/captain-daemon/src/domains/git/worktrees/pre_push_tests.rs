@@ -33,6 +33,8 @@ fn the_end_of_a_long_text_in_whole_lines() {
         left_running: false,
     };
     assert_eq!(said(&out("Ask first.\n".into())), "Ask first.");
+    let coloured = "\u{1b}[38;2;56;56;56m────\u{1b}[m\n✗ 1 failed \u{1b}[";
+    assert_eq!(said(&out(coloured.into())), "────\n✗ 1 failed");
     let long = said(&out(format!("{}the reason", "测试 ok\n".repeat(900))));
     assert!(long.len() <= TAIL && long.starts_with("测试 ok\n") && long.ends_with("the reason"));
 }

@@ -12,6 +12,7 @@ use captain_core::{Task, TaskIntent, TaskTreeParams, WorktreeRecord};
 use captain_protocol::CaptainError;
 use serde::Serialize;
 
+use super::merge_subject::merged_branch;
 use super::pin::refs;
 use super::{Worktrees, lock_for};
 use crate::domains::git::land::git_in;
@@ -68,9 +69,8 @@ impl Worktrees {
             return Ok(None);
         }
         // By subject (`merge_one`), which survives a parent branch that other work was merged into.
-        let subject = |id: &str| format!("Merge {}", self.branch_of(id));
         let mut found = Found::default();
-        let own = HashSet::from([subject(&task.id)]);
+        let own = HashSet::from([self.branch_of(&task.id)]);
         if let Some(into) = self.record_of(parent)? {
             self.merged_into(&into, &own, &mut found).await?;
         }
@@ -78,7 +78,7 @@ impl Worktrees {
         // (`across_parts.rs`): it went out with those, though the whole part was cancelled
         // (exploratory TQ111, 12/25).
         let (root, going) = (self.root_of(&task.id)?.id, self.subtree(&task.id)?);
-        let all: HashSet<String> = going.iter().map(|id| subject(id)).collect();
+        let all: HashSet<String> = going.iter().map(|id| self.branch_of(id)).collect();
         let mut others = Vec::new();
         for w in self.store().query(|c| c.worktrees_in_subtree(&root))? {
             if w.task_id != *parent
@@ -129,12 +129,12 @@ impl Worktrees {
         Ok(nodes.into_iter().map(|n| n.task.id).collect())
     }
 
-    /// Adds to `found` the merges with one of these subjects in the branch `into`, unless they were
+    /// Adds to `found` the merges of these branches in the branch `into`, unless they were
     /// taken out or are on the default branch.
     async fn merged_into(
         &self,
         into: &WorktreeRecord,
-        subjects: &HashSet<String>,
+        branches: &HashSet<String>,
         found: &mut Found,
     ) -> Result<(), CaptainError> {
         if into.removed_at.is_some() || !Path::new(&into.path).is_dir() {
@@ -148,7 +148,7 @@ impl Worktrees {
         // Every merge of it: one that was reopened and finished again has several.
         let tip = format!("refs/heads/{}", into.branch);
         let not_landed = self.not_on(repo, &self.default_branch(repo).await).await;
-        let grep: Vec<String> = subjects.iter().map(|s| format!("--grep={s}")).collect();
+        let grep: Vec<String> = branches.iter().map(|b| format!("--grep={b}")).collect();
         let mut args = vec!["log", "--first-parent", "--merges", "--fixed-strings"];
         args.extend(grep.iter().map(String::as_str));
         args.extend(["--format=%H %s", &tip]);
@@ -174,7 +174,7 @@ impl Worktrees {
         let merges: Vec<&str> = log
             .lines()
             .filter_map(|l| l.split_once(' '))
-            .filter(|(sha, s)| subjects.contains(*s) && new(sha))
+            .filter(|(sha, s)| merged_branch(s).is_some_and(|b| branches.contains(b)) && new(sha))
             .filter(|(sha, _)| !taken_out.contains(sha))
             .map(|(sha, _)| sha.get(..12).unwrap_or(sha))
             .collect();

@@ -9,6 +9,7 @@ use captain_core::{TaskIntent, WorktreeRecord};
 use captain_protocol::CaptainError;
 
 use super::both_added::attributes;
+use super::merge_subject::{merge_of, merged_branch};
 use super::pin::refs;
 use super::{MergeProblem, OnBranch, Worktrees, lock_for};
 use crate::domain::BoxFuture;
@@ -262,11 +263,10 @@ impl Worktrees {
             &range,
         ];
         let log = self.raw(parent_path, &log).await.stdout;
-        let subject = format!("Merge {}", child.branch);
         let merge = log
             .lines()
             .filter_map(|l| l.split_once(' '))
-            .find(|(_, s)| *s == subject);
+            .find(|(_, s)| merged_branch(s) == Some(&child.branch));
         match merge {
             Some((sha, _)) if child.merged_sha.as_deref() != Some(sha) => {
                 self.record_merge(&child.task_id, sha)
@@ -448,7 +448,7 @@ impl Worktrees {
             // brings, which the worker wrote for this repository.
             "--log".into(),
             "-m".into(),
-            format!("Merge {branch}"),
+            merge_of(branch),
             from.to_owned(),
         ]);
         let r = self.merge_whole(cwd, from, &refs(&args)).await?;

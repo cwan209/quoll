@@ -8,6 +8,7 @@ use captain_core::Task;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::merge_of_remote;
 use super::restack::{Restacked, Theirs};
 
 impl Worktrees {
@@ -84,7 +85,7 @@ impl Worktrees {
         // sides: a line changed again since would conflict with its own older self.
         let base = (!self.is_ancestor(repo, had, &now).await).then_some(had);
         let old = self.g(repo, &["rev-parse", &full]).await?;
-        let message = format!("Merge {}/{branch}", self.remote_name(repo).await);
+        let message = merge_of_remote(&self.remote_name(repo).await, &branch);
         let new = match self.merged_commit(repo, &old, &now, base, &message).await? {
             Ok(sha) => sha,
             Err(files) => return Ok(Theirs::Conflicts(files)),

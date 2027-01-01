@@ -12,6 +12,7 @@ use captain_core::Task;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::{merge_of, merge_of_remote};
 use super::renamed_default::NO_SUCH_REF;
 use crate::domains::git::cmd::{GitOptions, NOT_THEIRS, git};
 use crate::domains::proc::Output;
@@ -108,7 +109,7 @@ impl Worktrees {
             .await
             .then_some(fork.as_str());
         let new = match self
-            .merged_commit(repo, &old, onto, base, &format!("Merge {into}"))
+            .merged_commit(repo, &old, onto, base, &merge_of(into))
             .await?
         {
             Ok(sha) => sha,
@@ -129,7 +130,7 @@ impl Worktrees {
         let (default, onto) = self.fetch_default(repo).await?;
         let full = format!("refs/heads/{}", self.branch_of(&unit.id));
         let old = self.g(repo, &["rev-parse", &full]).await?;
-        let message = format!("Merge {default}");
+        let message = merge_of(&default);
         match self
             .merged_commit(repo, &old, &onto, Some(start), &message)
             .await?
@@ -320,7 +321,7 @@ impl Worktrees {
         if main.is_empty() || self.is_ancestor(repo, main, new).await {
             return Ok(Ok(new.to_owned()));
         }
-        self.merged_commit(repo, new, main, None, &format!("Merge {default}"))
+        self.merged_commit(repo, new, main, None, &merge_of(&default))
             .await
     }
 
@@ -407,7 +408,7 @@ impl Worktrees {
         let full = format!("refs/heads/{}", self.branch_of(&unit.id));
         let range = format!("{old}..{theirs}");
         let count = self.g(repo, &["rev-list", "--count", &range]).await?;
-        let message = format!("Merge {}/{branch}", self.remote_name(repo).await);
+        let message = merge_of_remote(&self.remote_name(repo).await, branch);
         // With nothing new here a merge commit would only start the PR's CI again.
         let new = if self.is_ancestor(repo, old, theirs).await {
             self.g(repo, &["rev-parse", theirs]).await?

@@ -9,6 +9,7 @@ use captain_core::{Task, TaskIntent, WorktreeRecord};
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::merged_branch;
 use crate::domains::git::land::has_no_origin;
 
 impl Worktrees {
@@ -128,7 +129,8 @@ impl Worktrees {
         let all = self.store().query(captain_core::Core::worktrees_all)?;
         for line in log.lines() {
             let from = line
-                .split_once(" Merge ")
+                .split_once(' ')
+                .and_then(|(sha, s)| Some((sha, merged_branch(s)?)))
                 .and_then(|(sha, branch)| Some((sha, all.iter().find(|w| w.branch == branch)?)));
             let Some((sha, from)) = from else { break };
             if from.task_id == rec.task_id

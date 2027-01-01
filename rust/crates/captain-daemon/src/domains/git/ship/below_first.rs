@@ -15,6 +15,7 @@ use super::outgrown::{Trouble, sent_back};
 use crate::domains::git::cmd::git_ok;
 use crate::domains::git::send_back::logged;
 use crate::domains::git::worktrees::Restacked;
+use crate::domains::git::worktrees::merge_subject::merge_of;
 use crate::domains::subscriptions::service::Observed;
 
 const EVERY: Duration = Duration::from_secs(20);
@@ -160,7 +161,7 @@ impl ShipTrees {
             }
             let opts = self.worktrees.git_options(repo);
             let old = Box::pin(git_ok(repo, &["rev-parse", &full], &opts)).await?;
-            let message = format!("Merge {}", b.branch);
+            let message = merge_of(&b.branch);
             let merged = self
                 .worktrees
                 .merged_commit(repo, &old, &theirs, None, &message)

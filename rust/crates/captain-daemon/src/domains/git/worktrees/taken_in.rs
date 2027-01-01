@@ -10,13 +10,13 @@ use captain_core::WorktreeRecord;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::merged_branch;
 
 /// `subject` is of a merge of `branch`, by Captain or by an agent.
 fn is_merge_of(subject: &str, branch: &str) -> bool {
-    let what = subject.strip_prefix("Merge ").unwrap_or_default();
-    what == branch
-        || what
-            .strip_prefix("branch '")
+    merged_branch(subject) == Some(branch)
+        || subject
+            .strip_prefix("Merge branch '")
             .and_then(|w| w.strip_prefix(branch))
             .is_some_and(|rest| rest.starts_with('\''))
 }

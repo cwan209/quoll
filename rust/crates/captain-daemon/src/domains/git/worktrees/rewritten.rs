@@ -8,16 +8,16 @@ use std::path::Path;
 use captain_protocol::CaptainError;
 
 use super::Worktrees;
+use super::merge_subject::{merge_of, merged_branch};
 
 /// Ends the message of a commit that stands for a rewritten branch.
 const INSTEAD: &str = ": in place of its earlier commits";
 
 /// The first line of `log` (parents, tab, subject) that is a merge of `branch`: its two parents.
-fn merge_of(log: &str, branch: &str) -> Option<(String, String)> {
-    let subject = format!("Merge {branch}");
+fn parents_of(log: &str, branch: &str) -> Option<(String, String)> {
     log.lines()
         .filter_map(|l| l.split_once('\t'))
-        .find(|(_, s)| *s == subject)
+        .find(|(_, s)| merged_branch(s) == Some(branch))
         .and_then(|(parents, _)| parents.split_once(' '))
         .map(|(before, had)| (before.to_owned(), had.to_owned()))
 }
@@ -33,7 +33,7 @@ impl Worktrees {
             "--format=%P%x09%s",
             range,
         ];
-        merge_of(&self.raw(cwd, &log).await.stdout, branch)
+        parents_of(&self.raw(cwd, &log).await.stdout, branch)
     }
 
     /// The commit of a task's branch that `merge` brought to its parent's, and whether the branch had
@@ -71,7 +71,7 @@ impl Worktrees {
         }
         let log = ["log", "--merges", "--format=%P%x09%s", "--branches"];
         let log = self.raw(repo, &[&log[..], &["--not", base]].concat()).await;
-        merge_of(&log.stdout, branch).map(|(_, had)| had)
+        parents_of(&log.stdout, branch).map(|(_, had)| had)
     }
 
     /// What to merge for `branch` into the branch checked out in `cwd`: its tip, or, when that left
@@ -91,10 +91,14 @@ impl Worktrees {
             return Ok(tip);
         }
         // Such a commit has the older ones as its second parent; what it stands for is its first.
-        let instead = format!("{branch}{INSTEAD}");
+        let instead = format!("{}{INSTEAD}", merge_of(branch));
         let said = self.g(cwd, &["log", "-1", "--format=%s", had]).await?;
         let first = format!("{had}^1");
-        let theirs = if said.trim() == instead { &first } else { had };
+        let theirs = if said.trim().ends_with(INSTEAD) {
+            &first
+        } else {
+            had
+        };
         if self.is_ancestor(cwd, theirs, &tip).await {
             return Ok(tip);
         }

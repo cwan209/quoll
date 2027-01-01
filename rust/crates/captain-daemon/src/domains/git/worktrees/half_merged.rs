@@ -6,6 +6,7 @@ use std::path::Path;
 
 use captain_protocol::CaptainError;
 
+use super::merge_subject::merged_branch;
 use super::{Worktrees, internal};
 use crate::domains::git::checkout_state::half_way;
 use crate::domains::git::cmd::{GitOptions, GitPin};
@@ -64,12 +65,9 @@ impl Worktrees {
     }
 }
 
-/// How `merge_one` names its merges: `Merge captain/t_1`. Git's own say `Merge branch 'x'`.
+/// Whether `merge_one` named the merge.
 fn is_ours(message: &str) -> bool {
-    let first = message.lines().next().unwrap_or_default();
-    first
-        .strip_prefix("Merge ")
-        .is_some_and(|of| !of.trim().is_empty() && !of.trim().contains(' '))
+    (message.lines().next()).is_some_and(|first| merged_branch(first).is_some())
 }
 
 /// Whether a merge of Captain's own is unfinished there: it was cut off.
