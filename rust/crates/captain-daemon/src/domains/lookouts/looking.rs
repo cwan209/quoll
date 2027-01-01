@@ -12,7 +12,8 @@ use captain_protocol::{CaptainError, ErrorCode};
 
 use super::judging::{self, Judged};
 use super::lines::{News, counters, lines, news};
-use super::page::{self, Unseen};
+use super::page::{self, Page, Unseen};
+use super::script;
 use crate::clock::ms_from_iso;
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -167,8 +168,12 @@ impl Looker {
         let before = self.store.query(|c| c.lookout_page(id))?;
         let saw = self.saw(&lookout, &sightings, &before).await;
         // Whoever changed or removed it meanwhile wants another look, not this one's answer.
-        let same =
-            |now: &Lookout| now.on && now.url == lookout.url && now.call_when == lookout.call_when;
+        let same = |now: &Lookout| {
+            now.on
+                && now.url == lookout.url
+                && now.script == lookout.script
+                && now.call_when == lookout.call_when
+        };
         // Read again: a card or a triage may have come while the model answered.
         let now = match self.get(id) {
             Ok(now) if same(&now.lookout) => now,
@@ -227,6 +232,14 @@ impl Looker {
             .command_as("system", |c, ctx| c.lookout_page_put(ctx, id, page))
     }
 
+    /// What there is to read: the person's script says it, or the page does.
+    pub(super) async fn source(&self, l: &Lookout) -> Result<Page, Unseen> {
+        match &l.script {
+            Some(s) => script::run(s, None).await,
+            None => page::open(&self.rt, &l.id, &l.url).await,
+        }
+    }
+
     /// What the page says now, and what to write down of it.
     async fn saw(
         &self,
@@ -234,7 +247,7 @@ impl Looker {
         all: &[Sighting],
         before: &PageSeen,
     ) -> Result<(PageSeen, Option<Vec<Judged>>), Unseen> {
-        let page = page::open(&self.rt, &l.id, &l.url).await?;
+        let page = self.source(l).await?;
         let now = self.rt.clock.now_ms();
         let found = lines(&page.text);
         let mut after = PageSeen {

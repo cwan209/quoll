@@ -145,6 +145,36 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     expect(await openCards(w)).toEqual([]);
   });
 
+  test('reads a script instead, and says when it fails', { timeout: 90_000 }, async () => {
+    const script = join(dir, 'incidents');
+    const prints = (sh: string): void => {
+      writeFileSync(script, `#!/bin/sh\n${sh}\n`);
+      chmodSync(script, 0o755);
+    };
+    prints('echo NONE');
+    answers([]);
+    const { w } = await start();
+    const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Ours
+      --asked watch --script ${script} --call-when ${'customers cannot pay'}`;
+    const before = times();
+    expect((await look(w, lookout.id)).lookout.blind).toBeUndefined();
+    await look(w, lookout.id);
+    expect(times()).toBe(before + 1);
+
+    prints(`[ -n "$1" ] && echo "notes on $1" || echo 'INC7 | Checkout fails | open'`);
+    answers([item('INC7', 'call')]);
+    findsOut({ headline: 'Nobody can pay' });
+    await look(w, lookout.id);
+    await until(w, lookout.id, (all) => all[0]?.triage !== undefined);
+    expect(readFileSync(join(dir, 'told'), 'utf8')).toContain('notes on INC7');
+
+    prints('echo "sign in again" >&2; exit 1');
+    for (let i = 0; i < 5; i++) await look(w, lookout.id);
+    const { blind } = (await look(w, lookout.id)).lookout;
+    expect(blind).toMatchObject({ why: 'not_reached', detail: 'sign in again' });
+    expect((await openCards(w)).sort()).toEqual(['lookout_blind', 'lookout_calls']);
+  });
+
   test('calls once for one thing, with what it found out', { timeout: 90_000 }, async () => {
     body = '<h1>Incidents</h1><p>All good</p>';
     answers([]);

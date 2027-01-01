@@ -19,7 +19,8 @@ use super::super::lessons::asking::{self, Asked};
 use super::super::subscriptions::service::fence;
 use super::super::text::clip;
 use super::looking::Looker;
-use super::page::{self, Page};
+use super::page::{self, Page, Unseen};
+use super::script;
 
 const MODEL: &str = "opus";
 const MAX_COST_USD: f64 = 3.0;
@@ -227,13 +228,26 @@ impl Looker {
     /// What can be found out about `s`. `None`: nothing could, and the call has to do without.
     pub(super) async fn find_out(&self, l: &Lookout, s: &Sighting) -> Option<Triage> {
         let mut pages = Vec::new();
-        let own = s.seen.url.iter().filter(|u| **u != l.url).cloned();
-        for url in std::iter::once(l.url.clone()).chain(own) {
+        let mut add = |from: String, got: Result<Page, Unseen>| match got {
+            Ok(p) => pages.push((from, p)),
+            Err(e) => tracing::info!(id = l.id, from, why = e.detail, "a page for a triage"),
+        };
+        {
             let _turn = self.turn.lock().await;
-            match page::open(&self.rt, &l.id, &url).await {
-                Ok(p) => pages.push((url, p)),
-                Err(e) => tracing::info!(id = l.id, url, why = e.detail, "a page for a triage"),
+            add(
+                l.script.as_ref().unwrap_or(&l.url).clone(),
+                self.source(l).await,
+            );
+        }
+        if let Some(path) = &l.script {
+            // Its own page is behind a sign-in that only the script has.
+            if script::takes(&s.seen.key) {
+                let key = &s.seen.key;
+                add(format!("{path} {key}"), script::run(path, Some(key)).await);
             }
+        } else if let Some(url) = s.seen.url.as_ref().filter(|u| **u != l.url) {
+            let _turn = self.turn.lock().await;
+            add(url.clone(), page::open(&self.rt, &l.id, url).await);
         }
         let repo = l.repo.as_ref().map(PathBuf::from).filter(|r| r.is_dir());
         let merged = match &repo {

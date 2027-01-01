@@ -43,6 +43,9 @@ pub struct Lookout {
     pub name: String,
     pub asked: String,
     pub url: String,
+    /// Read instead of the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
     pub call_when: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
@@ -131,7 +134,10 @@ pub struct PageSeen {
 pub struct AddParams {
     pub name: String,
     pub asked: String,
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub script: Option<String>,
     pub call_when: String,
     #[serde(default)]
     pub repo: Option<String>,
@@ -149,6 +155,8 @@ pub struct SetParams {
     pub name: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
+    #[serde(default)]
+    pub script: Option<String>,
     #[serde(default)]
     pub call_when: Option<String>,
     #[serde(default)]
@@ -317,6 +325,7 @@ impl Core {
                 name: p.name.trim().to_owned(),
                 asked: p.asked.trim().to_owned(),
                 url: p.url.clone(),
+                script: p.script.clone(),
                 call_when: p.call_when.trim().to_owned(),
                 repo: p.repo.clone(),
                 interval_sec: p.interval_sec.unwrap_or(INTERVAL_SEC),
@@ -378,12 +387,16 @@ impl Core {
             if let Some(url) = &p.url {
                 url.clone_into(&mut l.url);
             }
+            if p.script.is_some() {
+                l.script.clone_from(&p.script);
+            }
+            let moved = l.url != before.url || l.script != before.script;
             if p.repo.is_some() {
                 l.repo.clone_from(&p.repo);
             }
             l.interval_sec = p.interval_sec.unwrap_or(l.interval_sec);
             l.on = p.on.unwrap_or(l.on);
-            if l.url != before.url || l.call_when != before.call_when || l.on != before.on {
+            if moved || l.call_when != before.call_when || l.on != before.on {
                 // All that is on the page is judged anew: nobody looked while it was off, and the
                 // old answers went by another page or another rule.
                 execute(
@@ -392,7 +405,7 @@ impl Core {
                     &[&l.id],
                 )?;
             }
-            if l.url != before.url || !l.on {
+            if moved || !l.on {
                 l.blind = None;
             }
             if l != before {

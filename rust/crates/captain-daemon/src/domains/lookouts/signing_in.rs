@@ -21,6 +21,12 @@ impl Looker {
         // A look that is under way has the profile.
         let turn = self.turn.lock().await;
         let lookout = self.get(id)?.lookout;
+        if lookout.script.is_some() {
+            return Err(CaptainError::new(
+                ErrorCode::Conflict,
+                "it reads what a script prints: sign in where that script does",
+            ));
+        }
         if !(self.signing_in.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .insert(lookout.id.clone())
