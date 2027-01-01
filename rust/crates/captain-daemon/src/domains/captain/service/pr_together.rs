@@ -125,6 +125,18 @@ async fn base_merged_in(url: &str, seen: &Seen) -> Option<String> {
 }
 
 impl Captain {
+    /// Has GitHub merge the base into the PR's branch; whether it did.
+    pub(super) async fn bring_up_to_date(&self, url: &str, seen: &Seen) -> bool {
+        let Some(new) = base_merged_in(url, seen).await else {
+            return false;
+        };
+        if let Some(trees) = self.done_news.worktrees() {
+            trees.note_merged_on_github(&seen.head_ref_oid, &new);
+        }
+        self.together.0.set(url, new);
+        true
+    }
+
     /// Refuses the merge of Quoll's own PR while it is not tested together with what was merged before it
     /// and changed the same files. Without checks, or where GitHub does not help, it is merged as ever.
     pub(super) async fn tested_together(
@@ -152,13 +164,9 @@ impl Captain {
         let Some(files) = both_changed(url, seen).await else {
             return Ok(());
         };
-        let Some(new) = base_merged_in(url, seen).await else {
+        if !self.bring_up_to_date(url, seen).await {
             return Ok(());
-        };
-        if let Some(trees) = self.done_news.worktrees() {
-            trees.note_merged_on_github(head, &new);
         }
-        self.together.0.set(url, new);
         self.merge_green.keep(url, given, &p.words, false);
         self.rt.bus.emit(&PrMoved);
         let mut named = files[..files.len().min(SHOWN)].join(", ");

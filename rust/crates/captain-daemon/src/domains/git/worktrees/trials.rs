@@ -676,7 +676,8 @@ impl Worktrees {
             named.extend(args);
             self.g(dir, &named).await?
         };
-        self.g(dir, &["update-ref", "HEAD", sha.trim()]).await?;
+        let sha = self.signed(dir, sha.trim().to_owned()).await;
+        self.g(dir, &["update-ref", "HEAD", &sha]).await?;
         Ok(true)
     }
 }

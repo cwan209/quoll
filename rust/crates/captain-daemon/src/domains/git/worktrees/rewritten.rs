@@ -117,7 +117,8 @@ impl Worktrees {
                 .chain([instead, format!("{tip}^{{tree}}")]),
         );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        Ok(self.g(cwd, &args).await?.trim().to_owned())
+        let new = self.g(cwd, &args).await?;
+        Ok(self.signed(cwd, new.trim().to_owned()).await)
     }
 }
 

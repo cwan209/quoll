@@ -159,6 +159,10 @@ pub(super) fn asked_for(
                     failed,
                     "Tell them now, in one line, and who is at it or, when nobody is, ask whether you should fix it. You hear again when they pass: do nothing else they asked for before that.",
                 ),
+                None if kept.is_some() && open.review.as_deref() == Some("APPROVED") => (
+                    format!("{key} is approved, and has no checks."),
+                    "Do now what they asked for.",
+                ),
                 // They ran again since: the next time they end counts.
                 _ => return Ok(None),
             },

@@ -99,6 +99,7 @@ impl Worktrees {
         );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let new = self.g(repo, &args).await?;
+        let new = self.signed(repo, new).await;
         let done = self.advance(repo, unit, &full, &old, &new).await?;
         self.note_brought_in(repo, (&old, &onto, &new), done).await
     }

@@ -83,6 +83,7 @@ impl Worktrees {
             .map(str::to_owned),
         );
         let new = self.g(repo, &refs(&args)).await?;
+        let new = self.signed(repo, new).await;
         let full = format!("refs/heads/{}", parent.branch);
         let task = self.task(parent_id)?;
         let done = self.advance(repo, &task, &full, &old, &new).await?;

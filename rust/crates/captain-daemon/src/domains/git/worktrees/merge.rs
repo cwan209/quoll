@@ -451,8 +451,10 @@ impl Worktrees {
             merge_of(branch),
             from.to_owned(),
         ]);
+        let before = self.g(cwd, &["rev-parse", "HEAD"]).await?;
         let r = self.merge_whole(cwd, from, &refs(&args)).await?;
         if r.code == 0 {
+            Box::pin(self.sign_head(cwd, &before, branch)).await;
             self.keep_aside(task_id, branch, aside)?;
             return Ok(None);
         }
@@ -488,6 +490,7 @@ impl Worktrees {
             args.splice(0..0, help);
             let again = self.merge_whole(cwd, from, &refs(&args)).await?;
             if again.code == 0 {
+                Box::pin(self.sign_head(cwd, &before, branch)).await;
                 self.keep_aside(task_id, branch, aside)?;
                 return Ok(None);
             }
