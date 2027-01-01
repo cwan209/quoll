@@ -278,6 +278,7 @@ impl Worktrees {
             );
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let new = self.g(repo, &args).await?;
+            let new = self.signed(repo, new).await;
             match self.advance(repo, unit, &full, &old, &new).await? {
                 Restacked::Busy(why) => return Ok(Theirs::Busy(why)),
                 Restacked::Conflicts(files) => return Ok(Theirs::Conflicts(files)),

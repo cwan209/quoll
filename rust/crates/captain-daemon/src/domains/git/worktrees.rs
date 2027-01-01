@@ -98,6 +98,7 @@ pub struct Worktrees {
     hooks: Mutex<()>,
     settings: tokio::sync::Mutex<()>,
     hook_passed: pre_push::Passed,
+    no_key: signed::NoKey,
     made_by_checks: Mutex<made_by_checks::MadeByChecks>,
     /// Commits that only brought the default branch into a PR's branch.
     brought_in: brought_in::BroughtIn,
@@ -169,6 +170,7 @@ impl Worktrees {
             hooks: Mutex::default(),
             settings: tokio::sync::Mutex::default(),
             hook_passed: pre_push::Passed::default(),
+            no_key: signed::NoKey::default(),
             made_by_checks: Mutex::default(),
             tidied: tokio::sync::Mutex::default(),
         })
@@ -656,6 +658,7 @@ mod settings_before;
 mod settings_kept;
 mod setup_left;
 mod shared_deps;
+mod signed;
 mod solved_below;
 mod squashed;
 mod stale_install;

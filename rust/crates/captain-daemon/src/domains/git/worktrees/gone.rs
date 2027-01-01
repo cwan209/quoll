@@ -100,6 +100,7 @@ impl Worktrees {
         );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let tied = self.g(dir, &args).await?;
+        let tied = self.signed(dir, tied).await;
         self.g(dir, &["update-ref", "HEAD", &tied, head]).await?;
         self.log_note(
             &rec.task_id,
