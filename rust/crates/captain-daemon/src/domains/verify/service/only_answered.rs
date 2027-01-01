@@ -148,7 +148,7 @@ fn opened_by_work(c: &Core, task_id: &str) -> Result<bool, CaptainError> {
 }
 
 /// Whether the task was made after event `seq`, or its status changed since.
-fn moved_after(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> {
+pub(super) fn moved_after(c: &Core, task_id: &str, seq: i64) -> Result<bool, CaptainError> {
     let since = c.read_events(&ReadEventsParams {
         since: seq,
         limit: Some(10_000),
