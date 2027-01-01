@@ -16,26 +16,26 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, Entity, ImageSource, ObjectFit, Rems, SharedString,
-    StyleRefinement, TestSupportExt as _, Window,
+    AnyElement, App, ClickEvent, Div, Entity, Rems, SharedString, StyleRefinement,
+    TestSupportExt as _, Window,
     base::text::{TextView, TextViewStyle},
-    div, img, px, relative, rems,
+    div, relative, rems,
 };
 
-use super::attach::{self, Saved};
+use super::attach;
 use super::avatar;
 use super::chat::{self, Line, Who};
 use super::day_pick::{self, DayPick};
 use super::list::Row;
 use super::marks::{DONE, DOWN, EYES, GIVEN, UNCLEAR};
 use super::pages;
+use super::picture::{self, picture};
 use super::quote::{self, OnQuote};
 use super::ran;
 use super::recall::Recall;
 use super::rich;
 use super::run_block::{self, OnRun, Place};
 use super::still::Still;
-use crate::ui::diagram::page::PictureFile;
 use crate::ui::diagram::with_opening_diagrams;
 use crate::ui::parts;
 use crate::ui::pictures;
@@ -435,7 +435,10 @@ fn message(
                                 TextView::new(md)
                                     .style(text_style(cx))
                                     .markdown_extensions(with_opening_diagrams(
-                                        run_block::extend(rich::extensions(), place),
+                                        run_block::extend(
+                                            picture::extend(rich::extensions(), md.entity_id()),
+                                            place,
+                                        ),
                                         Arc::new(panel::show_diagram),
                                     ))
                                     .image_source(pictures::own(
@@ -460,46 +463,6 @@ fn message(
                 }),
         )
         .child(foot)
-        .into_any_element()
-}
-
-/// An image at the end of a message, small enough to read on past it. A click opens it
-/// beside the chat.
-fn picture(id: &str, image: Saved, file: ImageSource) -> AnyElement {
-    let shown = match attach::shown_size(&image.path) {
-        Some((w, h)) => img(file)
-            .w(px(w))
-            .h(px(h))
-            .max_w_full()
-            .object_fit(ObjectFit::Contain)
-            .rounded_md()
-            .into_any_element(),
-        // The file is gone.
-        None => div().child(format!("🖼 {}", image.name)).into_any_element(),
-    };
-    div()
-        .id(SharedString::from(id.to_owned()))
-        .test_support()
-        .aria_label(SharedString::from(tf!("图片 {}", "Image {}", image.name)))
-        .max_w_full()
-        .flex()
-        .items_start()
-        .py_1()
-        .child(
-            div()
-                .id("open")
-                .max_w_full()
-                .cursor_pointer()
-                .tooltip(|window, cx| {
-                    Tooltip::new(t!("点开看原图", "Open full size")).build(window, cx)
-                })
-                .on_click(move |_, _, cx| {
-                    if !panel::show_picture(PictureFile::read(&image.path), cx) {
-                        cx.open_with_system(&image.path);
-                    }
-                })
-                .child(shown),
-        )
         .into_any_element()
 }
 

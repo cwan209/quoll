@@ -263,7 +263,8 @@ fn sent_images_show_whole_and_never_fill_the_window(cx: &mut TestAppContext) {
         format!("![{name}]({})", p.display())
     };
     let body = format!(
-        "手机和桌面\n\n{}\n{}\n{}",
+        "手机和桌面\n{}\n更多\n\n{}\n{}\n{}",
+        file("page.png", 1280, 5200),
         file("phone.png", 600, 2400),
         file("wide.png", 3000, 1000),
         file("icon.png", 32, 32)
@@ -298,5 +299,11 @@ fn sent_images_show_whole_and_never_fill_the_window(cx: &mut TestAppContext) {
             assert!((least - 1.0..=most + 1.0).contains(&height), "{b:?}");
             assert!(b.right() <= bubble.right() && b.bottom() <= bubble.bottom());
         }
+        // Between words as well: a long page's picture filled several windows.
+        let between = w.find("captain-pic-at-19").bounds();
+        assert!(
+            (f32::from(between.size.height) - 328.).abs() < 2.,
+            "{between:?}"
+        );
     });
 }
