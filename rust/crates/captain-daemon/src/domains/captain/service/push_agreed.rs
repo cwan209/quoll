@@ -8,9 +8,9 @@ use captain_protocol::CaptainError;
 use captain_protocol::ran::Ran;
 
 use super::open_told::names;
+use super::pr::spoken;
 use super::pr::{FRESH_MS, squeezed};
 use super::pr_agreed::is_read;
-use super::pr_order::spoken;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{asks_to_push, is_clear_yes, only_question};
 use crate::run_control::short_id;

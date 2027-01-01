@@ -2,7 +2,7 @@
 //! may go to #71 took one more click, twice in a day (real Claude, 12/27). The second message names no PR,
 //! and the first belongs to no task.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use captain_core::{CaptainMessage, Core};
@@ -14,7 +14,7 @@ use super::pr_green::since;
 use super::pr_mend_first::mend_first;
 use crate::clock::ms_from_iso;
 use crate::domains::captain::pr_words::{
-    Said, ToMend, is_of_a_twin, is_twin, names, says_number, speaks_of, to_mend, urls,
+    is_of_a_twin, is_twin, names, says_number, speaks_of, urls, wants_a_change,
 };
 use crate::domains::sources::pr_checks::{is_over, sees_only};
 
@@ -69,15 +69,8 @@ pub(super) fn standing(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<
         }
     };
     let texts: Vec<String> = mine.iter().map(|m| read(&m.body)).collect();
-    let said = Said {
-        mine: texts.iter().map(String::as_str).collect(),
-        open: [url.to_owned()].into(),
-        titles: BTreeMap::new(),
-        ..Said::default()
-    };
-    let Some(ToMend::Change(at)) = to_mend(&said, url) else {
-        return None;
-    };
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let at = wants_a_change(&texts, url)?;
     left_to_us(&mine[at..])
 }
 
@@ -148,15 +141,6 @@ pub(in crate::domains) fn named_since(
     Ok(((0..=FRESH_MS).contains(&(at - wished)) && sure).then_some(words))
 }
 
-/// The newest message that wants something in the PR at `url` before it goes in, whatever its words, as in
-/// [`named`].
-pub(super) fn first_wish(items: &[CaptainMessage], url: &str) -> Option<(i64, Vec<String>)> {
-    let mine: Vec<_> = items.iter().filter(|m| spoken(m, items)).collect();
-    let at = (mine.iter())
-        .rposition(|m| !m.body.contains(['?', '？']) && wants_it_first(&m.body, url))?;
-    left_to_us(&mine[at..])
-}
-
 /// When the first of these messages was, and all of them; None when somebody else is to do it.
 pub(super) fn left_to_us(mine: &[&CaptainMessage]) -> Option<(i64, Vec<String>)> {
     let words: Vec<String> = mine.iter().map(|m| m.body.clone()).collect();
@@ -220,7 +204,7 @@ mod tests {
             "1 #72 进\n2 #73 能合，不过那句太啰嗦，就写 No orders.\n3 #74 可以进，但 full 大写";
         let rows = [row(1, list), row(2, "订单页先不做")];
         assert_eq!(standing(&rows, url), None);
-        assert_eq!(first_wish(&rows, url).map(|(_, w)| w.len()), Some(2));
+        assert_eq!(named(&rows, url, made).map(|(_, w)| w.len()), Some(2));
     }
 
     #[test]

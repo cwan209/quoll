@@ -1,5 +1,5 @@
 {
-  "protocol": "1.114.0",
+  "protocol": "1.115.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -289,7 +289,7 @@
       "hidden": false
     },
     "captain.mergeWhenDone": {
-      "summary": "Quoll only: keep that the person said to merge the PR of one task by itself when the task is done, in their own words. Refused when they did not say so, or with a condition. It ends with --off, and holds no longer when they want it held.",
+      "summary": "Quoll only: keep that the person said to merge the PR of one task by itself when the task is done, with their own words. Whether they said so is for Quoll to judge. It ends with --off.",
       "examples": [
         "capi captain merge-when-done t_1a2b --words \"when it is done, merge it without asking me\"",
         "capi captain merge-when-done t_1a2b --off"
@@ -304,7 +304,7 @@
       "hidden": false
     },
     "captain.pr": {
-      "summary": "Quoll only: do the one thing the person asked for on a PR (approve, merge, close, comment, label), without a task. Refused unless their own recent message, or their answer to a card naming the PR, plainly says so. The chat shows a line about it.",
+      "summary": "Quoll only: do the one thing the person asked for on a PR (approve, merge, close, comment, label), without a task. Whether they asked for it is for Quoll to judge; when it cannot tell, it asks on a card. A merge waits for its checks and for the PR below it. The chat shows a line about it.",
       "examples": [
         "capi captain pr approve https://github.com/acme/app/pull/12 --words \"12 looks good, approve it\""
       ],

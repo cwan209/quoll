@@ -132,15 +132,6 @@ describe.skipIf(!realDaemonAvailable())(
       expect(cards.items).toEqual([]);
     });
 
-    test('not after a "wait"', async () => {
-      const { w, done, push, pushed } = await ordered('luke');
-      expect(await push()).toMatch(/true/);
-      await done();
-      pushed('SUCCESS');
-      await say(w, '先别合');
-      expect(await asQuoll(w, MERGE)).toContain('they wrote since');
-    });
-
     // What may be pushed is for the repository to say (Luke, 12/31).
     test('a push to a colleague’s needs no word that a command checks', async () => {
       const { refused, push } = await ordered('mara');

@@ -1,6 +1,5 @@
 //! "做完不用问我，直接合并", kept for a task before it had a PR (`pr_promised.rs`; Luke 12/25: it holds for
-//! that task only). Here: whether anything the person said since is against it, and whether the PR is
-//! what they meant: done and checked, GitHub's checks green, no conflict, and no commit in it that
+//! that task only). Here: whether the PR is what they meant: done and checked, GitHub's checks green, no conflict, and no commit in it that
 //! the check did not see. Where any of it is in doubt, a card asks as always.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -8,22 +7,18 @@ use std::path::Path;
 
 use captain_core::domains::captain::CaptainHistoryParams;
 use captain_core::domains::wiki::{Artifact, ArtifactListParams};
-use captain_core::{
-    Ask, AskListParams, AskState, CaptainMessage, Core, Task, TaskIntent, TaskNode, VerdictResult,
-};
+use captain_core::{Ask, AskListParams, AskState, Core, Task, TaskIntent, TaskNode, VerdictResult};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
 use super::Captain;
-use super::pr::{Given, conflict, gh, spoken, squeezed};
+use super::pr::{conflict, gh, spoken, squeezed};
 use super::pr_list::LOOK_BACK;
 use super::pr_promised::Kept;
 use super::pr_when_ready::HOLDS;
-use crate::domains::captain::pr_words::{Action, holds_up, is_named, is_of_others, takes_back};
 use crate::domains::git::ship::recheck::pending;
 use crate::domains::sources::pr_checks::{has_checks, is_over};
 use crate::domains::text::clip;
-use crate::run_control::short_id;
 
 /// How many of their later messages the agent is shown, and how much of each.
 const SINCE: usize = 8;
@@ -37,26 +32,9 @@ pub(super) struct Standing {
     pub words: String,
     /// What they wrote since: no list of words knows every way to say "not yet".
     since: Vec<String>,
-    /// Of those, what may hold it up. The PR is not merged while there is any.
-    pub against: Vec<String>,
     /// The task that has the PR, and the top one it belongs to.
     task: String,
     pub root: String,
-}
-
-impl Standing {
-    /// What the PR is judged by is the check of its task (`ready_for`), not when they said it.
-    pub(super) fn given(&self) -> Given {
-        Given {
-            source: self.message.clone(),
-            at: 0,
-            solves: false,
-            unsaid: false,
-            condition: None,
-            wish: None,
-            as_told: None,
-        }
-    }
 }
 
 /// How the task of such words stands.
@@ -92,54 +70,6 @@ pub(super) fn answered(c: &Core) -> Result<Vec<Ask>, CaptainError> {
         route_to: Some("user".into()),
         ..AskListParams::default()
     })
-}
-
-/// What the person said since `kept` that may want the merge of `root`'s PR at `url` held up.
-pub(super) fn against(
-    c: &Core,
-    root: &Task,
-    kept: &Kept,
-    url: &str,
-    items: &[CaptainMessage],
-    cards: &[Ask],
-) -> Result<Vec<String>, CaptainError> {
-    let waived = |w: &str| kept.not_about.contains(&squeezed(w));
-    let mut found: Vec<String> = (items.iter())
-        .filter(|m| m.created_at > kept.at && spoken(m, items) && !waived(&m.body))
-        .filter_map(|m| {
-            // The question around an answer is Quoll's own text.
-            let card = cards.iter().find(|a| {
-                let start = format!("Answer to your question {}:", short_id(&a.id));
-                m.body.starts_with(&start)
-            });
-            match card {
-                Some(a) if is_of_others(&a.body, url) => None,
-                Some(a) => a.answer.clone(),
-                None => Some(m.body.clone()),
-            }
-        })
-        .filter(|w| holds_up(w))
-        .collect();
-    // Comments on the task and answers to its agents: when they were said is not known.
-    let typed: BTreeSet<&str> = items.iter().map(|m| m.body.as_str()).collect();
-    // The approved text of a task counts as theirs there, and may well be about merging something.
-    let nodes = c.task_nodes()?;
-    let texts: BTreeSet<String> = (nodes.values())
-        .map(|n| format!("{}\n{}", n.task.brief, n.task.acceptance))
-        .collect();
-    found.extend((c.persons_words(&root.id)?.into_iter()).filter(|w| {
-        !typed.contains(w.as_str()) && !texts.contains(w) && !waived(w) && holds_up(w)
-    }));
-    // A card on this PR that they answered with anything but "merge".
-    let refused = cards.iter().filter(|a| {
-        let answer = a.answer.as_deref().unwrap_or_default();
-        a.answered_at.as_ref() > Some(&kept.at)
-            && a.id != kept.source
-            && is_named(&a.body, url)
-            && takes_back(answer, Action::Merge)
-    });
-    found.extend(refused.filter_map(|a| a.answer.clone()));
-    Ok(found)
 }
 
 pub(super) fn root_of<'a>(nodes: &'a BTreeMap<&str, &TaskNode>, id: &str) -> Option<&'a Task> {
@@ -227,26 +157,27 @@ pub(super) fn standing(
         message: kept.source.clone(),
         words: kept.words.clone(),
         since,
-        against: against(c, root, kept, url, &page.items, &answered(c)?)?,
         task: task.to_owned(),
         root: root.id.clone(),
     }))
 }
 
-/// Their newest words since the order, for the agent to judge: a card when they hold it up.
-fn since(words: &[String]) -> String {
-    if words.is_empty() {
+/// Their newest words since the order, a line each, for the agent to judge: a card when they hold it up.
+pub(super) fn but_read(since: &str) -> String {
+    if since.is_empty() {
         return String::new();
     }
+    format!(
+        "\nBut read what they wrote since. When any of it, in whatever words, wants this looked at first, held, merged by themselves or not merged, do not merge: ask on a card.\n{since}\n"
+    )
+}
+
+fn since(words: &[String]) -> String {
     let newest = words.iter().rev().take(SINCE).rev();
     let lines: Vec<String> = newest
-        .map(|w| w.split_whitespace().collect::<Vec<_>>().join(" "))
-        .map(|w| format!("- {}", clip(&w, SINCE_CHARS)))
+        .map(|w| format!("- {}", clip(&squeezed(w), SINCE_CHARS)))
         .collect();
-    format!(
-        "\nBut read what they wrote since. When any of it, in whatever words, wants this looked at first, held, merged by themselves or not merged, do not merge: ask on a card.\n{}\n",
-        lines.join("\n")
-    )
+    but_read(&lines.join("\n"))
 }
 
 /// GitHub's word on one check: of its own kind, or a commit status.
@@ -325,7 +256,7 @@ impl Captain {
         let (Some(repo), true) = (repo, passed) else {
             return Err(CaptainError::new(
                 ErrorCode::Forbidden,
-                "Not done: the task did not pass its check, and the person's words are for one that did. Ask them on a card",
+                "Not done: the task did not pass its check, and the person's words are for one that did. Ask them on a card, and when they say yes run this again with --anyway",
             ));
         };
         match self.as_checked(url, head, (&s.task, &repo)).await? {
@@ -358,7 +289,7 @@ impl Captain {
         if !ours || now.head_ref_oid != head {
             return Err(CaptainError::new(
                 ErrorCode::Forbidden,
-                "Not done: the PR is at another commit than the one that was checked. Ask the person on a card",
+                "Not done: the PR is at another commit than the one that was checked. Ask the person on a card, and when they say yes run this again with --anyway",
             ));
         }
         Ok(None)
@@ -392,12 +323,6 @@ impl Captain {
         let Some((_, said)) = found.first() else {
             return self.solved_to_merge(&left);
         };
-        if let Some(later) = said.against.first() {
-            return Ok(format!(
-                "\nThe person said to merge it when it is done, and wrote since: \"{}\". If that is about this task, or may be, ask on a card. Only when it is plainly about something else, run `capi captain merge-when-done {task_id} --not-about '<those words>'`, and it says what to do.",
-                clip(&squeezed(later), SINCE_CHARS)
-            ));
-        }
         let since = since(&said.since);
         let words = said.words.replace('\'', "'\\''");
         let runs: Vec<String> = (found.iter().rev())

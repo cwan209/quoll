@@ -1,7 +1,5 @@
 //! What `captain.pr` asks GitHub and does there (`pr.rs`), with the person's `gh` login.
 
-use std::collections::BTreeMap;
-
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::Deserialize;
 
@@ -129,29 +127,6 @@ pub(super) async fn look(url: &str) -> Result<Seen, CaptainError> {
     let out = gh(&["pr", "view", url, "--json", fields]).await?;
     serde_json::from_str(&out.stdout)
         .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))
-}
-
-/// The open PRs of the repository of the one at `url`, with their titles; none when there are too many to be meant.
-pub(super) async fn open_prs(url: &str) -> Result<BTreeMap<String, String>, CaptainError> {
-    #[derive(Deserialize)]
-    struct Open {
-        url: String,
-        #[serde(default)]
-        title: String,
-    }
-    const MANY: usize = 10;
-    let repo = repo_of(url).ok_or_else(|| invalid("not a GitHub PR"))?;
-    let limit = MANY.to_string();
-    let args = ["pr", "list", "--repo", repo, "--state", "open"];
-    let out = gh(&[&args[..], &["--json", "url,title", "--limit", &limit]].concat()).await?;
-    let prs: Vec<Open> = serde_json::from_str(&out.stdout)
-        .map_err(|_| CaptainError::new(ErrorCode::Internal, "GitHub's answer could not be read"))?;
-    let all = prs.len() < MANY;
-    Ok(prs
-        .into_iter()
-        .filter(|_| all)
-        .map(|p| (p.url, p.title))
-        .collect())
 }
 
 /// The branch that PRs of the repository of `url` go into.

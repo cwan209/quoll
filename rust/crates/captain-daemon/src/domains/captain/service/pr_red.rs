@@ -4,14 +4,11 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use captain_core::{Ask, CaptainMessage};
 use captain_protocol::CaptainError;
 use regex::Regex;
 use serde::Deserialize;
 
-use super::pr::{Seen, conflict, spoken};
-use super::pr_after::is_there;
-use super::pr_agreed::is_read;
+use super::pr::{Seen, conflict};
 use super::pr_github::{Check, gh};
 use crate::domains::captain::pr_words::{names, urls};
 use crate::domains::git::ship::pr_buttons::repo_of;
@@ -82,39 +79,6 @@ fn tells_failed(line: &str) -> bool {
 static AGAIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?i)重跑|重新跑|再跑|[就后再]合|\b(?:re-?run(?:s|ning)?|once|after|when)\b").ok()
 });
-/// They wait for something, or keep it back: "不用改，重跑一次再合".
-static NOT_YET: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)等|重跑|重新|再(?:跑|合|说|看)|好了|先别|别合|不合|放着|我来|\b(?:wait|once|after|when|until|later|re-?run)\b",
-    )
-    .ok()
-});
-/// Leave the PR as it is. Not with a word of the checks: "不用改，过了就合" waits for them.
-static AS_IT_IS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^[^过绿]*(?:(?:不用|不必|不要|别|不)(?:再)?(?:改|修|动)|原样|\b(?:no changes?|don['’]?t change|as (?:it is|they are|is))\b)[^过绿]*$",
-    )
-    .ok()
-});
-
-/// Whether the message `source` says to leave the PR at `url` as it is, right after Quoll told that checks failed and
-/// proposed to change it: "要我这样改 #1、#2 的说明，通过后合并吗？", "不用改，就这样合吧" was refused three times (real Claude,
-/// 12/30). What waited in that question is the change they do not want.
-pub(super) fn wants_it_as_it_is(items: &[CaptainMessage], source: &str, url: &str) -> bool {
-    let Some(at) = items.iter().position(|m| m.id == source) else {
-        return false;
-    };
-    let mut before = (items[..at].iter().rev()).take_while(|m| !spoken(m, items));
-    let words = &items[at].body;
-    has(&AS_IT_IS, words)
-        && !has(&NOT_YET, words)
-        && before.any(|m| {
-            is_read(m, items)
-                && m.body.lines().any(tells_failed)
-                && names(&m.body, url, &BTreeSet::new())
-        })
-}
-
 /// Whether `text`, a word of Quoll's, says that the checks of the PR at `url` failed.
 pub(super) fn tells_it_failed(text: &str, url: &str) -> bool {
     let none = BTreeSet::new();
@@ -122,30 +86,6 @@ pub(super) fn tells_it_failed(text: &str, url: &str) -> bool {
     // "它的检查没通过，还要合吗？" below the line with its number.
     let of_it = |l: &str| names(l, url, &none) || urls(l).is_empty() && !l.contains('#');
     named && (text.lines()).any(|l| tells_failed(l) && !has(&AGAIN, l) && of_it(l))
-}
-
-/// Whether the person knew that when they gave the order at `source`, a message or one of `cards`: Quoll had said it
-/// right before, or asked them before.
-pub(super) fn knew_it_failed(
-    items: &[CaptainMessage],
-    cards: &[Ask],
-    source: &str,
-    url: &str,
-) -> bool {
-    if let Some(card) = cards.iter().find(|a| a.id == source) {
-        return tells_it_failed(&card.body, url);
-    }
-    let Some(at) = items.iter().position(|m| m.id == source) else {
-        return false;
-    };
-    let mut right_before = true;
-    let told = items[..at].iter().rev().any(|m| {
-        right_before &= !spoken(m, items);
-        let asked = right_before || m.body.contains(['?', '？']);
-        asked && is_read(m, items) && tells_it_failed(&m.body, url)
-    });
-    let on_card = |a: &Ask| is_there(a, &items[at].created_at) && tells_it_failed(&a.body, url);
-    told || cards.iter().any(on_card)
 }
 
 /// The names of those of `checks` that failed, each once.
@@ -216,10 +156,10 @@ pub(super) async fn ask_first(url: &str, seen: &Seen) -> CaptainError {
         ),
     };
     conflict(format!(
-        "Not done: the checks of this PR had failed before the order{which}, and the person may not know{not_its_own}."
+        "Not done: the checks of this PR failed{which}{not_its_own}."
     ))
     .with_hint(
-        "First run this for the other PRs of the same order: those do not wait for the answer. Then ask once, in your reply in the chat and on no card, one question for all PRs that this said it of, with the number of each and which check failed (\"The checks of #7 failed (lint). Merge it all the same?\", in their language). When they say yes, run this again with those words as --words".to_owned(),
+        "When the person knows that and wants it merged all the same, run this again with --anyway. Else first run this for the other PRs of the same order: those do not wait for the answer. Then ask once, in your reply in the chat and on no card, one question for all PRs that this said it of, with the number of each and which check failed (\"The checks of #7 failed (lint). Merge it all the same?\", in their language). When they say yes, run this again with those words as --words, and --anyway".to_owned(),
     )
 }
 
@@ -228,41 +168,6 @@ mod tests {
     use super::*;
 
     const URL: &str = "https://github.com/acme/app/pull/7";
-
-    #[test]
-    fn a_change_they_do_not_want_holds_nothing_up() {
-        let says = |id: &str, kind: &str, body: &str| -> CaptainMessage {
-            serde_json::from_value(serde_json::json!({
-                "id": id, "runId": "r_1", "turnId": id, "origin": "user", "kind": kind, "body": body,
-                "createdAt": "2026-12-26T01:00:00Z",
-            }))
-            .unwrap()
-        };
-        let as_is = |told: &str, words: &str| {
-            let items = [
-                says("m_1", "assistant_text", told),
-                says("m_2", "user_text", words),
-            ];
-            wants_it_as_it_is(&items, "m_2", URL)
-        };
-        let told =
-            "#6 已合并。还有两个没合：检查没过。\n\n要我这样改 #7、#8 的说明，通过后合并吗？";
-        for words in ["不用改，就这样合吧", "原样合", "merge them as they are"] {
-            assert!(as_is(told, words), "{words}");
-        }
-        for words in [
-            "合吧",
-            "不用改，过了就合",
-            "改了再合",
-            "不用改，重跑一次再合",
-            "不用改，等 CI 好了合",
-            "不用改，先别合",
-        ] {
-            assert!(!as_is(told, words), "{words}");
-        }
-        assert!(!as_is("要改短 #7 的说明吗？", "不用改，合吧"));
-        assert!(!as_is("#8 的检查没过，要改吗？", "不用改，合吧"));
-    }
 
     #[test]
     fn what_tells_them_that_it_failed() {

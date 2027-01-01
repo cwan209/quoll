@@ -5,7 +5,7 @@ pub mod checkpoint;
 pub mod digest;
 pub mod lively;
 pub mod news;
-pub mod pr_words;
+pub(in crate::domains) mod pr_words;
 pub mod prompt_rev;
 pub mod service;
 pub mod skills;

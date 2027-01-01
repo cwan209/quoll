@@ -6,8 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::after_checks::said_out;
-use super::{NUMBER, all, matches, regex};
+use super::{NUMBER, all, matches, own_lines, regex, replaced};
 
 static PART: LazyLock<Option<Regex>> = LazyLock::new(|| regex(r"[，,；;。！!\n]|\.\s"));
 static CHECKS: LazyLock<Option<Regex>> =
@@ -26,6 +25,28 @@ static NOT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"(?i)(?:不用|不要|不必|别)再?(?:告诉|跟我说|和我说|通知|叫|喊|提醒)|\b(?:don'?t|no need to|do not) (?:tell|ping|notify|remind|let)\b",
     )
 });
+
+/// "#2 是网络问题，重跑一下，过了就合": the checks run again, so it is they that have to pass.
+static RUN_AGAIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)(?:(?:这次|刚才|上次)?\s*(?:没过|没通过|失败了?|挂了|红了)?\s*(?:应该|可能|只|就)?是?(?:网络|网|超时|runner)(?:的?问题|抖动|超时|断了|挂了)?\s*[，,]\s*)?",
+        r"(?:你|帮我|给我|先|再|让它|把(?:它|ci|检查|测试))*\s*(?:重新?跑|再跑)(?:一[下次遍])?(?:\s*(?:ci|检查|测试))?(?:吧)?\s*[，,]\s*",
+        r"((?:全部?|都)?(?:通过|过|变?绿)了)"
+    ))
+});
+/// "#3 检查过了就合，#4 也一样": the second PR gets the same words as the first.
+static SAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    regex(concat!(
+        r"(?i)((?:[\w.-]+/[\w.-]+)?#\d+)([^#，,。；;！!？?\n]+)[，,]\s*(?:然后|还有|和)?\s*",
+        r"((?:[\w.-]+/[\w.-]+)?#\d+)\s*(?:也|都)?(?:一样|是|同样|同理|这样|照办)(?:处理)?(?:吧)?\s*($|[。；;！!\n])"
+    ))
+});
+
+/// The person's own lines with what they left out said: which checks, and what "the same" is.
+fn said_out(words: &str) -> String {
+    let own = replaced(&RUN_AGAIN, &own_lines(words), " 检查$1");
+    replaced(&SAME, &own, "$1$2。$3$2$4")
+}
 
 /// Whether `words` say that the person waits for the checks of the PR `key` (`owner/repo#7`).
 #[must_use]

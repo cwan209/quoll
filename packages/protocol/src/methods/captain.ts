@@ -115,7 +115,7 @@ export const captainMethods = defineMethods('captain', {
   /** 1.63. */
   pr: method({
     summary:
-      'Quoll only: do the one thing the person asked for on a PR (approve, merge, close, comment, label), without a task. Refused unless their own recent message, or their answer to a card naming the PR, plainly says so. The chat shows a line about it.',
+      'Quoll only: do the one thing the person asked for on a PR (approve, merge, close, comment, label), without a task. Whether they asked for it is for Quoll to judge; when it cannot tell, it asks on a card. A merge waits for its checks and for the PR below it. The chat shows a line about it.',
     params: z.object({
       action: z.enum(['approve', 'merge', 'close', 'comment', 'label']),
       url: z.url({ protocol: /^https$/ }).max(500),
@@ -123,6 +123,8 @@ export const captainMethods = defineMethods('captain', {
       words: z.string().min(1).max(2000),
       /** The comment or the label, word for word as the person gave it. */
       text: z.string().min(1).max(20_000).optional(),
+      /** 1.115: merge although its checks run or failed, or its task is not checked: the person knows. */
+      anyway: z.boolean().optional(),
     }),
     result: z.object({
       url: z.string(),
@@ -145,7 +147,7 @@ export const captainMethods = defineMethods('captain', {
   /** 1.88. */
   mergeWhenDone: method({
     summary:
-      'Quoll only: keep that the person said to merge the PR of one task by itself when the task is done, in their own words. Refused when they did not say so, or with a condition. It ends with --off, and holds no longer when they want it held.',
+      'Quoll only: keep that the person said to merge the PR of one task by itself when the task is done, with their own words. Whether they said so is for Quoll to judge. It ends with --off.',
     params: z.object({
       taskId: IdRefSchema,
       /** Copied from the person's message or answer to a card. */

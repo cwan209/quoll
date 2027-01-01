@@ -11,8 +11,8 @@ use captain_core::Ask;
 use captain_protocol::CaptainError;
 use serde::Deserialize;
 
+use super::chat_lines::{Line, MODEL, lines};
 use super::pr_green::since;
-use super::pr_second_look::{Line, MODEL, lines};
 use super::push_agreed::waiting;
 use crate::domains::lessons::asking::{Asked, ask, json};
 use crate::domains::text::clip;

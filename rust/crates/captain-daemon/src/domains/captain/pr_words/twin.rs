@@ -7,10 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{Said, all, regex, urls};
-
-/// How many of the newest texts may not speak of the other PR, unless the newest one asks about this one.
-const RECENT: usize = 4;
+use super::{all, regex, urls};
 
 /// Whether `text` has the number of the PR at `url`, and not the repository.
 fn says_number_only(text: &str, url: &str) -> bool {
@@ -70,11 +67,6 @@ fn placed_in<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -
     repos.first().copied().filter(|_| repos.len() == 1)
 }
 
-/// Whether `text` says in Quoll's word for it, by the texts `before`, that its number is of the repository of `url`.
-pub fn is_placed_here<'a>(text: &str, before: impl Iterator<Item = &'a str>, url: &str) -> bool {
-    placed_in(text, before, url).is_some_and(|repo| url.starts_with(&format!("{repo}/pull/")))
-}
-
 /// Whether `other` is a PR with the number of the one at `url`, in another repository.
 #[must_use]
 pub fn is_twin(other: &str, url: &str) -> bool {
@@ -101,77 +93,12 @@ pub fn is_of_a_twin<'a>(
     (before.map(urls).find(is_either)).is_some_and(|prs| !prs.contains(url))
 }
 
-/// Whether the number in the person's words may be the one of a PR in another repository. It is this one's
-/// when the chat spoke of this one last.
-pub(super) fn is_unclear(said: &Said<'_>, url: &str) -> bool {
-    if !says_number_only(said.words, url) {
-        return false;
-    }
-    if let Some(repo) = placed_in(said.words, said.before.iter().copied(), url) {
-        return !url.starts_with(&format!("{repo}/pull/"));
-    }
-    let is_twin = |u: &String| is_twin(u, url);
-    let named: Vec<BTreeSet<String>> = said.before.iter().rev().map(|t| urls(t)).collect();
-    let twin = |prs: &BTreeSet<String>| prs.iter().any(is_twin);
-    if !twin(&said.own) && !named.iter().any(twin) {
-        return false;
-    }
-    let Some(at) = named.iter().position(|prs| prs.contains(url) || twin(prs)) else {
-        return true;
-    };
-    let asks = (said.before.iter().rev().nth(at)).is_some_and(|t| t.contains(['?', '？']));
-    named.get(at).is_some_and(twin) || (!asks && named.iter().take(RECENT).any(twin))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::{Action, Said, refusal};
-    use super::{is_of_a_twin, is_placed_here};
+    use super::is_of_a_twin;
 
     const SITE: &str = "https://github.com/acme/site/pull/41";
     const API: &str = "https://github.com/acme/api/pull/41";
-
-    /// Whether `words` merge Quoll's own #41 of each repository, after `before`.
-    fn merged(words: &str, before: &[&str]) -> [bool; 2] {
-        [SITE, API].map(|url| {
-            let said = Said {
-                words,
-                before: before.to_vec(),
-                open: [url.to_owned()].into(),
-                own: [SITE.to_owned(), API.to_owned()].into(),
-                ..Said::default()
-            };
-            refusal(&said, Action::Merge, url, None).is_none()
-        })
-    }
-
-    #[test]
-    fn it_is_the_one_that_was_spoken_of_last() {
-        let asks = format!("{API} 检查过了也合并吗？");
-        let news = format!("{SITE} 的冲突解决了");
-        for words in ["嗯，41 也合", "#41 合了吧"] {
-            assert_eq!(merged(words, &[&asks]), [false, true], "{words}");
-            assert_eq!(merged(words, &[&news, &asks]), [false, true], "{words}");
-        }
-        let long_ago = [&*asks, "好", "a", "b", &*news];
-        assert_eq!(merged("#41 合了吧", &long_ago), [true, false]);
-    }
-
-    #[test]
-    fn it_is_neither_when_both_were_spoken_of() {
-        let both = format!("{SITE} 和 {API} 都好了");
-        let (one, other) = (format!("{SITE} 好了"), format!("{API} 好了"));
-        for before in [&[&*both] as &[&str], &[&one, &other], &[&other, &one], &[]] {
-            assert_eq!(merged("#41 合了吧", before), [false, false], "{before:?}");
-        }
-    }
-
-    #[test]
-    fn the_repository_says_which() {
-        let both = format!("{SITE} 和 {API} 都好了");
-        assert_eq!(merged(&format!("{SITE} 合了吧"), &[&both]), [true, false]);
-        assert_eq!(merged("acme/api#41 合了吧", &[&both]), [false, true]);
-    }
 
     /// The news of evening-school's #55 quoted "嗯，55 也合", which was about bead-shop's.
     #[test]
@@ -218,17 +145,6 @@ mod tests {
                 "{before}"
             );
         }
-        assert!(is_placed_here(
-            "夜校的 41 合了吧",
-            [&*list].into_iter(),
-            SITE
-        ));
-        assert!(!is_placed_here(
-            "夜校的 41 合了吧",
-            [&*list].into_iter(),
-            API
-        ));
-        assert!(!merged("夜校的 #41 合了吧", &[&list, &news])[1]);
     }
 
     #[test]
@@ -240,16 +156,8 @@ mod tests {
             (format!("已经合并 [#12 数钱箱]({api})"), "合并 #41"),
             (format!("我先合并 {api}"), "嗯，先合并 41"),
         ] {
-            assert_eq!(merged(words, &[&older, &asks]), [true, false], "{words}");
             let before = [&*asks, &*older].into_iter();
             assert!(!is_of_a_twin(words, before, SITE, &[].into()), "{words}");
-        }
-        let called = format!("- 珠子店 {API}\n- 夜校 {SITE}");
-        for (words, url) in [("合并夜校的 41 吧", SITE), ("合并珠子店 41 吧", API)] {
-            assert!(
-                is_placed_here(words, [&*called].into_iter(), url),
-                "{words}"
-            );
         }
     }
 }
