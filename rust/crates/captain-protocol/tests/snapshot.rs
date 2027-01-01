@@ -207,6 +207,7 @@ fn only_these_commands_have_a_dry_run() {
         "source.set",
         "task.addDep",
         "task.archive",
+        "task.choices",
         "task.create",
         "task.delete",
         "task.log",

@@ -162,3 +162,17 @@ export const TaskPatchSchema = z
   .partial()
   .refine((p) => Object.keys(p).length > 0, 'patch is empty');
 export type TaskPatch = z.infer<typeof TaskPatchSchema>;
+
+/** 1.116.0: something a worker decided that nobody told it (`task.choices`). */
+export const TaskChoiceSchema = z.object({
+  taskId: TaskIdSchema,
+  path: z.string(),
+  /** Of the file as it was when the choice was named; `text` finds the line again once it moved. */
+  line: z.int().positive(),
+  /** That line, without the blanks around it. */
+  text: z.string(),
+  what: z.string(),
+  /** What else it could do; empty when the worker named nothing. */
+  instead: z.string(),
+});
+export type TaskChoice = z.infer<typeof TaskChoiceSchema>;

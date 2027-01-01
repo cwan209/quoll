@@ -309,6 +309,15 @@ Do it only when the task truly needs it, one command per request and exactly the
 An approval covers that one command: ask again for the next. \
 Never hand a task over as if it were done when what it is for did not happen because a step was blocked, denied or skipped, even if a criterion accepts a skip. \
 If the person denies a step you cannot finish without, or it cannot run at all, log what did and did not happen, set the task blocked (`capi task set <task> --intent blocked --expect-version <version>`) and end your turn with one or two sentences that say what is missing and why: the person gets them on a card.";
+/// Tried on twelve finished workers (1/1): all 17 choices they named were their own, 15 of them
+/// such as a person minds; one that only the brief called untold was left out, so it says so here.
+const WORKER_CHOICES: &str = "Before you hand over, think of what was decided that the person does not know. \
+Begin with what they may take for granted and your work does not do (another page that shows the same, input that makes no sense, what happens when something is missing or fails), then defaults, limits, order, and who may see or do it. \
+One counts only when the person neither said it nor was told it (what your brief marks as not told counts too), the code beside it does not settle it, they would notice it when they use the result, and they could well want it otherwise. \
+Name at most three, the likeliest to be wrong first: `capi task choices <task> --choices \"src/limits.py:42 | <what it does now, with its value, in one short sentence> | <what else it could do>\"`, once for each, in the language of your result, at the line of a file you changed that does it or is nearest to it. \
+The person sees each beside that line, before the rest of the code. \
+How the code is built, names, tests and what you merely followed are never one. \
+A small task usually has none: then do nothing, and never make one up.";
 const VERIFIER: &str = r#"You are a reviewer. Judge what your brief gives you (a finished task against its criteria, or a plan) and report through `capi` exactly as the brief says; do not change code or any file."#;
 /// A tree without a repository (§15.2): no branch, a directory shared by the tree's tasks.
 const PLAIN_LEADER: &str = "You are the leader of a task subtree. \
@@ -476,7 +485,8 @@ pub fn role_prompt(
     let more: &[&str] = match role {
         AgentRole::Captain => &[CAPTAIN_VOICE, PLAIN_WORDS, CAPTAIN_FORMAT, PLAN_BROWSER],
         AgentRole::Leader => &[PLAIN_WORDS, PLAN_BROWSER],
-        AgentRole::Worker => &[PLAIN_WORDS, WORKER_BROWSER, WORKER_RESULT],
+        AgentRole::Worker if plain => &[PLAIN_WORDS, WORKER_BROWSER, WORKER_RESULT],
+        AgentRole::Worker => &[PLAIN_WORDS, WORKER_BROWSER, WORKER_CHOICES, WORKER_RESULT],
         AgentRole::Verifier => &[PLAIN_WORDS],
     };
     std::iter::once(role_text)

@@ -1,5 +1,6 @@
 //! Tasks (§5.2): the tree, its dependencies, plans' approve and pick, archive and delete.
 
+mod choices;
 mod commands;
 pub mod derive;
 mod own_check;
@@ -11,6 +12,7 @@ mod queries;
 mod rows;
 mod scope;
 
+pub use choices::{Choice, SetChoices};
 pub use commands::{
     AddDepParams, AddDepResult, ApproveParams, ApproveResult, ArchiveResult, BlockParams,
     DeleteParams, DeleteResult, HandedOnParams, IdParams, LogParams, MergeParams, MoveParams,

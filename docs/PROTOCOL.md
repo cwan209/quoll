@@ -12,6 +12,8 @@
 1.52.0（12/23）：加 `browser.press`（按一个有名字的键，可带 `shift`）和 `browser.resize`（标签页的宽和高，CSS 像素）。权限同 `browser.click`。
 1.73.0（12/25）：加 `plan.setMockup`（`capi plan mockup`：计划里网页的样子，一个自带样式和脚本的 HTML 文件，每页一个 `#名字`；不需要时写 `without` 说为什么）和 `plan.mockupFile`（文件在哪里）。`plan` 加可选 `mockup`，算在计划的 `version` 里，所以批准的就是看到的那一版。decision 和它的选项加可选 `page`（选这个会是什么样子，指 mockup 的一页）。
 1.108.0（12/30）：`code.copy` 加可选 `pr`（一个 PR 的网址）和 `repo`（本机上那个仓库的文件夹，不写就在工作区里找）：任何 PR 都能得到同样的副本。
+1.116.0（1/1）：加 `task.choices`：agent 交活前写下它替人做的决定（没人说过、人会在意的），最多三个，每个带文件和行号；`code.diff` 的结果多一个可选的 `choices`，把这个任务和它下面子任务的都带上。
+
 1.115.0（12/31）：`captain.pr` 加可选 `anyway`：检查还没跑完、检查失败，或者任务还没验过，也照样合并，用在人知道这些还要合的时候。人有没有叫它合，从这一版起由 Quoll 自己判断，daemon 不再核对原话。
 1.114.0（12/31）：`code.diff` 加可选 `patches`：一次返回每个文件的 patch（结果里的 `patches`），App 把所有文件排在一页上用。二进制文件和太长的文件不在里面，太长的按路径单独要。
 1.113.0（12/31）：`code.diff` 加可选 `whole`：一个文件的 patch 带上整个文件的行，不只改动前后 3 行，App 里才能展开没改的部分。整个文件超过 `maxBytes` 时还是给平常的 patch。
