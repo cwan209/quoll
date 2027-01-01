@@ -49,6 +49,7 @@ mod tests {
 
     fn item(kind: &str, text: &str) -> Item {
         Item {
+            ts: String::new(),
             kind: kind.into(),
             actor: "user".into(),
             text: text.into(),

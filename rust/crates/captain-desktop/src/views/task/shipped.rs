@@ -25,6 +25,7 @@ pub const MAX_PAGES: usize = 20;
 pub struct Item {
     #[serde(rename = "type")]
     pub kind: String,
+    pub ts: String,
     pub actor: String,
     pub text: String,
 }

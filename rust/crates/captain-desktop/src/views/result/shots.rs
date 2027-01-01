@@ -8,8 +8,9 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::store::model::Data;
+use crate::store::model::{Data, unix_seconds};
 use crate::views::task::menu::calls::Call;
+use crate::views::task::shipped::Item;
 
 /// Of a tree, the tasks looked at.
 const MOST_TASKS: usize = 30;
@@ -97,11 +98,61 @@ pub fn runs(list: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A task whose pictures may be shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Took {
+    pub task: String,
+    /// Those that saw the finished thing.
+    pub runs: Vec<String>,
+    /// When it was last asked for something else. What was pictured before shows what the person
+    /// no longer wants: a voucher with its last day, after they had said that none expires (real
+    /// Claude, 1/1).
+    pub since: Option<SystemTime>,
+}
+
+impl Took {
+    /// Whether a picture of it lies in `home`.
+    #[must_use]
+    pub fn any(&self, home: &Path) -> bool {
+        let dir = home.join("artifacts").join("browser");
+        let shots = dir.join("shots");
+        dir.join(&self.task).is_dir() || self.runs.iter().any(|r| shots.join(r).is_dir())
+    }
+
+    fn holds(&self, s: &Shot) -> bool {
+        self.since.is_none_or(|since| s.at > since)
+    }
+}
+
+/// When the brief or the criteria last changed for work that came after it, in the history of a
+/// task. Words put right on a finished task change nothing that was made.
+#[must_use]
+pub fn asked_anew(items: &[Item]) -> Option<SystemTime> {
+    let (mut done, mut noted, mut anew) = (false, None, None);
+    for i in items.iter().filter(|i| i.kind == "task.updated") {
+        let fields = || i.text.split("; ");
+        if let Some((_, to)) = fields()
+            .find_map(|f| f.strip_prefix("intent: "))
+            .and_then(|f| f.split_once(" → "))
+        {
+            done = matches!(to, "done" | "cancelled");
+        }
+        if fields().any(|f| f.starts_with("brief: ") || f.starts_with("acceptance: ")) {
+            noted = unix_seconds(&i.ts).and_then(|s| u64::try_from(s).ok());
+        }
+        if !done {
+            anew = noted.take().or(anew);
+        }
+    }
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(anew?))
+}
+
 /// The last pictures kept on one of `tasks`.
-fn kept(dir: &Path, tasks: &[String]) -> Vec<Shot> {
-    let of = |task: &String| -> Vec<Shot> {
-        let files = std::fs::read_dir(dir.join(task)).into_iter().flatten();
-        files.filter_map(|f| shot(f.ok()?.path())).collect()
+fn kept(dir: &Path, tasks: &[Took]) -> Vec<Shot> {
+    let of = |t: &Took| -> Vec<Shot> {
+        let files = std::fs::read_dir(dir.join(&t.task)).into_iter().flatten();
+        let shots = files.filter_map(|f| shot(f.ok()?.path()));
+        shots.filter(|s| t.holds(s)).collect()
     };
     let last = |shots: &Vec<Shot>| shots.iter().map(|s| s.at).max();
     let Some(mut shots) = tasks.iter().map(of).max_by_key(last) else {
@@ -123,9 +174,9 @@ fn kept(dir: &Path, tasks: &[String]) -> Vec<Shot> {
     row
 }
 
-/// Reads the pictures kept on `tasks`, or else those `runs` took. Blocks.
+/// Reads the pictures kept on `tasks`, or else those their runs took. Blocks.
 #[must_use]
-pub fn read(home: &Path, tasks: &[String], runs: &[String]) -> Shots {
+pub fn read(home: &Path, tasks: &[Took]) -> Shots {
     let dir = home.join("artifacts").join("browser");
     let mut out = Shots {
         kept: kept(&dir, tasks),
@@ -135,9 +186,13 @@ pub fn read(home: &Path, tasks: &[String], runs: &[String]) -> Shots {
         return out;
     }
     let dir = dir.join("shots");
-    for run in runs {
+    let runs = tasks
+        .iter()
+        .flat_map(|t| t.runs.iter().map(move |r| (t, r)));
+    for (took, run) in runs {
         for file in std::fs::read_dir(dir.join(run)).into_iter().flatten() {
-            let Some(shot) = file.ok().and_then(|f| shot(f.path())) else {
+            let shot = file.ok().and_then(|f| shot(f.path()));
+            let Some(shot) = shot.filter(|s| took.holds(s)) else {
                 continue;
             };
             let phone = shot.width * 4 < shot.height * 3;

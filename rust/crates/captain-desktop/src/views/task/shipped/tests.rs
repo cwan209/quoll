@@ -4,6 +4,7 @@ use super::*;
 
 fn note(text: &str) -> Item {
     Item {
+        ts: String::new(),
         kind: "task.logged".into(),
         actor: "system".into(),
         text: format!("note: {text}"),
@@ -61,6 +62,7 @@ fn prs_from_notes_join_the_pr_group_once() {
         note("Pushed b; it already has a PR: https://github.com/o/r/pull/9"),
         // Not a ship note: an agent's own text mentioning a PR does not count.
         Item {
+            ts: String::new(),
             kind: "task.logged".into(),
             actor: "worker".into(),
             text: "note: see https://github.com/o/r/pull/8".into(),
@@ -163,6 +165,7 @@ fn history_pages_and_calls() {
 
 fn event(kind: &str, text: &str) -> Item {
     Item {
+        ts: String::new(),
         kind: kind.into(),
         actor: "user".into(),
         text: text.into(),
