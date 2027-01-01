@@ -121,7 +121,7 @@ impl Page {
         let notes = cx.update(|cx| self.view.read(cx).notes().clone());
         let at = DiffLineRange::new("src/a.rs", DiffSide::Modified, line, line);
         self.with(cx, |w, cx| {
-            notes.update(cx, |n, cx| n.comment_on(&at, PATCH, w, cx));
+            notes.update(cx, |n, cx| n.comment_on(&at, PATCH, "", w, cx));
         });
     }
 

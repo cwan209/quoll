@@ -139,7 +139,7 @@ impl Notes {
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.put_away(cx);
+                    this.leave(cx);
                 }
             }))
             .children(self.input.as_ref().map(|(i, _)| Textarea::new(i).w_full()))

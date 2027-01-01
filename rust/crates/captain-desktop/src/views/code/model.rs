@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::choices::Choice;
 use crate::views::Call;
 use crate::{t, tf};
 
@@ -106,6 +107,8 @@ pub struct DiffResult {
     pub patch: Option<String>,
     /// Every file's patch, but for those too long; `None` from a daemon before protocol 1.114.
     pub patches: Option<Vec<FilePatch>>,
+    /// What the agents of this task and those below it decided by themselves.
+    pub choices: Vec<Choice>,
     pub truncated: bool,
     pub note: Option<String>,
 }

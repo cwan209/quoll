@@ -289,3 +289,124 @@ fn boilerplate_folds_under_each_subtask(cx: &mut TestAppContext) {
         assert!(w.try_find("code-file-t_2/web/a.css").is_none());
     });
 }
+
+/// What two agents decided by themselves, the second in a file that would fold away.
+fn with_choices(p: &Value) -> Value {
+    let mut out = with_boilerplate(p);
+    if p["taskId"] == "t" {
+        out["choices"] = json!([
+            {"taskId": "t_2", "path": "src/b.rs", "line": 9, "text": "keep",
+                "what": "勾选框默认勾上", "instead": "默认不勾"},
+            {"taskId": "t_1", "path": "src/a_test.rs", "line": 2, "text": "gone",
+                "what": "过期不提醒", "instead": ""}]);
+    }
+    out
+}
+
+#[gpui_kit::test]
+fn what_the_agents_decided_by_themselves_comes_first(cx: &mut TestAppContext) {
+    let app = open_with(cx, with_choices);
+    app.window(cx, |_, _| ());
+    app.window(cx, |w, _| {
+        let at = |id: &'static str| w.find(id).bounds().top();
+        assert!(at("code-looks") < at("code-look-1"));
+        assert!(at("code-look-2") < at("code-section-t_1"));
+        // By section; the line that is gone is not named.
+        assert_eq!(
+            w.find("code-look-1").label(),
+            Some("过期不提醒，在 a_test.rs")
+        );
+        assert_eq!(
+            w.find("code-look-2").label(),
+            Some("勾选框默认勾上，在 b.rs:1")
+        );
+        assert!(w.try_find("code-file-t_1/src/a_test.rs").is_some());
+        assert_eq!(w.find("code-look-at-2").label(), Some("勾选框默认勾上"));
+        assert!(w.try_find("code-look-at-1").is_none());
+        // Neither a file to tick nor one of the rows.
+        assert_eq!(w.find("code-progress").label(), Some("看过 0 / 5"));
+    });
+    app.window(cx, |w, cx| w.click("code-look-2", cx));
+    assert_eq!(selected(&app, cx).as_deref(), Some("M src/b.rs"));
+
+    // Opened and left as it was: nobody's words, so no comment waits to be sent.
+    app.window(cx, |w, cx| w.click("code-look-change-2", cx));
+    app.window(cx, |w, cx| w.press("escape", cx));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("code-notes-send-all").is_none());
+    });
+
+    // The answer to it goes to the agent that decided it, at that line, and is written already.
+    app.window(cx, |w, cx| w.click("code-look-change-2", cx));
+    app.window(cx, |w, cx| {
+        w.input("，别的不动", cx);
+        w.press("enter", cx);
+    });
+    app.window(cx, |_, _| ());
+    let calls = app.calls(cx);
+    let sent = calls.iter().find(|c| c.method == "comment.review");
+    let sent = &sent.expect("sent").params;
+    assert_eq!(
+        sent["id"].as_str().or(sent["taskId"].as_str()),
+        Some("t_2"),
+        "{sent}"
+    );
+    assert_eq!(sent["comments"][0]["path"], "src/b.rs");
+    assert_eq!(sent["comments"][0]["body"], "改成：默认不勾，别的不动");
+
+    // By folder they are there too.
+    app.window(cx, |w, cx| w.click("code-by-folder", cx));
+    app.window(cx, |w, _| {
+        let label = w.find("code-look-at-1").label().map(str::to_owned);
+        assert_eq!(
+            label.as_deref(),
+            Some("勾选框默认勾上"),
+            "a file of its own there"
+        );
+    });
+}
+
+/// The same with many files before the one the choice is in.
+fn with_many(p: &Value) -> Value {
+    let mut out = with_choices(p);
+    if out["taskId"] == "t_1" {
+        let files = out["files"].as_array_mut().unwrap();
+        for n in 0..80 {
+            let mut file = files[0].clone();
+            file["path"] = format!("src/more_{n}.rs").into();
+            files.push(file);
+        }
+    }
+    out
+}
+
+#[gpui_kit::test]
+fn the_list_goes_along_to_the_file_gone_to(cx: &mut TestAppContext) {
+    let app = open_with(cx, with_many);
+    app.window(cx, |_, _| ());
+    let in_sight = |cx: &mut TestAppContext| {
+        app.window(cx, |w, _| {
+            let list = w.find("code-files").bounds();
+            let row = (0..120usize)
+                .filter_map(|i| w.try_find(("code-row", i)))
+                .find(|r| r.selected() == Some(true));
+            let row = row.expect("a marked row");
+            (
+                row.label().map(str::to_owned),
+                row.bounds().bottom() <= list.bottom(),
+            )
+        })
+    };
+    app.window(cx, |w, cx| w.click("code-look-2", cx));
+    app.window(cx, |_, _| ());
+    assert_eq!(in_sight(cx), (Some("M src/b.rs".into()), true));
+}
+
+fn selected(app: &support::TestApp, cx: &mut TestAppContext) -> Option<String> {
+    app.window(cx, |w, _| {
+        (0..9usize)
+            .filter_map(|i| w.try_find(("code-row", i)))
+            .find(|r| r.selected() == Some(true))
+            .and_then(|r| r.label().map(str::to_owned))
+    })
+}

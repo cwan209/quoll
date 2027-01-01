@@ -27,6 +27,8 @@ use crate::views::task::editor::first_changed_line;
 
 #[path = "stack_draw.rs"]
 mod draw;
+#[path = "stack_look.rs"]
+mod look;
 #[path = "stack_seen.rs"]
 mod seen;
 
@@ -167,7 +169,10 @@ impl Stack {
 
     /// A section's own bar was folded or opened: its files go or come with it.
     fn fold_section(&mut self, k: &str, fold: bool, cx: &mut Context<Self>) {
-        let Some(item) = self.item(k).filter(|i| !i.is_file()) else {
+        let Some(item) = self
+            .item(k)
+            .filter(|i| i.head.is_some() || i.roll.is_some())
+        else {
             return;
         };
         let task = item.task.clone();
@@ -216,6 +221,7 @@ impl Stack {
     fn put(&mut self, cx: &mut Context<Self>) {
         let shown = |i: &&Item| {
             i.head.is_some()
+                || !i.looks.is_empty()
                 || !self.folded.contains(&i.task) && (!i.rolled || self.unrolled.contains(&i.task))
         };
         let items: Vec<Item> = self.given.iter().filter(shown).cloned().collect();
@@ -420,12 +426,14 @@ impl Stack {
         });
     }
 
-    /// The bar to have at the top for this file's start: its section's title if it is the first.
+    /// The bar to have at the top for this file's start: its section's title if it is the first,
+    /// and for the very first what stands over all.
     fn over(&self, k: &str) -> String {
-        let i = self.items.iter().position(|i| i.key() == k);
-        let before = i.and_then(|i| self.items.get(i.checked_sub(1)?));
+        let i = self.items.iter().position(|i| i.key() == k).unwrap_or(0);
+        let before = self.items.iter().take(i).rev();
         before
-            .filter(|b| b.head.is_some())
+            .take_while(|b| b.head.is_some() || !b.looks.is_empty())
+            .last()
             .map_or_else(|| k.to_owned(), Item::key)
     }
 
@@ -506,7 +514,7 @@ impl Stack {
         if self.marks.0 == v {
             return;
         }
-        let mut out = Vec::new();
+        let mut out = self.look_marks();
         for (i, item) in self.items.iter().enumerate() {
             if !item.is_file() {
                 continue;

@@ -157,7 +157,7 @@ fn a_comment_goes_to_the_line_of_the_patch_file(cx: &mut TestAppContext) {
         (view.notes().clone(), at)
     });
     p.with(cx, |w, cx| {
-        notes.update(cx, |n, cx| n.comment_on(&at, &outer, w, cx));
+        notes.update(cx, |n, cx| n.comment_on(&at, &outer, "", w, cx));
     });
     assert!(p.shows(cx, "code-note-new"), "its box is in the drawn diff");
     p.with(cx, |w, cx| w.input("why", cx));
