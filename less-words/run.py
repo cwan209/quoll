@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from cases import CASES, DIGEST, FILES
 from long import MORE
 from decide import ORDERS
-CASES = {**CASES, **MORE, **ORDERS}
+from off import OFFS
+CASES = {**CASES, **MORE, **ORDERS, **OFFS}
 args = sys.argv[1:]; only = args[args.index("--") + 1:] if "--" in args else list(CASES)
 args = args[:args.index("--")] if "--" in args else args
 out, n = args[0], int(args[1]); variants = dict(a.split("=", 1) for a in args[2:])
