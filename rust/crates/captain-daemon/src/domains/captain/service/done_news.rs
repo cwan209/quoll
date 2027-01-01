@@ -42,6 +42,9 @@ pub(super) const CHECKS_BEGIN_MS: i64 = 150_000;
 const FORGET_MS: i64 = 24 * 3_600_000;
 /// The PR of the last part is told of after the last check of the whole, unless that takes longer.
 const WHOLE_MS: i64 = 30 * 60_000;
+/// The delivery hears of the finished task at the same moment as this news: no sooner is it known
+/// that no PR is to come.
+const DELIVERY_BEGINS_MS: i64 = 2_000;
 const NOT_SENT: &str =
     " Its PR is not there yet: Quoll goes on trying by itself, also without the person.";
 const NONE_RAN: &str = "No check has run on its PR: this repository skips them on a draft. Do not say that they passed. They run once the person asks to merge it, before it is merged:";
@@ -333,16 +336,10 @@ impl Captain {
         found.unwrap_or(false)
     }
 
-    /// `None`: it does not. Whether no CI looks at its PR.
+    /// `None`: it does not. Whether no CI looks at its PR; that it is opened is waited for all the same.
     fn waits_for_checks(&self, task_id: &str) -> Option<bool> {
         let (task, no_ci) = self.checks_expected(task_id)?;
         if task.parent_id.is_some() {
-            return None;
-        }
-        if no_ci
-            && !self.store.query(|c| pending(c, &task.id)).unwrap_or(false)
-            && !self.pr_to_come(&task.id)
-        {
             return None;
         }
         Some(no_ci)
@@ -397,6 +394,19 @@ impl Captain {
         self.keep(h);
     }
 
+    /// What the news says of a delivery that still goes on. `None`: it waits for it.
+    fn delivery_of(&self, id: &str, held: &Held, now: i64) -> Option<&'static str> {
+        if held.part.is_some() || held.told {
+            return Some("");
+        }
+        let (wait_ms, says) = if self.pr_to_come(id) {
+            (self.opts.done_wait_ms, NOT_SENT)
+        } else {
+            (DELIVERY_BEGINS_MS, "")
+        };
+        (now - held.since_ms >= wait_ms).then_some(says)
+    }
+
     async fn say_done_news(&self) {
         let held = self.with_waiting(|w| w.clone());
         // Off, Captain hears it when it is back.
@@ -410,13 +420,11 @@ impl Captain {
             if in_check && now - h.since_ms < WHOLE_MS {
                 continue;
             }
-            let to_come = h.part.is_none() && !h.told && self.pr_to_come(&id);
-            if to_come && now - h.since_ms < self.opts.done_wait_ms {
+            let Some(not_sent) = self.delivery_of(&id, &h, now) else {
                 continue;
-            }
-            let open_too = self.left_open(&id)
-                + if in_check { STILL_CHECKED } else { "" }
-                + if to_come { NOT_SENT } else { "" };
+            };
+            let open_too =
+                self.left_open(&id) + if in_check { STILL_CHECKED } else { "" } + not_sent;
             let found = self.store.query(|c| {
                 let done = c.task_get(&id)?.task.task.intent == TaskIntent::Done;
                 // Taken up again, it will be done again.

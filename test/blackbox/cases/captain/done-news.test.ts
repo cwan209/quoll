@@ -1,7 +1,7 @@
 // Real use 12/23: half of Captain's "done" messages ended on "its checks still run", and when they
 // had passed nobody said so. The news waits for the checks, and only then.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CaptainMessage, Run, Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -38,7 +38,7 @@ async function delivered(
   const wait = join(w.repo, '.git/wait');
   if (slowPush) {
     writeFileSync(wait, '');
-    const hook = `#!/bin/sh\nwhile [ -e "${wait}" ]; do sleep 0.2; done\n`;
+    const hook = `#!/bin/sh\ntouch "${wait}.began"\nwhile [ -e "${wait}" ]; do sleep 0.2; done\n`;
     mkdirSync(join(w.repo, '.git/hooks'), { recursive: true });
     writeFileSync(join(w.repo, '.git/hooks/pre-push'), hook, { mode: 0o755 });
   }
@@ -78,6 +78,7 @@ async function delivered(
       Promise.resolve(gh.calls().some((a) => a[0] === 'pr' && a[1] === 'create')),
     );
   if (!slowPush) await opened();
+  else await until('the push', () => Promise.resolve(existsSync(`${wait}.began`)));
   await until('the task to be done', async () => (await node(w, task.id)).intent === 'done');
   if (!slowPush) await look('PENDING');
   const push = async () => {
