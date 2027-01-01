@@ -1,0 +1,95 @@
+import { z } from 'zod';
+import { TimestampSchema } from '../common.ts';
+import { AskIdSchema, LookoutIdSchema, SightingIdSchema } from '../ids.ts';
+
+/**
+ * Why a lookout cannot see its page: it wants a sign-in, it did not load, or nobody could make
+ * sense of it.
+ */
+export const BlindWhySchema = z.enum(['sign_in', 'not_reached', 'not_read']);
+export type BlindWhy = z.infer<typeof BlindWhySchema>;
+
+/**
+ * A switch: while it is on, Quoll looks at a page every few minutes, and calls the person only for
+ * what they asked to be called for. It is never done, so it is no task. Since 1.118.
+ */
+export const LookoutSchema = z.object({
+  id: LookoutIdSchema,
+  name: z.string(),
+  /** The person's own words. */
+  asked: z.string(),
+  url: z.string(),
+  /** When to call them, and what for not to, in plain words. */
+  callWhen: z.string(),
+  /** Where to look for a cause: the directory of a repository. */
+  repo: z.string().optional(),
+  intervalSec: z.int(),
+  on: z.boolean(),
+  /** It sees nothing since then. Absent while it sees. */
+  blind: z
+    .object({
+      since: TimestampSchema,
+      why: BlindWhySchema,
+      detail: z.string(),
+      askId: AskIdSchema.optional(),
+    })
+    .optional(),
+  /** The last time it saw the page. Not in events: it changes at every look. */
+  lastLookedAt: TimestampSchema.optional(),
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+});
+export type Lookout = z.infer<typeof LookoutSchema>;
+
+/** `waiting`: it may be over by itself, so it is judged again at `judgeAgainAt`. */
+export const SightingStateSchema = z.enum(['waiting', 'quiet', 'called']);
+export type SightingState = z.infer<typeof SightingStateSchema>;
+
+/** What was found out about one sighting. Every field but the headline may be unknown. */
+export const TriageSchema = z.object({
+  headline: z.string(),
+  cause: z.string().optional(),
+  /** What the cause was read from. */
+  evidence: z.string().optional(),
+  suggest: z.string().optional(),
+  unsure: z.string().optional(),
+  links: z.array(z.object({ title: z.string(), url: z.string() })).optional(),
+  /** Only numbers that were read somewhere, never estimated ones. */
+  chart: z
+    .object({
+      label: z.string(),
+      unit: z.string(),
+      points: z.array(z.object({ at: z.string(), value: z.number() })),
+      mark: z.object({ at: z.string(), text: z.string() }).optional(),
+    })
+    .optional(),
+  /** What the person can hand to an agent with one click: the button and the job behind it. */
+  job: z.object({ label: z.string(), text: z.string() }).optional(),
+});
+export type Triage = z.infer<typeof TriageSchema>;
+
+/** One thing a lookout saw on its page, such as one incident. Since 1.118. */
+export const SightingSchema = z.object({
+  id: SightingIdSchema,
+  lookoutId: LookoutIdSchema,
+  /** What tells it from the others on the page, such as its number. */
+  key: z.string(),
+  title: z.string(),
+  url: z.string().optional(),
+  seenAt: TimestampSchema,
+  state: SightingStateSchema,
+  /** One sentence for the person: why it called, or why it did not. */
+  why: z.string(),
+  judgeAgainAt: TimestampSchema.optional(),
+  /** The page says that it is over, or no longer shows it. */
+  overAt: TimestampSchema.optional(),
+  triage: TriageSchema.optional(),
+  /** The card in Needs you; absent when it was quiet. */
+  askId: AskIdSchema.optional(),
+  /** It was over before the lookout was turned on: `state` says what it would have done. */
+  earlier: z.literal(true).optional(),
+  /** The person said that this kind should call them, or should not. Later ones go by it. */
+  taught: z.enum(['call', 'quiet']).optional(),
+  updatedAt: TimestampSchema,
+});
+export type Sighting = z.infer<typeof SightingSchema>;

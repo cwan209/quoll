@@ -33,6 +33,10 @@ pub const NOT_REPLAYED: &[(&str, &str)] = &[
         "lesson_tidies",
         "when a repository's lessons were last tidied up; no events",
     ),
+    (
+        "lookout_pages",
+        "what a lookout last read, as a source's poll cursor; no events",
+    ),
     ("worktrees", "git working copies on disk; no events"),
     ("task_commits", "observed from git branches; no events"),
     (

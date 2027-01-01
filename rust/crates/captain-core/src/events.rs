@@ -490,6 +490,9 @@ fn apply(conn: &Connection, e: &Event) -> Result<()> {
             crate::domains::wiki::replay(conn, k, p)
         }
         k if k.starts_with("lesson.") => crate::domains::lessons::replay(conn, k, &e.entity_id, p),
+        k if k.starts_with("lookout.") => {
+            crate::domains::lookouts::replay(conn, k, &e.entity_id, p)
+        }
         "plan.prose_set" => execute(
             conn,
             "INSERT INTO plans (task_id, prose, version, updated_at, parts, mockup)

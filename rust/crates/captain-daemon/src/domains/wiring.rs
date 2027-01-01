@@ -11,6 +11,7 @@ use super::git::ship::ShipTrees;
 use super::git::worktrees::{IntegrationMode, WorktreeDeps, Worktrees};
 use super::lessons::LessonBook;
 use super::limits::Limiter;
+use super::lookouts::LookoutPost;
 use super::new_repo::NewRepos;
 use super::plans::reshape::Settings as ReshapeSettings;
 use super::plans::{CommentRouting, PlanCheck, PlanReviews, Reshape};
@@ -61,6 +62,7 @@ pub struct TaskDomains {
     pub report: Arc<Report>,
     pub wiki: Arc<Wiki>,
     pub lessons: Arc<LessonBook>,
+    pub lookouts: Arc<LookoutPost>,
     pub new_repos: Arc<NewRepos>,
     pub absent: Arc<AbsentNotices>,
 }
@@ -125,7 +127,6 @@ impl TaskDomains {
         let leader_questions = LeaderQuestions::new(Arc::clone(rt), Arc::clone(store));
         let worker_handover = WorkerHandover::new(Arc::clone(rt), Arc::clone(store));
         let code = Code::new(Arc::clone(store), Arc::clone(&worktrees));
-        let code_comments = CodeComments::new(Arc::clone(rt), Arc::clone(store));
         let reply_style = ReplyStylePolicy::new(Arc::clone(rt), Arc::clone(store));
         let trial_picks = TrialPicks::new(
             Arc::clone(rt),
@@ -141,6 +142,7 @@ impl TaskDomains {
         Self {
             new_repos: NewRepos::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&worktrees)),
             lessons: LessonBook::new(rt, store, &worktrees, &report),
+            lookouts: LookoutPost::new(store),
             measured: Measured::new(rt, store, &worktrees),
             worktrees,
             asks,
@@ -159,7 +161,7 @@ impl TaskDomains {
             leader_questions,
             worker_handover,
             code,
-            code_comments,
+            code_comments: CodeComments::new(Arc::clone(rt), Arc::clone(store)),
             reply_style,
             trial_picks,
             trials,
@@ -199,6 +201,7 @@ impl TaskDomains {
             Arc::clone(&self.report) as Arc<dyn Domain>,
             Arc::clone(&self.wiki) as Arc<dyn Domain>,
             Arc::clone(&self.lessons) as Arc<dyn Domain>,
+            Arc::clone(&self.lookouts) as Arc<dyn Domain>,
             Arc::new(super::agents::Agents::default()),
             Arc::clone(&self.new_repos) as Arc<dyn Domain>,
             Arc::clone(&self.absent) as Arc<dyn Domain>,

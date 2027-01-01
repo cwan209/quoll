@@ -18,6 +18,7 @@ pub mod git;
 pub mod heard;
 pub mod lessons;
 pub mod limits;
+pub mod lookouts;
 pub mod lsof;
 pub mod new_repo;
 pub mod nullable;

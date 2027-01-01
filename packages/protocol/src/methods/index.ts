@@ -9,6 +9,7 @@ import { connectorMethods } from './connector.ts';
 import { dbMethods } from './db.ts';
 import { eventsMethods } from './events.ts';
 import { lessonMethods } from './lesson.ts';
+import { lookoutMethods } from './lookout.ts';
 import { planMethods } from './plan.ts';
 import { repoMethods } from './repo.ts';
 import { runMethods } from './run.ts';
@@ -100,6 +101,7 @@ export const METHODS = {
   ...wikiMethods,
   ...artifactMethods,
   ...lessonMethods,
+  ...lookoutMethods,
   ...repoMethods,
   ...tokenMethods,
   ...agentsMethods,

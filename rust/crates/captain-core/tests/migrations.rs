@@ -356,6 +356,11 @@ fn rust_only_migrations_add_only_their_tables() {
             "lessons_task",
             // v38
             "runs_session",
+            // v39
+            "lookout_pages",
+            "lookouts",
+            "sightings",
+            "sightings_lookout",
         ]
         .map(String::from),
     );

@@ -11,7 +11,7 @@ use crate::error::{CaptainError, ErrorCode};
 use crate::version::PROTOCOL_VERSION;
 
 /// The snapshot `pnpm protocol:api` wrote for [`PROTOCOL_VERSION`]. Never edited by hand.
-pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.117.0.json");
+pub const SNAPSHOT_JSON: &str = include_str!("../../../../packages/protocol/api/1.118.0.json");
 
 /// Who is calling (TECH_DESIGN §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -415,7 +415,14 @@ pub fn has_dry_run(method: &str) -> bool {
 /// connectors) and did the thing twice, with a key that promised otherwise.
 #[must_use]
 pub fn takes_idempotency_key(method: &str) -> bool {
-    let checks = ["plan.check", "plan.checked", "plan.finding", "source.poll"];
+    let checks = [
+        "plan.check",
+        "plan.checked",
+        "plan.finding",
+        "source.poll",
+        "lookout.look",
+        "lookout.signIn",
+    ];
     if OUTSIDE.contains(&method) || checks.contains(&method) {
         return false;
     }
@@ -428,6 +435,7 @@ pub fn takes_idempotency_key(method: &str) -> bool {
             "wiki.",
             "artifact.",
             "lesson.",
+            "lookout.",
             "source.",
             "watch.",
         ]

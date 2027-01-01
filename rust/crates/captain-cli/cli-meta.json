@@ -1,5 +1,5 @@
 {
-  "protocol": "1.117.0",
+  "protocol": "1.118.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -577,6 +577,63 @@
         "capi lesson list",
         "capi lesson list --given-to t_4a1b",
         "capi lesson list --state removed"
+      ],
+      "hidden": false
+    },
+    "lookout.add": {
+      "summary": "Keep an eye on a web page for the person, from now on. It is on at once; lookout look says what it sees.",
+      "examples": [
+        "capi lookout add --name \"Incidents\" --asked \"Watch the incident page\" --url https://status.example.com --call-when \"customers cannot use it, or it lasts over 10 minutes; never for staging\""
+      ],
+      "hidden": false
+    },
+    "lookout.get": {
+      "summary": "One lookout and what it saw, newest first.",
+      "examples": [
+        "capi lookout get lo_4a1b"
+      ],
+      "hidden": false
+    },
+    "lookout.list": {
+      "summary": "The lookouts, each with the calls that still wait for the person.",
+      "examples": [
+        "capi lookout list"
+      ],
+      "hidden": false
+    },
+    "lookout.look": {
+      "summary": "Look now, and say what was seen and whether it calls. Takes up to two minutes. With things that were over before it was turned on, it says what it would have done.",
+      "examples": [
+        "capi lookout look lo_4a1b"
+      ],
+      "hidden": false
+    },
+    "lookout.remove": {
+      "summary": "Delete a lookout, what it saw, and its sign-in.",
+      "examples": [
+        "capi lookout remove lo_4a1b --yes"
+      ],
+      "hidden": false
+    },
+    "lookout.set": {
+      "summary": "Turn a lookout on or off, or change when it calls.",
+      "examples": [
+        "capi lookout set lo_4a1b --no-on",
+        "capi lookout set lo_4a1b --call-when \"only when customers cannot pay\""
+      ],
+      "hidden": false
+    },
+    "lookout.signIn": {
+      "summary": "Open the page in a window of Quoll's browser, for the person to sign in. It goes on looking when the window is closed.",
+      "examples": [
+        "capi lookout sign-in lo_4a1b"
+      ],
+      "hidden": false
+    },
+    "lookout.teach": {
+      "summary": "Say that things like this one should call the person, or should not.",
+      "examples": [
+        "capi lookout teach si_4a1b quiet"
       ],
       "hidden": false
     },

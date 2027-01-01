@@ -12,6 +12,8 @@
 1.52.0（12/23）：加 `browser.press`（按一个有名字的键，可带 `shift`）和 `browser.resize`（标签页的宽和高，CSS 像素）。权限同 `browser.click`。
 1.73.0（12/25）：加 `plan.setMockup`（`capi plan mockup`：计划里网页的样子，一个自带样式和脚本的 HTML 文件，每页一个 `#名字`；不需要时写 `without` 说为什么）和 `plan.mockupFile`（文件在哪里）。`plan` 加可选 `mockup`，算在计划的 `version` 里，所以批准的就是看到的那一版。decision 和它的选项加可选 `page`（选这个会是什么样子，指 mockup 的一页）。
 1.108.0（12/30）：`code.copy` 加可选 `pr`（一个 PR 的网址）和 `repo`（本机上那个仓库的文件夹，不写就在工作区里找）：任何 PR 都能得到同样的副本。
+1.118.0（1/1）：加 `lookout.*`（“看着”：一个开关，开着时替人一直看着一个网页，只在该叫人的时候叫）。`lookout.add` 加上就是开的，`lookout.look` 马上看一次，`lookout.set` 的 `on` 是开和关。加实体 `lookout`、`sighting`（页面上的一件事，比如一次事故）和事件 `lookout.*`。`lookout.signIn` 只有用户能用。订阅 `source` 就会收到 `lookout.*` 事件，它没有自己的 topic。和 `watch.*`（任务订阅来源）无关。
+
 1.117.0（1/1）：`task.create` 的结果加可选 `hint`：建任务的人可能漏了什么（比如本人在聊天里给过、还没有任务写到的链接）。任务照样建好。
 
 1.116.0（1/1）：加 `task.choices`：agent 交活前写下它替人做的决定（没人说过、人会在意的），最多三个，每个带文件和行号；`code.diff` 的结果多一个可选的 `choices`，把这个任务和它下面子任务的都带上。

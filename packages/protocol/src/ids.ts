@@ -28,6 +28,9 @@ export const ID_PREFIXES = {
   trial: 'tr',
   /** Since 1.56. */
   lesson: 'l',
+  /** Since 1.118. */
+  lookout: 'lo',
+  sighting: 'si',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -58,6 +61,8 @@ export const TokenIdSchema = idString('token').brand<'TokenId'>();
 export const CheckpointIdSchema = idString('checkpoint').brand<'CheckpointId'>();
 export const TrialIdSchema = idString('trial').brand<'TrialId'>();
 export const LessonIdSchema = idString('lesson').brand<'LessonId'>();
+export const LookoutIdSchema = idString('lookout').brand<'LookoutId'>();
+export const SightingIdSchema = idString('sighting').brand<'SightingId'>();
 
 export type TaskId = z.infer<typeof TaskIdSchema>;
 export type RunId = z.infer<typeof RunIdSchema>;
