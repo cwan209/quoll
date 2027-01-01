@@ -1,5 +1,4 @@
-//! Hiding the tests among the changed files (Luke 12/24): which files are tests, and how the list
-//! was left, kept in `<captain home>/desktop-code-list.json` for every task and the next start.
+//! Which of the changed files are tests, and how the list was left, kept in `<captain home>/desktop-code-list.json` for every task and the next start.
 
 use std::path::{Path, PathBuf};
 
@@ -55,7 +54,8 @@ pub fn is_test(path: &str) -> bool {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
-    hide_tests: bool,
+    /// `None`: never chosen, and so folded.
+    boilerplate: Option<bool>,
     by_folder: bool,
 }
 
@@ -85,8 +85,8 @@ impl ListChoice {
     }
 
     #[must_use]
-    pub const fn hides_tests(&self) -> bool {
-        self.now.hide_tests
+    pub fn folds_boilerplate(&self) -> bool {
+        self.now.boilerplate.unwrap_or(true)
     }
 
     /// The files under their folders, whoever changed them, instead of by subtask.
@@ -95,8 +95,8 @@ impl ListChoice {
         self.now.by_folder
     }
 
-    pub fn hide_tests(&mut self, on: bool) {
-        self.now.hide_tests = on;
+    pub fn fold_boilerplate(&mut self, on: bool) {
+        self.now.boilerplate = Some(on);
         self.keep();
     }
 
@@ -159,10 +159,10 @@ mod tests {
     fn the_choice_is_there_at_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
         let mut list = ListChoice::kept_in(path(dir.path()));
-        assert!(!list.hides_tests() && !list.by_folder());
-        list.hide_tests(true);
+        assert!(list.folds_boilerplate() && !list.by_folder());
+        list.fold_boilerplate(false);
         list.set_by_folder(true);
         let again = ListChoice::kept_in(path(dir.path()));
-        assert!(again.hides_tests() && again.by_folder());
+        assert!(!again.folds_boilerplate() && again.by_folder());
     }
 }

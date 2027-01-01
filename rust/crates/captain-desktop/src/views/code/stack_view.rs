@@ -61,6 +61,8 @@ pub struct Stack {
     given: Vec<Item>,
     /// The tasks whose sections are folded.
     folded: HashSet<String>,
+    /// And those whose boilerplate is not.
+    unrolled: HashSet<String>,
     state: Entity<DiffState>,
     /// The comments on the main task, and those on its subtasks: they go to who wrote the code.
     notes: Entity<Notes>,
@@ -107,6 +109,7 @@ impl Stack {
             items: Rc::default(),
             given: Vec::new(),
             folded: HashSet::new(),
+            unrolled: HashSet::new(),
             state,
             notes,
             others: HashMap::new(),
@@ -133,6 +136,7 @@ impl Stack {
         self.items = Rc::default();
         self.given.clear();
         self.folded.clear();
+        self.unrolled.clear();
         self.others.clear();
         self.state.update(cx, |s, cx| s.set_files(Vec::new(), cx));
         cx.notify();
@@ -143,9 +147,9 @@ impl Stack {
         &self.items
     }
 
-    /// The items that are files, not titles.
+    /// The items that are files, not titles or lines of boilerplate.
     fn files(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(|i| i.head.is_none())
+        self.items.iter().filter(|i| i.is_file())
     }
 
     fn item(&self, key: &str) -> Option<&Item> {
@@ -163,9 +167,14 @@ impl Stack {
 
     /// A section's own bar was folded or opened: its files go or come with it.
     fn fold_section(&mut self, k: &str, fold: bool, cx: &mut Context<Self>) {
-        let Some(task) = (self.item(k).filter(|i| i.head.is_some())).map(|i| i.task.clone()) else {
+        let Some(item) = self.item(k).filter(|i| !i.is_file()) else {
             return;
         };
+        let task = item.task.clone();
+        if item.roll.is_some() {
+            self.unroll(&task, !fold, cx);
+            return;
+        }
         if fold {
             self.folded.insert(task);
         } else {
@@ -175,8 +184,40 @@ impl Stack {
         self.state.update(cx, |s, cx| s.scroll_to_file(k, cx));
     }
 
+    /// Whether the boilerplate of this task's section is open.
+    #[must_use]
+    pub fn unrolled(&self, task: &str) -> bool {
+        self.unrolled.contains(task)
+    }
+
+    /// Shows or folds the boilerplate of a section.
+    pub fn unroll(&mut self, task: &str, open: bool, cx: &mut Context<Self>) {
+        if open {
+            self.unrolled.insert(task.to_owned());
+        } else {
+            self.unrolled.remove(task);
+        }
+        self.put(cx);
+    }
+
+    /// The same from the list, where the line may be out of sight on the page.
+    pub fn go_to_roll(&mut self, task: &str, open: bool, cx: &mut Context<Self>) {
+        self.folded.remove(task);
+        self.unroll(task, open, cx);
+        let line = self
+            .items
+            .iter()
+            .find(|i| i.roll.is_some() && i.task == task);
+        if let Some(k) = line.map(Item::key) {
+            self.state.update(cx, |s, cx| s.scroll_to_file(&k, cx));
+        }
+    }
+
     fn put(&mut self, cx: &mut Context<Self>) {
-        let shown = |i: &&Item| i.head.is_some() || !self.folded.contains(&i.task);
+        let shown = |i: &&Item| {
+            i.head.is_some()
+                || !self.folded.contains(&i.task) && (!i.rolled || self.unrolled.contains(&i.task))
+        };
         let items: Vec<Item> = self.given.iter().filter(shown).cloned().collect();
         self.know_notes(cx);
         let place = self.place(&items, cx);
@@ -190,6 +231,12 @@ impl Stack {
         self.marks.0 = u64::MAX;
         self.state.update(cx, |s, cx| {
             s.set_files(with_languages(files), cx);
+            for open in [true, false] {
+                let rolls = self.items.iter().filter(|i| i.roll.is_some());
+                let rolls = rolls.filter(|i| self.unrolled.contains(&i.task) == open);
+                let rolls: Vec<_> = rolls.map(|i| i.key().into()).collect();
+                s.set_files_collapsed(rolls, !open, cx);
+            }
         });
         self.reopen(cx);
         self.fold_seen(cx);
@@ -263,7 +310,9 @@ impl Stack {
     /// The list's row was clicked.
     pub fn go(&mut self, task: &str, path: &str, cx: &mut Context<Self>) {
         let k = key(task, path);
-        if self.folded.remove(task) {
+        let rolled = self.given.iter().any(|i| i.rolled && i.key() == k);
+        let unroll = rolled && self.unrolled.insert(task.to_owned());
+        if self.folded.remove(task) || unroll {
             self.put(cx);
         }
         self.state.update(cx, |s, cx| {
@@ -459,7 +508,7 @@ impl Stack {
         }
         let mut out = Vec::new();
         for (i, item) in self.items.iter().enumerate() {
-            if item.head.is_some() {
+            if !item.is_file() {
                 continue;
             }
             let k = item.key();

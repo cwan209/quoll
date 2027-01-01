@@ -103,14 +103,15 @@ impl CodeView {
                 .on_click(cx.listener(move |this, _, _, cx| this.show_repo(repo, cx)))
         };
         // The whole repository is for reading anything, tests too.
-        let tests = (!self.repo.on).then(|| self.tests_switch(cx)).flatten();
+        let boilerplate = (!self.repo.on)
+            .then(|| self.boilerplate_switch(cx))
+            .flatten();
         let groups = (!self.repo.on).then(|| self.group_switch(cx)).flatten();
         // Of the page of all files; one file alone has its own bar, with its own views.
         let page = !self.repo.on && matches!(self.shown, Shown::All);
         let side = h_flex()
             .ml_auto()
             .gap_1()
-            .children(tests)
             .children(page.then(|| self.unfold_all_switch(cx)))
             .children(page.then(|| self.view_switch(cx)));
         Some(
@@ -125,6 +126,7 @@ impl CodeView {
                 .child(choice("code-mode-changes", t!("改动", "Changes"), false))
                 .child(choice("code-mode-repo", t!("整个仓库", "Whole repo"), true))
                 .children(groups.map(|g| div().ml_4().child(g)))
+                .children(boilerplate.map(|b| div().ml_4().child(b)))
                 .children(page.then(|| self.progress(cx)))
                 .child(side),
         )

@@ -12,6 +12,7 @@ use gpui_kit::{
     relative,
 };
 
+use super::super::boilerplate::Roll;
 use super::super::fold::folds;
 use super::super::inner::named;
 use super::super::model::{FileStatus, binary};
@@ -36,6 +37,9 @@ impl Stack {
     fn bar(this: &WeakEntity<Self>, item: &Item, open: bool, tick: Tick, cx: &App) -> AnyElement {
         if let Some(head) = &item.head {
             return title(&item.task, head, cx);
+        }
+        if let Some(roll) = &item.roll {
+            return boilerplate(&item.task, roll, cx);
         }
         let f = &item.file;
         let name = match f.old_path.as_ref().filter(|old| **old != f.path) {
@@ -132,7 +136,7 @@ impl Stack {
 
     /// In the place of a file's lines when it has none to show.
     fn instead(&self, item: &Item, this: &WeakEntity<Self>, cx: &mut App) -> AnyElement {
-        if item.head.is_some() {
+        if !item.is_file() {
             return div().into_any_element();
         }
         let k = item.key();
@@ -243,6 +247,22 @@ fn title(task: &str, head: &Head, cx: &App) -> AnyElement {
                 .text_color(muted)
                 .child(said)
         }))
+        .into_any_element()
+}
+
+/// The line that stands for a section's boilerplate. The arrow beside it opens it.
+fn boilerplate(task: &str, roll: &Roll, cx: &App) -> AnyElement {
+    let said = roll.said();
+    div()
+        .id(gpui_kit::SharedString::from(format!("code-roll-{task}")))
+        .test_support()
+        .aria_label(said.clone())
+        .w_full()
+        .min_w_0()
+        .truncate()
+        .text_sm()
+        .text_color(Tone::Muted.hsla(cx))
+        .child(said)
         .into_any_element()
 }
 

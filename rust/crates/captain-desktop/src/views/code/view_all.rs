@@ -69,7 +69,11 @@ impl CodeView {
                 items.push(Item::heading(&part.task, head));
             }
             if let Some(d) = self.state.diff(&part.from) {
-                items.extend(self.items_of(&part.task, part.rows, d));
+                items.extend(self.items_of(&part.task, part.rows, d, false));
+                if !part.roll.is_empty() {
+                    items.push(Item::boilerplate(&part.task, part.roll));
+                    items.extend(self.items_of(&part.task, part.rolled, d, true));
+                }
             }
             // Only the subtasks not merged yet were left of it.
             if titled && items.last().is_some_and(|i| i.head.is_some()) {
@@ -88,7 +92,7 @@ impl CodeView {
     }
 
     /// `rows` of `task` as the page takes them, in the list's order.
-    fn items_of(&self, task: &str, rows: Vec<Row>, d: &DiffResult) -> Vec<Item> {
+    fn items_of(&self, task: &str, rows: Vec<Row>, d: &DiffResult, rolled: bool) -> Vec<Item> {
         let texts: HashMap<&str, &Arc<str>> = d
             .patches
             .iter()
@@ -111,6 +115,8 @@ impl CodeView {
                     cut: text.is_none() && long.is_some_and(|(_, p)| p.cut),
                     text: text.or_else(|| long.map(|(_, p)| p.text.clone())),
                     head: None,
+                    roll: None,
+                    rolled,
                 }
             })
             .collect()

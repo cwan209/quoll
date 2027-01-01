@@ -40,6 +40,8 @@ use captain_client::CallOptions;
 
 #[path = "view_all.rs"]
 mod all;
+#[path = "view_boilerplate.rs"]
+mod boilerplate;
 #[path = "view_fold.rs"]
 mod fold;
 #[path = "view_inner.rs"]

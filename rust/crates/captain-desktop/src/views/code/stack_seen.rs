@@ -23,10 +23,11 @@ impl Stack {
         self.ticks.get(key) == Some(&Tick::Seen)
     }
 
-    /// How many of the files are ticked, and how many there are, folded sections and all.
+    /// How many of the files are ticked, and how many there are, folded sections and all. What
+    /// stands behind a line of boilerplate is not counted: the bar would never get to its end.
     #[must_use]
     pub fn progress(&self) -> (usize, usize) {
-        let files = self.given.iter().filter(|i| i.head.is_none());
+        let files = self.given.iter().filter(|i| i.is_file() && !i.rolled);
         files.fold((0, 0), |(seen, all), i| {
             (seen + usize::from(self.seen(&i.key())), all + 1)
         })
@@ -36,7 +37,7 @@ impl Stack {
     /// came or went: one the person opened again to look something up stays open.
     pub(super) fn fold_seen(&mut self, cx: &mut Context<Self>) {
         let now: Vec<(String, Tick)> = (self.given.iter())
-            .filter(|i| i.head.is_none())
+            .filter(|i| i.is_file())
             .map(|i| (i.key(), self.tick_of(i, cx)))
             .collect();
         let turned = |to: bool| {
