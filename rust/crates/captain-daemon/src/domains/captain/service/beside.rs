@@ -58,13 +58,13 @@ impl Captain {
         {
             write_seen(&self.opts.home, &session, mark).await;
             notes.push(note.clone());
-        } else if let Some((_, mark, _)) = pending {
+        } else if let Some((_, mark, note)) = pending {
             // All of the instructions, about 40,000 characters.
             let path = self.opts.home.join("captain").join("instructions.md");
             match tokio::fs::write(&path, captain_prompt(&now)).await {
                 Ok(()) => {
                     write_seen(&self.opts.home, &session, &mark).await;
-                    notes.push(read_note(&path));
+                    notes.push(read_note(&path, &note));
                 }
                 Err(e) => tracing::warn!(error = %e, "captain instructions not written"),
             }

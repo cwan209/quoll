@@ -1,9 +1,18 @@
 // Luke 12/24: the person merges a task's PR, or marks it ready for review, from Captain. With the
 // person's `gh` login, through the daemon, and no agent may.
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Task } from '@captain/protocol';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakePr } from '../../../fake-gh/state.ts';
-import { branchOf, closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
+import {
+  branchOf,
+  closeAllWorlds,
+  realDaemonAvailable,
+  shellQuoted,
+  world,
+  type World,
+} from '../../harness.ts';
 
 afterEach(closeAllWorlds);
 
@@ -67,6 +76,37 @@ describe.skipIf(!realDaemonAvailable())('the person and a PR', { timeout: 120_00
     const said = await notes(w, task.id);
     expect(said.some((t) => t.includes('Marked ready for review by the person'))).toBe(true);
     expect(said.some((t) => t.includes('Merged by the person in Quoll'))).toBe(true);
+  });
+
+  // Exploratory test, 1/1: the PR was open on GitHub, and nothing in Quoll named it.
+  test('a task archived while its PR is opened still shows that PR', async () => {
+    const w = await world({
+      github: { viewer: 'luke' },
+      agents: { worker: 'commit-task', verifier: 'verify-pass' },
+      env: { CAPTAIN_AUTO_VERIFY: '1' },
+    });
+    const { task } = await w.capJson<{
+      task: Task;
+    }>`task new ${'Add greeting'} --phase approved --brief hi --acceptance ok`;
+    await w.capJson`run start ${task.id}`;
+    await until(
+      'the work',
+      async () => (await w.capJson<{ task: Task }>`task get ${task.id}`).task.intent === 'done',
+    );
+    const begun = join(w.repo, '.git/begun');
+    writeFileSync(
+      join(w.repo, '.git/hooks/pre-push'),
+      `#!/bin/sh\n: > ${shellQuoted(begun)}\nsleep 3\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const opening = w.capJson`task pr ${task.id}`;
+    await until('the push', () => Promise.resolve(existsSync(begun)));
+    await w.capJson`task archive ${task.id}`;
+    expect(await opening).toMatchObject({ url: URL, created: true });
+    const { items } = await w.capJson<{ items: { url: string }[] }>`task prs ${task.id}`;
+    expect(items.map((p) => p.url)).toEqual([URL]);
   });
 
   test('one stacked on another waits for it: its merge would not reach main', async () => {

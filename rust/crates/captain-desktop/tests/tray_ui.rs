@@ -508,3 +508,23 @@ fn a_cards_title_opens_that_very_task(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| w.click("ask-a_1-title", cx));
     assert_eq!(app.route(cx), Route::task("t_a"));
 }
+
+/// Real Claude, 1/1: "计划等你批准" led to the leader's terminal.
+#[gpui_kit::test]
+fn the_title_of_a_plans_card_opens_the_plan(cx: &mut TestAppContext) {
+    let mut d = support::sample();
+    d.loose_asks.push(Ask {
+        id: "a_2".into(),
+        task_id: Some("t_b".into()),
+        kind: "plan_review".into(),
+        state: "open".into(),
+        ..Ask::default()
+    });
+    let app = open(cx, d);
+    app.window(cx, |w, cx| w.click("ask-a_2-title", cx));
+    let plan = Route::Task {
+        id: "t_b".into(),
+        tab: TaskTab::Plan,
+    };
+    assert_eq!(app.route(cx), plan);
+}

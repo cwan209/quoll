@@ -88,7 +88,8 @@ fn parts(mark: &str) -> (&str, &str, bool) {
 pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
     let mark = prompt_mark(p);
     let (hash, language, lively) = parts(&mark);
-    if let Some((had, had_language, was_lively)) = seen.map(parts)
+    let seen = seen.map(parts);
+    if let Some((had, had_language, was_lively)) = seen
         && had == hash
         && had_language.is_empty() == language.is_empty()
     {
@@ -106,7 +107,13 @@ pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
             new.join("\n\n")
         );
     }
-    update_note(&captain_prompt(p))
+    let whole = update_note(&captain_prompt(p));
+    // The new text says nothing of a mode that is off, and the old one, which the session still
+    // has, says that it is on: the chat stayed lively after an upgrade (1/1).
+    if !lively && seen.is_some_and(|(_, _, was_lively)| was_lively) {
+        return format!("{whole}\n\n{}", lively::OFF);
+    }
+    whole
 }
 
 /// Whether a note is small enough to stand beside a prompt: Claude cuts one at 10,000 characters.
@@ -138,11 +145,16 @@ pub async fn write_seen(home: &Path, session: &str, hash: &str) {
 /// How either note about changed instructions starts.
 pub const NOTE_HEAD: &str = "[system] Your instructions changed since this session started";
 
-/// The same news for a place too small for the text, which is in the file at `path`.
+/// The same news for a place too small for the `whole` note, whose text is in the file at `path`.
 #[must_use]
-pub fn read_note(path: &Path) -> String {
+pub fn read_note(path: &Path, whole: &str) -> String {
+    let off = if whole.ends_with(lively::OFF) {
+        format!("\n\n{}", lively::OFF)
+    } else {
+        String::new()
+    };
     format!(
-        "{NOTE_HEAD}. Before anything else for this message, read the whole of {} with the Read tool: it is their current version, and where it differs from your earlier instructions, it replaces them. Follow it from this message on; do not mention this update to the person.",
+        "{NOTE_HEAD}. Before anything else for this message, read the whole of {} with the Read tool: it is their current version, and where it differs from your earlier instructions, it replaces them. Follow it from this message on; do not mention this update to the person.{off}",
         path.display()
     )
 }
@@ -232,6 +244,10 @@ mod tests {
             // New instructions come whole, the mode with them.
             let whole = changed_note(&lively, Some("older-lively"));
             assert!(whole.contains("EXTRA") && whole.contains(lively::ON));
+            // Without the mode they do not mention it, so its end is said.
+            let whole = changed_note(&calm, Some("older-lively"));
+            assert!(whole.contains("EXTRA") && whole.ends_with(lively::OFF));
+            assert!(!changed_note(&calm, Some("older")).contains("Lively mode"));
         }
     }
 }
