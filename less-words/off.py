@@ -14,6 +14,13 @@ def day(note, nudge=""):
         out.append(m + more if isinstance(m, str) else {k: v + more for k, v in m.items()})
     return {**MORE["day"], "say": out}
 OFFS = {"off-old": day(OLD), "off-note": day(NEW), "off-each": day(NEW, CALM), "off-never": {**MORE["day"]}}
+# An upgrade came with the switch: the whole instructions are read again. What was sent first did not say that the mode is off.
+READ = lambda l: f"[system] Your instructions changed since this session started. Before anything else for this message, read the whole of $WS/instructions.{l}.md with the Read tool: it is their current version, and where it differs from your earlier instructions, it replaces them. Follow it from this message on; do not mention this update to the person."
+OFF2 = "Lively mode is off: the person switched it off in the settings. From now on no emoji but the six for states, and the plain tone: your lively messages above are no example any more."
+def upgraded(more):
+    say = list(DAY); say[AT] = {k: v + "\n\n" + READ(k) + more for k, v in DAY[AT].items()}
+    return {**MORE["day"], "say": say, "files": {f"instructions.{k}.md": open("plain21." + k).read() for k in ("en", "zh")}}
+OFFS["upgrade-old"] = upgraded(""); OFFS["upgrade-new"] = upgraded("\n\n" + OFF2)
 SIX = "✅⏳🙋❌⚠💡"
 E = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u23E9-\u23FA]")
 if __name__ == "__main__":
