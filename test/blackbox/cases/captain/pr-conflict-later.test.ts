@@ -204,10 +204,13 @@ describe.skipIf(!realDaemonAvailable())(
       await pushed({ checks: 'PENDING' });
       await say(w, '先别合');
       await pushed({ checks: 'SUCCESS' });
+      // The news that the task is done may come first, and has their words too.
+      const since = 'first read what they wrote since';
       const news = async () =>
-        (await rows(w)).find((m) => m.origin === 'agent' && m.body.includes('先别合'))?.body;
-      await until('the news', async () => (await news()) !== undefined);
-      expect(await news()).toContain('first read what they wrote since');
+        (await rows(w)).some(
+          (m) => m.origin === 'agent' && m.body.includes(since) && m.body.includes('先别合'),
+        );
+      await until('the news', news);
     });
   },
 );
