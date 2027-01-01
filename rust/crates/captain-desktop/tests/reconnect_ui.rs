@@ -157,6 +157,7 @@ fn every_page_opened_offline_reads_again(cx: &mut TestAppContext) {
         id: "t_b".into(),
         tab,
     };
+    let lookout = Route::Lookout { id: "lo_1".into() };
     let wiki = Route::Wiki {
         slug: Some("w_1".into()),
     };
@@ -169,6 +170,7 @@ fn every_page_opened_offline_reads_again(cx: &mut TestAppContext) {
         (wiki, &["wiki.list", "wiki.show"]),
         (Route::Artifacts, &["artifact.list"]),
         (Route::Lessons, &["lesson.list"]),
+        (lookout, &["lookout.get"]),
         (Route::Connectors, &["connector.list"]),
         (Route::Archive, &["task.tree"]),
     ] {

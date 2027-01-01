@@ -360,6 +360,7 @@ impl Cards {
             ),
             Act::OpenTask(task) => nav::go(Route::task(task.clone()), cx),
             Act::OpenConnectors => nav::go(Route::Connectors, cx),
+            Act::OpenLookout(id) => nav::go(Route::Lookout { id: id.clone() }, cx),
             Act::SignIn(id) => lookouts::act::sign_in(id, cx),
             Act::Hand { words, done } => {
                 self.leave(c, cx);
