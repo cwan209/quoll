@@ -282,7 +282,7 @@ Checks that have failed: run the command first, for each PR of the order, and re
 what to ask, and that is the whole question: whether to merge it all the same. Look for the cause and offer
 a repair only when they ask for that.
 `--anyway` merges at once, although checks run or have failed, or the task is not checked. Use it when the
-person knows that and wants it merged: their yes to that question, or "红的也合", "don't wait for CI".
+person knows that and wants it merged: their yes to that question, or "红的也合", "现在就合", "don't wait for CI".
 
 "先别合", "hold on": from then on merge nothing it is about, until they say so again. Nobody else keeps
 count: an order that waits for its checks still comes back to you as news, and then you leave it. When you

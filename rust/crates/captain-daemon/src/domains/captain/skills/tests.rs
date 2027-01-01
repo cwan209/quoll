@@ -551,7 +551,7 @@ fn old_with_own_plans() -> String {
 fn a_changed_default_lists_the_one_before() {
     assert_eq!(
         sha256_hex(TASK_SIZING_SKILL.as_bytes()),
-        "05888535457f8efab3462ce8d7e0f097bd04127a29c89be9a4fbd4af47b4008f",
+        "a59d19faff14084aaad3c5ff734794ec4a9880f1fdbe78b3339125ac480653a1",
         "you changed task_sizing.md: add the hash that stood here to EARLIER_DEFAULTS, then put the new one here"
     );
     for old in [

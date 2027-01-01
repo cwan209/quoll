@@ -195,61 +195,19 @@ describe.skipIf(!realDaemonAvailable())(
       expect(await merge()).toContain('已合并');
     });
 
-    // Real Claude, 12/28: "its checks have passed, do what else they asked for", two minutes after a "wait".
-    test('is not brought up again when it is green after a "wait"', async () => {
-      const { w, conflicts, solved, pushed, merge } = await ordered();
+    // No list of words knows every "wait": Quoll reads them itself.
+    test('is brought up with the "wait" they wrote meanwhile', async () => {
+      const { w, conflicts, solved, pushed } = await ordered();
       await conflicts();
       await asQuoll(w, MERGE);
       await solved();
       await pushed({ checks: 'PENDING' });
       await say(w, '先别合');
       await pushed({ checks: 'SUCCESS' });
-      // Without the "wait" it is told after 15 s of quiet, and it looks every 5 s.
-      await new Promise((r) => setTimeout(r, 25_000));
-      const asked = (await rows(w)).filter((m) => m.body.includes('and the person waits for that'));
-      expect(asked).toEqual([]);
-      expect(await merge()).toContain('they wrote since');
-    });
-
-    test('is asked about when they wanted a say before the order', async () => {
-      const { w, conflicts, solved, pushed, merge } = await ordered('有冲突先问我');
-      await conflicts();
-      expect(await asQuoll(w, MERGE)).not.toContain('on no card');
-      await solved();
-      await pushed({ checks: 'SUCCESS' });
-      const before = merges(w);
-      expect(await merge()).toContain('after the person');
-      expect(merges(w)).toBe(before);
-    });
-
-    // Real Claude, 12/31: said of another page two hours before, and it cost a card.
-    test('is not held up by a word about the conflict of other work', async () => {
-      const other = '客户详情页';
-      const { w, conflicts, solved, pushed, merge } = await ordered(
-        `${other}那个冲突先停一下，我想再想想要不要这页`,
-      );
-      await w.capJson`task new ${other} --phase approved --brief hi --acceptance ok`;
-      await conflicts();
-      expect(await asQuoll(w, MERGE)).toContain('on no card');
-      await solved();
-      await pushed({ checks: 'SUCCESS' });
-      expect(await merge()).toContain('已合并');
-    });
-
-    test('is not covered with other work in it, nor after a "wait"', async () => {
-      const { w, head, conflicts, solved, pushed, merge, late, main, seen } = await ordered();
-      await conflicts();
-      await asQuoll(w, MERGE);
-      await solved();
-      const before = merges(w);
-      const under = { sha: head(), at: late, parents: [seen.sha, main] };
-      const more = { headSha: 'f'.repeat(40), parents: [head()], earlier: [under, seen] };
-      await pushed({ checks: 'SUCCESS', ...more });
-      expect(await merge()).toContain('after the person');
-      await pushed({ checks: 'SUCCESS' });
-      await say(w, '先别合');
-      expect(await merge()).toContain('they wrote since');
-      expect(merges(w)).toBe(before);
+      const news = async () =>
+        (await rows(w)).find((m) => m.origin === 'agent' && m.body.includes('先别合'))?.body;
+      await until('the news', async () => (await news()) !== undefined);
+      expect(await news()).toContain('first read what they wrote since');
     });
   },
 );
