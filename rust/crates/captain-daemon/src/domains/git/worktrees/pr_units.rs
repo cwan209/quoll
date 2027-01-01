@@ -305,7 +305,12 @@ impl Worktrees {
         args.extend(
             ["commit-tree", tree, "-p", sha, "-p", other, "-m", message].map(str::to_owned),
         );
-        self.g(repo, &refs(&args)).await.map(Ok)
+        let made = self.g(repo, &refs(&args)).await?;
+        // Others only try whether it merges.
+        if !message.starts_with("Merge ") {
+            return Ok(Ok(made));
+        }
+        Ok(Ok(Box::pin(self.signed(repo, made)).await))
     }
 
     /// The default branch's plain name, as a PR's base.

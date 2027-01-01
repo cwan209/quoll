@@ -40,7 +40,9 @@ impl Worktrees {
         let mut commit = self.ident(cwd).await;
         commit.extend(["commit", "--quiet", "-m", SUBJECT].map(str::to_owned));
         let commit: Vec<&str> = commit.iter().map(String::as_str).collect();
+        let before = self.g(cwd, &["rev-parse", "HEAD"]).await?;
         self.g(cwd, &commit).await?;
+        self.sign_head(cwd, &before, "what was left").await;
         self.log_note(
             task_id,
             format!(
