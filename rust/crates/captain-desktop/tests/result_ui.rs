@@ -616,3 +616,33 @@ fn what_is_left_to_the_person_is_never_folded(cx: &mut TestAppContext) {
         assert!(w.try_find("result-rest").is_none());
     });
 }
+
+/// Half a page under 做完了 looked like all there was, for 12 s (round 64).
+#[gpui_kit::test]
+fn a_slow_read_shows_the_words_first_and_says_that_it_loads(cx: &mut TestAppContext) {
+    let result = json!({"reply": reply("t_a", "做好了。\n\n- 🙋 试印一张。"), "subtasks": []});
+    let app = open(cx, result.clone());
+    let [words, runs] = ["task.result", "run.list"]
+        .map(|method| cx.update(|cx| app.store.update(cx, |s, _| s.hold(method))));
+    app.go(cx, at("t_a"));
+    app.window(cx, |w, _| {
+        assert!(w.try_find("result-loading").is_some());
+        assert!(w.try_find("result-none").is_none());
+    });
+    for _ in 0..4 {
+        words.try_send(Ok(result.clone())).unwrap();
+    }
+    cx.run_until_parked();
+    app.window(cx, |w, _| {
+        assert!(w.try_find("result-left").is_some());
+        assert!(w.try_find("result-loading").is_some());
+    });
+    for _ in 0..40 {
+        runs.try_send(Ok(json!({"items": []}))).unwrap();
+    }
+    cx.run_until_parked();
+    app.window(cx, |w, _| {
+        assert!(w.try_find("result-left").is_some());
+        assert!(w.try_find("result-loading").is_none());
+    });
+}
