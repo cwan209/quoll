@@ -601,3 +601,18 @@ fn related_links_stand_beside_the_overview(cx: &mut TestAppContext) {
         app.window(cx, |w, _| assert!(w.try_find("related-add").is_none()));
     }
 }
+
+/// A green 5/5 was in sight, and that nobody had printed the page was folded (round 63).
+#[gpui_kit::test]
+fn what_is_left_to_the_person_is_never_folded(cx: &mut TestAppContext) {
+    let rest = "手机上表格比屏幕宽，要左右滑动。".repeat(12);
+    let text = format!("网站多了老师课表。\n\n- 🙋 试印时看纸张是不是 A4。\n- {rest}");
+    let app = open(cx, json!({"reply": reply("t_root", &text), "subtasks": []}));
+    app.window(cx, |w, _| {
+        let left = w.find("result-left").bounds();
+        assert!(left.top() >= w.find("result-head").bounds().bottom());
+        assert!(left.bottom() <= w.find("result-answer").bounds().top());
+        assert!(w.try_find("result-more").is_some());
+        assert!(w.try_find("result-rest").is_none());
+    });
+}

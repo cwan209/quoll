@@ -134,7 +134,7 @@ export const EntityKindSchema = z.enum([
   'wiki',
   /** Since 1.56. Not a subscription topic either. */
   'lesson',
-  /** Since 1.118. Not a subscription topic either. */
+  /** Since 1.118. Not a topic of its own: it comes with the topic `source`. */
   'lookout',
 ]);
 export type EntityKind = z.infer<typeof EntityKindSchema>;
