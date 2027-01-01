@@ -86,14 +86,22 @@ pub fn needs(w: &Watched) -> Option<&'static str> {
     }
 }
 
+/// It will call for something, and looks into it first.
+#[must_use]
+pub fn finding_out(s: &Sighting) -> bool {
+    s.state == "called" && !s.earlier && s.over_at.is_none() && s.ask_id.is_none()
+}
+
 /// Under its name on its page.
 #[must_use]
-pub fn stands(w: &Watched) -> &'static str {
+pub fn stands(w: &Watched, finding_out: bool) -> &'static str {
     let l = &w.lookout;
     if !l.on {
         t!("关着，出事不会叫你", "Off: it will not call you")
     } else if !w.calling.is_empty() {
         t!("开着，有事等你", "On, and something needs you")
+    } else if finding_out {
+        t!("开着，有件事正在查", "On, finding out about something")
     } else if l.blind.is_some() {
         t!("开着，但是看不见", "On, but it cannot see the page")
     } else if l.last_looked_at.is_none() {

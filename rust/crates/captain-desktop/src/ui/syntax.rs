@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use gpui_kit::App;
 use gpui_kit::component::Theme;
 use gpui_kit::component::highlighter::{HighlightTheme, ThemeStyle};
+use gpui_kit::{App, Hsla, rgb};
 
 fn colour(hex: &str) -> Option<ThemeStyle> {
     serde_json::from_value(serde_json::json!({ "color": hex })).ok()
@@ -60,6 +60,14 @@ pub fn tuned(theme: &HighlightTheme) -> HighlightTheme {
 pub fn tune(cx: &mut App) {
     let theme = Theme::global_mut(cx);
     theme.highlight_theme = Arc::new(tuned(&theme.highlight_theme));
+    // A switch that is off had the colour of a selected row (Mac mini 1/1).
+    let off = if theme.is_dark() {
+        0x0088_8888
+    } else {
+        0x0070_7070
+    };
+    theme.switch = Hsla::from(rgb(off));
+    theme.tokens.switch = theme.switch.into();
     cx.refresh_windows();
 }
 

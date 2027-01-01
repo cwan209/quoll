@@ -5,6 +5,7 @@
 use captain_desktop::app::shell::{self, DarkMode, LightMode};
 use captain_desktop::ui::appearance;
 use captain_desktop::ui::tone::Tone;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Hsla, Rgba, TestAppContext};
 
 /// The tones words are written in.
@@ -79,6 +80,8 @@ fn every_tone_that_colours_words_can_be_read(cx: &mut TestAppContext) {
             let page = over(Tone::Background.hsla(cx), white);
             let card = over(Tone::Surface.hsla(cx), page);
             let chosen = over(Tone::Selected.hsla(cx), card);
+            let off = contrast(over(cx.theme().switch, chosen), chosen);
+            assert!(off >= 3., "a switch that is off, dark {dark}: {off:.1}");
             for tone in WORDS {
                 let on = |ground| contrast(over(tone.hsla(cx), ground), ground);
                 for (ground, least) in [(page, 4.5), (card, 4.5), (chosen, 3.)] {
