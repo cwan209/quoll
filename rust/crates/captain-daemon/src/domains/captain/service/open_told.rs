@@ -10,6 +10,7 @@ use captain_protocol::ran::Ran;
 
 use super::pr::{FRESH_MS, squeezed};
 use super::pr::{row_of, spoken};
+use super::pr_agreed::is_read;
 use super::pr_green::since;
 use super::push_agreed::{Look, Named, agreed, waiting};
 use super::push_told::{NEWEST, as_read, unclear};
@@ -149,6 +150,9 @@ fn refusal(
     if w.made_ms.zip(ms_from_iso(at)).is_some_and(|(m, t)| m >= t) {
         meant.push(w.branch);
     }
+    if meant.is_empty() {
+        meant = answered(items, at, w);
+    }
     meant.sort_unstable();
     meant.dedup();
     match meant.as_slice() {
@@ -156,6 +160,19 @@ fn refusal(
         [] | [_] => Some("they neither named this branch nor pushed it with Run"),
         _ => Some("they may mean another branch: they spoke of several, or pushed several"),
     }
+}
+
+/// The branches in what Quoll wrote last before the person's message of `at`: "shall I push
+/// `tilde/headings` and open a draft PR?", "嗯，开吧" was read as a yes, and then asked again on a card,
+/// as the person had not named the branch (real Claude, 1/1).
+fn answered<'a>(items: &[CaptainMessage], at: &str, w: Wanted<'a>) -> Vec<&'a str> {
+    let before = items.iter().filter(|m| m.created_at.as_str() < at);
+    let mut last = before.filter(|m| spoken(m, items) || is_read(m, items));
+    let Some(asked) = last.next_back().filter(|m| !spoken(m, items)) else {
+        return Vec::new();
+    };
+    let named = w.all.iter().filter(|b| names(&asked.body, b));
+    named.map(String::as_str).collect()
 }
 
 #[cfg(test)]
@@ -235,6 +252,27 @@ mod tests {
         assert!(made(&two, 7).contains("several"));
         let held = [said[0].clone(), row(6, "wait, not yet", Origin::User)];
         assert!(made(&held, 7).contains("against it"));
+    }
+
+    #[test]
+    fn the_branch_that_quoll_asked_about() {
+        let asks = |minute: u32, body: &str| CaptainMessage {
+            kind: CaptainMessageKind::AssistantText,
+            ..row(minute, body, Origin::CaptainSay)
+        };
+        let yes = row(5, "嗯，开 PR 吧", Origin::User);
+        let after = |before: &[CaptainMessage]| {
+            let rows = [before, std::slice::from_ref(&yes)].concat();
+            look(&rows, "fix/login", "嗯，开 PR 吧")
+        };
+        let q = asks(4, "要我把 `fix/login` 推到 GitHub，并开一个草稿 PR 吗？");
+        assert_eq!(after(std::slice::from_ref(&q)), "told");
+        assert!(after(&[asks(4, "`fix/other` 也要开 PR 吗？")]).contains("neither named"));
+        assert!(after(&[asks(4, "`fix/login` 还是 `fix/other`？")]).contains("several"));
+        // Something else came since.
+        assert!(after(&[q.clone(), asks(4, "订单的事好了。")]).contains("neither named"));
+        let word = row(4, "等等，别的先看", Origin::User);
+        assert!(after(&[q, word]).contains("neither named"));
     }
 
     #[test]
