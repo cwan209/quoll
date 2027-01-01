@@ -43,6 +43,7 @@ impl Tasks {
     /// after.
     pub async fn delete(&self, p: DeleteRequest, call: &Call) -> Result<DeleteOut, CaptainError> {
         let dry = call.opts.dry_run;
+        let _held = self.rt.archiving.hold_alone(self.subtree(&p.id)?).await;
         let mut state = self.worktrees.inspect(&p.id).await?;
         // Which repository it is matters when the workspace holds many (Luke's ~/repos). Read
         // before the delete: afterwards the task is gone.

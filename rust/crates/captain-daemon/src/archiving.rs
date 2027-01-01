@@ -34,6 +34,30 @@ impl Archiving {
         }
     }
 
+    /// The same once nobody else holds any of them: of two archives at once, one took the folders
+    /// away while git still looked into them for the other (exploratory test, 1/1).
+    pub async fn hold_alone(&self, tasks: Vec<String>) -> Held {
+        let free = |held: &HashMap<String, u32>| !tasks.iter().any(|t| held.contains_key(t));
+        let mut rx = self.0.subscribe();
+        loop {
+            let mut mine = false;
+            self.0.send_if_modified(|held| {
+                mine = free(held);
+                if mine {
+                    held.extend(tasks.iter().map(|t| (t.clone(), 1)));
+                }
+                mine
+            });
+            if mine {
+                return Held {
+                    of: self.clone(),
+                    tasks,
+                };
+            }
+            let _ = rx.wait_for(free).await;
+        }
+    }
+
     #[must_use]
     pub fn holds(&self, task: &str) -> bool {
         self.0.borrow().contains_key(task)
@@ -89,5 +113,20 @@ mod tests {
         assert!(still.is_err(), "the second archive holds it");
         let (held, ()) = tokio::join!(a.over("t_1"), async { drop(two) });
         assert!(held);
+    }
+
+    #[tokio::test]
+    async fn an_archive_waits_for_another_of_the_same_tasks() {
+        let a = Archiving::default();
+        let tree = a.hold_alone(vec!["t_1".into(), "t_2".into()]).await;
+        let _other = a.hold_alone(vec!["t_3".into()]).await;
+        let second = a.hold_alone(vec!["t_2".into()]);
+        tokio::pin!(second);
+        let still = tokio::time::timeout(Duration::from_millis(20), &mut second).await;
+        assert!(still.is_err(), "the tree holds it");
+        let (held, ()) = tokio::join!(second, async { drop(tree) });
+        assert!(a.holds("t_2") && !a.holds("t_1"));
+        drop(held);
+        assert!(!a.holds("t_2"));
     }
 }
