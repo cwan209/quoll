@@ -5,10 +5,11 @@
 use std::collections::HashSet;
 
 use super::routes::{Route, TaskTab};
-use crate::store::model::{About, Ask, Data};
+use crate::store::model::{About, Ask, Data, Node, Run};
 use crate::store::picks;
 use crate::views::asks::card::card;
 use crate::views::asks::quiet::plain;
+use crate::views::status::{Status, live};
 use crate::{t, tf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,18 +22,31 @@ pub struct Note {
 }
 
 const ASK: &str = "ask-";
-/// Several cards that came while the app was closed.
+/// Several cards that came together.
 const ASKS: &str = "asks";
 const TASK: &str = "task-";
+/// Several main tasks that finished.
+const DONE: &str = "tasks";
 
-/// Notes for what changed from `before` to `after`. Nothing for the first load (the person did
-/// not miss those while the app was closed: the needs-you count shows them).
+/// What changed from `before` to `after` that may be worth a word.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// New cards that somebody's work stands still for.
+    pub asks: Vec<String>,
+    /// Main tasks that failed: nobody goes on with them.
+    pub failed: Vec<Note>,
+    /// Main tasks that finished.
+    pub done: Vec<String>,
+}
+
+/// Nothing for the first load (the person did not miss those while the app was closed: the
+/// needs-you count shows them).
 #[must_use]
-pub fn changes(before: &Data, after: &Data) -> Vec<Note> {
+pub fn changes(before: &Data, after: &Data) -> Changes {
+    let mut out = Changes::default();
     if !before.loaded || !after.loaded {
-        return Vec::new();
+        return out;
     }
-    let mut out = Vec::new();
     // All of them: one a failed check's card told already is no news once that card is answered.
     // But a plan opens its review while it is still being checked: the news is that it is ready.
     let known: HashSet<&str> = before
@@ -40,25 +54,80 @@ pub fn changes(before: &Data, after: &Data) -> Vec<Note> {
         .filter(|a| !before.plan_not_ready(a))
         .map(|a| a.id.as_str())
         .collect();
-    for ask in after.asks().filter(|a| !known.contains(a.id.as_str())) {
-        out.push(about(after, ask));
-    }
+    // One whose agent goes on meanwhile is no reason to break off what the person does.
+    out.asks = (after.asks())
+        .filter(|a| a.goes_on_with.is_none() && !known.contains(a.id.as_str()))
+        .map(|a| a.id.clone())
+        .collect();
     for n in after.top_level() {
         let was = before.node(&n.id).map(|b| b.display_state.as_str());
-        let word = match n.display_state.as_str() {
-            "done" => t!("完成", "Done"),
-            "failed" => t!("失败", "Failed"),
-            _ => continue,
-        };
-        if was.is_some_and(|w| w != n.display_state) {
-            out.push(Note {
+        if was.is_none_or(|w| w == n.display_state) {
+            continue;
+        }
+        match n.display_state.as_str() {
+            "done" => out.done.push(n.id.clone()),
+            "failed" => out.failed.push(Note {
                 tag: format!("{TASK}{}", n.id),
-                title: tf!("{word}：{}", "{word}: {}", n.title),
+                title: tf!("失败：{}", "Failed: {}", n.title),
                 body: String::new(),
-            });
+            }),
+            _ => {}
         }
     }
     out
+}
+
+/// The one note for the main tasks `ids` that finished, once nobody is at work any more.
+#[must_use]
+pub fn finished(d: &Data, ids: &[String]) -> Option<Note> {
+    let done: Vec<&Node> = (d.top_level())
+        .filter(|n| n.display_state == "done" && ids.contains(&n.id))
+        .collect();
+    let more = match done.as_slice() {
+        [] => return None,
+        [n] => {
+            return Some(Note {
+                tag: format!("{TASK}{}", n.id),
+                title: tf!("完成：{}", "Done: {}", n.title),
+                body: String::new(),
+            });
+        }
+        more => more,
+    };
+    let waits = d.asks().any(|a| a.goes_on_with.is_none());
+    let names: Vec<&str> = more.iter().take(3).map(|n| n.title.as_str()).collect();
+    let mut body = names.join(t!("、", ", "));
+    if more.len() > names.len() {
+        body.push('…');
+    }
+    Some(Note {
+        tag: DONE.to_owned(),
+        title: if waits {
+            tf!(
+                "其余 {} 个任务都做完了",
+                "The other {} tasks are done",
+                more.len()
+            )
+        } else {
+            tf!("{} 个任务都做完了", "All {} tasks are done", more.len())
+        },
+        body,
+    })
+}
+
+/// Whether anybody is at work, or the next step starts without the person.
+#[must_use]
+pub fn at_work(d: &Data) -> bool {
+    let agent = |r: &Run| r.task_id.is_some() && live(r) && r.at_work();
+    let moves = |n: &Node| match Status::work(d, n) {
+        Status::Verifying | Status::PlanCheck | Status::Preparing => true,
+        // In line for a free place.
+        Status::Todo => d.max_workers.is_some() && n.display_state == "ready",
+        _ => false,
+    };
+    !(d.evals.is_empty() && d.between.is_empty())
+        || d.runs.values().any(agent)
+        || (d.nodes.iter()).any(|n| n.archived_at.is_none() && moves(n))
 }
 
 fn about(d: &Data, ask: &Ask) -> Note {
@@ -141,11 +210,15 @@ pub fn settled(before: &Data, after: &Data) -> Vec<String> {
         return Vec::new();
     }
     let open: HashSet<&str> = after.all_asks().map(|a| a.id.as_str()).collect();
-    before
+    let mut gone: Vec<String> = before
         .all_asks()
         .filter(|a| !open.contains(a.id.as_str()))
         .map(|a| format!("{ASK}{}", a.id))
-        .collect()
+        .collect();
+    if open.is_empty() && !gone.is_empty() {
+        gone.push(ASKS.to_owned());
+    }
+    gone
 }
 
 /// Where a click on the notification `tag` goes, as things are now. An ask that is settled or
@@ -156,6 +229,9 @@ pub fn target(tag: &str, d: &Data) -> Route {
         let id = d.node(id)?.id.clone();
         Some(Route::Task { id, tab })
     };
+    if tag == DONE {
+        return Route::Home;
+    }
     if let Some(id) = tag.strip_prefix(TASK) {
         return page(id, TaskTab::Result).unwrap_or_default();
     }
@@ -223,21 +299,77 @@ mod tests {
         }
     }
 
+    fn ask_note(a: &Data, b: &Data) -> Note {
+        waiting(b, &changes(a, b).asks).unwrap().0
+    }
+
+    #[test]
+    fn a_question_that_holds_nobody_up_calls_nobody() {
+        let a = data(&[], "running");
+        let mut b = data(&["a1"], "running");
+        b.loose_asks[0].goes_on_with = Some("不能".into());
+        assert!(changes(&a, &b).asks.is_empty());
+    }
+
+    #[test]
+    fn finished_tasks_share_a_note_that_names_them() {
+        let mut d = data(&[], "done");
+        for id in ["u", "v", "w"] {
+            let mut n = d.nodes[0].clone();
+            (n.id, n.title) = (id.into(), id.into());
+            d.nodes.push(n);
+        }
+        let ids: Vec<String> = ["t", "u", "v", "w"].map(Into::into).into();
+        let all = finished(&d, &ids).unwrap();
+        assert_eq!(all.title, "4 个任务都做完了");
+        assert_eq!(all.body, "登录、u、v…");
+        assert_eq!(target(&all.tag, &d), Route::Home);
+        // Taken up again meanwhile.
+        d.nodes[3].display_state = "running".into();
+        d.loose_asks = data(&["a1"], "").loose_asks;
+        let rest = finished(&d, &ids).unwrap();
+        assert_eq!(rest.title, "其余 3 个任务都做完了");
+        assert_eq!(finished(&d, &["w".to_owned()]), None);
+    }
+
+    #[test]
+    fn work_goes_on_while_an_agent_is_at_it_or_one_is_about_to_start() {
+        let mut d = data(&["a1"], "running");
+        let mut run = Run {
+            task_id: Some("t".into()),
+            role: "worker".into(),
+            state: "working".into(),
+            ..Run::default()
+        };
+        d.runs.insert("r".into(), run.clone());
+        assert!(at_work(&d));
+        // It waits for the person's answer.
+        run.agent_status = Some("blocked".into());
+        d.runs.insert("r".into(), run);
+        assert!(!at_work(&d));
+        d.runs.clear();
+        d.nodes[0].display_state = "ready".into();
+        assert!(!at_work(&d), "nothing starts by itself");
+        d.max_workers = Some(4);
+        assert!(at_work(&d));
+        d.nodes[0].display_state = "done".into();
+        assert!(!at_work(&d));
+    }
+
     #[test]
     fn new_asks_and_finished_main_tasks_notify_once() {
         let a = data(&["a1"], "running");
         let b = data(&["a1", "a2"], "done");
-        let notes = changes(&a, &b);
-        assert_eq!(notes.len(), 2);
-        assert_eq!(notes[0].title, "等你处理：登录");
-        assert!(
-            notes[0].body.ends_with("：允许运行 cargo test？"),
-            "{notes:?}"
-        );
-        assert_eq!(notes[0].tag, "ask-a2");
-        assert_eq!(notes[1].title, "完成：登录");
-        assert!(changes(&b, &b).is_empty());
-        assert!(changes(&Data::default(), &b).is_empty(), "first load");
+        let new = changes(&a, &b);
+        let note = ask_note(&a, &b);
+        assert_eq!(note.title, "等你处理：登录");
+        assert!(note.body.ends_with("：允许运行 cargo test？"), "{note:?}");
+        assert_eq!(note.tag, "ask-a2");
+        assert_eq!(finished(&b, &new.done).unwrap().title, "完成：登录");
+        assert_eq!(changes(&b, &b), Changes::default());
+        assert_eq!(changes(&Data::default(), &b), Changes::default());
+        let failed = changes(&a, &data(&[], "failed")).failed;
+        assert_eq!(failed[0].title, "失败：登录");
         assert_eq!(badge(&b).as_deref(), Some("2"));
         assert_eq!(badge(&data(&[], "done")), None);
     }
@@ -250,7 +382,7 @@ mod tests {
         b.loose_asks[0].body = "A message could not be delivered safely yet (the agent's terminal \
             has a question): 先看这个"
             .into();
-        let said = changes(&a, &b).remove(0).body;
+        let said = ask_note(&a, &b).body;
         assert!(said.starts_with("消息没送到："), "{said}");
         assert!(!said.contains("delivered"), "{said}");
     }
@@ -261,7 +393,7 @@ mod tests {
         let mut b = data(&["a1"], "running");
         b.loose_asks[0].kind = "question".into();
         b.loose_asks[0].body = "两个测试没过。\n\n**改 `docs/a.md` 还是改测试？**".into();
-        let said = changes(&a, &b).remove(0).body;
+        let said = ask_note(&a, &b).body;
         assert!(said.ends_with("：改 docs/a.md 还是改测试？"), "{said}");
     }
 
@@ -277,9 +409,9 @@ mod tests {
             ..Run::default()
         };
         checking.runs.insert("r".into(), check);
-        assert!(changes(&a, &checking).is_empty());
-        assert_eq!(changes(&checking, &ready).len(), 1);
-        assert!(changes(&ready, &ready).is_empty());
+        assert!(changes(&a, &checking).asks.is_empty());
+        assert_eq!(changes(&checking, &ready).asks, ["a1"]);
+        assert!(changes(&ready, &ready).asks.is_empty());
     }
 
     #[test]
@@ -320,6 +452,7 @@ mod tests {
     fn a_settled_ask_takes_its_notification_back() {
         let (a, b) = (data(&["a1", "a2"], "running"), data(&["a2"], "running"));
         assert_eq!(settled(&a, &b), ["ask-a1"]);
+        assert_eq!(settled(&b, &data(&[], "running")), ["ask-a2", "asks"]);
         assert!(settled(&a, &Data::default()).is_empty(), "only cut off");
     }
 }
