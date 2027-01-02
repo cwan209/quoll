@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TimestampSchema } from '../common.ts';
-import { AskIdSchema, LookoutIdSchema, SightingIdSchema } from '../ids.ts';
+import { AskIdSchema, LookoutIdSchema, SightingIdSchema, TaskIdSchema } from '../ids.ts';
 
 /**
  * Why a lookout cannot see its page: it wants a sign-in, it did not load, or nobody could make
@@ -32,7 +32,12 @@ export const LookoutSchema = z.object({
   reported: z.literal(true).optional(),
   /** When to call them, and what for not to, in plain words. */
   callWhen: z.string(),
-  /** Where to look for a cause: the directory of a repository. */
+  /**
+   * What an agent does for each new thing: a task of its own starts at once, in place of a card. What a
+   * script or a job lists is then taken at its word, without a model. Since 1.123.
+   */
+  then: z.string().optional(),
+  /** Where to look for a cause, and where the tasks of `then` work: the directory of a repository. */
   repo: z.string().optional(),
   intervalSec: z.int(),
   on: z.boolean(),
@@ -97,7 +102,12 @@ export const SightingSchema = z.object({
   triage: TriageSchema.optional(),
   /** The card in Needs you; absent when it was quiet. */
   askId: AskIdSchema.optional(),
-  /** It was over before the lookout was turned on: `state` says what it would have done. */
+  /** The task that was started for it. Since 1.123. */
+  taskId: TaskIdSchema.optional(),
+  /**
+   * It was over before the lookout was turned on: `state` says what it would have done. With `then`, also
+   * what went on already: no task starts for it by itself.
+   */
   earlier: z.literal(true).optional(),
   /** The person said that this kind should call them, or should not. Later ones go by it. */
   taught: z.enum(['call', 'quiet']).optional(),

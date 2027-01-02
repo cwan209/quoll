@@ -16,6 +16,7 @@ use super::lines::{News, counters, lines, news};
 use super::page::{self, Page, Unseen};
 use super::reported::{Came, said_so};
 use super::script;
+use super::starting::{self, Hit};
 use crate::clock::ms_from_iso;
 use crate::runtime::Runtime;
 use crate::store::Store;
@@ -71,6 +72,24 @@ pub struct Looker {
     pub(super) signing_in: Mutex<HashSet<String>>,
     /// What the person is being called for right now.
     pub(super) calling: Mutex<HashSet<String>>,
+}
+
+/// What a look found.
+enum Found {
+    /// By a model that read the page.
+    Judged(Vec<Judged>),
+    /// By the script or the job itself.
+    Listed(Vec<Hit>),
+}
+
+/// What was read about the thing with this key: its lines of the list, or else the page.
+fn told(found: Option<&Found>, page: &PageSeen, key: &str) -> String {
+    match found {
+        Some(Found::Listed(hits)) => {
+            (hits.iter().find(|h| h.key == key)).map_or_else(String::new, |h| h.text.clone())
+        }
+        _ => format!("{key}\n\n{}", page.lines.join("\n")),
+    }
 }
 
 impl Looker {
@@ -142,7 +161,7 @@ impl Looker {
         for l in all
             .into_iter()
             .map(|i| i.lookout)
-            .filter(|l| l.on && !self.is_signing_in(&l.id))
+            .filter(|l| l.on && starting::looks(l) && !self.is_signing_in(&l.id))
         {
             let waits =
                 || -> Result<bool, CaptainError> {
@@ -180,7 +199,7 @@ impl Looker {
             Err(e) if e.code() == ErrorCode::NotFound => return Ok(()),
             got => got?,
         };
-        if !lookout.on || self.is_signing_in(&lookout.id) {
+        if !lookout.on || !starting::looks(&lookout) || self.is_signing_in(&lookout.id) {
             return Ok(());
         }
         let came = if lookout.reported {
@@ -203,6 +222,7 @@ impl Looker {
                 && now.url == lookout.url
                 && now.script == lookout.script
                 && now.call_when == lookout.call_when
+                && now.then == lookout.then
         };
         // Read again: a card or a triage may have come while the model answered.
         let now = match self.get(id) {
@@ -213,17 +233,22 @@ impl Looker {
             }
         };
         let wait = match saw {
-            Ok((mut page, judged)) => {
+            Ok((mut page, found)) => {
                 if let Some((at, _)) = &came {
                     page.looked_at = Some(at.clone());
                 }
                 self.sees_again(&lookout)?;
-                if let Some(judged) = judged {
-                    self.write_down(&now, &judged, before.judged_at.is_none())?;
+                if let Some(found) = &found {
+                    self.write_down(&now, found, before.judged_at.is_none())?;
                 }
                 self.keep(id, &page)?;
                 let now = self.get(id)?;
-                self.call(&now.lookout, &now.sightings);
+                if now.lookout.then.is_some() {
+                    let told = |key: &str| told(found.as_ref(), &page, key);
+                    self.start_new(&now.lookout, &now.sightings, told).await?;
+                } else {
+                    self.call(&now.lookout, &now.sightings);
+                }
                 i64::from(lookout.interval_sec) * 1000
             }
             Err(u) if is_offline(&u) && before.looked_at.is_some() => RETRY_MS,
@@ -262,10 +287,14 @@ impl Looker {
     fn write_down(
         &self,
         now: &WithSightings,
-        judged: &[Judged],
+        found: &Found,
         first: bool,
     ) -> Result<(), CaptainError> {
-        let seen = judging::settle(&now.sightings, judged, first, self.rt.clock.now_ms());
+        let all = &now.sightings;
+        let seen = match found {
+            Found::Judged(judged) => judging::settle(all, judged, first, self.rt.clock.now_ms()),
+            Found::Listed(hits) => starting::settle(all, hits, first, &self.rt.clock.now_iso()),
+        };
         if seen.is_empty() {
             return Ok(());
         }
@@ -299,7 +328,7 @@ impl Looker {
         l: &Lookout,
         all: &[Sighting],
         before: &PageSeen,
-    ) -> Result<(PageSeen, Option<Vec<Judged>>), Unseen> {
+    ) -> Result<(PageSeen, Option<Found>), Unseen> {
         let page = self.source(l).await?;
         let now = self.rt.clock.now_ms();
         let found = lines(&page.text);
@@ -309,6 +338,11 @@ impl Looker {
             missing_since: None,
             ..before.clone()
         };
+        if starting::lists(l) {
+            after.lines = found;
+            (after.judged_at).get_or_insert_with(|| self.rt.clock.now_iso());
+            return Ok((after, Some(Found::Listed(starting::hits(&page.text)))));
+        }
         let long_ago = (before.judged_at.as_deref())
             .and_then(ms_from_iso)
             .is_none_or(|at| now - at >= COUNTERS_MS);
@@ -338,7 +372,7 @@ impl Looker {
         }
         after.lines = found;
         after.judged_at = Some(self.rt.clock.now_iso());
-        Ok((after, Some(judged)))
+        Ok((after, Some(Found::Judged(judged))))
     }
 
     /// One look that saw nothing. The person hears of it once it has lasted, or at once when it has

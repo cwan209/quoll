@@ -12,6 +12,7 @@ const UrlSchema = z.url({ protocol: /^https?$/ }).max(2000);
 /** The whole path of a program. Not a command line: no shell reads it. */
 const ScriptSchema = z.string().trim().min(1).max(1000);
 const RuleSchema = z.string().trim().min(1).max(1000);
+const ThenSchema = z.string().trim().min(1).max(4000);
 const IntervalSchema = z.int().min(60).max(86_400);
 const OneSchema = z.object({ lookout: LookoutSchema });
 
@@ -26,7 +27,9 @@ export const lookoutMethods = defineMethods('lookout', {
       'The script (--script, its whole path, executable) prints one line for each thing that goes on now: its number first, then title, state, priority, start, address. ' +
       'Nothing going on: the one line NONE. Anything that went wrong, an expired sign-in too: a reason on stderr and an exit code other than 0. It has 60 seconds and only reads. ' +
       'Run with a number as its argument, it may print all it knows about that one. ' +
-      'With --reported, a cron job or any other program hands it in by itself (capi lookout report), about every --interval-sec.',
+      'With --reported, a cron job or any other program hands it in by itself (capi lookout report), about every --interval-sec. ' +
+      'With --then, an agent starts on a task of its own for each new thing: the script alone decides what is one, no model is asked, so it prints only what something has to be done about. ' +
+      'What went on before it was turned on starts nothing (capi lookout fire does). With --then and no source, only capi lookout fire sets it off.',
     params: z.object({
       name: NameSchema,
       /** The person's own words. */
@@ -38,6 +41,8 @@ export const lookoutMethods = defineMethods('lookout', {
       /** 1.121. */
       reported: z.boolean().optional(),
       callWhen: RuleSchema,
+      /** 1.123. */
+      then: ThenSchema.optional(),
       repo: z.string().min(1).optional(),
       intervalSec: IntervalSchema.optional(),
     }),
@@ -48,6 +53,7 @@ export const lookoutMethods = defineMethods('lookout', {
       examples: [
         'capi lookout add --name "Incidents" --asked "Watch the incident page" --url https://status.example.com --call-when "customers cannot use it, or it lasts over 10 minutes; never for staging"',
         'capi lookout add --name "Incidents" --asked "Watch our incidents" --script ~/bin/incidents --call-when "customers cannot use it"',
+        'capi lookout add --name "Incidents" --asked "Triage our incidents" --script ~/bin/incidents --call-when "a new P1 of our team" --then "Find the cause and say what to do"',
         'capi lookout add --name "Backups" --asked "Watch my backups" --reported --interval-sec 3600 --call-when "one failed twice"',
       ],
     },
@@ -67,11 +73,31 @@ export const lookoutMethods = defineMethods('lookout', {
     mutates: true,
     perm: PERSON_AND_QUOLL,
     cli: {
+      fileArgs: ['text'],
       positional: ['id'],
       examples: [
         'capi lookout report lo_4a1b --text-file now.txt',
         'capi lookout report lo_4a1b --failed "the sign-in ran out, sign in again"',
       ],
+    },
+  }),
+
+  fire: method({
+    summary:
+      'Set off a lookout that has --then, from any program: one thing happened, and an agent starts on it. --key tells it from others (INC0012345), --text is all there is to know. ' +
+      'The same key again starts nothing while its task goes on. Also for what went on before the lookout was turned on.',
+    params: z.object({
+      id: IdRefSchema,
+      key: z.string().trim().min(1).max(80),
+      text: z.string().trim().min(1).max(100_000).optional(),
+    }),
+    result: z.object({ sighting: SightingSchema }),
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: {
+      positional: ['id', 'key'],
+      fileArgs: ['text'],
+      examples: ['capi lookout fire lo_4a1b INC0012345 --text-file incident.txt'],
     },
   }),
 
@@ -114,6 +140,8 @@ export const lookoutMethods = defineMethods('lookout', {
       url: UrlSchema.optional(),
       script: ScriptSchema.optional(),
       callWhen: RuleSchema.optional(),
+      /** 1.123. */
+      then: ThenSchema.optional(),
       repo: z.string().min(1).optional(),
       intervalSec: IntervalSchema.optional(),
     }),

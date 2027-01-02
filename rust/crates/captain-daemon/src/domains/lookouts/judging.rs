@@ -191,7 +191,8 @@ pub fn settle(all: &[Sighting], judged: &[Judged], first: bool, now_ms: i64) -> 
             .filter(|k| k.over_at.is_none() || j.over);
         // One that is over before its card came needs none.
         let called = old.is_some_and(|o| {
-            o.state == SightingState::Called && (!j.over || o.earlier || o.ask_id.is_some())
+            o.state == SightingState::Called
+                && (!j.over || o.earlier || o.ask_id.is_some() || o.task_id.is_some())
         });
         let earlier = old.map_or(first && j.over, |o| o.earlier);
         let state = match j.verdict {
@@ -220,6 +221,7 @@ pub fn settle(all: &[Sighting], judged: &[Judged], first: bool, now_ms: i64) -> 
                 .or_else(|| j.over.then(|| after(0)).flatten()),
             triage: old.and_then(|o| o.triage.clone()),
             ask_id: old.and_then(|o| o.ask_id.clone()),
+            task_id: old.and_then(|o| o.task_id.clone()),
             earlier,
         });
     }

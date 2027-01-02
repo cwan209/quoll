@@ -12,7 +12,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Ask, Lookout, Sighting } from '@captain/protocol';
+import type { Ask, Lookout, Sighting, Task } from '@captain/protocol';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { closeAllWorlds, realDaemonAvailable, world, type World } from '../../harness.ts';
 import { CHROME } from '../../browser.ts';
@@ -181,6 +181,51 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     const { blind } = (await look(w, lookout.id)).lookout;
     expect(blind).toMatchObject({ why: 'not_reached', detail: 'sign in again' });
     expect((await openCards(w)).sort()).toEqual(['lookout_blind', 'lookout_calls']);
+  });
+
+  test('gives each new thing to an agent, without a model', { timeout: 90_000 }, async () => {
+    const script = join(dir, 'ours');
+    const prints = (lines: string): void => {
+      writeFileSync(script, `#!/bin/sh\n[ -n "$1" ] && echo "notes on $1" || echo '${lines}'\n`);
+      chmodSync(script, 0o755);
+    };
+    prints('INC1 | Old one | open');
+    const { w } = await start();
+    const then = 'Find the cause and say what to do';
+    const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Ours
+      --asked ${'triage our incidents'} --script ${script} --call-when ${'a new one'} --then ${then}`;
+    const id = lookout.id;
+    const tasks = async () =>
+      Object.fromEntries(
+        (await w.capJson<Looked>`lookout get ${id}`).sightings.map((s) => [s.key, s.taskId]),
+      );
+    await look(w, id);
+    expect(await tasks()).toEqual({ INC1: undefined });
+
+    prints('INC1 | Old one | open\\nINC7 | Checkout fails | open');
+    await look(w, id);
+    await look(w, id);
+    const first = (await tasks())['INC7'] ?? '';
+    const { task } = await w.capJson<{ task: Task }>`task get ${first}`;
+    expect(task).toMatchObject({ title: 'INC7: Checkout fails', phase: 'approved', noRepo: true });
+    expect(task.brief).toContain(then);
+    expect(task.brief).toContain('notes on INC7');
+    expect(times()).toBe(0);
+    expect(await openCards(w)).toEqual([]);
+
+    // Any program sets it off: for what was there before, and once while its task goes on.
+    const told = join(dir, 'told.txt');
+    writeFileSync(told, 'it is bad');
+    const fire = async (key: string) =>
+      (await w.capJson<{ sighting: Sighting }>`lookout fire ${id} ${key} --text-file ${told}`)
+        .sighting.taskId;
+    const old = await fire('INC1');
+    expect(old).toBeDefined();
+    expect(await fire('INC1')).toBe(old);
+    expect(await fire('INC7')).toBe(first);
+
+    await w.capJson`lookout set ${id} --no-on`;
+    await expect(fire('INC9')).rejects.toThrow(/off/);
   });
 
   test('follows a file that another program wrote', { timeout: 90_000 }, async () => {

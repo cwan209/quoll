@@ -4,7 +4,8 @@
 //! `looking` opens the page (`page`), or runs the person's own script (`script`), or takes what a job
 //! outside handed in (`reported`), every few minutes and compares it with the last time (`lines`);
 //! a model (`judging`) hears only of what changed. For what the person wants to be called for, another
-//! finds out more (`triage`) before the card (`calling`). `files` keeps lookouts in step with YAML
+//! finds out more (`triage`) before the card (`calling`). One that says what to do each time gives each
+//! thing to an agent instead (`starting`). `files` keeps lookouts in step with YAML
 //! files that another program wrote.
 
 mod calling;
@@ -17,6 +18,7 @@ mod page;
 mod reported;
 mod script;
 mod signing_in;
+mod starting;
 mod triage;
 
 use std::path::Path;
@@ -131,10 +133,10 @@ impl Domain for LookoutPost {
         reg.sync("lookout.add", move |mut p: AddParams, call: &Call| {
             p.repo = me.repo(p.repo.as_deref(), call)?;
             p.script = me.script(p.script.as_deref())?;
-            if p.script.is_none() && !p.reported && p.url.is_empty() {
+            if p.script.is_none() && !p.reported && p.url.is_empty() && p.then.is_none() {
                 return Err(CaptainError::new(
                     ErrorCode::Validation,
-                    "it needs a page (--url), a script (--script) or a job that reports (--reported)",
+                    "it needs a page (--url), a script (--script) or a job that reports (--reported); or, with --then, something that sets it off",
                 ));
             }
             me.store.command(call, |c, ctx| c.lookout_add(ctx, &p))
@@ -163,6 +165,11 @@ impl Domain for LookoutPost {
                     .close(s.seen.ask_id.as_deref(), "not to be called for")?;
             }
             Ok(taught)
+        })?;
+        let me = Arc::clone(&self);
+        reg.method("lookout.fire", move |p: starting::FireParams, _: Call| {
+            let me = Arc::clone(&me);
+            async move { me.looker.fire(p).await }
         })?;
         let me = Arc::clone(&self);
         reg.method("lookout.look", move |p: LookoutRef, _: Call| {
