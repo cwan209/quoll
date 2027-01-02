@@ -21,6 +21,7 @@ fn added(c: &mut Core) -> String {
         script: None,
         reported: false,
         call_when: "customers cannot pay".into(),
+        then: None,
         repo: None,
         interval_sec: None,
         off: false,
@@ -39,6 +40,7 @@ fn seen(key: &str, state: SightingState) -> Seen {
         over_at: None,
         triage: None,
         ask_id: None,
+        task_id: None,
         earlier: false,
     }
 }

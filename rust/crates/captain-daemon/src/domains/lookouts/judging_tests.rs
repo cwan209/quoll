@@ -93,6 +93,7 @@ fn the_question_marks_what_is_due_and_fences_the_page() {
         script: None,
         reported: false,
         call_when: "customers cannot pay".into(),
+        then: None,
         repo: None,
         interval_sec: 300,
         on: true,

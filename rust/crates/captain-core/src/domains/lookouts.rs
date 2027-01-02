@@ -50,6 +50,9 @@ pub struct Lookout {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reported: bool,
     pub call_when: String,
+    /// What an agent does for each new thing, in place of a card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
     pub interval_sec: u32,
@@ -97,6 +100,8 @@ pub struct Seen {
     pub triage: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub earlier: bool,
 }
@@ -162,6 +167,8 @@ pub struct AddParams {
     pub reported: bool,
     pub call_when: String,
     #[serde(default)]
+    pub then: Option<String>,
+    #[serde(default)]
     pub repo: Option<String>,
     #[serde(default)]
     pub interval_sec: Option<u32>,
@@ -195,6 +202,8 @@ pub struct SetParams {
     pub source: Option<Source>,
     #[serde(default)]
     pub call_when: Option<String>,
+    #[serde(default)]
+    pub then: Option<String>,
     #[serde(default)]
     pub repo: Option<String>,
     #[serde(default)]
@@ -364,6 +373,7 @@ impl Core {
                 script: p.script.clone(),
                 reported: p.reported && p.script.is_none(),
                 call_when: p.call_when.trim().to_owned(),
+                then: p.then.as_ref().map(|t| t.trim().to_owned()),
                 repo: p.repo.clone(),
                 interval_sec: p.interval_sec.unwrap_or(INTERVAL_SEC),
                 on: !p.off,
@@ -435,12 +445,17 @@ impl Core {
             }
             let moved =
                 l.url != before.url || l.script != before.script || l.reported != before.reported;
+            if let Some(then) = &p.then {
+                l.then = Some(then.trim().to_owned());
+            }
             if p.repo.is_some() {
                 l.repo.clone_from(&p.repo);
             }
             l.interval_sec = p.interval_sec.unwrap_or(l.interval_sec);
             l.on = p.on.unwrap_or(l.on);
-            if moved || l.call_when != before.call_when || l.on != before.on {
+            // A first `then` changes who says what is new; other words for it do not.
+            let took_over = l.then.is_some() != before.then.is_some();
+            if moved || took_over || l.call_when != before.call_when || l.on != before.on {
                 // All that is on the page is judged anew: nobody looked while it was off, and the
                 // old answers went by another page or another rule.
                 execute(
