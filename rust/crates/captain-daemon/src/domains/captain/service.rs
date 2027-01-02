@@ -73,6 +73,7 @@ mod recall;
 mod recheck_news;
 mod reviewed;
 mod rotation;
+mod seen_prompt;
 mod structure;
 mod style_note;
 mod together;
@@ -94,7 +95,7 @@ use changes::{actor_label, creator_label};
 
 use super::chat::{Chat, ChatRow, Pending, wire_text};
 use super::checkpoint::prime_text;
-use super::prompt_rev::{changed_note, prompt_mark, read_seen, write_seen};
+use super::prompt_rev::write_seen;
 use crate::bus::Subscription;
 use crate::domains::app_language::language_nudge;
 use crate::domains::runs::Runs;
@@ -154,6 +155,8 @@ struct State {
     /// The session that last began from a checkpoint (`None` while it is being started), and how
     /// full it was then (`grown`).
     afresh: Option<(Option<String>, Option<f64>)>,
+    /// What a new session was called at its start, until the agent names it itself (Codex).
+    unnamed: Option<String>,
     /// News that waits for the next message (`mention`).
     mentions: Vec<String>,
     /// `(run, note)` from the reply style check, for the person's next message (`style_note`).
@@ -261,6 +264,7 @@ impl Captain {
                 beside: None,
                 delivered: Vec::new(),
                 afresh: None,
+                unnamed: None,
                 mentions: Vec::new(),
                 style_note: None,
                 news_waits_since: None,
@@ -584,10 +588,10 @@ impl Captain {
         // The person may have edited the task-sizing skill since this session got its
         // instructions; new work they bring should meet the current text.
         if p.origin == Origin::User
-            && let Some(s) = &live_session
+            && let (Some(live), Some(s)) = (&live, &live_session)
         {
             let now = self.policy().await;
-            self.track_prompt(s, &now, true).await;
+            self.track_prompt(live, s, &now, true).await;
         }
         let prompt = self
             .lock()
@@ -646,48 +650,29 @@ impl Captain {
         Ok((turn_id, run.id, outcome))
     }
 
-    /// A fresh session starts with the current instructions; a resumed one keeps those it started
-    /// with, so it is handed the current text with its next input when they differ.
-    async fn track_prompt(
-        &self,
-        session: &str,
-        policy: &captain_adapters::RunPolicy,
-        resumed: bool,
-    ) {
-        let mark = prompt_mark(policy);
-        if !resumed {
-            write_seen(&self.opts.home, session, &mark).await;
-            self.lock().prompt_pending = None;
-            return;
-        }
-        let seen = read_seen(&self.opts.home)
-            .await
-            .and_then(|(of, had)| (of == session).then_some(had));
-        let pending = (seen.as_ref() != Some(&mark)).then(|| {
-            let note = changed_note(policy, seen.as_deref());
-            (session.to_owned(), mark, note)
-        });
-        self.lock().prompt_pending = pending;
-    }
-
     // ---- lifecycle ---------------------------------------------------------------------------
 
     // ---- events ------------------------------------------------------------------------------
 
     fn on_agent_event(&self, m: &AgentEventMsg) {
+        let mut named = None;
         let rows = {
             let mut st = self.lock();
             if st.run_id.as_deref() != Some(m.run_id.as_str()) {
                 return;
             }
-            if matches!(m.event, captain_adapters::AgentEvent::SessionStarted { .. }) {
+            if let captain_adapters::AgentEvent::SessionStarted { session_ref, .. } = &m.event {
                 st.session_up = true;
+                named = st.unnamed.take().map(|had| (had, session_ref.clone()));
             }
             if matches!(m.event, captain_adapters::AgentEvent::TurnEnded { .. }) {
                 st.crashes = 0;
             }
             st.chat.on_event(&m.event)
         };
+        if let Some((had, now)) = named {
+            self.session_named(had, now);
+        }
         for row in &rows {
             self.record_logged(&m.run_id, row);
         }

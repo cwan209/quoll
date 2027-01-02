@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use super::{hook_mcp, hook_refuse};
+use super::{hook_bash, hook_mcp, hook_refuse};
 
 /// What follows the event's name.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -17,6 +17,9 @@ pub(super) struct Rules<'a> {
     asks: bool,
     /// `--own <names>`: the run's own servers, which the connectors' proxy guards.
     own: Vec<&'a str>,
+    /// `--chat`, `--chat-free`: the chat agent's commands have rules of their own (`hook_bash.rs`);
+    /// `Some(true)` where it does small things itself.
+    chat: Option<bool>,
 }
 
 /// `None` for the hook of another agent.
@@ -31,6 +34,8 @@ pub(super) fn rules(args: &[String]) -> Option<Rules<'_>> {
         match word {
             "--mcp-reads-only" => out.mcp_reads_only = true,
             "--asks" => out.asks = true,
+            "--chat" => out.chat = Some(false),
+            "--chat-free" => out.chat = Some(true),
             "--own" => out.own = words.next().unwrap_or_default().split(',').collect(),
             _ => {}
         }
@@ -46,7 +51,8 @@ impl Rules<'_> {
 
     /// What no yes lifts.
     pub(super) fn never(&self, payload: &Value) -> Option<String> {
-        hook_refuse::output(payload, self.file)
+        let chats = self.chat.and_then(|free| hook_bash::output(payload, free));
+        chats.or_else(|| hook_refuse::output(payload, self.file))
     }
 
     /// Whether the daemon has a say in the call.
@@ -113,6 +119,18 @@ mod tests {
             rules(&["PreToolUse".to_owned(), "--starts".to_owned()]),
             None
         );
+    }
+
+    #[test]
+    fn the_chat_keeps_its_own_rules_for_commands() {
+        let bash = |cmd: &str| json!({ "tool_name": "Bash", "tool_input": { "command": cmd } });
+        let no = |words: &str, cmd: &str| {
+            let args = args(&format!("PreToolUse --refuse /none {words}"));
+            rules(&args).unwrap().never(&bash(cmd)).unwrap_or_default()
+        };
+        assert!(no("--chat", "make build").contains("you coordinate"));
+        assert!(no("--chat-free", "gh pr merge 5").contains("capi captain pr merge"));
+        assert!(!no("--chat-free", "make build").contains("you coordinate"));
     }
 
     #[test]

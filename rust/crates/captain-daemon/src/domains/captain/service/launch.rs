@@ -137,8 +137,9 @@ impl Captain {
             brief.clone_into(&mut st.launch_brief);
         }
         if let Some(session) = run.session_ref.as_deref() {
-            self.track_prompt(session, &policy, resumable.is_some())
-                .await;
+            let fresh = resumable.is_none();
+            self.lock().unnamed = fresh.then(|| session.to_owned());
+            self.track_prompt(&run, session, &policy, !fresh).await;
         }
         // A resume that fails at once can end before run_id was set.
         if let Ok(now) = self.runs.get(&run.id)

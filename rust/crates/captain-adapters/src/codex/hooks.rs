@@ -55,6 +55,8 @@ pub struct Before {
     pub mcp_reads: bool,
     /// The daemon may ask the person about what an MCP tool changes.
     pub mcp_asks: bool,
+    /// The chat agent's Bash has rules of its own. `Some(true)`: it does small things itself.
+    pub chat: Option<bool>,
     /// The servers Quoll gave the run.
     pub own: Vec<String>,
 }
@@ -70,6 +72,9 @@ impl Before {
         }
         if self.mcp_asks {
             command.push_str(" --asks");
+        }
+        if let Some(free) = self.chat {
+            command.push_str(if free { " --chat-free" } else { " --chat" });
         }
         if !self.own.is_empty() {
             let own = shell_quote(&self.own.join(","));

@@ -608,7 +608,7 @@ impl Runs {
         &self.sup
     }
 
-    fn adapter(&self, id: &str) -> Result<Arc<dyn Adapter>, CaptainError> {
+    pub fn adapter(&self, id: &str) -> Result<Arc<dyn Adapter>, CaptainError> {
         self.adapters
             .get(id)
             .cloned()

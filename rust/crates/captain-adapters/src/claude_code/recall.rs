@@ -44,7 +44,7 @@ pub fn unwrap_paste(text: &str) -> String {
 }
 
 /// Whitespace may differ between what was sent and what Claude logged (line ends of a paste).
-fn flat(text: &str) -> String {
+pub(crate) fn flat(text: &str) -> String {
     unwrap_paste(text)
         .split_whitespace()
         .collect::<Vec<_>>()

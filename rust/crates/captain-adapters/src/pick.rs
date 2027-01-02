@@ -43,7 +43,6 @@ pub fn called(agent: &str) -> &'static str {
 #[must_use]
 pub fn can_be(model: &str, role: AgentRole) -> bool {
     match agent_of(model) {
-        "codex" => role != AgentRole::Captain,
         "gemini" => role == AgentRole::Worker,
         _ => true,
     }
@@ -84,7 +83,7 @@ mod tests {
             assert!(all().contains_key(agent));
         }
         assert!(can_be("codex", AgentRole::Verifier) && can_be("codex", AgentRole::Leader));
-        assert!(can_be("codex", AgentRole::Worker) && !can_be("codex", AgentRole::Captain));
+        assert!(can_be("codex", AgentRole::Worker) && can_be("codex", AgentRole::Captain));
         assert!(can_be("opus", AgentRole::Leader));
         assert!(can_be("gemini", AgentRole::Worker) && !can_be("gemini", AgentRole::Verifier));
         for (model, agent) in [

@@ -94,6 +94,10 @@ fn filesystem(spec: &SpawnSpec, s: &SandboxSpec) -> BTreeMap<String, &'static st
     for p in rules.deny_write {
         set(p, "read");
     }
+    // The chat agent's drafts, in Quoll's own folder.
+    if let Some(dir) = &spec.policy.writes_only_in {
+        set(dir.clone(), "write");
+    }
     for p in rules.secrets.into_iter().chain(rules.secret_dirs) {
         set(p, "deny");
     }
@@ -170,6 +174,18 @@ mod tests {
         let files = filesystem(&spec, spec.sandbox.as_ref().unwrap());
         assert_eq!(files.get(&spec.cwd), Some(&"read"));
         assert_ne!(files.get("/Users/l/repo/.git"), Some(&"write"));
+    }
+
+    #[test]
+    fn the_chat_writes_its_drafts_though_everything_else_is_closed() {
+        let mut spec = worker();
+        spec.policy.read_only_cwd = Some(true);
+        spec.policy.writes_only_in = Some("/Users/l/.captain/captain/drafts".into());
+        let files = filesystem(&spec, spec.sandbox.as_ref().unwrap());
+        let drafts = files.get("/Users/l/.captain/captain/drafts");
+        assert_eq!(drafts, Some(&"write"));
+        assert_eq!(files.get(&spec.cwd), Some(&"read"));
+        assert_eq!(files.get("/Users/l/.captain/secrets"), Some(&"deny"));
     }
 
     #[test]
