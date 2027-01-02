@@ -37,6 +37,6 @@ pub use version::{PROTOCOL_VERSION, is_compatible_protocol};
 /// field, and only between `capi` and the daemon.
 pub const HOOK_CLAUDE_PID: &str = "captain_claude_pid";
 
-/// Set by `capi hook` on a call through one of the run's own MCP servers, which the person gave to
-/// its role.
+/// Set by `capi hook` where the daemon may ask about a call of an MCP tool: whether it goes through
+/// one of the run's own servers, which the person gave to its role.
 pub const HOOK_OWN_SERVER: &str = "captain_own_server";

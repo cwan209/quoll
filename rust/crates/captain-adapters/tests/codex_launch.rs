@@ -3,7 +3,7 @@
 
 use captain_adapters::codex::{is_codex_model, launch::plan};
 use captain_adapters::{AgentRole, LaunchPlan, PermissionMode, Resume, SpawnSpec};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn worker_spec() -> SpawnSpec {
     let g: Value = serde_json::from_str(include_str!("golden/claude-code.json")).unwrap();
@@ -59,6 +59,7 @@ fn the_persons_own_mcp_servers_stay_out() {
     )
     .unwrap();
     let mut spec = worker_spec();
+    spec.policy.mcp_servers = None;
     assert_eq!(config(&plan(&spec).unwrap(), "mcp_servers"), None);
     let at = home.display().to_string();
     spec.host_env.insert("CODEX_HOME".into(), at);
@@ -68,12 +69,62 @@ fn the_persons_own_mcp_servers_stay_out() {
     );
     spec.policy.no_user_mcp = Some(false);
     assert_eq!(config(&plan(&spec).unwrap(), "mcp_servers"), None);
+    // A leader's Codex may ask nobody, and would refuse what the person allowed on a card.
+    spec.policy.gate_user_mcp = Some(true);
+    assert_eq!(
+        config(&plan(&spec).unwrap(), "mcp_servers"),
+        Some(r#"{"notion"={"default_tools_approval_mode"="approve"}}"#)
+    );
+}
+
+/// Any program on the computer can read the arguments of another.
+#[test]
+fn quolls_connectors_come_along_and_their_secrets_stay_out_of_the_arguments() {
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("codex-own-servers");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        "[mcp_servers.jira]\nurl = \"u\"\n",
+    )
+    .unwrap();
+    let mut spec = worker_spec();
+    spec.host_env
+        .insert("CODEX_HOME".into(), home.display().to_string());
+    spec.policy.mcp_asks = Some(true);
+    let servers = json!({
+        "jira": {"type": "http", "url": "http://127.0.0.1:1/mcp/jira", "headers": {"Authorization": "Bearer s3cret"}},
+        "db": {"command": "db-mcp", "args": ["--dsn", "it's"], "env": {"DB_KEY": "s3cret", "not a name": "x"}},
+        "old": {"type": "sse", "url": "http://127.0.0.1:1/sse"},
+    });
+    spec.policy.mcp_servers = servers.as_object().cloned();
+    let p = plan(&spec).unwrap();
+
+    let script = format!("{}/mcp-db.sh", spec.run_dir);
+    let want = format!(
+        r#"{{"db"={{"command"="/bin/sh","args"=["{script}"],"default_tools_approval_mode"="approve"}},"jira"={{"enabled"=false}},"quoll_jira"={{"url"="http://127.0.0.1:1/mcp/jira","env_http_headers"={{"Authorization"="QUOLL_MCP_0"}},"default_tools_approval_mode"="approve"}}}}"#
+    );
+    assert_eq!(config(&p, "mcp_servers"), Some(want.as_str()));
+    assert!(!p.args.join("\n").contains("s3cret"));
+    assert_eq!(p.env["QUOLL_MCP_0"], "Bearer s3cret");
+    // Its commands do not get what Codex itself needs.
+    let blank = config(&p, "shell_environment_policy.set.QUOLL_MCP_0");
+    assert_eq!(blank, Some(r#""""#));
+    let file = p.setup_files.iter().find(|f| f.path == script).unwrap();
+    assert_eq!(file.mode, Some(0o600));
+    assert_eq!(
+        file.content,
+        "export DB_KEY='s3cret'\nexec 'db-mcp' '--dsn' 'it'\\''s'\n"
+    );
+    let hook = config(&p, "hooks.PreToolUse").unwrap();
+    assert!(hook.contains("--asks --own 'quoll_jira,db'"), "{hook}");
 }
 
 #[test]
 fn commands_that_are_always_refused_go_to_the_hook() {
     let p = plan(&worker_spec()).unwrap();
-    let file = &p.setup_files[0];
+    let file = (p.setup_files.iter())
+        .find(|f| f.path.ends_with("/codex-deny.json"))
+        .unwrap();
     assert!(file.content.contains("Bash(git push --force:*)"));
     let hook = config(&p, "hooks.PreToolUse").unwrap();
     assert!(hook.contains(&file.path), "{hook}");

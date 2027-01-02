@@ -1,6 +1,7 @@
 //! A role's instructions in the words of Codex. They are written for Claude Code: what they say of
 //! its sandbox, its approvals and its inbox is something else here.
 
+use crate::outside_writes::told_plainly;
 use crate::role_prompt::{
     ALWAYS_REFUSED, IN_SANDBOX, IN_SANDBOX_PLAIN, INBOX_PARAGRAPH, SANDBOX_STOPS, role_prompt,
     task_language,
@@ -52,6 +53,11 @@ pub(super) fn instructions(spec: &SpawnSpec) -> String {
             VERIFIER_REVIEWED
         };
         format!("{prompt}\n\n{SANDBOX} {outside} {VERIFIER_RULES}")
+    } else {
+        prompt
+    };
+    let prompt = if p.mcp_asks == Some(true) {
+        format!("{prompt}\n\n{}", told_plainly())
     } else {
         prompt
     };
