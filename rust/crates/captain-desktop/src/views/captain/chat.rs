@@ -138,6 +138,20 @@ pub(super) struct Item {
     pub(super) turn_id: String,
 }
 
+/// The message that is Quoll's list of PRs now: the last one that `capi captain say --pr-list` noted.
+#[must_use]
+pub fn pr_list(history: &Value) -> Option<&str> {
+    let rows = history["items"].as_array()?.iter().rev();
+    let mut events = rows.filter(|r| r["kind"] == "event");
+    events.find_map(|r| {
+        r["body"]
+            .as_str()?
+            .strip_prefix("pr-list ")?
+            .split(' ')
+            .next()
+    })
+}
+
 /// The conversation in `captain.history`'s answer, oldest first, as the daemon sends a page
 /// (#633: reversing it put the newest at the top).
 /// Something that does not parse reads as no conversation: the terminal view still has it all.
@@ -483,6 +497,8 @@ mod tests {
         ]});
         let got: Vec<String> = lines(&page).into_iter().map(|l| l.text).collect();
         assert_eq!(got, ["The checks of #8 failed.", "1. #8"]);
+        assert_eq!(pr_list(&page), Some("m_4"));
+        assert_eq!(pr_list(&json!({"items": []})), None);
     }
 
     #[test]

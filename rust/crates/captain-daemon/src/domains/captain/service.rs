@@ -22,6 +22,7 @@ mod answers;
 mod beside;
 mod changes;
 mod chat_lines;
+mod chosen;
 mod connectors;
 mod cooling;
 mod crashed;

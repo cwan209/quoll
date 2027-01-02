@@ -5,6 +5,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity};
 use serde_json::json;
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -96,11 +97,14 @@ impl CaptainPanel {
                 Some((_, md)) => md,
                 None => (live.then(|| self.arrived(&l)).flatten()).unwrap_or_else(|| {
                     let before = self.chat.iter().map(|(l, _)| l);
-                    markdown(&redrawn::shown(before, &l), &self.links.known, cx)
+                    let text = (self.pr_list.of(&l))
+                        .map_or_else(|| redrawn::shown(before, &l), Cow::Borrowed);
+                    markdown(&text, &self.links.known, cx)
                 }),
             };
             self.chat.push((l, md));
         }
+        self.fold_list(chat::pr_list(&joined), cx);
         let lines: Vec<&Line> = self.chat.iter().map(|(l, _)| l).collect();
         self.past = Arc::new(ran::past(&joined, &lines));
         self.made.read(&joined);
@@ -200,7 +204,10 @@ impl CaptainPanel {
             return;
         }
         for (i, (line, md)) in shown().enumerate() {
-            let text = redrawn::shown(self.chat.iter().take(i).map(|(l, _)| l), line);
+            let text = self.pr_list.of(line).map_or_else(
+                || redrawn::shown(self.chat.iter().take(i).map(|(l, _)| l), line),
+                Cow::Borrowed,
+            );
             let text = shown_text(&attach::pictures(&text).0, &self.links.known);
             md.update(cx, |md, cx| md.set_text(&text, cx));
         }
@@ -208,7 +215,7 @@ impl CaptainPanel {
 }
 
 /// A message as its Markdown view takes it, first and whenever its links change.
-fn shown_text(text: &str, known: &Known) -> String {
+pub(super) fn shown_text(text: &str, known: &Known) -> String {
     as_meant(&rich::sanitize(text, known))
 }
 
