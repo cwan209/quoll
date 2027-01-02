@@ -16,6 +16,8 @@
 
 1.117.0（1/1）：`task.create` 的结果加可选 `hint`：建任务的人可能漏了什么（比如本人在聊天里给过、还没有任务写到的链接）。任务照样建好。
 
+1.122.0（1/2）：加 `setup.get` 和 `setup.choose`，给第一次打开 Quoll 的人看的那一页用：各个 agent 程序（`programs`，和 `agents.list` 一样）和 GitHub 命令行装没装、登没登录，聊天能跑在哪几个程序上（`chat`，现在只有 Claude），仓库放在哪个文件夹（`folders` 是猜的几个）。`setup.choose` 把文件夹写进 `config.json` 的 `workspace`，并当作本人信任了它；`restart` 说 daemon 要重启才换过去。启动时给了 `CAPTAIN_WORKSPACE` 的，以那个为准。1.121.0 留给别的 PR。
+
 1.120.0（1/1）：“看着”可以接一个本人的脚本（`script`，程序的完整路径），代替网页：每行一件正在发生的事，没事就印 `NONE`。`lookout.add` 的 `url` 在给了 `script` 时可以不给，那时 `lookout.url` 是空的。
 
 1.119.0（1/1）：加 `task.retell`：Quoll 重写一个任务的结果。agent 写完结束语以后又加了东西，或者人已经做了留给他的事，页面上的话就旧了。`task.result` 返回新的这段，`role` 是 `captain`；这个任务的 agent 再写一次，就用 agent 的。

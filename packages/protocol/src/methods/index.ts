@@ -17,6 +17,7 @@ import { sourceMethods } from './source.ts';
 import { systemMethods } from './system.ts';
 import { taskMethods } from './task.ts';
 import { agentsMethods } from './agents.ts';
+import { setupMethods } from './setup.ts';
 import { tokenMethods } from './token.ts';
 import { trialMethods } from './trial.ts';
 import { verdictMethods } from './verdict.ts';
@@ -73,6 +74,7 @@ export {
   type ChoosableRole,
   type RoleAgent,
 } from './agents.ts';
+export { SetupSchema, type Setup } from './setup.ts';
 export { ExternalTokenSchema, type ExternalToken } from './token.ts';
 export { MAX_WAIT_MS, WaitConditionSchema, type WaitCondition } from './events.ts';
 
@@ -105,6 +107,7 @@ export const METHODS = {
   ...repoMethods,
   ...tokenMethods,
   ...agentsMethods,
+  ...setupMethods,
 };
 
 export type Methods = typeof METHODS;

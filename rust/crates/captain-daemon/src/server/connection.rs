@@ -46,6 +46,8 @@ const LONG: &[&str] = &[
     "connector.login",
     "repo.create",
     "run.start",
+    "setup.choose",
+    "setup.get",
     "source.poll",
     "source.pr",
     "task.allPrs",
