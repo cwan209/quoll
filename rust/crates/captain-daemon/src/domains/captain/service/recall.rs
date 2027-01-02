@@ -103,13 +103,22 @@ impl Captain {
         if now.state != RunState::Working && now.agent_status != Some(AgentStatus::Working) {
             return Err(conflict("Quoll is not working on this message now"));
         }
+        // It stops together with the person's message that joined its turn: that a task was done was
+        // then never said (real Codex, 1/2).
+        let news = self.lock().chat.news_now();
         let unread = self.runs.stop_turn(&live).await?;
         // A new session's first message carries the checkpoint in front of it. Dropped together,
         // the session would go on without it: the next message starts a new one instead.
         if unread && first && opening && live.resumed_from.is_none() {
             self.abandon(&live).await;
         }
-        Ok(self.recalled(&live, Some(row), text, unread).await)
+        let done = self.recalled(&live, Some(row), text, unread).await;
+        if let Some(news) = news.filter(|_| self.live().is_some())
+            && let Err(e) = self.deliver(news).await
+        {
+            tracing::warn!(error = %e, "news of a stopped turn was not told again");
+        }
+        Ok(done)
     }
 
     /// Ends a session that has read nothing worth keeping.

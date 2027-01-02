@@ -470,7 +470,7 @@ impl RunsDomain {
             && let Some(captain) = self.captain.get()
             && let run = self.runs.get(id)?
             && run.role == RunRole::Captain
-            && run.state.is_terminal()
+            && (run.state.is_terminal() || captain.is_replaced(id).await)
         {
             return captain.send(text).await;
         }

@@ -102,7 +102,7 @@ const KINDS: [Kind; 13] = [
     (
         "agents",
         "models",
-        "{\"leader\" | \"worker\" | \"verifier\": \"model\"}",
+        "{\"leader\" | \"worker\" | \"verifier\" | \"chat\": \"model\"}",
         is_models,
     ),
     ("trials", "agentMaxBudgetUsd", "a number", Value::is_number),
@@ -136,7 +136,7 @@ fn is_repos(v: &Value) -> bool {
 }
 
 fn is_models(v: &Value) -> bool {
-    let role = |k: &str| ["leader", "worker", "verifier"].contains(&k);
+    let role = |k: &str| ["leader", "worker", "verifier", "chat"].contains(&k);
     v.as_object()
         .is_some_and(|o| o.iter().all(|(k, v)| role(k) && v.is_string()))
 }
@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn good_settings_have_no_problem() {
-        let all = r#"{"agents":{"permissionMode":"acceptEdits","workerLimits":"sandbox","userMcp":false,"models":{"worker":"codex"}},
+        let all = r#"{"agents":{"permissionMode":"acceptEdits","workerLimits":"sandbox","userMcp":false,"models":{"worker":"codex","chat":"codex"}},
             "git":{"integration":"direct","pullRequest":"off"},"editor":"zed","workspace":"/r","browser":{},"trials":{},
             "verify":{},"setup":{},"mcp":{"servers":{}},"replyStyle":{},"terminal":{},
             "notifications":{"whenClosed":false}}"#;

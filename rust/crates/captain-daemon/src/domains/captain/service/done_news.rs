@@ -14,6 +14,7 @@ use captain_protocol::CaptainError;
 use serde::{Deserialize, Serialize};
 
 use super::Captain;
+use super::chosen;
 use super::part_pr::{STILL_CHECKED, whole_in_check};
 use super::pr_github::look;
 use super::pr_list::{LOOK_BACK, beside_news};
@@ -310,13 +311,14 @@ impl Captain {
     }
 
     /// What the news that a task is done also says: its open question, comments without an answer, a
-    /// point nobody could check, and that the person said to merge it then.
+    /// point nobody could check, what was decided without the person, and that the person said to merge it then.
     pub(super) fn left_open(&self, task_id: &str) -> String {
         self.store
             .query(|c| {
                 Ok(still_asked(c, task_id)?
                     + &no_answer_yet(c, task_id)?
-                    + &one_unseen::told(c, task_id)?)
+                    + &one_unseen::told(c, task_id)?
+                    + &chosen::told(c, task_id)?)
             })
             .unwrap_or_default()
             + &self.to_merge(task_id).unwrap_or_default()

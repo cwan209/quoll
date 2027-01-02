@@ -197,6 +197,18 @@ impl Chat {
             || self.pending.iter().any(theirs)
     }
 
+    /// What the daemon or an agent told Captain, if that began the turn it is in: words of the person's may have
+    /// joined it since.
+    #[must_use]
+    pub fn news_now(&self) -> Option<Pending> {
+        let c = self.current.as_ref()?;
+        let text = c.text.clone().filter(|_| c.origin != Origin::User)?;
+        Some(Pending {
+            origin: c.origin,
+            text,
+        })
+    }
+
     /// Inputs written through the dock that Captain has not answered yet, oldest first.
     #[must_use]
     pub fn unanswered(&self) -> Vec<Pending> {
@@ -607,6 +619,19 @@ mod tests {
         assert_eq!(c.pending_turns(), 0);
         // A stream copy after Stop is not a new turn.
         assert!(c.on_event(&text("hello")).is_empty());
+    }
+
+    #[test]
+    fn news_the_person_wrote_into_is_known_until_it_is_answered() {
+        let mut c = Chat::default();
+        let (_, news, _) = c.input(Origin::System, "t_1 is done", None);
+        assert_eq!(c.news_now(), None, "not read yet");
+        c.on_event(&input(&news, false));
+        let (_, words, _) = c.input(Origin::User, "one more thing", None);
+        c.on_event(&input(&words, true));
+        assert_eq!(c.news_now().unwrap().text, "t_1 is done");
+        c.on_event(&ended(Some("Done.")));
+        assert_eq!(c.news_now(), None);
     }
 
     #[test]

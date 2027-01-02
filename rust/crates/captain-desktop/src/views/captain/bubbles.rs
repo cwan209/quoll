@@ -37,6 +37,7 @@ use super::refs;
 use super::rich;
 use super::run_block::{self, OnRun, Place};
 use super::still::Still;
+use super::view::pr_list::Rest;
 use crate::app::nav;
 use crate::ui::diagram::with_opening_diagrams;
 use crate::ui::parts;
@@ -205,6 +206,8 @@ pub struct Shown {
     pub on_newest: Option<OnOldest>,
     pub to_newest: Arc<dyn Fn(&mut App)>,
     pub days: Entity<DayPick>,
+    /// The way to the rest of Quoll's list of PRs.
+    pub rest: Option<Rest>,
 }
 
 impl Shown {
@@ -261,6 +264,9 @@ impl Shown {
         let named = named.into_iter().flatten();
         let switches = named.map(|w| in_chat(&format!("chat-switch-{i}"), w, cx));
         let below = Below {
+            rest: (self.rest.as_ref())
+                .filter(|r| r.message == line.id)
+                .map(|r| r.button(cx)),
             covers: covers.unwrap_or_default(),
             switches: switches.collect(),
             foot: foot(line.who, stamp(i, at, now, cx), mark, quote, back),
@@ -390,9 +396,10 @@ fn surface(who: Who, cx: &App) -> (BubbleVariant, BubbleContent) {
     }
 }
 
-/// What a message has under its words: the covers of its videos in the bubble, below it the
+/// What a message has under its words: the rest of a list and the covers of its videos in the bubble, below it the
 /// switches it names and the foot.
 struct Below {
+    rest: Option<AnyElement>,
     covers: Vec<AnyElement>,
     switches: Vec<AnyElement>,
     foot: AnyElement,
@@ -408,6 +415,7 @@ fn message(
     cx: &App,
 ) -> AnyElement {
     let Below {
+        rest,
         covers,
         switches,
         foot,
@@ -469,6 +477,7 @@ fn message(
                             ),
                     )
                 })
+                .children(rest)
                 .children(images.into_iter().enumerate().map(|(n, image)| {
                     let file = pictures::file(md.entity_id(), &image.path, cx);
                     picture(&format!("captain-pic-{i}-{n}"), image, file)
