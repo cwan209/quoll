@@ -20,6 +20,7 @@ use super::pr_track;
 use super::prs::{self, Act, Look, Pr, Prs, Row, Shape, Words};
 use super::prs_again;
 use super::prs_buttons::Pressed;
+use super::prs_choices::Decided;
 use super::prs_failed::Cards;
 use crate::app::nav;
 use crate::app::routes::Route;
@@ -53,6 +54,7 @@ pub struct PrStrip {
     pub(super) here: bool,
     pub(super) cards: Cards,
     pub(super) pressed: Pressed,
+    pub(super) decided: Decided,
     /// Counts the reads, so a slow one never lands on a newer one.
     reads: u64,
     /// The store's news when it was last read.
@@ -113,6 +115,7 @@ impl PrStrip {
             here: false,
             cards: Cards::default(),
             pressed: Pressed::default(),
+            decided: Decided::default(),
             reads: 0,
             at: None,
             _clock: clock,
@@ -401,6 +404,10 @@ impl PrStrip {
                 .text_color(tone.hsla(cx))
                 .child(text.clone())
         });
+        let decided = match &r.act {
+            Act::Open(url) if self.asks_about(r) => self.decided(url, cx),
+            _ => None,
+        };
         v_flex()
             .id(id("row"))
             .test_support()
@@ -409,6 +416,7 @@ impl PrStrip {
             .py_1p5()
             .child(first)
             .children(note)
+            .children(decided)
             .into_any_element()
     }
 }

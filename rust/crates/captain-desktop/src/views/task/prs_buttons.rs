@@ -44,6 +44,11 @@ impl Pressed {
         self.done.clear();
     }
 
+    /// The first press on 合并 counts no more.
+    pub(super) fn take_back(&mut self) {
+        self.asked = None;
+    }
+
     /// `r` while a press on it is under way.
     pub(super) fn under_way(&self, r: &Row) -> Option<Row> {
         match &r.act {
@@ -57,6 +62,15 @@ impl Pressed {
 }
 
 impl PrStrip {
+    /// 合并 was pressed on `r` and waits for the second press.
+    pub(super) fn asks_about(&self, r: &Row) -> bool {
+        let (Some(press @ Press::Merge { .. }), Act::Open(url)) = (&r.press, &r.act) else {
+            return false;
+        };
+        let asked = self.pressed.asked.as_ref();
+        asked.is_some_and(|(at, what)| at == url && what == press)
+    }
+
     /// The button of row `n`, or the question it asks first.
     pub(super) fn press_buttons(&self, n: usize, r: &Row, cx: &mut Context<Self>) -> Vec<Button> {
         let (Some(press), Act::Open(url)) = (&r.press, &r.act) else {
@@ -72,6 +86,7 @@ impl PrStrip {
                 }
                 if ask_first {
                     this.pressed.asked = Some((url.clone(), press.clone()));
+                    this.ask_decided(&url, cx);
                     cx.notify();
                 } else {
                     this.press(&press, &url, cx);
@@ -79,8 +94,7 @@ impl PrStrip {
             })
         };
         let merges = matches!(press, Press::Merge { .. });
-        let asked = self.pressed.asked.as_ref();
-        if merges && asked.is_some_and(|(at, what)| at == url && what == press) {
+        if self.asks_about(r) {
             let sure = parts::primary(id("sure"), t!("确认合并", "Confirm merge"));
             let no = parts::quiet(id("no"), t!("取消", "Cancel"));
             return vec![

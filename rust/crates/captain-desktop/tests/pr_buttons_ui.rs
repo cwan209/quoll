@@ -39,6 +39,13 @@ fn open(cx: &mut TestAppContext, draft: bool, refuses: bool) -> support::TestApp
                     "status": *status.borrow(), "sourceState": "ok",
                     "doing": {"state": "none", "about": null}}]}),
                 ),
+                "code.diff" => Ok(json!({"taskId": "t_root", "view": "branch",
+                    "files": [{"path": "src/voucher.ts", "status": "modified"}],
+                    "choices": [
+                        {"taskId": "t_a", "path": "src/voucher.ts", "line": 31,
+                         "text": "const ends = null;", "what": "券不过期", "instead": "一年后过期"},
+                        {"taskId": "t_a", "path": "gone.ts", "line": 1, "text": "x",
+                         "what": "taken back since", "instead": ""}]})),
                 "task.mergePr" | "task.readyPr" if refuses => Err(CaptainError::new(
                     ErrorCode::Conflict,
                     "GitHub refused: not allowed",
@@ -145,4 +152,28 @@ fn what_github_refuses_is_said_and_can_be_tried_again(cx: &mut TestAppContext) {
     let said = label(&app, cx, "strip-words");
     assert!(said.contains("not allowed"), "{said}");
     assert!(there(&app, cx, "pr-merge-0"));
+}
+
+/// What its agent decided by itself stood only on the code page, which a merge from here passes by.
+#[gpui_kit::test]
+fn before_a_merge_it_says_what_was_decided_without_the_person(cx: &mut TestAppContext) {
+    let app = open(cx, false, false);
+    assert!(!there(&app, cx, "pr-decided"));
+    app.window(cx, |w, cx| w.click("pr-merge-0", cx));
+    let row = label(&app, cx, "pr-decided-row-0");
+    assert_eq!(row, "券不过期，在 voucher.ts:31");
+    assert!(!there(&app, cx, "pr-decided-row-1"));
+    app.window(cx, |w, cx| w.click("pr-decided-change-0", cx));
+    assert!(there(&app, cx, "pr-merge-0"), "no merge of what changes");
+    assert!(!there(&app, cx, "pr-decided"));
+    assert_eq!(sent(&app, cx), []);
+    let calls = app.calls(cx);
+    let wish = calls.iter().find(|c| c.method == "comment.review").unwrap();
+    assert_eq!(wish.params["taskId"], "t_a");
+    let comment = &wish.params["comments"][0];
+    assert_eq!(comment["body"], "改成：一年后过期");
+    assert_eq!(
+        (&comment["line"], &comment["side"]),
+        (&json!(31), &json!("new"))
+    );
 }
