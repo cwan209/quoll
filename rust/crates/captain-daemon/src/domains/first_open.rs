@@ -18,7 +18,7 @@ use super::git::worktrees::repos_under;
 use super::proc::{NOT_STARTED, Spec, run};
 use super::programs::Found;
 use super::system::Empty;
-use super::tasks::role_models::ANY_CLAUDE;
+use super::tasks::role_models::{ANY_CLAUDE, ANY_CODEX};
 use super::{config_file, workspace_config};
 use crate::config::DaemonConfig;
 use crate::domain::{Call, Domain, Registry};
@@ -40,8 +40,8 @@ const USUAL: [&str; 9] = [
     "work",
     "git",
 ];
-/// What the chat can run on. Workers, leaders and verifiers have more to choose from (`agents.list`).
-const CHAT: [&str; 1] = [ANY_CLAUDE];
+/// What the chat can run on: a sign-in to one of them is enough.
+const CHAT: [&str; 2] = [ANY_CLAUDE, ANY_CODEX];
 /// Folders offered. More would be a list to read.
 const OFFERED: usize = 3;
 /// Folders looked into for that.
@@ -70,7 +70,7 @@ struct Setup {
     fixed: bool,
     folders: Vec<Folder>,
     programs: [ProgramState; 3],
-    chat: [&'static str; 1],
+    chat: [&'static str; 2],
     github: &'static str,
     restart: bool,
 }
