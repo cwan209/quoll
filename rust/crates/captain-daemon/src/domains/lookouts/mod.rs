@@ -1,7 +1,7 @@
 //! `lookout.*`: pages watched for the person while a switch is on. Not a task: a lookout is never
 //! finished, stalled or checked, so none of the rules for tasks see it.
 //!
-//! `looking` opens the page (`page`) every few minutes and compares it with the last time (`lines`);
+//! `looking` opens the page (`page`), or runs the person's own script (`script`), every few minutes and compares it with the last time (`lines`);
 //! a model (`judging`) hears only of what changed. For what the person wants to be called for, another
 //! finds out more (`triage`) before the card (`calling`).
 
@@ -11,9 +11,11 @@ mod judging;
 mod lines;
 mod looking;
 mod page;
+mod script;
 mod signing_in;
 mod triage;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use captain_core::domains::lookouts::{
@@ -69,6 +71,12 @@ impl LookoutPost {
         Ok(Some(dir.to_string_lossy().into_owned()))
     }
 
+    fn script(&self, named: Option<&str>) -> Result<Option<String>, CaptainError> {
+        named
+            .map(|s| script::checked(self.looker.rt.config.var("HOME").map(Path::new), s))
+            .transpose()
+    }
+
     async fn remove(&self, p: LookoutRef, call: Call) -> Result<LookoutRef, CaptainError> {
         let seen = self.looker.get(&p.id)?;
         // A browser that is open on its profile would write it again.
@@ -118,11 +126,19 @@ impl Domain for LookoutPost {
         let me = Arc::clone(&self);
         reg.sync("lookout.add", move |mut p: AddParams, call: &Call| {
             p.repo = me.repo(p.repo.as_deref(), call)?;
+            p.script = me.script(p.script.as_deref())?;
+            if p.script.is_none() && p.url.is_empty() {
+                return Err(CaptainError::new(
+                    ErrorCode::Validation,
+                    "it needs a page (--url) or a script (--script)",
+                ));
+            }
             me.store.command(call, |c, ctx| c.lookout_add(ctx, &p))
         })?;
         let me = Arc::clone(&self);
         reg.sync("lookout.set", move |mut p: SetParams, call: &Call| {
             p.repo = me.repo(p.repo.as_deref(), call)?;
+            p.script = me.script(p.script.as_deref())?;
             let blind = me.looker.get(&p.id)?.lookout.blind;
             let set = me.store.command(call, |c, ctx| c.lookout_set(ctx, &p))?;
             if !call.opts.dry_run {

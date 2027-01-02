@@ -8,14 +8,26 @@ use crate::views::asks::card::{Act, Button, Send};
 use crate::views::{Call, newtask};
 use crate::{t, tf};
 
-pub(super) fn blind_words(b: &Blind) -> String {
+pub(super) fn blind_words(l: &Lookout, b: &Blind) -> String {
     let why = match b.why.as_str() {
-        "sign_in" => t!("网页要重新登录。", "The page wants a sign-in. "),
+        // In the script's own words: the person knows what to do about them, Quoll does not.
+        "not_reached" if l.script.is_some() => tf!(
+            "脚本没跑成：{}。",
+            "The script failed: {}. ",
+            b.detail.trim_end_matches(['.', '。'])
+        ),
+        "not_read" if l.script.is_some() => t!(
+            "脚本印的东西读不懂。",
+            "What the script prints cannot be read. "
+        )
+        .to_owned(),
+        "sign_in" => t!("网页要重新登录。", "The page wants a sign-in. ").to_owned(),
         "not_read" => t!(
             "网页打开了，但是读不懂。",
             "The page opens, but cannot be read. "
-        ),
-        _ => t!("网页打不开。", "The page does not load. "),
+        )
+        .to_owned(),
+        _ => t!("网页打不开。", "The page does not load. ").to_owned(),
     };
     let since = t!(
         "这之后出的事，我还不知道。",
@@ -34,7 +46,7 @@ pub fn blind_since(b: &Blind) -> String {
 #[must_use]
 pub fn card_body(about: About<'_>) -> Vec<String> {
     match about {
-        About::Blind(_, b) => vec![blind_since(b), blind_words(b)],
+        About::Blind(l, b) => vec![blind_since(b), blind_words(l, b)],
         About::Call(_, s) => {
             let mut out = vec![s.headline().to_owned()];
             match &s.triage {
@@ -69,10 +81,13 @@ fn sends(label: &str, call: Call) -> Send {
 /// The job a finding offers, as the person's own words to Quoll.
 fn job(l: &Lookout, s: &Sighting) -> Option<(String, String)> {
     let job = s.triage.as_ref()?.job.as_ref()?;
-    let url = s.url.as_deref().unwrap_or(&l.url);
+    let key = || (!s.key.is_empty()).then_some(&s.key);
+    let page = || (!l.url.is_empty()).then_some(&l.url);
+    let at = s.url.as_ref().or_else(page).or_else(key).cloned();
+    let at = at.unwrap_or_default();
     let words = tf!(
-        "{}\n\n{}\n\n从「{}」看到的：{}（{url}）",
-        "{}\n\n{}\n\nSeen by “{}”: {} ({url})",
+        "{}\n\n{}\n\n从「{}」看到的：{}（{at}）",
+        "{}\n\n{}\n\nSeen by “{}”: {} ({at})",
         job.label,
         job.text,
         l.name,

@@ -18,6 +18,7 @@ fn added(c: &mut Core) -> String {
         name: " Incidents ".into(),
         asked: "Watch the incident page".into(),
         url: "https://status.example.com".into(),
+        script: None,
         call_when: "customers cannot pay".into(),
         repo: None,
         interval_sec: None,

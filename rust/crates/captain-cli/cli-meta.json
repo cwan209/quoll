@@ -1,5 +1,5 @@
 {
-  "protocol": "1.119.0",
+  "protocol": "1.120.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -581,9 +581,10 @@
       "hidden": false
     },
     "lookout.add": {
-      "summary": "Keep an eye on a web page for the person, from now on. It is on at once; lookout look says what it sees.",
+      "summary": "Keep an eye on a web page for the person, or on what a script of theirs prints, from now on. It is on at once; lookout look says what it sees. The script (--script, its whole path, executable) prints one line for each thing that goes on now: its number first, then title, state, priority, start, address. Nothing going on: the one line NONE. Anything that went wrong, an expired sign-in too: a reason on stderr and an exit code other than 0. It has 60 seconds and only reads. Run with a number as its argument, it may print all it knows about that one.",
       "examples": [
-        "capi lookout add --name \"Incidents\" --asked \"Watch the incident page\" --url https://status.example.com --call-when \"customers cannot use it, or it lasts over 10 minutes; never for staging\""
+        "capi lookout add --name \"Incidents\" --asked \"Watch the incident page\" --url https://status.example.com --call-when \"customers cannot use it, or it lasts over 10 minutes; never for staging\"",
+        "capi lookout add --name \"Incidents\" --asked \"Watch our incidents\" --script ~/bin/incidents --call-when \"customers cannot use it\""
       ],
       "hidden": false
     },

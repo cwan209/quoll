@@ -9,6 +9,8 @@ const PERSON_AND_QUOLL: PermRule = { user: 'any', captain: 'any' };
 
 const NameSchema = z.string().trim().min(1).max(60);
 const UrlSchema = z.url({ protocol: /^https?$/ }).max(2000);
+/** The whole path of a program. Not a command line: no shell reads it. */
+const ScriptSchema = z.string().trim().min(1).max(1000);
 const RuleSchema = z.string().trim().min(1).max(1000);
 const IntervalSchema = z.int().min(60).max(86_400);
 const OneSchema = z.object({ lookout: LookoutSchema });
@@ -20,12 +22,18 @@ const OneSchema = z.object({ lookout: LookoutSchema });
 export const lookoutMethods = defineMethods('lookout', {
   add: method({
     summary:
-      'Keep an eye on a web page for the person, from now on. It is on at once; lookout look says what it sees.',
+      'Keep an eye on a web page for the person, or on what a script of theirs prints, from now on. It is on at once; lookout look says what it sees. ' +
+      'The script (--script, its whole path, executable) prints one line for each thing that goes on now: its number first, then title, state, priority, start, address. ' +
+      'Nothing going on: the one line NONE. Anything that went wrong, an expired sign-in too: a reason on stderr and an exit code other than 0. It has 60 seconds and only reads. ' +
+      'Run with a number as its argument, it may print all it knows about that one.',
     params: z.object({
       name: NameSchema,
       /** The person's own words. */
       asked: z.string().trim().min(1).max(2000),
-      url: UrlSchema,
+      /** Required without `script`; with it, the page that the person opens. */
+      url: UrlSchema.optional(),
+      /** 1.120. */
+      script: ScriptSchema.optional(),
       callWhen: RuleSchema,
       repo: z.string().min(1).optional(),
       intervalSec: IntervalSchema.optional(),
@@ -36,6 +44,7 @@ export const lookoutMethods = defineMethods('lookout', {
     cli: {
       examples: [
         'capi lookout add --name "Incidents" --asked "Watch the incident page" --url https://status.example.com --call-when "customers cannot use it, or it lasts over 10 minutes; never for staging"',
+        'capi lookout add --name "Incidents" --asked "Watch our incidents" --script ~/bin/incidents --call-when "customers cannot use it"',
       ],
     },
   }),
@@ -77,6 +86,7 @@ export const lookoutMethods = defineMethods('lookout', {
       on: z.boolean().optional(),
       name: NameSchema.optional(),
       url: UrlSchema.optional(),
+      script: ScriptSchema.optional(),
       callWhen: RuleSchema.optional(),
       repo: z.string().min(1).optional(),
       intervalSec: IntervalSchema.optional(),

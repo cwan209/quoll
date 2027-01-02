@@ -18,7 +18,13 @@ export const LookoutSchema = z.object({
   name: z.string(),
   /** The person's own words. */
   asked: z.string(),
+  /** Its page; empty when `script` was given without one. */
   url: z.string(),
+  /**
+   * A program of the person's that prints what goes on, one thing a line; it is read instead of the
+   * page. Since 1.120.
+   */
+  script: z.string().optional(),
   /** When to call them, and what for not to, in plain words. */
   callWhen: z.string(),
   /** Where to look for a cause: the directory of a repository. */

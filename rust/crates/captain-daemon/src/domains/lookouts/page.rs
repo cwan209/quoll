@@ -23,7 +23,7 @@ pub struct Unseen {
 }
 
 impl Unseen {
-    fn not_reached(detail: impl Into<String>) -> Self {
+    pub(super) fn not_reached(detail: impl Into<String>) -> Self {
         Self {
             why: BlindWhy::NotReached,
             detail: detail.into(),

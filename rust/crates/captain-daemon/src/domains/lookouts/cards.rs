@@ -25,6 +25,8 @@ impl Looker {
 
     pub(super) fn card_blind(&self, l: &Lookout, u: &Unseen) -> Result<String, CaptainError> {
         let what = match u.why {
+            BlindWhy::NotReached if l.script.is_some() => "its script failed",
+            BlindWhy::NotRead if l.script.is_some() => "no model could read what its script says",
             BlindWhy::SignIn => "its page wants a sign-in",
             BlindWhy::NotReached => "its page does not load",
             BlindWhy::NotRead => "no model could read its page",
