@@ -10,6 +10,8 @@ pub mod dock;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod frame;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
+pub mod here;
+#[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod main_window;
 #[cfg(any(target_os = "macos", captain_desktop_linux))]
 pub mod nav;
@@ -71,6 +73,7 @@ fn open_main_window() {
         cx.set_global(crate::views::sidebar::kept::File::at(
             crate::views::sidebar::kept::path(&env.captain_home()),
         ));
+        cx.set_global(here::Here::at(here::path(&env.captain_home())));
         cx.set_global(crate::views::home::shell_place::File(
             crate::views::home::shell_place::path(&env.captain_home()),
         ));

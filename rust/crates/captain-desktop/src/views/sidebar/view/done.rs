@@ -44,6 +44,11 @@ impl Sidebar {
                 || self.unseen.is_new(id)
                 || matches!(&self.page, Some((on, true)) if on == id)
         };
+        // After a night's sleep the daemon is asked again first.
+        if self.regroup && d.loaded && d.connected {
+            self.regroup = false;
+            self.rows.regroup(d);
+        }
         self.rows.done.ids = (d.top_level())
             .filter(|n| below.kept(d, n) == Status::Done && !stays(&n.id))
             .map(|n| n.id.clone())
