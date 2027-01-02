@@ -92,6 +92,16 @@ fn the_same_key_is_the_same_thing_and_a_replay_rebuilds_it() {
     let before = events(&c);
     c.lookout_saw(&by("system"), &id, &next).unwrap();
     assert_eq!(events(&c), before, "nothing new writes nothing");
+
+    let over = Seen {
+        over_at: Some("2027-01-01T03:00:00.000Z".into()),
+        ..seen("#2", SightingState::Quiet)
+    };
+    c.lookout_saw(&by("system"), &id, &[over]).unwrap();
+    assert_eq!(get(&c, &id).sightings.len(), 2);
+    c.lookout_saw(&by("system"), &id, &next[1..]).unwrap();
+    let all = get(&c, &id).sightings;
+    assert_eq!(all.len(), 3, "the same thing again is another one");
     replays(&c);
 }
 

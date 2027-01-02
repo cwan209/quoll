@@ -496,7 +496,9 @@ impl Core {
             )?;
             let mut out = Vec::new();
             for s in seen {
-                let old = known.iter().rev().find(|k| k.seen.key == s.key);
+                // The same thing again after it was over is another one, with a card of its own.
+                let old = (known.iter().rev().find(|k| k.seen.key == s.key))
+                    .filter(|k| k.seen.over_at.is_none() || s.over_at.is_some());
                 if let Some(old) = old.filter(|o| o.seen == *s) {
                     out.push(old.clone());
                     continue;
