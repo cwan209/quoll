@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, div};
+use gpui_kit::{AnyElement, App, Context};
 
 use super::super::attach;
 use super::super::chat::Line;
@@ -25,6 +25,10 @@ pub(super) struct PrList {
 }
 
 impl PrList {
+    pub(super) fn message(&self) -> &str {
+        &self.message
+    }
+
     /// What to show in place of `line`'s own words.
     pub(super) fn of(&self, line: &Line) -> Option<&str> {
         let fold = self.fold.as_ref().filter(|_| !self.open)?;
@@ -41,6 +45,12 @@ pub struct Rest {
     toggle: Arc<dyn Fn(&mut App)>,
 }
 
+/// The quiet line that opens what is folded.
+pub(super) fn unfold(id: &'static str, label: String, cx: &App) -> Button {
+    let button = parts::quiet(id, label).text().small();
+    button.text_color(Tone::Muted.hsla(cx))
+}
+
 impl Rest {
     pub fn button(&self, cx: &App) -> AnyElement {
         let label = if self.open {
@@ -49,18 +59,12 @@ impl Rest {
             tf!("▸ 另外 {} 个还开着", "▸ {} more are open", self.hidden)
         };
         let toggle = Arc::clone(&self.toggle);
-        div()
+        h_flex()
             .mt_1()
             .pt_1()
             .border_t_1()
             .border_color(Tone::Muted.hsla(cx).opacity(0.25))
-            .text_color(Tone::Muted.hsla(cx))
-            .child(
-                parts::quiet("captain-list-rest", label)
-                    .text()
-                    .small()
-                    .on_click(move |_, _, cx| toggle(cx)),
-            )
+            .child(unfold("captain-list-rest", label, cx).on_click(move |_, _, cx| toggle(cx)))
             .into_any_element()
     }
 }

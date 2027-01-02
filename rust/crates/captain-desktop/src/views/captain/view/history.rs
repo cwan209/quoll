@@ -108,6 +108,7 @@ impl CaptainPanel {
         let lines: Vec<&Line> = self.chat.iter().map(|(l, _)| l).collect();
         self.past = Arc::new(ran::past(&joined, &lines));
         self.made.read(&joined);
+        self.read_absence();
         self.sync_made(cx);
         self.desk.read(self.pages.joined());
         self.rows = None;

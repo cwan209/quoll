@@ -22,6 +22,8 @@ mod artifacts_view;
 mod asks_many_ui;
 #[path = "asks_ui.rs"]
 mod asks_ui;
+#[path = "away_ui.rs"]
+mod away_ui;
 #[path = "beside_ui.rs"]
 mod beside_ui;
 #[path = "captain_avatar_ui.rs"]

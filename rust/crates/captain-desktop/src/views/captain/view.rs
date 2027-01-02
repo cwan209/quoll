@@ -54,6 +54,7 @@ use crate::views::failed;
 use crate::views::problem::was_offline;
 use crate::views::video::cover;
 
+pub(super) mod away;
 mod find;
 mod history;
 mod marks;
@@ -63,6 +64,7 @@ mod run;
 mod send;
 mod visit;
 
+use away::Absence;
 use find::Finding;
 use pr_list::PrList;
 use visit::Place;
@@ -100,6 +102,7 @@ pub struct CaptainPanel {
     older_reading: Option<String>,
     place: Place,
     pr_list: PrList,
+    absence: Absence,
     /// The calendar a day's line opens.
     days: Entity<DayPick>,
     finding: Finding,
@@ -196,6 +199,7 @@ impl CaptainPanel {
                 this.sync_chat(cx);
                 this.sync_links(cx);
                 this.sync_made(cx);
+                this.sync_away(cx);
                 this.rows = None;
                 cx.notify();
             }),
@@ -208,10 +212,7 @@ impl CaptainPanel {
             let _ = me.update(cx, |this, cx| this.start_run(key, &cmd, window, cx));
         });
         let tray = cx.new(|cx| Tray::new(store.read(cx).is_live()));
-        let me = cx.weak_entity();
-        let on_link: OnLink = Arc::new(move |url, cx| {
-            let _ = me.update(cx, |_, cx| Self::open_link(url, cx));
-        });
+        let on_link = Self::on_link(cx);
         let picker = cx.new(|cx| Picker::new(store.clone(), input.clone(), cx));
         let dictation =
             cx.new(|cx| Dictation::new(store.clone(), input.clone(), picker.clone(), window, cx));
@@ -226,6 +227,7 @@ impl CaptainPanel {
             cx.observe(&days, |_, _, cx| cx.notify()),
             cx.subscribe_in(&days, window, Self::day_picked),
         ]);
+        subs.extend(Self::watch_away(cx));
         let mut this = Self {
             store,
             pane: None,
@@ -244,6 +246,7 @@ impl CaptainPanel {
             older_reading: None,
             place: Place::default(),
             pr_list: PrList::default(),
+            absence: Absence::default(),
             days,
             finding: Finding::default(),
             connects: 0,
@@ -488,6 +491,7 @@ impl CaptainPanel {
         });
         self.list.render(Shown {
             marks: self.on_marks(cx),
+            away: self.away_block(&rows, cx),
             rows,
             thinking,
             back,
@@ -569,6 +573,13 @@ impl CaptainPanel {
             });
             (run, pane)
         });
+    }
+
+    fn on_link(cx: &Context<Self>) -> OnLink {
+        let me = cx.weak_entity();
+        Arc::new(move |url, cx| {
+            let _ = me.update(cx, |_, cx| Self::open_link(url, cx));
+        })
     }
 
     /// Opens a clicked link; the notice line says how it went when nothing shows it.
