@@ -37,6 +37,10 @@ pub const NOT_REPLAYED: &[(&str, &str)] = &[
         "lookout_pages",
         "what a lookout last read, as a source's poll cursor; no events",
     ),
+    (
+        "lookout_reports",
+        "what was last handed in for a lookout; no events",
+    ),
     ("worktrees", "git working copies on disk; no events"),
     ("task_commits", "observed from git branches; no events"),
     (

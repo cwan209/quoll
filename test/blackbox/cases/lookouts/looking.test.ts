@@ -175,6 +175,36 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     expect((await openCards(w)).sort()).toEqual(['lookout_blind', 'lookout_calls']);
   });
 
+  test('takes what a job outside reports', { timeout: 90_000 }, async () => {
+    const { w } = await start();
+    const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Backups
+      --asked watch --reported --interval-sec 3600 --call-when ${'one failed twice'}`;
+    const id = lookout.id;
+    // The job has its time: nobody is called because no report is there yet.
+    expect((await look(w, id)).lookout.blind).toBeUndefined();
+
+    const before = times();
+    answers([]);
+    await w.capJson`lookout report ${id} --text NONE`;
+    expect((await look(w, id)).lookout.lastLookedAt).toBeDefined();
+    await w.capJson`lookout report ${id} --text NONE`;
+    await look(w, id);
+    expect(times()).toBe(before + 1);
+
+    answers([item('photos', 'call')]);
+    findsOut({ headline: 'Photos are not backed up' });
+    await w.capJson`lookout report ${id} --text ${'photos | failed twice\n  disk is full'}`;
+    await look(w, id);
+    await until(w, id, (all) => all[0]?.triage !== undefined);
+    expect(readFileSync(join(dir, 'told'), 'utf8')).toContain('disk is full');
+
+    await w.capJson`lookout report ${id} --failed ${'disk not found'}`;
+    expect((await look(w, id)).lookout.blind).toBeUndefined();
+    await w.capJson`lookout report ${id} --failed ${'disk not found'}`;
+    const { blind } = (await look(w, id)).lookout;
+    expect(blind).toMatchObject({ why: 'not_reached', detail: 'disk not found' });
+  });
+
   test('calls once for one thing, with what it found out', { timeout: 90_000 }, async () => {
     body = '<h1>Incidents</h1><p>All good</p>';
     answers([]);

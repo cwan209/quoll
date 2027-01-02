@@ -78,6 +78,7 @@ flowchart LR
 **看着**（lookout，`domains/lookouts/`）是一个开关，不是任务：开着时每隔几分钟用一个没有窗口的 Chrome 打开一个网页
 （`page.rs`，登录存在它自己的 profile 里），和上次比（`lines.rs`，时间和计数不算变化），有新东西才问一次模型（`judging.rs`）。
 也可以不开网页，改为运行本人给的脚本（`script.rs`）：什么都没印、出错或超过 60 秒都算看不见。
+或者由外面的定时任务自己来报（`reported.rs`，`capi lookout report`）：太久没来报也算看不见。只走本机的 socket，不开端口。
 页面上的文字只是数据，最多变成一张卡。看不见页面时（要登录、打不开）也出一张卡。测试模式里只有 `CAPTAIN_LOOKOUTS=1` 才自己看。
 
 **经验**（lesson，`domains/lessons/`）默认打开，`config.json` 里 `lessons.enabled: false` 关掉；测试模式和 `CAPTAIN_LESSONS=0` 时不读也不给。任务完成（PR 都合并或关掉）或归档几分钟后，

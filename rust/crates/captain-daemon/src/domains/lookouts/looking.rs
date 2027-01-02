@@ -13,6 +13,7 @@ use captain_protocol::{CaptainError, ErrorCode};
 use super::judging::{self, Judged};
 use super::lines::{News, counters, lines, news};
 use super::page::{self, Page, Unseen};
+use super::reported::{Came, said_so};
 use super::script;
 use crate::clock::ms_from_iso;
 use crate::runtime::Runtime;
@@ -131,10 +132,15 @@ impl Looker {
             .map(|i| i.lookout)
             .filter(|l| l.on && !self.is_signing_in(&l.id))
         {
-            let waits = || -> Result<bool, CaptainError> {
-                let seen = self.get(&l.id)?.sightings;
-                Ok(l.blind.is_none() && seen.iter().any(|s| judging::is_due(s, now)))
-            };
+            let waits =
+                || -> Result<bool, CaptainError> {
+                    let seen = self.get(&l.id)?.sightings;
+                    let misses = self.store.query(|c| c.lookout_page(&l.id))?.misses;
+                    // After a look that saw nothing, `next` says when to try again.
+                    Ok(misses == 0
+                        && l.blind.is_none()
+                        && seen.iter().any(|s| judging::is_due(s, now)))
+                };
             let next = (self.next.lock())
                 .unwrap_or_else(PoisonError::into_inner)
                 .get(&l.id)
@@ -165,6 +171,18 @@ impl Looker {
         if !lookout.on || self.is_signing_in(&lookout.id) {
             return Ok(());
         }
+        let came = if lookout.reported {
+            match self.came(&lookout)? {
+                Came::NotYet(until) => {
+                    self.rest_until(id, until);
+                    return Ok(());
+                }
+                Came::Late => None,
+                Came::Read(_, at, until) => Some((at, until)),
+            }
+        } else {
+            None
+        };
         let before = self.store.query(|c| c.lookout_page(id))?;
         let saw = self.saw(&lookout, &sightings, &before).await;
         // Whoever changed or removed it meanwhile wants another look, not this one's answer.
@@ -183,7 +201,10 @@ impl Looker {
             }
         };
         let wait = match saw {
-            Ok((page, judged)) => {
+            Ok((mut page, judged)) => {
+                if let Some((at, _)) = &came {
+                    page.looked_at = Some(at.clone());
+                }
                 self.sees_again(&lookout)?;
                 if let Some(judged) = judged {
                     self.write_down(&now, &judged, before.judged_at.is_none())?;
@@ -195,16 +216,35 @@ impl Looker {
             }
             Err(u) if is_offline(&u) && before.looked_at.is_some() => RETRY_MS,
             Err(unseen) => {
-                let pause = pause(unseen.why, before.misses + 1);
+                let pause = match &came {
+                    // Nobody knows more before the next report.
+                    Some((_, until)) if said_so(&lookout, &unseen) => {
+                        until - self.rt.clock.now_ms()
+                    }
+                    _ => pause(unseen.why, before.misses + 1),
+                };
                 self.missed(&lookout, before, unseen)?;
                 pause
             }
         };
+        self.rest_until(id, self.rt.clock.now_ms() + wait);
+        if let Some((at, until)) = came {
+            let newest = self.store.query(|c| c.lookout_last_report(id))?;
+            if newest.is_some_and(|r| r.at != at) {
+                // It came during this look.
+                self.soon(id);
+            } else if wait == i64::from(lookout.interval_sec) * 1000 {
+                self.rest_until(id, until);
+            }
+        }
+        Ok(())
+    }
+
+    fn rest_until(&self, id: &str, at: i64) {
         self.next
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(id.to_owned(), self.rt.clock.now_ms() + wait);
-        Ok(())
+            .insert(id.to_owned(), at);
     }
 
     fn write_down(
@@ -236,6 +276,7 @@ impl Looker {
     pub(super) async fn source(&self, l: &Lookout) -> Result<Page, Unseen> {
         match &l.script {
             Some(s) => script::run(s, None).await,
+            None if l.reported => self.handed_in(l),
             None => page::open(&self.rt, &l.id, &l.url).await,
         }
     }
@@ -306,7 +347,8 @@ impl Looker {
             },
         )?;
         let known = l.blind.as_ref().is_some_and(|b| b.why == u.why);
-        if known || (misses < patience(u.why) && !never) {
+        let patience = if said_so(l, &u) { 2 } else { patience(u.why) };
+        if known || (misses < patience && !never) {
             return Ok(());
         }
         self.blind(l, since, u)

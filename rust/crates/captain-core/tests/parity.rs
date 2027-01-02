@@ -317,6 +317,7 @@ fn replay(file: &Path) -> Vec<String> {
                 "links",
                 "lookouts",
                 "lookout_pages",
+                "lookout_reports",
                 "sightings",
             ]
             .contains(&k)

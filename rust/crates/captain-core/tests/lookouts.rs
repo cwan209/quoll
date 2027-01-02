@@ -19,6 +19,7 @@ fn added(c: &mut Core) -> String {
         asked: "Watch the incident page".into(),
         url: "https://status.example.com".into(),
         script: None,
+        reported: false,
         call_when: "customers cannot pay".into(),
         repo: None,
         interval_sec: None,
@@ -133,6 +134,27 @@ fn another_page_forgets_what_was_read_on_the_old_one() {
     assert!(!c.lookout_set(&by("user"), &off).unwrap().result.lookout.on);
     assert_eq!(c.lookout_page(&id).unwrap(), PageSeen::default());
     replays(&c);
+}
+
+#[test]
+fn the_last_report_outlives_a_change_and_goes_with_its_lookout() {
+    let mut c = Core::open_in_memory().unwrap();
+    let id = added(&mut c);
+    assert_eq!(c.lookout_last_report(&id).unwrap(), None);
+    for said in [Ok("#1 Pay fails".to_owned()), Err("signed out".to_owned())] {
+        c.lookout_report(&by("user"), &id, &said).unwrap();
+        assert_eq!(c.lookout_last_report(&id).unwrap().unwrap().said, said);
+    }
+    let off = SetParams {
+        on: Some(false),
+        ..set(&id)
+    };
+    c.lookout_set(&by("user"), &off).unwrap();
+    assert!(c.lookout_last_report(&id).unwrap().is_some());
+    replays(&c);
+    let gone = LookoutRef { id: id.clone() };
+    c.lookout_remove(&by("user"), &gone).unwrap();
+    assert_eq!(c.lookout_last_report(&id).unwrap(), None);
 }
 
 #[test]

@@ -20,6 +20,8 @@ pub struct Lookout {
     pub url: String,
     /// Read instead of the page; `url` may then be empty.
     pub script: Option<String>,
+    /// A job outside Quoll hands in what goes on.
+    pub reported: bool,
     pub call_when: String,
     pub on: bool,
     pub blind: Option<Blind>,
