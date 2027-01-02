@@ -404,10 +404,6 @@ impl PrStrip {
                 .text_color(tone.hsla(cx))
                 .child(text.clone())
         });
-        let decided = match &r.act {
-            Act::Open(url) if self.asks_about(r) => self.decided(url, cx),
-            _ => None,
-        };
         v_flex()
             .id(id("row"))
             .test_support()
@@ -416,7 +412,7 @@ impl PrStrip {
             .py_1p5()
             .child(first)
             .children(note)
-            .children(decided)
+            .children(self.decided(r, cx))
             .into_any_element()
     }
 }

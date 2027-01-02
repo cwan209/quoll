@@ -13,6 +13,7 @@ use gpui_kit::{
 use serde::Deserialize as _;
 use serde_json::json;
 
+use super::prs::{Act, Row};
 use super::prs_view::PrStrip;
 use crate::app::routes::{Route, TaskTab};
 use crate::app::{nav, strip};
@@ -78,9 +79,10 @@ impl PrStrip {
         .detach();
     }
 
-    /// Under the row of `url`, which asks for the second press.
-    pub(super) fn decided(&self, url: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.decided.url != url || self.decided.list.is_empty() {
+    /// Under the row of a PR that asks for the second press.
+    pub(super) fn decided(&self, r: &Row, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Act::Open(url) = &r.act else { return None };
+        if !self.asks_about(r) || self.decided.url != *url || self.decided.list.is_empty() {
             return None;
         }
         let rows: Vec<AnyElement> = (self.decided.list.iter().enumerate())
