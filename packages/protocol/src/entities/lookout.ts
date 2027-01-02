@@ -25,6 +25,11 @@ export const LookoutSchema = z.object({
    * page. Since 1.120.
    */
   script: z.string().optional(),
+  /**
+   * A job outside Quoll, with a clock of its own, hands in what goes on (`lookout.report`), about every
+   * `intervalSec`. Since 1.121.
+   */
+  reported: z.literal(true).optional(),
   /** When to call them, and what for not to, in plain words. */
   callWhen: z.string(),
   /** Where to look for a cause: the directory of a repository. */

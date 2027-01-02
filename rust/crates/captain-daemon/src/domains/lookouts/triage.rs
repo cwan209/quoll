@@ -234,10 +234,12 @@ impl Looker {
         };
         {
             let _turn = self.turn.lock().await;
-            add(
-                l.script.as_ref().unwrap_or(&l.url).clone(),
-                self.source(l).await,
-            );
+            let from = match &l.script {
+                Some(path) => path.clone(),
+                None if l.reported => "report".to_owned(),
+                None => l.url.clone(),
+            };
+            add(from, self.source(l).await);
         }
         if let Some(path) = &l.script {
             // Its own page is behind a sign-in that only the script has.
@@ -245,7 +247,7 @@ impl Looker {
                 let key = &s.seen.key;
                 add(format!("{path} {key}"), script::run(path, Some(key)).await);
             }
-        } else if let Some(url) = s.seen.url.as_ref().filter(|u| **u != l.url) {
+        } else if let Some(url) = s.seen.url.as_ref().filter(|u| !l.reported && **u != l.url) {
             let _turn = self.turn.lock().await;
             add(url.clone(), page::open(&self.rt, &l.id, url).await);
         }

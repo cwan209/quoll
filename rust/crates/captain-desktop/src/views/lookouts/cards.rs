@@ -21,6 +21,21 @@ pub(super) fn blind_words(l: &Lookout, b: &Blind) -> String {
             "What the script prints cannot be read. "
         )
         .to_owned(),
+        "not_reached" if l.reported && b.detail.is_empty() => t!(
+            "外面的定时任务一直没来报，可能停了。",
+            "The job outside Quoll has stopped reporting. "
+        )
+        .to_owned(),
+        "not_reached" if l.reported => tf!(
+            "外面的定时任务说：{}。",
+            "The job outside Quoll says: {}. ",
+            b.detail.trim_end_matches(['.', '。'])
+        ),
+        "not_read" if l.reported => t!(
+            "定时任务报来的东西读不懂。",
+            "What the job reports cannot be read. "
+        )
+        .to_owned(),
         "sign_in" => t!("网页要重新登录。", "The page wants a sign-in. ").to_owned(),
         "not_read" => t!(
             "网页打开了，但是读不懂。",

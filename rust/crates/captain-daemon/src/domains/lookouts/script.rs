@@ -83,27 +83,29 @@ fn read(done: Output) -> Result<Page, Unseen> {
             None => format!("exit code {}", done.code),
         }));
     }
-    if done.stdout.trim().is_empty() {
-        return Err(Unseen::not_reached("it printed nothing, not even NONE"));
+    page(done.stdout)
+}
+
+/// What a script printed or a job handed in, as a page.
+pub fn page(text: String) -> Result<Page, Unseen> {
+    if text.trim().is_empty() {
+        return Err(Unseen::not_reached("it said nothing, not even NONE"));
     }
-    if done.stdout.len() > MOST {
+    if text.len() > MOST {
         return Err(Unseen::not_reached(format!(
-            "it printed more than {MOST} bytes; it should print only what goes on now"
+            "it said more than {MOST} bytes; it should say only what goes on now"
         )));
     }
     let mut links = Vec::new();
     if let Some(re) = &*ADDRESS {
-        for line in done.stdout.lines() {
+        for line in text.lines() {
             links.extend(re.find_iter(line).map(|m| Link {
                 text: line.chars().take(120).collect(),
                 url: m.as_str().to_owned(),
             }));
         }
     }
-    Ok(Page {
-        text: done.stdout,
-        links,
-    })
+    Ok(Page { text, links })
 }
 
 #[cfg(test)]

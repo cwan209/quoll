@@ -80,6 +80,7 @@ fn the_question_marks_what_is_due_and_fences_the_page() {
         asked: "帮我看着事故页".into(),
         url: "https://status.example.com".into(),
         script: None,
+        reported: false,
         call_when: "customers cannot pay".into(),
         repo: None,
         interval_sec: 300,

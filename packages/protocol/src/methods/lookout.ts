@@ -22,18 +22,21 @@ const OneSchema = z.object({ lookout: LookoutSchema });
 export const lookoutMethods = defineMethods('lookout', {
   add: method({
     summary:
-      'Keep an eye on a web page for the person, or on what a script of theirs prints, from now on. It is on at once; lookout look says what it sees. ' +
+      'Keep an eye on a web page for the person, on what a script of theirs prints, or on what a job of theirs reports, from now on. It is on at once; lookout look says what it sees. ' +
       'The script (--script, its whole path, executable) prints one line for each thing that goes on now: its number first, then title, state, priority, start, address. ' +
       'Nothing going on: the one line NONE. Anything that went wrong, an expired sign-in too: a reason on stderr and an exit code other than 0. It has 60 seconds and only reads. ' +
-      'Run with a number as its argument, it may print all it knows about that one.',
+      'Run with a number as its argument, it may print all it knows about that one. ' +
+      'With --reported, a cron job or any other program hands it in by itself (capi lookout report), about every --interval-sec.',
     params: z.object({
       name: NameSchema,
       /** The person's own words. */
       asked: z.string().trim().min(1).max(2000),
-      /** Required without `script`; with it, the page that the person opens. */
+      /** Required without `script` and `reported`; with one of them, the page that the person opens. */
       url: UrlSchema.optional(),
       /** 1.120. */
       script: ScriptSchema.optional(),
+      /** 1.121. */
+      reported: z.boolean().optional(),
       callWhen: RuleSchema,
       repo: z.string().min(1).optional(),
       intervalSec: IntervalSchema.optional(),
@@ -45,6 +48,29 @@ export const lookoutMethods = defineMethods('lookout', {
       examples: [
         'capi lookout add --name "Incidents" --asked "Watch the incident page" --url https://status.example.com --call-when "customers cannot use it, or it lasts over 10 minutes; never for staging"',
         'capi lookout add --name "Incidents" --asked "Watch our incidents" --script ~/bin/incidents --call-when "customers cannot use it"',
+        'capi lookout add --name "Backups" --asked "Watch my backups" --reported --interval-sec 3600 --call-when "one failed twice"',
+      ],
+    },
+  }),
+
+  report: method({
+    summary:
+      'Hand in what goes on now, from a cron job or any other program, for a lookout added with --reported. All of it each time, one line for each thing: what tells it apart first (a number, a name), then what there is to know; indented lines below it say more. ' +
+      'A thing that is left out is over. Nothing going on: the one line NONE. When the job could not find out, --failed with the reason. ' +
+      'No report for one and a half times --interval-sec, or two failed ones in a row, and the person hears that it cannot see. While it is off, reports are taken and call nobody.',
+    params: z.object({
+      id: IdRefSchema,
+      text: z.string().max(1_000_000).optional(),
+      failed: z.string().trim().min(1).max(1000).optional(),
+    }),
+    result: OneSchema,
+    mutates: true,
+    perm: PERSON_AND_QUOLL,
+    cli: {
+      positional: ['id'],
+      examples: [
+        'capi lookout report lo_4a1b --text-file now.txt',
+        'capi lookout report lo_4a1b --failed "the sign-in ran out, sign in again"',
       ],
     },
   }),

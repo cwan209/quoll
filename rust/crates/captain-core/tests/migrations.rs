@@ -361,6 +361,8 @@ fn rust_only_migrations_add_only_their_tables() {
             "lookouts",
             "sightings",
             "sightings_lookout",
+            // v40
+            "lookout_reports",
         ]
         .map(String::from),
     );

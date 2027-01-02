@@ -1,7 +1,8 @@
 //! `lookout.*`: pages watched for the person while a switch is on. Not a task: a lookout is never
 //! finished, stalled or checked, so none of the rules for tasks see it.
 //!
-//! `looking` opens the page (`page`), or runs the person's own script (`script`), every few minutes and compares it with the last time (`lines`);
+//! `looking` opens the page (`page`), or runs the person's own script (`script`), or takes what a job
+//! outside handed in (`reported`), every few minutes and compares it with the last time (`lines`);
 //! a model (`judging`) hears only of what changed. For what the person wants to be called for, another
 //! finds out more (`triage`) before the card (`calling`).
 
@@ -11,6 +12,7 @@ mod judging;
 mod lines;
 mod looking;
 mod page;
+mod reported;
 mod script;
 mod signing_in;
 mod triage;
@@ -19,7 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use captain_core::domains::lookouts::{
-    AddParams, GetParams, LookoutRef, SetParams, Taught, TeachParams,
+    AddParams, GetParams, LookoutRef, ReportParams, SetParams, Taught, TeachParams,
 };
 use captain_protocol::{CaptainError, ErrorCode, Role};
 use serde::Deserialize;
@@ -127,13 +129,17 @@ impl Domain for LookoutPost {
         reg.sync("lookout.add", move |mut p: AddParams, call: &Call| {
             p.repo = me.repo(p.repo.as_deref(), call)?;
             p.script = me.script(p.script.as_deref())?;
-            if p.script.is_none() && p.url.is_empty() {
+            if p.script.is_none() && !p.reported && p.url.is_empty() {
                 return Err(CaptainError::new(
                     ErrorCode::Validation,
-                    "it needs a page (--url) or a script (--script)",
+                    "it needs a page (--url), a script (--script) or a job that reports (--reported)",
                 ));
             }
             me.store.command(call, |c, ctx| c.lookout_add(ctx, &p))
+        })?;
+        let me = Arc::clone(&self);
+        reg.sync("lookout.report", move |p: ReportParams, call: &Call| {
+            me.looker.take(p, call)
         })?;
         let me = Arc::clone(&self);
         reg.sync("lookout.set", move |mut p: SetParams, call: &Call| {
