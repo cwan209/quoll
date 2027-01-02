@@ -1,5 +1,5 @@
 {
-  "protocol": "1.121.0",
+  "protocol": "1.122.0",
   "methods": {
     "agents.choose": {
       "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
@@ -835,6 +835,20 @@
       "examples": [
         "capi run takeover r_42ab --on",
         "capi run takeover r_42ab --no-on"
+      ],
+      "hidden": false
+    },
+    "setup.choose": {
+      "summary": "Choose the folder your repositories are in. Quoll and its agents may then work in it. Restart the daemon when the answer says so.",
+      "examples": [
+        "capi setup choose ~/repos"
+      ],
+      "hidden": false
+    },
+    "setup.get": {
+      "summary": "What is still missing before Quoll can work on this computer: a program for its agents, the GitHub command line, the folder your repositories are in.",
+      "examples": [
+        "capi setup get"
       ],
       "hidden": false
     },

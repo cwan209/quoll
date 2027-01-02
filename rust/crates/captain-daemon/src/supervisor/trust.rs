@@ -95,6 +95,15 @@ pub fn claude_trust(dir: &str, home: &Path) -> TrustState {
     }
 }
 
+/// Every directory Claude was used in, as it recorded them.
+#[must_use]
+pub fn project_dirs(home: &Path) -> Vec<PathBuf> {
+    let config = std::fs::read(home.join(FILE)).ok();
+    let config = config.and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let projects = config.as_ref().and_then(projects_of);
+    projects.map_or_else(Vec::new, |p| p.keys().map(PathBuf::from).collect())
+}
+
 /// Is `dir` one Captain made itself (strictly under `owned_root`)?
 #[must_use]
 pub fn is_captain_owned(dir: &Path, owned_root: &Path) -> bool {

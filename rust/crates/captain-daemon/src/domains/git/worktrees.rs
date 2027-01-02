@@ -653,6 +653,7 @@ pub use python::SHARED_PYTHON;
 mod rewritten;
 mod saved;
 mod scan;
+pub use scan::{ASKS_FIRST, repos_under};
 mod secrets;
 mod settings_before;
 mod settings_kept;

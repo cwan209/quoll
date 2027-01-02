@@ -247,12 +247,31 @@ fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// The directory Captain works in (§15.1): `CAPTAIN_WORKSPACE`, else where the daemon started.
+/// The directory Captain works in (§15.1): the one it was started with, else the one the person chose
+/// in the app, else `/`, which stands for none.
 #[must_use]
 pub fn workspace(cfg: &crate::config::DaemonConfig) -> PathBuf {
+    given(cfg)
+        .or_else(|| chosen(&cfg.home))
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// `CAPTAIN_WORKSPACE`, else where the daemon started. launchd, and an app opened from the Dock,
+/// start it in `/`, which says nothing.
+#[must_use]
+pub fn given(cfg: &crate::config::DaemonConfig) -> Option<PathBuf> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    cfg.var("CAPTAIN_WORKSPACE")
-        .map_or_else(|| cwd.clone(), |w| cwd.join(w))
+    let set = cfg.var("CAPTAIN_WORKSPACE").filter(|w| !w.is_empty());
+    Some(set.map_or_else(|| cwd.clone(), |w| cwd.join(w))).filter(|w| w.parent().is_some())
+}
+
+/// `workspace` in `config.json`: what the person chose on the first page (`first_open.rs`).
+#[must_use]
+pub fn chosen(home: &Path) -> Option<PathBuf> {
+    let raw = std::fs::read_to_string(home.join("config.json")).ok()?;
+    let all: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let dir = PathBuf::from(all.get("workspace")?.as_str()?);
+    dir.is_absolute().then_some(dir)
 }
 
 #[cfg(test)]

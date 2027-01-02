@@ -5,7 +5,7 @@
 use serde_json::{Map, Value};
 
 /// Sections the daemon and the app read.
-const SECTIONS: [&str; 12] = [
+const SECTIONS: [&str; 13] = [
     "agents",
     "browser",
     "editor",
@@ -18,6 +18,7 @@ const SECTIONS: [&str; 12] = [
     "terminal",
     "trials",
     "verify",
+    "workspace",
 ];
 
 /// Settings with a fixed set of values.
@@ -232,6 +233,14 @@ pub fn problems(raw: &str) -> Vec<Problem> {
     out
 }
 
+/// The folder of the repositories that the person chose in the app.
+#[must_use]
+pub fn workspace(home: &std::path::Path) -> Option<String> {
+    let raw = std::fs::read_to_string(home.join("config.json")).ok()?;
+    let all: Value = serde_json::from_str(&raw).ok()?;
+    Some(all.get("workspace")?.as_str()?.to_owned())
+}
+
 fn refused(
     obj: &Map<String, Value>,
     section: &str,
@@ -254,7 +263,7 @@ mod tests {
     #[test]
     fn good_settings_have_no_problem() {
         let all = r#"{"agents":{"permissionMode":"acceptEdits","workerLimits":"sandbox","userMcp":false,"models":{"worker":"codex"}},
-            "git":{"integration":"direct","pullRequest":"off"},"editor":"zed","browser":{},"trials":{},
+            "git":{"integration":"direct","pullRequest":"off"},"editor":"zed","workspace":"/r","browser":{},"trials":{},
             "verify":{},"setup":{},"mcp":{"servers":{}},"replyStyle":{},"terminal":{},
             "notifications":{"whenClosed":false}}"#;
         assert_eq!(problems(all), []);
