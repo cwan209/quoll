@@ -15,13 +15,13 @@ use crate::types::{
 };
 
 /// Copied for Codex itself: where it keeps its settings, and a sign-in that does not live there.
-const CODEX_ENV: [&str; 3] = ["CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY"];
+pub(super) const CODEX_ENV: [&str; 3] = ["CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY"];
 
 /// Means nothing to Codex.
-const CLAUDES: &str = "CLAUDE";
+pub(super) const CLAUDES: &str = "CLAUDE";
 
 /// The model name that leaves the choice to Codex.
-const OWN_CHOICE: &str = "codex";
+pub(super) const OWN_CHOICE: &str = "codex";
 
 /// Whether `model` is one that Codex runs, not Claude Code.
 #[must_use]

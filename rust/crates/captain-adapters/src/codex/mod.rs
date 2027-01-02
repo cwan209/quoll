@@ -5,6 +5,7 @@ mod instructions;
 pub mod launch;
 pub mod permissions;
 mod price;
+mod question;
 pub mod screen;
 mod servers;
 pub(crate) mod session_log;
@@ -22,9 +23,10 @@ use crate::claude_code::{
     approval_reply, bracketed_paste, posting, prompt_note_reply, refusal_reply,
 };
 use crate::types::{
-    Adapter, AgentEvent, ApprovalDecision, Approvals, Capabilities, ClosingReply, Judged,
-    LaunchPlan, MessageSource, PlanError, Posting, RawSignal, RunContext, ScreenProbe, SendAction,
-    SessionCommand, SessionStep, SignalSource, SpawnSpec, ToolStep, ToolTalk,
+    Adapter, AgentEvent, Answer, ApprovalDecision, Approvals, Capabilities, ClosingReply, Judged,
+    LaunchPlan, MessageSource, NoAnswer, PlanError, Posting, Question, QuestionPlan, RawSignal,
+    RunContext, ScreenProbe, SendAction, SessionCommand, SessionStep, SignalSource, SpawnSpec,
+    ToolStep, ToolTalk,
 };
 
 /// Heads what the person did not write: Codex takes every message for theirs.
@@ -162,6 +164,14 @@ impl Adapter for Codex {
 
     fn session_closing(&self, log: &str) -> Option<ClosingReply> {
         session_log::closing(log)
+    }
+
+    fn question_plan(&self, q: &Question) -> Option<QuestionPlan> {
+        Some(question::plan(q))
+    }
+
+    fn answer(&self, stdout: &str) -> Result<Answer, NoAnswer> {
+        question::answer(stdout)
     }
 
     fn forget(&self, run_id: &str) {

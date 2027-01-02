@@ -259,6 +259,33 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     expect(blind).toMatchObject({ why: 'not_reached', detail: 'disk not found' });
   });
 
+  test('asks the program that the person chose', { timeout: 90_000 }, async () => {
+    const codex = join(dir, 'codex');
+    const says = (text: string): string =>
+      JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } });
+    const print = (text: string): string =>
+      `printf '%s\\n' '${says(text)}' '{"type":"turn.completed"}'`;
+    writeFileSync(
+      codex,
+      `#!/bin/sh
+cat > /dev/null
+case "$*" in
+*'"headline'*) ${print('{"headline":"Nobody can pay"}')};;
+*) ${print(JSON.stringify({ items: [item('#9', 'call')] }))};;
+esac
+`,
+    );
+    chmodSync(codex, 0o755);
+    body = '<p>#9 Checkout fails</p>';
+    const { w, id } = await start({ CAPTAIN_CODEX_PATH: codex });
+    const models = { worker: 'codex', leader: 'codex' };
+    writeFileSync(join(w.home, 'config.json'), JSON.stringify({ agents: { models } }));
+    await look(w, id);
+    const [told] = await until(w, id, (all) => all[0]?.triage !== undefined);
+    expect(told?.triage).toMatchObject({ headline: 'Nobody can pay' });
+    expect(times()).toBe(0);
+  });
+
   test('calls once for one thing, with what it found out', { timeout: 90_000 }, async () => {
     body = '<h1>Incidents</h1><p>All good</p>';
     answers([]);

@@ -62,7 +62,11 @@ pub(super) fn config(spec: &SpawnSpec) -> Option<String> {
     if spec.policy.no_user_mcp == Some(false) {
         return None;
     }
-    let names: BTreeSet<String> = files(&spec.host_env, &spec.cwd)
+    all_off(&spec.host_env, &spec.cwd)
+}
+
+pub(super) fn all_off(host_env: &BTreeMap<String, String>, cwd: &str) -> Option<String> {
+    let names: BTreeSet<String> = files(host_env, cwd)
         .into_iter()
         .flatten()
         .filter_map(|f| std::fs::read_to_string(f).ok())

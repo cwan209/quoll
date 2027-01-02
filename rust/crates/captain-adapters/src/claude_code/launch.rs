@@ -44,7 +44,7 @@ fn dirname(path: &str) -> &str {
 }
 
 /// What a Claude process gets of the daemon's own environment.
-pub(super) fn host_env(host: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub(crate) fn host_env(host: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     for &key in ENV_ALLOWLIST.iter().chain(&CLAUDE_ENV) {
         if let Some(v) = host.get(key).filter(|v| !v.is_empty()) {

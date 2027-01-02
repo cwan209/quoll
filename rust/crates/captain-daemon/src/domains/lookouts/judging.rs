@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use captain_adapters::ReplyLanguage;
+use captain_adapters::pick::agent_of;
+use captain_core::RunRole;
 use captain_core::domains::lookouts::{Lookout, Seen, Sighting, SightingState, Taught};
 use serde::Deserialize;
 
@@ -15,7 +17,8 @@ use super::page::Page;
 use crate::clock::{iso_from_ms, ms_from_iso};
 use crate::runtime::Runtime;
 
-const MODEL: &str = "sonnet";
+/// Of Claude's, when Claude answers: most looks that ask are about a line or two.
+const CLAUDE: &str = "sonnet";
 const MAX_COST_USD: f64 = 0.5;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(150);
 const PAGE_CHARS: usize = 40_000;
@@ -149,10 +152,12 @@ pub async fn ask(
     all: &[Sighting],
 ) -> Result<Vec<Judged>, String> {
     let app = super::super::app_language::app_language(&rt.config.home);
+    let other = asking::model_for(rt, RunRole::Worker).await;
+    let other = other.filter(|m| agent_of(m) != agent_of(CLAUDE));
     let asked = Asked {
         system: SYSTEM,
         prompt: prompt(l, page, all, &rt.clock.now_iso(), answer_in(&l.asked, app)),
-        model: MODEL,
+        model: other.as_deref().unwrap_or(CLAUDE),
         max_cost_usd: MAX_COST_USD,
         within: ANSWERS_WITHIN,
         reads: None,

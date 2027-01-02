@@ -19,7 +19,7 @@ pub mod launch;
 mod mcp_write;
 pub mod models;
 mod own_wait;
-mod question;
+pub(crate) mod question;
 mod quoted;
 mod read_only;
 pub mod recall;

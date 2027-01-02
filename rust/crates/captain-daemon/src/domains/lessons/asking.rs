@@ -3,11 +3,16 @@
 use std::path::Path;
 use std::time::Duration;
 
+use captain_adapters::pick::{agent_of, path_variable};
 use captain_adapters::{Answer, NoAnswer, Question};
+use captain_core::RunRole;
 
 use super::super::proc::{self, Spec};
+use super::super::programs::{Found, Programs};
 use super::super::runs::default_adapters;
+use super::super::tasks::role_models::{ANY_CODEX, chosen};
 use super::super::text::clip;
+use crate::config::DaemonConfig;
 use crate::runtime::Runtime;
 
 pub struct Asked<'a> {
@@ -20,8 +25,26 @@ pub struct Asked<'a> {
     pub reads: Option<&'a Path>,
 }
 
+/// The model for a question that is `role`'s kind of work, by the person's own choice for that role.
+/// `None`: nobody chose, and Claude is there.
+pub async fn model_for(rt: &Runtime, role: RunRole) -> Option<String> {
+    pick(&rt.config, rt.programs.known(&rt.config).await, role)
+}
+
+fn pick(cfg: &DaemonConfig, found: Programs, role: RunRole) -> Option<String> {
+    let out = |f| matches!(f, Found::Missing | Found::SignedOut);
+    let wanted = chosen(cfg, found, role).filter(|m| match agent_of(m) {
+        "codex" => !out(found.codex),
+        // The Antigravity CLI is not asked single questions yet.
+        "gemini" => false,
+        _ => !out(found.claude),
+    });
+    wanted.or_else(|| found.only_codex().then(|| ANY_CODEX.to_owned()))
+}
+
 pub async fn ask(rt: &Runtime, asked: Asked<'_>) -> Result<Answer, NoAnswer> {
     let cfg = &rt.config;
+    let program = agent_of(asked.model);
     let q = Question {
         system: asked.system.into(),
         prompt: asked.prompt,
@@ -29,16 +52,16 @@ pub async fn ask(rt: &Runtime, asked: Asked<'_>) -> Result<Answer, NoAnswer> {
         max_cost_usd: asked.max_cost_usd,
         reads: asked.reads.is_some(),
         host_env: cfg.vars().clone(),
-        agent_path: cfg.var("CAPTAIN_CLAUDE_PATH").map(str::to_owned),
+        agent_path: cfg.var(path_variable(program)).map(str::to_owned),
     };
     let (agent, plan) = default_adapters()
-        .into_values()
-        .find_map(|a| {
+        .remove(program)
+        .and_then(|a| {
             let plan = a.question_plan(&q)?;
             Some((a, plan))
         })
         .ok_or_else(|| NoAnswer {
-            why: "no agent here answers a single question".into(),
+            why: format!("{program} answers no single question"),
             passes: true,
         })?;
     let out = proc::run(Spec {
@@ -86,7 +109,35 @@ pub fn json(answer: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::machine_fault;
+    use super::*;
+    use crate::testkit::Harness;
+
+    #[tokio::test]
+    async fn the_persons_choice_answers_or_else_who_is_signed_in() {
+        let h = Harness::new(true).await;
+        let cfg = &h.rt.config;
+        let choose = |model: &str| {
+            std::fs::create_dir_all(&cfg.home).unwrap();
+            let all = serde_json::json!({"agents": {"models": {"worker": model}}});
+            std::fs::write(cfg.home.join("config.json"), all.to_string()).unwrap();
+        };
+        let found = |claude, codex| Programs {
+            claude,
+            codex,
+            gemini: Found::SignedIn,
+        };
+        let (yes, no) = (Found::SignedIn, Found::SignedOut);
+        let of = |f| pick(cfg, f, RunRole::Worker);
+        assert_eq!(of(found(yes, yes)), None);
+        assert_eq!(of(found(no, yes)).as_deref(), Some("codex"));
+        choose("gpt-6.2-sol");
+        assert_eq!(of(found(yes, yes)).as_deref(), Some("gpt-6.2-sol"));
+        assert_eq!(of(found(yes, no)), None, "Claude steps in");
+        choose("haiku");
+        assert_eq!(of(found(no, yes)).as_deref(), Some("codex"));
+        choose("gemini");
+        assert_eq!(of(found(yes, yes)), None);
+    }
 
     #[test]
     fn a_refusal_of_the_system_is_told_from_a_crash() {
