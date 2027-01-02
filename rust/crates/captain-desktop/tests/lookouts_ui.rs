@@ -243,3 +243,45 @@ fn an_answer_being_written_stays_open_when_an_incident_comes(cx: &mut TestAppCon
         assert!(w.try_find("ask-a_1-gist").is_some());
     });
 }
+
+#[gpui_kit::test]
+fn with_work_each_time_a_row_leads_to_its_task(cx: &mut TestAppContext) {
+    let mut d = data(false);
+    let task = d.nodes[0].id.clone();
+    let then = "查原因，写下该怎么做";
+    d.lookouts[0].lookout.then = Some(then.into());
+    let mut shown = lookouts(false)[0]["lookout"].clone();
+    shown["then"] = json!(then);
+    let app = support::open(cx, d);
+    let id = task.clone();
+    cx.update(|cx| {
+        app.store.update(cx, |s, _| {
+            s.answer_with(move |method, _| {
+                Ok(match method {
+                    "lookout.get" => json!({"lookout": shown, "sightings": [
+                        {"id": "si_2", "title": "付不了款", "state": "called", "taskId": id,
+                            "url": "https://x.example/7", "seenAt": "2027-01-01T00:00:00Z"},
+                        {"id": "si_1", "title": "图片慢", "state": "called", "earlier": true,
+                            "seenAt": "2027-01-01T00:00:00Z"}]}),
+                    _ => json!({"items": []}),
+                })
+            });
+        });
+    });
+    app.go(cx, page());
+    app.window(cx, |w, cx| {
+        assert_eq!(w.find("lookout-rule").label(), Some(then));
+        assert_eq!(w.find("lookout-stands").label(), Some("开着，1 件正在做"));
+        let old = w.find("seen-1").label().unwrap().to_owned();
+        assert!(old.contains("没有开始做"), "{old}");
+        w.hover("seen-0", cx);
+        assert!(w.try_find("teach-0").is_none(), "the script decides");
+    });
+    click(&app, "lookout-rule", cx);
+    app.window(cx, |w, cx| w.input("。不要改代码", cx));
+    click(&app, "lookout-save", cx);
+    let sent = last(&app, "lookout.set", cx).unwrap();
+    assert!(sent["then"].as_str().unwrap().contains("不要改代码"));
+    click(&app, "seen-0-title", cx);
+    assert!(matches!(app.route(cx), Route::Task { id, .. } if id == task));
+}

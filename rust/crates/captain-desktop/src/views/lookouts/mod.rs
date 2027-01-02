@@ -89,14 +89,28 @@ pub fn needs(w: &Watched) -> Option<&'static str> {
 /// It will call for something, and looks into it first.
 #[must_use]
 pub fn finding_out(s: &Sighting) -> bool {
-    s.state == "called" && !s.earlier && s.over_at.is_none() && s.ask_id.is_none()
+    s.task_id.is_none()
+        && s.state == "called"
+        && !s.earlier
+        && s.over_at.is_none()
+        && s.ask_id.is_none()
 }
 
 /// Under its name on its page.
 #[must_use]
 pub fn stands(w: &Watched, finding_out: bool) -> &'static str {
     let l = &w.lookout;
-    if !l.on && l.reported {
+    if l.then.is_some() && !l.on {
+        t!(
+            "关着，来了新的也不会开始",
+            "Off: nothing starts when something comes"
+        )
+    } else if l.then.is_some() && l.script.is_none() && !l.reported && l.url.is_empty() {
+        t!(
+            "开着，等别的程序来触发",
+            "On, waiting for a program to set it off"
+        )
+    } else if !l.on && l.reported {
         t!(
             "关着，出事不会叫你。外面的定时任务还在跑",
             "Off: it will not call you. The job outside goes on"
@@ -129,22 +143,47 @@ pub fn runs(l: &Lookout) -> Option<String> {
     ))
 }
 
+/// What stands over the words that can be changed, and those words: what is done each time, or when
+/// the person is called.
+#[must_use]
+pub fn rule(l: &Lookout) -> (&'static str, &'static str, &str) {
+    match &l.then {
+        Some(then) => (t!("每次来了做什么", "What to do each time"), "then", then),
+        None => (
+            t!("什么时候叫我", "When to call me"),
+            "callWhen",
+            &l.call_when,
+        ),
+    }
+}
+
+/// Under its name where the chat shows it.
+#[must_use]
+pub fn in_short(l: &Lookout) -> String {
+    match &l.then {
+        Some(_) => tf!("来了就开始做：{}", "Starts on: {}", l.call_when),
+        None => tf!("叫你：{}", "Calls you: {}", l.call_when),
+    }
+}
+
 /// Over the list: what it saw in the last seven days.
 #[must_use]
 pub fn week(s: &Shown, now: i64) -> String {
     let seen = s.sightings.iter().filter(|s| !s.earlier);
     let recent = seen.filter(|s| unix_seconds(&s.seen_at).is_some_and(|at| now - at < WEEK));
     let (mut all, mut called) = (0, 0);
+    let hands_on = s.lookout.then.is_some();
     for s in recent {
         all += 1;
         called += i32::from(s.state == "called" && !finding_out(s));
     }
     match (all, called) {
         (0, _) => t!("这 7 天没有新的事", "Nothing new in the last 7 days").to_owned(),
-        (_, 0) => tf!(
+        (_, 0) if !hands_on => tf!(
             "这 7 天 {all} 件，没叫过你",
             "{all} in the last 7 days, none for you"
         ),
+        _ if hands_on => tf!("这 7 天 {all} 件", "{all} in the last 7 days"),
         _ => tf!(
             "这 7 天 {all} 件，叫了你 {called} 次",
             "{all} in the last 7 days, called you {called} times"
