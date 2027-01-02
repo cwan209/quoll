@@ -23,7 +23,7 @@ fn shows_values_and_defaults_never_secrets(cx: &mut TestAppContext) {
         r#"{"git": {"pullRequest": "ready"}, "mcp": {"servers": {"db": {"env": {"PW": "hunter2"}}}}}"#,
     );
     let handle = cx.open_window(
-        size(px(1280.), px(1500.)),
+        size(px(1280.), px(1600.)),
         |window, cx: &mut Context<Root>| {
             let view = cx.new(|_| SettingsPage::new(s));
             Root::new(view, window, cx)

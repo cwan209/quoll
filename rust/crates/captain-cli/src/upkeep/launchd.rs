@@ -163,12 +163,19 @@ pub fn daemon_path(env: &Env) -> String {
                 .is_ok_and(|below| below.components().count() >= 2 && !below.starts_with("local"))
         })
     };
-    env.get("PATH")
+    let mut dirs: Vec<&str> = env
+        .get("PATH")
         .unwrap_or("/usr/bin:/bin")
         .split(':')
         .filter(|dir| !of_a_session(dir))
-        .collect::<Vec<_>>()
-        .join(":")
+        .collect();
+    // Claude's installer puts it there. A colleague who installs it from Quoll's first page has no
+    // such folder on the PATH yet, and the daemon went on saying that there is no Claude.
+    let installed = env.get("HOME").map(|h| format!("{h}/.local/bin"));
+    if let Some(own) = installed.as_deref().filter(|own| !dirs.contains(own)) {
+        dirs.push(own);
+    }
+    dirs.join(":")
 }
 
 /// [`daemon_path`], with the folders of the programs only the plist `before` could find added at the
@@ -487,7 +494,7 @@ mod tests {
             ]),
             own
         );
-        assert_eq!(path(&[("HOME", "/u")]), "/usr/bin:/bin");
+        assert_eq!(path(&[("HOME", "/u")]), "/usr/bin:/bin:/u/.local/bin");
     }
 
     #[test]

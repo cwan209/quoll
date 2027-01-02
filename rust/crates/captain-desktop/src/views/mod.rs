@@ -11,6 +11,7 @@ pub mod captain;
 pub mod check;
 pub mod code;
 pub mod connectors;
+pub mod first_open;
 pub mod home;
 pub mod improve;
 pub mod lessons;
