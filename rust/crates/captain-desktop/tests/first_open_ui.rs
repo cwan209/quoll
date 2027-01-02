@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use captain_desktop::app::frame::Frame;
+use captain_desktop::store::model::Captain;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use serde_json::{Value, json};
@@ -88,4 +89,29 @@ fn without_a_folder_nothing_starts(cx: &mut TestAppContext) {
         w.click("first-start", cx);
     });
     assert!(!app.calls(cx).iter().any(|c| c.method == "setup.choose"));
+}
+
+/// Nobody talked to Quoll yet: one click sends a whole first message.
+#[gpui_kit::test]
+fn a_first_message_is_picked_and_sent(cx: &mut TestAppContext) {
+    let mut data = support::sample();
+    data.connected = false;
+    let app = support::open(cx, data.clone());
+    app.store.update(cx, |s, _| {
+        s.answer_with(|_, _| {
+            Ok(json!({"workspace": "/srv", "workspaceIsRepo": false, "repos": ["shop"]}))
+        });
+    });
+    data.connected = true;
+    data.captain = Some(Captain {
+        mode: "off".into(),
+        ..Captain::default()
+    });
+    app.set_data(cx, data);
+    cx.run_until_parked();
+    app.window(cx, |w, cx| w.click("first-words-explain", cx));
+    cx.run_until_parked();
+    let calls = app.calls(cx);
+    let sent = calls.iter().find(|c| c.method == "captain.send").unwrap();
+    assert!(sent.params.to_string().contains("讲讲 shop 这个仓库"));
 }
