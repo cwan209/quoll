@@ -73,6 +73,17 @@ fn what_called_once_stays_called_and_keeps_its_card() {
 }
 
 #[test]
+fn the_same_thing_again_after_it_was_over_calls_again() {
+    let mut s = one(&[], judged("photos", "call", false), false);
+    s.ask_id = Some("a_1".into());
+    let over = one(&[sighting(s)], judged("photos", "call", true), false);
+    assert_eq!(over.ask_id.as_deref(), Some("a_1"));
+    let again = one(&[sighting(over)], judged("photos", "call", false), false);
+    assert_eq!(again.state, SightingState::Called);
+    assert_eq!((again.ask_id, again.over_at), (None, None));
+}
+
+#[test]
 fn the_question_marks_what_is_due_and_fences_the_page() {
     let l = Lookout {
         id: "lo_1".into(),
@@ -82,6 +93,7 @@ fn the_question_marks_what_is_due_and_fences_the_page() {
         script: None,
         reported: false,
         call_when: "customers cannot pay".into(),
+        then: None,
         repo: None,
         interval_sec: 300,
         on: true,

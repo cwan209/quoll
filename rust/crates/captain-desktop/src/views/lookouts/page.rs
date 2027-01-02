@@ -13,7 +13,8 @@ use serde_json::json;
 
 use super::toggle::toggle;
 use super::{
-    Shown, act, calling, dot, finding_out, outcome, parse, runs, stands, taught, teach, week, when,
+    Shown, act, calling, dot, finding_out, in_short, outcome, parse, runs, stands, taught, teach,
+    week, when,
 };
 use crate::app::nav;
 use crate::app::routes::Route;
@@ -22,6 +23,7 @@ use crate::ui::glyph::Glyph;
 use crate::ui::tone::Tone;
 use crate::ui::{parts, scroll};
 use crate::views::asks::{card, held};
+use crate::views::status::Status;
 use crate::views::{Call, failed};
 use crate::{t, tf};
 
@@ -127,7 +129,10 @@ impl LookoutPage {
         if words.is_empty() {
             return;
         }
-        let call = Call::new("lookout.set", json!({"id": self.id, "callWhen": words}));
+        let store = nav::store(cx);
+        let field = (store.read(cx).data().lookout(&self.id))
+            .map_or("callWhen", |w| super::rule(&w.lookout).1);
+        let call = Call::new("lookout.set", json!({"id": self.id, field: words}));
         let this = cx.weak_entity();
         let close = move |cx: &mut App| {
             let _ = this.update(cx, |this, cx| {
@@ -152,8 +157,10 @@ impl LookoutPage {
         );
     }
 
-    fn head(w: &Watched, stands: &'static str, cx: &App) -> impl IntoElement + use<> {
-        let runs = runs(&w.lookout);
+    fn head(w: &Watched, stands: SharedString, cx: &App) -> impl IntoElement + use<> {
+        let l = &w.lookout;
+        let starts = (l.then.is_some() && !l.call_when.is_empty()).then(|| in_short(l));
+        let lines = starts.into_iter().chain(runs(l)).enumerate();
         let url = w.lookout.url.clone();
         let muted = Tone::Muted.hsla(cx);
         h_flex()
@@ -182,7 +189,7 @@ impl LookoutPage {
                                 div()
                                     .id("lookout-stands")
                                     .test_support()
-                                    .aria_label(stands)
+                                    .aria_label(stands.clone())
                                     .child(stands),
                             )
                             .when(!url.is_empty(), |d| {
@@ -198,9 +205,9 @@ impl LookoutPage {
                                 )
                             }),
                     )
-                    .children(runs.map(|r| {
+                    .children(lines.map(|(i, r)| {
                         div()
-                            .id("lookout-runs")
+                            .id(("lookout-runs", i))
                             .test_support()
                             .aria_label(SharedString::from(r.clone()))
                             .text_sm()
@@ -219,7 +226,8 @@ impl LookoutPage {
 
     /// 什么时候叫我, in words; a press makes them a box.
     fn rule(&self, w: &Watched, cx: &Context<Self>) -> AnyElement {
-        let label = section(t!("什么时候叫我", "When to call me"), cx);
+        let (label, _, words) = super::rule(&w.lookout);
+        let label = section(label, cx);
         if let Some(state) = &self.editing {
             return v_flex()
                 .gap_2()
@@ -248,7 +256,7 @@ impl LookoutPage {
                 )
                 .into_any_element();
         }
-        let words = w.lookout.call_when.clone();
+        let words = words.to_owned();
         let rule = words.clone();
         v_flex()
             .gap_2()
@@ -285,11 +293,27 @@ impl LookoutPage {
             .collect()
     }
 
-    fn row(i: usize, s: &Sighting, cx: &App) -> AnyElement {
+    fn row(i: usize, s: &Sighting, hands_on: bool, cx: &App) -> AnyElement {
         let muted = Tone::Muted.hsla(cx);
         let group = SharedString::from(format!("seen-{i}"));
         let url = s.url.clone();
-        let button = teach(s).map(|(label, call)| {
+        let store = nav::store(cx);
+        let d = store.read(cx).data();
+        let task = (s.task_id.as_deref()).and_then(|id| d.node(id));
+        let (said, dot) = match task {
+            _ if hands_on && s.earlier => (t!("没有开始做", "Not started").to_owned(), Tone::Muted),
+            Some(n) => {
+                let status = Status::of(d, n);
+                (status.label().to_owned(), status.tone())
+            }
+            None if hands_on && s.task_id.is_some() => (
+                t!("任务已经不在了", "Its task is gone").to_owned(),
+                Tone::Muted,
+            ),
+            None => (outcome(s), dot(s)),
+        };
+        let opens = task.map(|n| Route::opening(d, &n.id));
+        let button = teach(s).filter(|_| !hands_on).map(|(label, call)| {
             let id = SharedString::from(format!("teach-{i}"));
             let b = parts::secondary(id, label, cx).small();
             parts::on_hover(b, group.clone()).on_click(move |_, _, cx| {
@@ -300,7 +324,7 @@ impl LookoutPage {
             .id(group.clone())
             .group(group)
             .test_support()
-            .aria_label(SharedString::from(format!("{} {}", s.title, outcome(s))))
+            .aria_label(SharedString::from(format!("{} {said}", s.title)))
             .min_h(px(44.))
             .py_2()
             .gap_3()
@@ -311,7 +335,7 @@ impl LookoutPage {
                     .flex_none()
                     .size(px(8.))
                     .rounded_full()
-                    .bg(dot(s).hsla(cx)),
+                    .bg(dot.hsla(cx)),
             )
             .child(
                 div()
@@ -335,11 +359,16 @@ impl LookoutPage {
                     .child(
                         div()
                             .id(SharedString::from(format!("seen-{i}-title")))
+                            .test_support()
                             .whitespace_normal()
-                            .when_some(url, |d, url| {
-                                d.cursor_pointer()
+                            .when(opens.is_some() || url.is_some(), |div| {
+                                div.cursor_pointer()
                                     .hover(gpui_kit::Styled::underline)
-                                    .on_click(move |_, _, cx| cx.open_url(&url))
+                                    .on_click(move |_, _, cx| match (&opens, &url) {
+                                        (Some(task), _) => nav::go(task.clone(), cx),
+                                        (None, Some(url)) => cx.open_url(url),
+                                        (None, None) => {}
+                                    })
                             })
                             .child(s.title.clone()),
                     )
@@ -348,13 +377,13 @@ impl LookoutPage {
                             .text_sm()
                             .text_color(muted)
                             .whitespace_normal()
-                            .child(outcome(s)),
+                            .child(said),
                     ),
             )
             .children(button.map(|b| div().flex_none().child(b)))
             .children(
                 taught(s)
-                    .filter(|_| teach(s).is_none())
+                    .filter(|_| teach(s).is_none() && !hands_on)
                     .map(|words| div().flex_none().text_sm().text_color(muted).child(words)),
             )
             .into_any_element()
@@ -382,7 +411,7 @@ impl LookoutPage {
                 all.iter()
                     .take(most)
                     .enumerate()
-                    .map(|(i, s)| Self::row(i, s, cx)),
+                    .map(|(i, s)| Self::row(i, s, shown.lookout.then.is_some(), cx)),
             )
             .when(rest > 0, |d| {
                 let more = tf!("还有 {rest} 件", "{rest} more");
@@ -426,6 +455,16 @@ impl Render for LookoutPage {
         };
         let on = w.lookout.on;
         let finds = (self.shown.iter()).any(|s| s.sightings.iter().any(finding_out));
+        let at_work = (self.shown.iter().flat_map(|s| &s.sightings))
+            .filter_map(|s| d.node(s.task_id.as_deref()?))
+            .filter(|n| matches!(Status::of(d, n), Status::Running | Status::Verifying))
+            .count();
+        let says = match at_work {
+            n if n > 0 && on => {
+                SharedString::from(tf!("开着，{n} 件正在做", "On, {n} being worked on"))
+            }
+            _ => stands(w, finds).into(),
+        };
         let seen = (self.shown.as_ref()).filter(|s| !s.sightings.is_empty() || on);
         let remove = if self.removing {
             t!(
@@ -440,7 +479,7 @@ impl Render for LookoutPage {
             .max_w(px(WIDE))
             .mx_auto()
             .gap_8()
-            .child(Self::head(w, stands(w, finds), cx))
+            .child(Self::head(w, says, cx))
             .children(self.cards(d, cx))
             .child(
                 v_flex()
