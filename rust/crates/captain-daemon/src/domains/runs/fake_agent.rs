@@ -202,6 +202,10 @@ impl Adapter for FakeAgent {
     fn exact_call(&self, signal: &str, payload: &serde_json::Value) -> Option<String> {
         self.inner.exact_call(signal, payload)
     }
+    fn chat_words(&self, text: String) -> String {
+        self.inner.chat_words(text)
+    }
+
     fn stray_prompt_reply(&self, prompt: &str) -> Option<String> {
         self.inner.stray_prompt_reply(prompt)
     }

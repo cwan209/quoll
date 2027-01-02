@@ -6,6 +6,7 @@ pub mod launch;
 pub mod permissions;
 mod price;
 mod question;
+mod recall;
 pub mod screen;
 mod servers;
 pub(crate) mod session_log;
@@ -22,14 +23,15 @@ use captain_protocol::HOOK_OWN_SERVER;
 
 use crate::claude_code::translate::Translator;
 use crate::claude_code::{
-    approval_reply, bracketed_paste, mcp_write, posting, prompt_note_reply, refusal_reply,
+    STRAY_PROMPT, approval_reply, bracketed_paste, mcp_write, posting, prompt_note_reply,
+    refusal_reply,
 };
 use crate::outside_writes::{OutsideWrite, WriteStage};
 use crate::types::{
-    Adapter, AgentEvent, Answer, ApprovalDecision, Approvals, Capabilities, ClosingReply, Judged,
-    LaunchPlan, MessageSource, NoAnswer, PlanError, Posting, Question, QuestionPlan, RawSignal,
-    RunContext, ScreenProbe, SendAction, SessionCommand, SessionStep, SignalSource, SpawnSpec,
-    ToolStep, ToolTalk,
+    Adapter, AgentEvent, Answer, ApprovalDecision, Approvals, Capabilities, ClosingReply,
+    InputState, Judged, LaunchPlan, MessageSource, NoAnswer, PlanError, Posting, Question,
+    QuestionPlan, RawSignal, RecallKeys, RunContext, ScreenProbe, SendAction, SessionCommand,
+    SessionStep, SignalSource, SpawnSpec, ToolStep, ToolTalk,
 };
 
 /// Heads what the person did not write: Codex takes every message for theirs.
@@ -186,6 +188,22 @@ impl Adapter for Codex {
 
     fn session_closing(&self, log: &str) -> Option<ClosingReply> {
         session_log::closing(log)
+    }
+
+    fn stray_prompt_reply(&self, _prompt: &str) -> Option<String> {
+        self.prompt_note_reply(STRAY_PROMPT)
+    }
+
+    fn chat_words(&self, text: String) -> String {
+        instructions::chat_words(text)
+    }
+
+    fn recall_keys(&self) -> Option<RecallKeys> {
+        Some(recall::KEYS)
+    }
+
+    fn input_state(&self, log: &str, text: &str) -> InputState {
+        recall::input_state(log, text)
     }
 
     fn question_plan(&self, q: &Question) -> Option<QuestionPlan> {

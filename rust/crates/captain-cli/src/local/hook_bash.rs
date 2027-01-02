@@ -32,7 +32,7 @@ chat. End your turn; news of runs, tasks and answers reaches you as a message.";
 /// Quick looks, and filters for what they print.
 const LOOKS: &[&str] = &[
     "ls", "cat", "head", "tail", "wc", "pwd", "cd", "date", "echo", "printf", "true", "grep", "jq",
-    "sort", "uniq", "cut", "tr",
+    "sort", "uniq", "cut", "tr", "nl",
 ];
 const GIT_LOOKS: &[&str] = &["status", "log", "show", "diff", "rev-parse"];
 
@@ -127,6 +127,8 @@ fn refusal(part: &str) -> Option<&'static str> {
             args.nth(usize::from(dir))
                 .is_some_and(|sub| GIT_LOOKS.contains(&sub))
         }
+        // How Codex searches. `--pre` names a program for it to run.
+        "rg" => !part.contains("--pre"),
         look => LOOKS.contains(&look),
     };
     (!ok).then_some(NOT_YOURS)
@@ -168,6 +170,7 @@ mod tests {
             "git gc",
             "git -C repo fetch",
             "sudo ls",
+            "rg --pre sh x",
             "python3 -c 'print(1)'",
             "for d in *; do ls $d; done",
         ] {
@@ -197,6 +200,7 @@ mod tests {
             "cd repo && git diff | head -50",
             "capi repos &> /dev/null",
             "quoll task list",
+            "rg -n todo src | nl",
         ] {
             assert_eq!(output(&bash(cmd), false), None, "{cmd}");
         }

@@ -1,10 +1,10 @@
 //! A role's instructions in the words of Codex. They are written for Claude Code: what they say of
 //! its sandbox, its approvals and its inbox is something else here.
 
-use crate::outside_writes::told_plainly;
+use crate::outside_writes::{AUTO, PLAINLY, told_plainly};
 use crate::role_prompt::{
-    ALWAYS_REFUSED, IN_SANDBOX, IN_SANDBOX_PLAIN, INBOX_PARAGRAPH, SANDBOX_STOPS, role_prompt,
-    task_language,
+    ALWAYS_REFUSED, IN_SANDBOX, IN_SANDBOX_PLAIN, INBOX_PARAGRAPH, SANDBOX_STOPS, TaskLanguage,
+    role_prompt, task_language, with_less_sandbox,
 };
 use crate::types::{AgentRole, PermissionMode, SpawnSpec};
 
@@ -27,7 +27,48 @@ const LEADER_INSIDE: &str = "Your commands run without asking in Codex’s sandb
 
 const VERIFIER_RULES: &str = "Run what checks the work and nothing that changes or deletes anything else, deploys or publishes. Do not edit files: patches are refused. Stop only processes you started.";
 
+/// What the chat agent's instructions say of Claude Code, and what holds here.
+const CHAT: [(&str, &str); 6] = [
+    (
+        "Your Bash runs on the person’s own computer with their access; Claude Code’s auto mode checks each command.",
+        "Your commands run on the person’s own computer, in Codex’s sandbox: they can read nearly everything, reach the network, and write in your workspace, the temporary directory and the usual package caches. \
+What has to write elsewhere (a repository’s `.git`, a folder outside the workspace, the Trash) or to start an app you run with escalated permissions, at once when you know that the sandbox stops it: say in the justification what it changes and that the person asked for it, and Codex’s automatic review decides.",
+    ),
+    (
+        " (Read and Glob work in your workspace)",
+        " (with `ls` and `cat`)",
+    ),
+    (" with the Write tool", " with `apply_patch`"),
+    (
+        " with the Read tool",
+        " with `cat`, with room for 20000 tokens of output,",
+    ),
+    (AUTO, PLAINLY),
+    (INBOX_PARAGRAPH, RELAY_PARAGRAPH),
+];
+
+/// The chat agent's instructions, or a note to it, as Codex understands them.
+pub(super) fn chat_words(text: String) -> String {
+    CHAT.iter().fold(text, |t, (from, to)| t.replace(from, to))
+}
+
+fn chat(spec: &SpawnSpec) -> String {
+    let p = &spec.policy;
+    let prompt = role_prompt(spec.role, None, TaskLanguage::Other, p.reply_language);
+    let prompt = match p.confine {
+        Some(c) => with_less_sandbox(&prompt, c),
+        None => prompt,
+    };
+    chat_words(match &p.append_prompt {
+        Some(extra) => format!("{prompt}\n\n{extra}"),
+        None => prompt,
+    })
+}
+
 pub(super) fn instructions(spec: &SpawnSpec) -> String {
+    if spec.role == AgentRole::Captain {
+        return chat(spec);
+    }
     let p = &spec.policy;
     let stops = if p.permission_mode == Some(PermissionMode::Auto) {
         REVIEWED
@@ -64,5 +105,33 @@ pub(super) fn instructions(spec: &SpawnSpec) -> String {
     match &p.append_prompt {
         Some(extra) => format!("{prompt}\n\n{extra}"),
         None => prompt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::Confine;
+
+    #[test]
+    fn the_chat_hears_nothing_of_claudes_tools() {
+        for confine in [None, Some(Confine::Nothing)] {
+            let prompt = role_prompt(AgentRole::Captain, None, TaskLanguage::Other, None);
+            let prompt = confine.map_or(prompt.clone(), |c| with_less_sandbox(&prompt, c));
+            let note = "write a file in /d with the Write tool and read /s with the Read tool.";
+            let said = chat_words(format!("{prompt}\n\n{note}"));
+            for gone in [
+                "Claude Code",
+                "auto mode",
+                "session inbox",
+                "Glob",
+                "Read tool",
+                "Write tool",
+            ] {
+                assert!(!said.contains(gone), "{gone}");
+            }
+            assert!(said.contains("apply_patch") && said.contains(RELAY_PARAGRAPH));
+            assert_eq!(said.contains("escalated permissions"), confine.is_some());
+        }
     }
 }

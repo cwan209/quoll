@@ -34,8 +34,10 @@ impl Captain {
     /// The notes for `text`, which the person wrote to run `run_id`; none when `deliver` sent it,
     /// with its notes in it.
     pub(super) async fn beside_words(&self, run_id: &str, text: &str) -> Option<String> {
-        let session = self.live().filter(|l| l.id == run_id)?.session_ref?;
-        // A command of Claude Code's own.
+        let live = self.live().filter(|l| l.id == run_id)?;
+        let session = live.session_ref.clone()?;
+        let agent = self.runs.adapter(&live.adapter).ok()?;
+        // A command of the agent's own program.
         if text.trim_start().starts_with('/') {
             return None;
         }
@@ -48,7 +50,7 @@ impl Captain {
         }
         let mut notes = Vec::new();
         let now = self.policy().await;
-        self.track_prompt(&session, &now, true).await;
+        self.track_prompt(&live, &session, &now, true).await;
         let pending = self
             .lock()
             .prompt_pending
@@ -61,10 +63,10 @@ impl Captain {
         } else if let Some((_, mark, note)) = pending {
             // All of the instructions, about 40,000 characters.
             let path = self.opts.home.join("captain").join("instructions.md");
-            match tokio::fs::write(&path, captain_prompt(&now)).await {
+            match tokio::fs::write(&path, captain_prompt(agent.as_ref(), &now)).await {
                 Ok(()) => {
                     write_seen(&self.opts.home, &session, &mark).await;
-                    notes.push(read_note(&path, &note));
+                    notes.push(agent.chat_words(read_note(&path, &note)));
                 }
                 Err(e) => tracing::warn!(error = %e, "captain instructions not written"),
             }
