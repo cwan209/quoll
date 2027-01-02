@@ -185,7 +185,10 @@ pub fn settle(all: &[Sighting], judged: &[Judged], first: bool, now_ms: i64) -> 
         if out.iter().any(|s| s.key == j.key) {
             continue;
         }
-        let old = all.iter().find(|k| k.seen.key == j.key).map(|k| &k.seen);
+        // One that was over and goes on again is news: what was told the first time is no answer.
+        let old = (all.iter().map(|k| &k.seen))
+            .find(|k| k.key == j.key)
+            .filter(|k| k.over_at.is_none() || j.over);
         // One that is over before its card came needs none.
         let called = old.is_some_and(|o| {
             o.state == SightingState::Called && (!j.over || o.earlier || o.ask_id.is_some())
