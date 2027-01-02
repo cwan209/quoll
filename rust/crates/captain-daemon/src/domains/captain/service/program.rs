@@ -74,6 +74,15 @@ impl Captain {
         (live, talk)
     }
 
+    /// The app writes straight into the live session (`run.send`), past `deliver`: the person's choice
+    /// of another program had no effect there. Such words go through `deliver` instead.
+    pub(super) async fn is_due_another(&self, run_id: &str) -> bool {
+        let Some(live) = self.live().filter(|l| l.id == run_id && self.rests(l)) else {
+            return false;
+        };
+        self.model(Some(&live.model)).await != live.model || self.wants_new_tools(&live)
+    }
+
     /// Captain does nothing now, and no words of the person's wait in its terminal: its process can
     /// make way for another one.
     pub(super) fn rests(&self, live: &Run) -> bool {

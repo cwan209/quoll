@@ -51,6 +51,10 @@ impl crate::run_control::CaptainInbox for Captain {
         self.changed_for(task_id);
     }
 
+    fn is_replaced<'a>(&'a self, run_id: &'a str) -> crate::domain::BoxFuture<'a, bool> {
+        Box::pin(self.is_due_another(run_id))
+    }
+
     fn go_on<'a>(
         &'a self,
         run_id: &'a str,

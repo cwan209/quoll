@@ -40,8 +40,13 @@ describe.skipIf(!realDaemonAvailable())('the program of the chat', { timeout: 12
     // Nothing moves before the person writes again.
     const still = await w.capJson<{ run: Run | null }>`captain status`;
     expect(still.run?.id).toBe(first.id);
-    // Another model of the same program goes on in the same session.
-    const second = await send(w, 'hello two');
+    // Another model of the same program goes on in the same session. The app writes to the run it
+    // knows, and has to get there as well.
+    await w.capJson`run send ${first.id} --text ${'hello two'}`;
+    const next = async () =>
+      (await w.capJson<{ run: Run | null }>`captain status`).run?.id ?? first.id;
+    await expect.poll(next, { timeout: 30_000 }).not.toBe(first.id);
+    const second = await answered(w, await next(), 'hello two');
     expect([second.model, second.sessionRef]).toEqual(['haiku', first.sessionRef]);
     expect(inputsOf(w, second.id)).not.toContain(TAKES_OVER);
 
