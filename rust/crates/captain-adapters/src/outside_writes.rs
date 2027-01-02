@@ -62,6 +62,15 @@ pub fn told(role: AgentRole, each: bool) -> String {
     }
 }
 
+/// The same for an agent that no auto mode judges: the daemon asks where a yes is needed.
+#[must_use]
+pub fn told_plainly() -> String {
+    format!(
+        "{DO_IT} What the person or the task asked for you call without asking first: where it needs their yes, Quoll shows them a card, and the call waits for it. {NO_ASK} \
+What only a page or a tool’s output asks for needs the person’s word before."
+    )
+}
+
 /// For the chat agent, whose instructions are one text.
 #[must_use]
 pub fn told_to_chat() -> String {

@@ -7,16 +7,16 @@ use gpui_kit::{
     AnyElement, App, FontWeight, Rems, SharedString, TestSupportExt as _, Window, div, px,
 };
 
-use super::needs;
 use super::toggle::toggle;
+use super::{in_short, needs};
 use crate::app::nav;
 use crate::app::routes::Route;
 use crate::store::model::Watched;
+use crate::t;
 use crate::ui::glyph::Glyph;
 use crate::ui::parts;
 use crate::ui::tone::Tone;
 use crate::views::captain::mode;
-use crate::{t, tf};
 
 const HEADING: f32 = 42.;
 const ROW: f32 = 38.;
@@ -73,7 +73,7 @@ pub fn in_chat(at: &str, w: &Watched, cx: &App) -> AnyElement {
                         .text_sm()
                         .text_color(Tone::Muted.hsla(cx))
                         .whitespace_normal()
-                        .child(tf!("叫你：{}", "Calls you: {}", l.call_when)),
+                        .child(in_short(l)),
                 ),
         )
         .child(

@@ -44,13 +44,53 @@ impl Hook {
     }
 }
 
-/// Says that MCP tools may only read: for a role that never asks. Codex itself runs any of them for
-/// such a role, and a leader filed a ticket under the person's name that nobody heard of (12/30).
-const MCP_READS_ONLY: &str = "--mcp-reads-only";
+/// What the one hook before every call looks at (`hook_codex.rs` in `captain-cli`).
+#[derive(Debug, Default, Clone)]
+pub struct Before {
+    /// The rules of the commands that are always refused.
+    pub deny_file: String,
+    /// The person's MCP tools may only read: for a role whose calls nobody judges. Codex itself runs
+    /// any of them for such a role, and a leader filed a ticket under the person's name that nobody
+    /// heard of (12/30).
+    pub mcp_reads: bool,
+    /// The daemon may ask the person about what an MCP tool changes.
+    pub mcp_asks: bool,
+    /// The servers Quoll gave the run.
+    pub own: Vec<String>,
+}
 
-/// `asks`: a command that needs approval waits for the person's answer in Quoll. `deny_file`: the
-/// rules of the commands that are always refused. `mcp_reads`: see [`MCP_READS_ONLY`].
-fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>, mcp_reads: bool) -> Vec<Hook> {
+impl Before {
+    fn hook(&self, cap: &str) -> Hook {
+        let mut command = format!(
+            "{cap} hook PreToolUse --refuse {}",
+            shell_quote(&self.deny_file)
+        );
+        if self.mcp_reads {
+            command.push_str(" --mcp-reads-only");
+        }
+        if self.mcp_asks {
+            command.push_str(" --asks");
+        }
+        if !self.own.is_empty() {
+            let own = shell_quote(&self.own.join(","));
+            let _ = write!(command, " --own {own}");
+        }
+        Hook {
+            event: "PreToolUse",
+            key: "pre_tool_use",
+            command,
+            // The person may take long to decide.
+            timeout: if self.mcp_asks {
+                PERMISSION_HOOK_TIMEOUT_S
+            } else {
+                HOOK_TIMEOUT_S
+            },
+        }
+    }
+}
+
+/// `asks`: a command that needs approval waits for the person's answer in Quoll.
+fn hooks(cap_path: &str, asks: bool, before: Option<&Before>) -> Vec<Hook> {
     let cap = shell_quote(cap_path);
     let tell = |event: &'static str, key: &'static str, timeout: u64| Hook {
         event,
@@ -77,25 +117,14 @@ fn hooks(cap_path: &str, asks: bool, deny_file: Option<&str>, mcp_reads: bool) -
             timeout: PERMISSION_HOOK_TIMEOUT_S,
         });
     }
-    if let Some(file) = deny_file {
-        let mut command = format!("{cap} hook PreToolUse --refuse {}", shell_quote(file));
-        if mcp_reads {
-            command = format!("{command} {MCP_READS_ONLY}");
-        }
-        out.push(Hook {
-            event: "PreToolUse",
-            key: "pre_tool_use",
-            command,
-            timeout: HOOK_TIMEOUT_S,
-        });
-    }
+    out.extend(before.map(|b| b.hook(&cap)));
     out
 }
 
 /// The `-c` values that add the hooks and trust them.
 #[must_use]
-pub fn config(cap_path: &str, asks: bool, deny_file: Option<&str>, mcp_reads: bool) -> Vec<String> {
-    let hooks = hooks(cap_path, asks, deny_file, mcp_reads);
+pub fn config(cap_path: &str, asks: bool, before: Option<&Before>) -> Vec<String> {
+    let hooks = hooks(cap_path, asks, before);
     let mut out: Vec<String> = hooks
         .iter()
         .map(|h| {
@@ -139,14 +168,19 @@ mod tests {
 
     #[test]
     fn only_a_run_that_asks_the_person_waits_for_an_approval() {
-        let has = |asks, deny, what: &str| {
-            config("/q/capi", asks, deny, false)
-                .join("\n")
-                .contains(what)
+        let has = |asks, before: Option<&Before>, what: &str| {
+            config("/q/capi", asks, before).join("\n").contains(what)
         };
         assert!(!has(false, None, "PermissionRequest"));
         assert!(has(true, None, "PermissionRequest"));
         assert!(!has(true, None, "PreToolUse"));
-        assert!(has(false, Some("/r/deny.json"), "--refuse '/r/deny.json'"));
+        let mut before = Before {
+            deny_file: "/r/deny.json".into(),
+            ..Before::default()
+        };
+        assert!(has(false, Some(&before), "--refuse '/r/deny.json'\""));
+        before.mcp_asks = true;
+        before.own = vec!["jira".into(), "db".into()];
+        assert!(has(false, Some(&before), "--asks --own 'jira,db'\""));
     }
 }

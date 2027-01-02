@@ -18,10 +18,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
+use captain_protocol::HOOK_OWN_SERVER;
+
 use crate::claude_code::translate::Translator;
 use crate::claude_code::{
-    approval_reply, bracketed_paste, posting, prompt_note_reply, refusal_reply,
+    approval_reply, bracketed_paste, mcp_write, posting, prompt_note_reply, refusal_reply,
 };
+use crate::outside_writes::{OutsideWrite, WriteStage};
 use crate::types::{
     Adapter, AgentEvent, Answer, ApprovalDecision, Approvals, Capabilities, ClosingReply, Judged,
     LaunchPlan, MessageSource, NoAnswer, PlanError, Posting, Question, QuestionPlan, RawSignal,
@@ -144,6 +147,25 @@ impl Adapter for Codex {
 
     fn posting(&self, signal: &str, payload: &serde_json::Value) -> Option<Posting> {
         posting(signal, payload)
+    }
+
+    /// Only from the hook that waits for the answer: Codex sends the same event for every call.
+    fn outside_write(&self, signal: &str, payload: &serde_json::Value) -> Option<OutsideWrite> {
+        payload.get(HOOK_OWN_SERVER)?;
+        let mut write = mcp_write::seen(signal, payload)?;
+        // Named so beside a server of the person's with the same name.
+        if let Some(name) = write.server.strip_prefix(servers::OURS) {
+            write.server = name.to_owned();
+        }
+        Some(write)
+    }
+
+    fn outside_write_reply(
+        &self,
+        stage: WriteStage,
+        decision: &ApprovalDecision,
+    ) -> Option<String> {
+        Some(mcp_write::reply(stage, decision))
     }
 
     fn refusal_reply(&self, why: &str) -> Option<String> {

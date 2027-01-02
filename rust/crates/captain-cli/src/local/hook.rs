@@ -74,16 +74,6 @@ pub(super) fn hook_env(env: &Env) -> HookEnv {
     }
 }
 
-/// `--refuse <rules> [--mcp-reads-only]`: Codex's hook, which can only refuse.
-fn codex_refuses(args: &[String], payload: &Value) -> Option<String> {
-    args.get(1).filter(|a| *a == "--refuse")?;
-    let reads_only = args.get(3).is_some_and(|a| a == "--mcp-reads-only");
-    let mcp = reads_only.then(|| super::hook_mcp::refused(payload));
-    let rules = args.get(2).map_or("", String::as_str);
-    mcp.flatten()
-        .or_else(|| super::hook_refuse::output(payload, rules))
-}
-
 /// `PermissionRequest --reads-free`, Codex's: its yes to what only reads.
 fn reads_free(args: &[String], payload: &Value) -> Option<String> {
     let [event, flag, ..] = args else { return None };
@@ -165,9 +155,9 @@ pub fn run(args: &[String], ctx: &mut Ctx<'_>, _g: &GlobalOpts) -> Result<i32, C
             let _ = ctx.out.write_all(reply.as_bytes());
             return Ok(0);
         }
-        if let Some(no) = codex_refuses(args, &payload) {
-            // It never starts, so nothing would say that it is over.
-            let _ = ctx.out.write_all(no.as_bytes());
+        // Refused, it never starts, so nothing would say that it is over.
+        if let Some(said) = codex_says(args, &env, &run_id, &token, &payload, &at) {
+            let _ = ctx.out.write_all(said.as_bytes());
             return Ok(0);
         }
         let claudes = args
@@ -214,6 +204,32 @@ fn name_process(env: &Env, payload: &mut Value) {
     }
 }
 
+/// What Codex hears when its own rules or the person decided on a call: no words are a yes, as its hook
+/// can only refuse. None: nobody decided.
+fn codex_says(
+    args: &[String],
+    env: &HookEnv,
+    run_id: &str,
+    token: &str,
+    payload: &Value,
+    at: &str,
+) -> Option<String> {
+    let rules = super::hook_codex::rules(args)?;
+    if let Some(no) = rules.never(payload) {
+        return Some(no);
+    }
+    if rules.to_ask(payload)
+        && let Some(said) = asks_for_it(env, run_id, token, payload, rules.is_own(payload), at)
+    {
+        return Some(
+            super::hook_codex::answer(&said)
+                .unwrap_or_default()
+                .to_owned(),
+        );
+    }
+    rules.unasked(payload)
+}
+
 /// The daemon's word on a call that changes something outside; the person may take long over it.
 fn asks_for_it(
     env: &HookEnv,
@@ -224,8 +240,8 @@ fn asks_for_it(
     at: &str,
 ) -> Option<String> {
     let mut payload = payload.clone();
-    if own && let Some(o) = payload.as_object_mut() {
-        o.insert(HOOK_OWN_SERVER.to_owned(), json!(true));
+    if let Some(o) = payload.as_object_mut() {
+        o.insert(HOOK_OWN_SERVER.to_owned(), json!(own));
     }
     match deliver_signal(
         env,

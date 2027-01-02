@@ -24,6 +24,8 @@ pub struct Lookout {
     pub reported: bool,
     pub interval_sec: u32,
     pub call_when: String,
+    /// What an agent does for each new thing; then there is no card.
+    pub then: Option<String>,
     pub on: bool,
     pub blind: Option<Blind>,
     pub last_looked_at: Option<String>,
@@ -96,6 +98,8 @@ pub struct Sighting {
     pub over_at: Option<String>,
     pub triage: Option<Triage>,
     pub ask_id: Option<String>,
+    /// The task that was started for it.
+    pub task_id: Option<String>,
     /// It was there when the lookout was turned on: `state` is what it would have done.
     pub earlier: bool,
     /// `call` or `quiet`.
