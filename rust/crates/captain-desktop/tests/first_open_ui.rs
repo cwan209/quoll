@@ -17,7 +17,7 @@ fn setup(claude: &str, folders: &Value) -> Value {
     json!({
         "needed": true, "workspace": null, "fixed": false, "restart": false, "folders": folders,
         "programs": [{"program": "claude", "state": claude}, {"program": "codex", "state": "missing"}],
-        "chat": ["claude"], "github": "signed_out",
+        "chat": ["claude", "codex"], "github": "signed_out",
     })
 }
 
@@ -39,7 +39,10 @@ fn a_sign_in_opens_the_way_and_start_keeps_the_folder(cx: &mut TestAppContext) {
     app.frame.update(cx, Frame::first_open);
     cx.run_until_parked();
     app.window(cx, |w, cx| {
-        assert_eq!(w.find("first-title").label(), Some("先登录 Claude"));
+        assert_eq!(
+            w.find("first-title").label(),
+            Some("登录 Claude 或 Codex，一个就行")
+        );
         assert!(w.try_find("sidebar").is_none(), "one thing at a time");
         let folder = w.find("first-folder");
         assert!(
@@ -61,7 +64,7 @@ fn a_sign_in_opens_the_way_and_start_keeps_the_folder(cx: &mut TestAppContext) {
         assert_eq!(w.find("first-title").label(), Some("可以开始了"));
         assert!(w.try_find("first-terminal").is_none(), "it is through");
         assert!(
-            w.try_find("first-agent-0").is_none(),
+            w.try_find("first-agent-0").is_none() && w.try_find("first-agent-1").is_none(),
             "what is fine is not listed"
         );
         w.click("first-start", cx);

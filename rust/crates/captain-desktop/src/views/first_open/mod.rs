@@ -90,6 +90,11 @@ fn commands(program: &str) -> Option<(&'static str, &'static str)> {
             r#"curl -fsSL https://claude.ai/install.sh | bash && "$HOME/.local/bin/claude" auth login"#,
             "claude auth login",
         )),
+        // Its installer asks at the end whether to start Codex: the sign-in comes first here.
+        "codex" => Some((
+            r#"curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && "$HOME/.local/bin/codex" login"#,
+            "codex login",
+        )),
         _ => None,
     }
 }
@@ -149,7 +154,32 @@ impl Setup {
                 step: step(p, state),
             }
         };
-        self.chat.iter().map(line).collect()
+        let mut all: Vec<&String> = self.chat.iter().collect();
+        // The one that is here already is the shorter way.
+        all.sort_by_key(|p| self.state(p) == MISSING);
+        all.into_iter().map(line).collect()
+    }
+
+    /// What to do first, in large letters.
+    #[must_use]
+    pub fn title(&self, folder: bool) -> String {
+        match self.gaps().as_slice() {
+            [] if folder => t!("可以开始了", "Ready to start").to_owned(),
+            [] => t!(
+                "先选放仓库的文件夹",
+                "First, choose your repositories folder"
+            )
+            .to_owned(),
+            [l] => tf!("先登录 {}", "First, sign in to {}", l.title),
+            all => {
+                let names: Vec<&str> = all.iter().map(|l| l.title.as_str()).collect();
+                let names = names.join(t!(" 或 ", " or "));
+                tf!(
+                    "登录 {names}，一个就行",
+                    "Sign in to {names}, one is enough"
+                )
+            }
+        }
     }
 
     /// The folder taken when the person chooses none.
@@ -198,26 +228,33 @@ mod tests {
             "needed": true, "workspace": null, "fixed": false, "restart": false,
             "folders": [{"path": "/u/repos", "repos": 12}],
             "programs": [{"program": "claude", "state": claude}, {"program": "codex", "state": codex}],
-            "chat": ["claude"], "github": "missing",
+            "chat": ["claude", "codex"], "github": "missing",
         }))
         .unwrap()
     }
 
     #[test]
     fn only_what_keeps_the_chat_from_running_is_listed() {
+        // One of them is enough.
         let s = setup("signed_out", "signed_in");
-        assert!(!s.signed_in(), "the chat cannot run on Codex");
-        assert_eq!(s.gaps().len(), 1);
+        assert!(s.signed_in() && s.gaps().is_empty());
         assert!(s.done("codex") && !s.done("claude"));
-
-        // Once the daemon says the chat runs on either, one is enough.
-        let mut both = s;
-        both.chat.push("codex".to_owned());
-        assert!(both.signed_in() && both.gaps().is_empty());
         assert!(setup("unknown", "missing").gaps().is_empty());
 
-        let install = setup("missing", "missing").gaps().remove(0).step.unwrap();
-        assert!(install.command.contains("claude.ai/install.sh"));
+        let install = setup("missing", "missing").gaps();
+        let commands = install.into_iter().map(|l| l.step.unwrap().command);
+        let commands: Vec<_> = commands.collect();
+        assert!(commands[0].contains("claude.ai/install.sh"));
+        assert!(commands[1].contains("chatgpt.com/codex/install.sh"));
+        // What is on the computer already comes first.
+        let gaps = setup("missing", "signed_out").gaps();
+        assert_eq!(gaps[0].step.as_ref().unwrap().command, "codex login");
+
+        // An older daemon, whose chat runs on Claude alone.
+        let mut old = setup("signed_out", "signed_in");
+        old.chat.pop();
+        assert!(!old.signed_in());
+        assert_eq!(old.title(true), "先登录 Claude");
     }
 
     #[test]

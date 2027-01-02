@@ -161,8 +161,8 @@ impl Render for AgentsBox {
                         .child(line)
                 }))
                 .child(div().px_3().text_sm().text_color(muted).child(t!(
-                    "只管新任务。任务上写了模型的，按任务的来：你选的，或者 Quoll 按大小挑的 Claude 模型（选了 Codex 或 Gemini 就不挑）。",
-                    "For new tasks. A model that stands on a task comes first: yours, or the Claude model Quoll gave it by its size (not with Codex or Gemini)."
+                    "聊天从你下一条消息起换，接着聊。别的只管新任务。任务上写了模型的，按任务的来：你选的，或者 Quoll 按大小挑的 Claude 模型（选了 Codex 或 Gemini 就不挑）。",
+                    "The chat changes with your next message and goes on. The others are for new tasks. A model that stands on a task comes first: yours, or the Claude model Quoll gave it by its size (not with Codex or Gemini)."
                 )));
         }
         out.children(

@@ -358,15 +358,7 @@ impl Render for FirstOpen {
         let signed_in = setup.signed_in();
         let ready = signed_in && self.folder().is_some();
         let gaps = setup.gaps();
-        let title = match gaps.first() {
-            Some(l) => tf!("先登录 {}", "First, sign in to {}", l.title),
-            None if !ready => t!(
-                "先选放仓库的文件夹",
-                "First, choose your repositories folder"
-            )
-            .to_owned(),
-            None => t!("可以开始了", "Ready to start").to_owned(),
-        };
+        let title = setup.title(ready);
         let mut lines: Vec<AnyElement> = Vec::new();
         for (i, l) in gaps.iter().enumerate() {
             lines.push(self.line(&format!("agent-{i}"), l, cx));
