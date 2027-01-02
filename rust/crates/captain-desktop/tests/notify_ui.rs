@@ -6,7 +6,7 @@ mod support;
 
 use captain_desktop::app::routes::Route;
 use captain_desktop::app::{main_window, nav, notify};
-use captain_desktop::store::model::Ask;
+use captain_desktop::store::model::{Ask, Data, Node, Run};
 use gpui_kit::component::WindowExt;
 use gpui_kit::{SystemNotificationResponse, TestAppContext};
 
@@ -43,6 +43,64 @@ fn a_closed_window_comes_back_where_it_was(cx: &mut TestAppContext) {
     assert_eq!(count(cx), 1);
 }
 
+fn gathered(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(notify::GATHER);
+    cx.run_until_parked();
+}
+
+/// Each card and each finished task rang by itself: eight times within an hour.
+#[gpui_kit::test]
+fn what_stands_still_rings_at_once_and_what_is_done_rings_once(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_app_identity("test", "Quoll"));
+    let node = |id: &str, state: &str| Node {
+        id: id.into(),
+        title: id.into(),
+        display_state: state.into(),
+        ..Node::default()
+    };
+    let mut d = Data {
+        nodes: ["a", "b", "c"].map(|id| node(id, "running")).into(),
+        loaded: true,
+        ..Data::default()
+    };
+    let run = Run {
+        id: "r_c".into(),
+        task_id: Some("c".into()),
+        role: "worker".into(),
+        state: "working".into(),
+        ..Run::default()
+    };
+    d.runs.insert(run.id.clone(), run);
+    let app = support::open(cx, Data::default());
+    cx.update(notify::start);
+    app.set_data(cx, d.clone());
+    d.nodes[0].display_state = "done".into();
+    app.set_data(cx, d.clone());
+    gathered(cx);
+    assert!(cx.shown_system_notifications().is_empty(), "c is at work");
+    for id in ["q1", "q2"] {
+        d.loose_asks.push(Ask {
+            id: id.into(),
+            task_id: Some("b".into()),
+            kind: "question".into(),
+            body: "?".into(),
+            ..Ask::default()
+        });
+        app.set_data(cx, d.clone());
+    }
+    gathered(cx);
+    let titles = |cx: &mut TestAppContext| -> Vec<String> {
+        let shown = cx.shown_system_notifications();
+        shown.iter().map(|n| n.title.to_string()).collect()
+    };
+    assert_eq!(titles(cx), ["2 件事等你处理"]);
+    d.nodes[2].display_state = "done".into();
+    d.runs.clear();
+    app.set_data(cx, d);
+    gathered(cx);
+    assert_eq!(titles(cx)[1..], ["其余 2 个任务都做完了"]);
+}
+
 /// A click only brought the app to the front, on whatever page was open.
 #[gpui_kit::test]
 fn a_click_on_a_notification_opens_its_task(cx: &mut TestAppContext) {
@@ -61,6 +119,7 @@ fn a_click_on_a_notification_opens_its_task(cx: &mut TestAppContext) {
         ..Ask::default()
     });
     app.set_data(cx, asked);
+    gathered(cx);
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "{shown:?}");
     assert!(shown[0].body.contains("用哪个库？"), "{shown:?}");
@@ -81,7 +140,10 @@ fn a_click_on_a_notification_opens_its_task(cx: &mut TestAppContext) {
     // Answered: nothing left to say.
     let before = cx.dismissed_system_notifications().len();
     app.set_data(cx, quiet);
-    assert_eq!(cx.dismissed_system_notifications()[before..], ["ask-a_new"]);
+    assert_eq!(
+        cx.dismissed_system_notifications()[before..],
+        ["ask-a_new", "asks"]
+    );
 }
 
 /// What the daemon had posted while the app was closed would lie in Notification Center beside the
@@ -89,7 +151,7 @@ fn a_click_on_a_notification_opens_its_task(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn opening_the_app_takes_back_what_was_posted_while_it_was_closed(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_app_identity("test", "Quoll"));
-    let app = support::open(cx, captain_desktop::store::model::Data::default());
+    let app = support::open(cx, Data::default());
     cx.update(notify::start);
     let mut waits = support::sample();
     waits.loose_asks.push(Ask {

@@ -44,6 +44,13 @@ pub(super) fn load(cx: &App) -> Kept {
     (cx.try_global::<File>()).map_or_else(Kept::default, |f| f.kept.clone())
 }
 
+/// Whether the person has opened the finished main task `id`.
+#[must_use]
+pub fn is_seen(id: &str, cx: &App) -> bool {
+    let seen = cx.try_global::<File>().and_then(|f| f.kept.seen.as_ref());
+    seen.is_some_and(|s| s.contains(id))
+}
+
 /// Writes only what is new: the store changes many times a minute.
 pub(super) fn save<'a>(open: bool, seen: impl Iterator<Item = &'a String>, cx: &mut App) {
     if !cx.has_global::<File>() {
