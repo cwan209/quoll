@@ -46,6 +46,9 @@ pub struct Lookout {
     /// Read instead of the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// A job outside hands in what there is to read ([`Report`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reported: bool,
     pub call_when: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
@@ -129,6 +132,23 @@ pub struct PageSeen {
     pub missing_since: Option<String>,
 }
 
+/// What a job outside handed in last: what goes on, or why it could not find out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    #[serde(skip)]
+    pub at: String,
+    pub said: std::result::Result<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportParams {
+    pub id: String,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub failed: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddParams {
@@ -138,6 +158,8 @@ pub struct AddParams {
     pub url: String,
     #[serde(default)]
     pub script: Option<String>,
+    #[serde(default)]
+    pub reported: bool,
     pub call_when: String,
     #[serde(default)]
     pub repo: Option<String>,
@@ -326,6 +348,7 @@ impl Core {
                 asked: p.asked.trim().to_owned(),
                 url: p.url.clone(),
                 script: p.script.clone(),
+                reported: p.reported && p.script.is_none(),
                 call_when: p.call_when.trim().to_owned(),
                 repo: p.repo.clone(),
                 interval_sec: p.interval_sec.unwrap_or(INTERVAL_SEC),
@@ -389,6 +412,7 @@ impl Core {
             }
             if p.script.is_some() {
                 l.script.clone_from(&p.script);
+                l.reported = false;
             }
             let moved = l.url != before.url || l.script != before.script;
             if p.repo.is_some() {
@@ -504,6 +528,7 @@ impl Core {
                 "DELETE FROM events WHERE entity = 'lookout' AND entity_id = ?1",
                 "DELETE FROM sightings WHERE lookout_id = ?1",
                 "DELETE FROM lookout_pages WHERE lookout_id = ?1",
+                "DELETE FROM lookout_reports WHERE lookout_id = ?1",
                 "DELETE FROM lookouts WHERE id = ?1",
             ] {
                 execute(tx.conn, sql, &[&id])?;
@@ -511,6 +536,46 @@ impl Core {
             tx.emit("lookout.removed", "lookout", &id, Obj::new())?;
             Ok(LookoutRef { id })
         })
+    }
+
+    /// Keep what a job outside handed in, in place of what it said before.
+    pub fn lookout_report(
+        &mut self,
+        ctx: &Ctx,
+        id: &str,
+        said: &std::result::Result<String, String>,
+    ) -> Result<CommandOutput<One>> {
+        self.command("lookout.report", ctx, &(id, said), |tx| {
+            let lookout = load(tx.conn, id)?;
+            let report = Report {
+                at: tx.now().to_owned(),
+                said: said.clone(),
+            };
+            let body = serde_json::to_string(&report).or_internal()?;
+            execute(
+                tx.conn,
+                "INSERT INTO lookout_reports (lookout_id, at, body) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(lookout_id) DO UPDATE SET at = excluded.at, body = excluded.body",
+                &[&lookout.id, &report.at, &body],
+            )?;
+            Ok(One {
+                lookout: shown(tx.conn, lookout)?,
+            })
+        })
+    }
+
+    pub fn lookout_last_report(&self, id: &str) -> Result<Option<Report>> {
+        query_one(
+            &self.conn,
+            "SELECT body, at FROM lookout_reports WHERE lookout_id = ?1",
+            &[&id],
+            |r| {
+                let body: String = r.get(0).or_internal()?;
+                let mut report: Report = serde_json::from_str(&body).or_internal()?;
+                report.at = r.get(1).or_internal()?;
+                Ok(report)
+            },
+        )
     }
 
     pub fn lookout_page(&self, id: &str) -> Result<PageSeen> {

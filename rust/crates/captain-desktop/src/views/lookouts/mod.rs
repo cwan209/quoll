@@ -96,14 +96,21 @@ pub fn finding_out(s: &Sighting) -> bool {
 #[must_use]
 pub fn stands(w: &Watched, finding_out: bool) -> &'static str {
     let l = &w.lookout;
-    if !l.on {
+    if !l.on && l.reported {
+        t!(
+            "关着，出事不会叫你。外面的定时任务还在跑",
+            "Off: it will not call you. The job outside goes on"
+        )
+    } else if !l.on {
         t!("关着，出事不会叫你", "Off: it will not call you")
     } else if !w.calling.is_empty() {
         t!("开着，有事等你", "On, and something needs you")
     } else if finding_out {
         t!("开着，有件事正在查", "On, finding out about something")
     } else if l.blind.is_some() {
-        t!("开着，但是看不见", "On, but it cannot see the page")
+        t!("开着，但是看不见", "On, but it cannot see")
+    } else if l.last_looked_at.is_none() && l.reported {
+        t!("开着，等第一次报告", "On, waiting for the first report")
     } else if l.last_looked_at.is_none() {
         t!("开着，正在看第一眼", "On, taking its first look")
     } else {

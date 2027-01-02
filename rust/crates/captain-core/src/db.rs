@@ -71,6 +71,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!(37, "handed_on", "0037_handed_on.sql"),
     migration!(38, "runs_by_session", "0038_runs_by_session.sql"),
     migration!(39, "lookouts", "0039_lookouts.sql"),
+    migration!(40, "lookout_reports", "0040_lookout_reports.sql"),
 ];
 
 /// How [`Core::open`] treats an existing file.

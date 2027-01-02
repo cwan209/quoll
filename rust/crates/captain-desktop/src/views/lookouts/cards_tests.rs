@@ -101,6 +101,19 @@ fn a_script_that_failed_says_why_in_its_own_words() {
 }
 
 #[test]
+fn a_job_that_stopped_is_told_from_one_that_failed() {
+    let mut l = watched().lookout;
+    l.reported = true;
+    let blind = |detail: &str| Blind {
+        why: "not_reached".into(),
+        detail: detail.into(),
+        ..Blind::default()
+    };
+    assert!(blind_words(&l, &blind("")).starts_with("外面的定时任务一直没来报，可能停了。"));
+    assert!(blind_words(&l, &blind("登录过期了")).starts_with("外面的定时任务说：登录过期了。"));
+}
+
+#[test]
 fn what_hits_users_now_stands_over_older_cards() {
     let mut d = data(watched());
     let old = Ask {

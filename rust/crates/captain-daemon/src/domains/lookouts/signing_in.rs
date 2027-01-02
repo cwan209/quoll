@@ -21,10 +21,10 @@ impl Looker {
         // A look that is under way has the profile.
         let turn = self.turn.lock().await;
         let lookout = self.get(id)?.lookout;
-        if lookout.script.is_some() {
+        if lookout.script.is_some() || lookout.reported {
             return Err(CaptainError::new(
                 ErrorCode::Conflict,
-                "it reads what a script prints: sign in where that script does",
+                "it opens no page: sign in where its script or job does",
             ));
         }
         if !(self.signing_in.lock())

@@ -25,6 +25,11 @@ impl Looker {
 
     pub(super) fn card_blind(&self, l: &Lookout, u: &Unseen) -> Result<String, CaptainError> {
         let what = match u.why {
+            BlindWhy::NotReached if l.reported && u.detail.is_empty() => {
+                "its job outside Quoll has stopped reporting"
+            }
+            BlindWhy::NotReached if l.reported => "its job outside Quoll could not find out",
+            BlindWhy::NotRead if l.reported => "no model could read its reports",
             BlindWhy::NotReached if l.script.is_some() => "its script failed",
             BlindWhy::NotRead if l.script.is_some() => "no model could read what its script says",
             BlindWhy::SignIn => "its page wants a sign-in",
@@ -32,8 +37,13 @@ impl Looker {
             BlindWhy::NotRead => "no model could read its page",
         };
         let body = format!(
-            "{} sees nothing any more: {what} ({}). Nobody knows what happens there until it does.",
-            l.name, u.detail
+            "{} sees nothing any more: {what}{}. Nobody knows what happens there until it does.",
+            l.name,
+            if u.detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", u.detail)
+            }
         );
         self.card(AskReason::LookoutBlind, body)
     }

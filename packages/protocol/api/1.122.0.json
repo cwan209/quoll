@@ -28406,6 +28406,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "reported": {
+            "type": "boolean"
+          },
           "script": {
             "maxLength": 1000,
             "minLength": 1,
@@ -28494,6 +28497,153 @@
               },
               "repo": {
                 "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
+              },
+              "script": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "asked",
+              "url",
+              "callWhen",
+              "intervalSec",
+              "on",
+              "createdAt",
+              "updatedAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "lookout"
+        ],
+        "type": "object"
+      }
+    },
+    "lookout.report": {
+      "mutates": true,
+      "destructive": false,
+      "perm": {
+        "user": "any",
+        "captain": "any"
+      },
+      "cli": {
+        "path": null,
+        "positional": [
+          "id"
+        ],
+        "fileArgs": [],
+        "aliases": {}
+      },
+      "params": {
+        "properties": {
+          "failed": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z]{1,2}_[0-9a-f]{4,32}$",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1000000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "lookout": {
+            "additionalProperties": false,
+            "properties": {
+              "asked": {
+                "type": "string"
+              },
+              "blind": {
+                "additionalProperties": false,
+                "properties": {
+                  "askId": {
+                    "pattern": "^a_[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "why": {
+                    "enum": [
+                      "sign_in",
+                      "not_reached",
+                      "not_read"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "since",
+                  "why",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              "callWhen": {
+                "type": "string"
+              },
+              "createdAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^lo_[0-9a-f]{32}$",
+                "type": "string"
+              },
+              "intervalSec": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "lastLookedAt": {
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              },
+              "repo": {
+                "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
               },
               "script": {
                 "type": "string"
@@ -28816,6 +28966,10 @@
                     "repo": {
                       "type": "string"
                     },
+                    "reported": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "script": {
                       "type": "string"
                     },
@@ -28963,6 +29117,10 @@
               },
               "repo": {
                 "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
               },
               "script": {
                 "type": "string"
@@ -29287,6 +29445,10 @@
               },
               "repo": {
                 "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
               },
               "script": {
                 "type": "string"
@@ -29643,6 +29805,10 @@
               },
               "repo": {
                 "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
               },
               "script": {
                 "type": "string"
@@ -30011,6 +30177,10 @@
               },
               "repo": {
                 "type": "string"
+              },
+              "reported": {
+                "const": true,
+                "type": "boolean"
               },
               "script": {
                 "type": "string"
