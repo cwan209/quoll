@@ -270,6 +270,7 @@ fn keep(looker: &Looker, known: &Known, w: &Wanted) -> Result<(Lookout, bool), C
         script: w.source.script.clone(),
         reported: w.source.reported,
         call_when: w.call_when.clone(),
+        then: None,
         repo: w.repo.clone(),
         interval_sec: w.every,
         off: true,
