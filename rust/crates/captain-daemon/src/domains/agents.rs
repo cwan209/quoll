@@ -1,30 +1,26 @@
 //! `agents.list` and `agents.choose`: Claude, Codex or Gemini for each role, for the app's settings page and
 //! the command line. The choice stands in `config.json`, where the person can also write it.
 
-use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use captain_adapters::pick::{agent_of, called, can_be};
 use captain_protocol::{CaptainError, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::config_file;
 use super::programs::{Found, Programs};
 use super::system::Empty;
 use super::tasks::input::check_model;
 use super::tasks::role_models::{ANY_CLAUDE, ANY_CODEX, ANY_GEMINI, ROLES, chosen, usual, written};
 use crate::domain::{Call, Domain, Registry};
-use crate::files::write_private;
 use crate::runtime::Runtime;
 
 /// The word that leaves a role to Quoll.
 const AUTO: &str = "auto";
 
 #[derive(Debug, Default)]
-pub struct Agents {
-    /// One writer at a time: each reads the file, changes one name and writes it whole.
-    writing: Mutex<()>,
-}
+pub struct Agents;
 
 #[derive(Debug, Deserialize)]
 struct Choose {
@@ -33,7 +29,7 @@ struct Choose {
 }
 
 #[derive(Debug, Serialize)]
-struct ProgramState {
+pub(super) struct ProgramState {
     program: &'static str,
     state: &'static str,
 }
@@ -53,13 +49,25 @@ struct Listed {
     roles: Vec<RoleAgent>,
 }
 
-const fn state(found: Found) -> &'static str {
+pub(super) const fn state(found: Found) -> &'static str {
     match found {
         Found::SignedIn => "signed_in",
         Found::SignedOut => "signed_out",
         Found::Missing => "missing",
         Found::Unknown => "unknown",
     }
+}
+
+pub(super) fn states(found: Programs) -> [ProgramState; 3] {
+    [
+        (ANY_CLAUDE, found.claude),
+        (ANY_CODEX, found.codex),
+        (ANY_GEMINI, found.gemini),
+    ]
+    .map(|(program, found)| ProgramState {
+        program,
+        state: state(found),
+    })
 }
 
 fn program(model: &str) -> &'static str {
@@ -71,16 +79,8 @@ fn program(model: &str) -> &'static str {
 
 fn listed(rt: &Runtime, found: Programs) -> Listed {
     let mut said = written(&rt.config.home);
-    let of = |program, found| ProgramState {
-        program,
-        state: state(found),
-    };
     Listed {
-        programs: [
-            of(ANY_CLAUDE, found.claude),
-            of(ANY_CODEX, found.codex),
-            of(ANY_GEMINI, found.gemini),
-        ],
+        programs: states(found),
         roles: ROLES
             .iter()
             .map(|(name, role, able)| {
@@ -101,21 +101,15 @@ fn listed(rt: &Runtime, found: Programs) -> Listed {
     }
 }
 
-/// `raw` (`config.json`) with `role` set to `model`; `None` takes the choice out. Everything else
-/// stays, in its order.
-fn with_choice(raw: &str, role: &str, model: Option<&str>) -> Result<String, CaptainError> {
-    let broken = |what: String| {
-        CaptainError::new(ErrorCode::Conflict, format!("config.json {what}"))
-            .with_hint("mend ~/.captain/config.json first; `capi doctor` says what is wrong")
-    };
-    let mut all: Map<String, Value> = if raw.trim().is_empty() {
-        Map::new()
-    } else {
-        serde_json::from_str(raw).map_err(|e| broken(format!("cannot be read: {e}")))?
-    };
+/// Sets `role` to `model` in `config.json`; `None` takes the choice out.
+fn put_choice(
+    all: &mut Map<String, Value>,
+    role: &str,
+    model: Option<&str>,
+) -> Result<(), CaptainError> {
     let agents = all.entry("agents").or_insert_with(|| json!({}));
     let Some(agents) = agents.as_object_mut() else {
-        return Err(broken("has an \"agents\" that is no {…}".to_owned()));
+        return Err(config_file::broken("has an \"agents\" that is no {…}"));
     };
     let models = agents.entry("models").or_insert_with(|| json!({}));
     if !models.is_object() {
@@ -127,27 +121,11 @@ fn with_choice(raw: &str, role: &str, model: Option<&str>) -> Result<String, Cap
             None => _ = models.shift_remove(role),
         }
     }
-    serde_json::to_string_pretty(&all)
-        .map(|s| s + "\n")
-        .map_err(|e| broken(e.to_string()))
-}
-
-fn save(home: &Path, role: &str, model: Option<&str>) -> Result<(), CaptainError> {
-    let path = home.join("config.json");
-    // Kept in a dotfiles repository by some: the link stays, the file behind it changes.
-    let path = path.canonicalize().unwrap_or(path);
-    let internal = |e: std::io::Error| {
-        CaptainError::new(ErrorCode::Internal, format!("{}: {e}", path.display()))
-    };
-    let raw = match std::fs::read_to_string(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        read => read.map_err(internal)?,
-    };
-    write_private(&path, with_choice(&raw, role, model)?.as_bytes()).map_err(internal)
+    Ok(())
 }
 
 impl Agents {
-    fn choose(&self, rt: &Runtime, p: &Choose) -> Result<(), CaptainError> {
+    fn choose(rt: &Runtime, p: &Choose) -> Result<(), CaptainError> {
         let model = (p.model != AUTO).then_some(p.model.as_str());
         if let Some(m) = model {
             check_model(m)?;
@@ -161,8 +139,7 @@ impl Agents {
                 .with_hint("`capi agents list` says what each role can run on"));
             }
         }
-        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        save(&rt.config.home, &p.role, model)
+        config_file::change(&rt.config.home, |all| put_choice(all, &p.role, model))
     }
 }
 
@@ -176,13 +153,10 @@ impl Domain for Agents {
             let found = call.rt.programs.fresh(&call.rt.config).await;
             Ok(listed(&call.rt, found))
         })?;
-        reg.method("agents.choose", move |p: Choose, call: Call| {
-            let me = Arc::clone(&self);
-            async move {
-                me.choose(&call.rt, &p)?;
-                let found = call.rt.programs.known(&call.rt.config).await;
-                Ok(listed(&call.rt, found))
-            }
+        reg.method("agents.choose", |p: Choose, call: Call| async move {
+            Self::choose(&call.rt, &p)?;
+            let found = call.rt.programs.known(&call.rt.config).await;
+            Ok(listed(&call.rt, found))
         })
     }
 }
@@ -191,6 +165,10 @@ impl Domain for Agents {
 mod tests {
     use super::*;
     use crate::testkit::Harness;
+
+    fn with_choice(raw: &str, role: &str, model: Option<&str>) -> Result<String, CaptainError> {
+        config_file::edited(raw, |all| put_choice(all, role, model))
+    }
 
     #[test]
     fn a_choice_changes_one_name_and_keeps_the_rest_in_order() {

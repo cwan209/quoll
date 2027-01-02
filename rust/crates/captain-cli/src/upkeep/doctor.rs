@@ -454,6 +454,7 @@ pub fn run_checks(d: &Deps<'_>) -> Vec<Check> {
     // 8. Workspace and the data directory.
     let ws = plist_env_value(&plist, "CAPTAIN_WORKSPACE");
     let ws = daemon_workspace(d).or(ws);
+    let ws = ws.or_else(|| captain_client::settings::workspace(&l.home));
     let ws = ws.as_deref().or_else(|| d.env.get("CAPTAIN_WORKSPACE"));
     checks.push(workspace_closed(d).unwrap_or_else(|| workspace_check(ws, d.macos)));
     checks.extend(workspace_trust_check(&claude_json, ws));

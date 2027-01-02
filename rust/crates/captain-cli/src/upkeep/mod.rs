@@ -195,7 +195,9 @@ pub fn daemon_verb(verb: &str, ctx: &mut Ctx<'_>, g: &GlobalOpts) -> Result<i32,
                     format!("launchctl bootstrap failed: {}", r.1.trim())
                 },
             );
-            if launchd::plist_env_value(&content, "CAPTAIN_WORKSPACE").is_none() {
+            if launchd::plist_env_value(&content, "CAPTAIN_WORKSPACE").is_none()
+                && captain_client::settings::workspace(&l.home).is_none()
+            {
                 say(ctx.out, NO_WORKSPACE);
             }
             Ok(i32::from(!r.0))
@@ -304,7 +306,7 @@ fn install_check(home: &std::path::Path, env: &Env, launchd: bool) -> Result<i32
     Ok(0)
 }
 
-const NO_WORKSPACE: &str = "no workspace is set, so Quoll finds no repositories. Set it with: CAPTAIN_WORKSPACE=<a repository, or the folder they are in> capi daemon install";
+const NO_WORKSPACE: &str = "Quoll does not know yet which folder your repositories are in. Open Quoll and choose it, or: CAPTAIN_WORKSPACE=<that folder> capi daemon install";
 
 fn other_home_of(
     home: &std::path::Path,

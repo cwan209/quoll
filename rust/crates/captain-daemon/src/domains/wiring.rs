@@ -6,6 +6,7 @@ use super::absent::AbsentNotices;
 use super::asks::Asks;
 use super::code::Code;
 use super::code_comments::CodeComments;
+use super::first_open::FirstOpen;
 use super::git::integration::Integration;
 use super::git::ship::ShipTrees;
 use super::git::worktrees::{IntegrationMode, WorktreeDeps, Worktrees};
@@ -65,6 +66,7 @@ pub struct TaskDomains {
     pub lookouts: Arc<LookoutPost>,
     pub new_repos: Arc<NewRepos>,
     pub absent: Arc<AbsentNotices>,
+    pub first_open: Arc<FirstOpen>,
 }
 
 impl TaskDomains {
@@ -85,7 +87,6 @@ impl TaskDomains {
             &worktrees,
             Arc::clone(&asks),
         );
-        let ship = ShipTrees::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&worktrees));
         let comments = CommentRouting::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&asks));
         let reviews = PlanReviews::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&comments));
         let check = PlanCheck::new(
@@ -140,6 +141,7 @@ impl TaskDomains {
         let report = Report::new(Arc::clone(rt), Arc::clone(store));
         connect(&verify, &trials, &trial_picks, &report);
         Self {
+            ship: ShipTrees::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&worktrees)),
             new_repos: NewRepos::new(Arc::clone(rt), Arc::clone(store), Arc::clone(&worktrees)),
             lessons: LessonBook::new(rt, store, &worktrees, &report),
             lookouts: LookoutPost::new(rt, store),
@@ -149,7 +151,6 @@ impl TaskDomains {
             tasks,
             limits,
             integration,
-            ship,
             comments,
             reviews,
             check,
@@ -169,6 +170,7 @@ impl TaskDomains {
             report,
             wiki: Wiki::new(Arc::clone(store)),
             absent: AbsentNotices::new(Arc::clone(rt), Arc::clone(store)),
+            first_open: Arc::new(FirstOpen::new(Arc::clone(store))),
         }
     }
 
@@ -202,7 +204,8 @@ impl TaskDomains {
             Arc::clone(&self.wiki) as Arc<dyn Domain>,
             Arc::clone(&self.lessons) as Arc<dyn Domain>,
             Arc::clone(&self.lookouts) as Arc<dyn Domain>,
-            Arc::new(super::agents::Agents::default()),
+            Arc::new(super::agents::Agents),
+            Arc::clone(&self.first_open) as Arc<dyn Domain>,
             Arc::clone(&self.new_repos) as Arc<dyn Domain>,
             Arc::clone(&self.absent) as Arc<dyn Domain>,
         ]

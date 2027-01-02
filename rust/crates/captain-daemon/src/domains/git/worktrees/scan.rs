@@ -13,7 +13,7 @@ const MAX_DEPTH: usize = 3;
 /// Directories read before giving up. Nearer ones go first, so what is left out is the deepest.
 const MAX_DIRS: usize = 2000;
 /// In a person's home directory, macOS asks the person before a program may read these.
-const PROTECTED: [&str; 7] = [
+pub const ASKS_FIRST: [&str; 7] = [
     "Desktop",
     "Documents",
     "Downloads",
@@ -28,6 +28,18 @@ pub(super) struct Scan<'a> {
     /// Captain's own worktrees are in here: never listed, even inside the workspace.
     pub captain_home: &'a Path,
     pub user_home: Option<&'a Path>,
+}
+
+/// How many repositories `dir` is or has in it. Blocking.
+#[must_use]
+pub fn repos_under(dir: &Path, captain_home: &Path) -> usize {
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    let scan = Scan {
+        workspace: dir,
+        captain_home,
+        user_home: user_home.as_deref(),
+    };
+    scan.candidates().len() + usize::from(looks_like_repo(dir))
 }
 
 impl Scan<'_> {
@@ -94,7 +106,7 @@ impl Scan<'_> {
         if name == ARTIFACTS && parent == Some(self.workspace) {
             return false;
         }
-        if PROTECTED.contains(&name) && parent == self.user_home {
+        if ASKS_FIRST.contains(&name) && parent == self.user_home {
             return false;
         }
         std::fs::canonicalize(dir).is_ok_and(|real| !in_home(self.captain_home, &real))
