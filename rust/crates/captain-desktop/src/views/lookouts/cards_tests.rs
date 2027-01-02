@@ -1,4 +1,4 @@
-use super::super::{finding_out, needs, stands};
+use super::super::{finding_out, needs, runs, stands};
 use super::*;
 use crate::store::model::{Ask, Data, Job, Triage, Watched};
 use crate::views::asks::card;
@@ -111,6 +111,17 @@ fn a_job_that_stopped_is_told_from_one_that_failed() {
     };
     assert!(blind_words(&l, &blind("")).starts_with("外面的定时任务一直没来报，可能停了。"));
     assert!(blind_words(&l, &blind("登录过期了")).starts_with("外面的定时任务说：登录过期了。"));
+}
+
+#[test]
+fn a_switch_says_what_it_starts_before_it_is_on() {
+    let mut l = watched().lookout;
+    l.script = Some("/bin/backups".into());
+    l.interval_sec = 600;
+    assert_eq!(runs(&l), None);
+    l.on = false;
+    let said = runs(&l).unwrap();
+    assert_eq!(said, "打开后每 10 分钟运行一次 /bin/backups");
 }
 
 #[test]

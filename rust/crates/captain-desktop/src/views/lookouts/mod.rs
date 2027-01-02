@@ -118,6 +118,17 @@ pub fn stands(w: &Watched, finding_out: bool) -> &'static str {
     }
 }
 
+/// What turning it on starts: another program may have put it there, so the person sees it first.
+#[must_use]
+pub fn runs(l: &Lookout) -> Option<String> {
+    let script = l.script.as_ref().filter(|_| !l.on)?;
+    let n = l.interval_sec.div_ceil(60);
+    Some(tf!(
+        "打开后每 {n} 分钟运行一次 {script}",
+        "Once on, it runs {script} every {n} min"
+    ))
+}
+
 /// Over the list: what it saw in the last seven days.
 #[must_use]
 pub fn week(s: &Shown, now: i64) -> String {

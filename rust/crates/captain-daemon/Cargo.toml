@@ -26,6 +26,8 @@ rand.workspace = true
 reflink-copy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The files of lookouts, which people and other agents write (lookouts/files.rs).
+serde-saphyr.workspace = true
 subtle.workspace = true
 sysinfo.workspace = true
 thiserror.workspace = true

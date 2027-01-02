@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::toggle::toggle;
 use super::{
-    Shown, act, calling, dot, finding_out, outcome, parse, stands, taught, teach, week, when,
+    Shown, act, calling, dot, finding_out, outcome, parse, runs, stands, taught, teach, week, when,
 };
 use crate::app::nav;
 use crate::app::routes::Route;
@@ -153,6 +153,7 @@ impl LookoutPage {
     }
 
     fn head(w: &Watched, stands: &'static str, cx: &App) -> impl IntoElement + use<> {
+        let runs = runs(&w.lookout);
         let url = w.lookout.url.clone();
         let muted = Tone::Muted.hsla(cx);
         h_flex()
@@ -196,7 +197,17 @@ impl LookoutPage {
                                     .on_click(move |_, _, cx| cx.open_url(&url)),
                                 )
                             }),
-                    ),
+                    )
+                    .children(runs.map(|r| {
+                        div()
+                            .id("lookout-runs")
+                            .test_support()
+                            .aria_label(SharedString::from(r.clone()))
+                            .text_sm()
+                            .text_color(muted)
+                            .whitespace_normal()
+                            .child(r)
+                    })),
             )
             .child(
                 div()

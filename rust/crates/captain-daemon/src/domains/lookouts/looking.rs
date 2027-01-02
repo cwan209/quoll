@@ -10,6 +10,7 @@ use captain_core::domains::lookouts::{
 };
 use captain_protocol::{CaptainError, ErrorCode};
 
+use super::files::Files;
 use super::judging::{self, Judged};
 use super::lines::{News, counters, lines, news};
 use super::page::{self, Page, Unseen};
@@ -99,12 +100,23 @@ impl Looker {
             .contains(id)
     }
 
+    /// What goes with a change of its settings.
+    pub(super) fn was_set(&self, before: &Lookout, now: &Lookout) -> Result<(), CaptainError> {
+        if let (Some(blind), None) = (&before.blind, &now.blind) {
+            self.close(blind.ask_id.as_deref(), "turned off or changed")?;
+        }
+        self.soon(&now.id);
+        Ok(())
+    }
+
     pub async fn run(self: Arc<Self>) {
+        let mut files = Files::new(&self.rt.config.home);
         loop {
             tokio::select! {
                 () = self.rt.shutdown.cancelled() => return,
                 () = tokio::time::sleep(TICK) => {}
             }
+            files.follow(&self);
             let due = match self.due() {
                 Ok(due) => due,
                 Err(e) => {

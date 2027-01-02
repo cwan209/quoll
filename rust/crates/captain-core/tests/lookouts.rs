@@ -23,6 +23,7 @@ fn added(c: &mut Core) -> String {
         call_when: "customers cannot pay".into(),
         repo: None,
         interval_sec: None,
+        off: false,
     };
     c.lookout_add(&by("user"), &p).unwrap().result.lookout.id
 }

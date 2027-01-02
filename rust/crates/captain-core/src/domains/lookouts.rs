@@ -165,6 +165,17 @@ pub struct AddParams {
     pub repo: Option<String>,
     #[serde(default)]
     pub interval_sec: Option<u32>,
+    /// It waits for the person to turn it on. Only the daemon says so.
+    #[serde(skip)]
+    pub off: bool,
+}
+
+/// Where a lookout has what it reads from, as its file says it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Source {
+    pub url: String,
+    pub script: Option<String>,
+    pub reported: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +190,9 @@ pub struct SetParams {
     pub url: Option<String>,
     #[serde(default)]
     pub script: Option<String>,
+    /// All of it at once. Only the daemon says so.
+    #[serde(skip_deserializing)]
+    pub source: Option<Source>,
     #[serde(default)]
     pub call_when: Option<String>,
     #[serde(default)]
@@ -352,7 +366,7 @@ impl Core {
                 call_when: p.call_when.trim().to_owned(),
                 repo: p.repo.clone(),
                 interval_sec: p.interval_sec.unwrap_or(INTERVAL_SEC),
-                on: true,
+                on: !p.off,
                 blind: None,
                 last_looked_at: None,
                 created_at: tx.now().to_owned(),
@@ -414,7 +428,13 @@ impl Core {
                 l.script.clone_from(&p.script);
                 l.reported = false;
             }
-            let moved = l.url != before.url || l.script != before.script;
+            if let Some(s) = &p.source {
+                l.url.clone_from(&s.url);
+                l.script.clone_from(&s.script);
+                l.reported = s.reported;
+            }
+            let moved =
+                l.url != before.url || l.script != before.script || l.reported != before.reported;
             if p.repo.is_some() {
                 l.repo.clone_from(&p.repo);
             }

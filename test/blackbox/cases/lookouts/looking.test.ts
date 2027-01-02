@@ -1,5 +1,13 @@
 // A lookout reads its page with a real Chrome, and a model hears only of what changed.
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -65,7 +73,7 @@ function findsOut(found: object): void {
 const times = (): number =>
   existsSync(asked) ? readFileSync(asked, 'utf8').split('ASKED').length - 1 : 0;
 
-async function start(): Promise<{ w: World; id: string }> {
+async function start(more: Record<string, string> = {}): Promise<{ w: World; id: string }> {
   rmSync(asked, { force: true });
   const claude = join(dir, 'claude');
   writeFileSync(
@@ -78,7 +86,7 @@ cat '${join(dir, 'answer')}'
   );
   chmodSync(claude, 0o755);
   const w = await world({
-    env: { CAPTAIN_CHROME: CHROME ?? '', CAPTAIN_CLAUDE_PATH: claude },
+    env: { CAPTAIN_CHROME: CHROME ?? '', CAPTAIN_CLAUDE_PATH: claude, ...more },
   });
   const { lookout } = await w.capJson<{ lookout: Lookout }>`lookout add --name Incidents
     --asked watch --url ${url} --call-when ${'customers cannot pay'}`;
@@ -173,6 +181,52 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     const { blind } = (await look(w, lookout.id)).lookout;
     expect(blind).toMatchObject({ why: 'not_reached', detail: 'sign in again' });
     expect((await openCards(w)).sort()).toEqual(['lookout_blind', 'lookout_calls']);
+  });
+
+  test('follows a file that another program wrote', { timeout: 90_000 }, async () => {
+    answers([]);
+    const { w } = await start({ CAPTAIN_LOOKOUTS: '1' });
+    const files = join(w.home, 'lookouts');
+    mkdirSync(files);
+    const script = join(dir, 'backups');
+    writeFileSync(script, '#!/bin/sh\necho NONE\n');
+    chmodSync(script, 0o755);
+    const write = (text: string): void => {
+      writeFileSync(join(files, 'backups.yaml'), text);
+    };
+    const said = async (what: string): Promise<string> =>
+      await vi.waitFor(
+        () => {
+          const text = readFileSync(join(files, 'backups.status.txt'), 'utf8');
+          expect(text).toContain(what);
+          return text;
+        },
+        { timeout: 20_000, interval: 300 },
+      );
+    write(`script: ${script}\nevry: 10m\ncall_when: one failed twice\n`);
+    expect(await said('NOT USED')).toContain('evry');
+
+    write(`script: ${script}\nevery: 10m\ncall_when: one failed twice\n`);
+    const id = /lo_\w+/.exec(await said('OK'))?.[0] ?? '';
+    const now = async () => (await w.capJson<Looked>`lookout get ${id}`).lookout;
+    expect(await now()).toMatchObject({ name: 'backups', on: false, script, intervalSec: 600 });
+
+    await w.capJson`lookout set ${id} --on`;
+    write(`script: ${script}\nevery: 20m\ncall_when: one failed twice\n`);
+    await vi.waitFor(
+      async () => {
+        expect(await now()).toMatchObject({ on: true, intervalSec: 1200 });
+      },
+      { timeout: 20_000, interval: 300 },
+    );
+
+    rmSync(join(files, 'backups.yaml'));
+    await vi.waitFor(
+      async () => {
+        expect((await now()).on).toBe(false);
+      },
+      { timeout: 30_000, interval: 300 },
+    );
   });
 
   test('takes what a job outside reports', { timeout: 90_000 }, async () => {
