@@ -21,7 +21,7 @@ pub struct Note {
     pub body: String,
 }
 
-const ASK: &str = "ask-";
+pub const ASK: &str = "ask-";
 /// Several cards that came together.
 const ASKS: &str = "asks";
 const TASK: &str = "task-";
@@ -186,7 +186,8 @@ pub fn told_while_closed(d: &Data) -> Vec<String> {
 
 /// The card's own words. The ask's text is often the daemon's English for agents, which names runs
 /// by their ids (exploratory test 12/23).
-fn words(d: &Data, ask: &Ask) -> String {
+#[must_use]
+pub fn words(d: &Data, ask: &Ask) -> String {
     let card = card(d, ask);
     // The question itself, where the text begins with what it rests on. A notification shows stars
     // and backticks as they are.

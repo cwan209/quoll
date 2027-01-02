@@ -82,6 +82,15 @@ impl Known {
         prs::rows(&own, task, &|_| None, &Look::default(), 0)
     }
 
+    /// Those of a main task and its subtasks that are neither merged nor closed, most pressing first.
+    #[must_use]
+    pub fn not_in(&self, root: &str) -> Vec<Row> {
+        let all = self.0.get(root);
+        let rows = all.map(|p| prs::rows(p, root, &|_| None, &Look::default(), 0));
+        let open = rows.into_iter().flatten().filter(|r| !r.ended());
+        open.collect()
+    }
+
     #[must_use]
     pub fn line(&self, d: &Data, root: &str) -> Option<Line> {
         let title = |id: &str| d.node(id).map(|n| n.title.clone());
