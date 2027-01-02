@@ -6,7 +6,7 @@ use std::time::Duration;
 use captain_client::CallOptions;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, SharedString, Task, TestSupportExt as _, div};
+use gpui_kit::{App, Global, SharedString, Task, TestSupportExt as _, div};
 use serde_json::json;
 
 use super::super::prs::{Known, Line};
@@ -23,6 +23,12 @@ const WORDS: f32 = 12.;
 const REST: Duration = Duration::from_secs(2);
 /// The daemon asks GitHub about as often.
 const LOOK: Duration = Duration::from_secs(30);
+
+/// The PRs as last read, for the other views that name them.
+#[derive(Debug)]
+pub struct Latest(pub Known);
+
+impl Global for Latest {}
 
 #[derive(Default)]
 pub(super) struct TaskPrs {
@@ -73,6 +79,7 @@ impl Sidebar {
                     let known = Known::read(&v);
                     if this.prs.known != known {
                         let marks = known.deliveries();
+                        cx.set_global(Latest(known.clone()));
                         this.prs.known = known;
                         this.store.update(cx, |s, cx| s.set_deliveries(marks, cx));
                         this.sort_done(cx);

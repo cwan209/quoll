@@ -35,7 +35,7 @@ use crate::{t, tf};
 mod done;
 mod end_pr;
 mod pr_list;
-mod prs;
+pub mod prs;
 mod tasks;
 mod under;
 

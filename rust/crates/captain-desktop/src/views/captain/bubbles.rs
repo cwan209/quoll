@@ -37,6 +37,7 @@ use super::refs;
 use super::rich;
 use super::run_block::{self, OnRun, Place};
 use super::still::Still;
+use super::view::away::Block;
 use super::view::pr_list::Rest;
 use crate::app::nav;
 use crate::ui::diagram::with_opening_diagrams;
@@ -208,6 +209,8 @@ pub struct Shown {
     pub days: Entity<DayPick>,
     /// The way to the rest of Quoll's list of PRs.
     pub rest: Option<Rest>,
+    /// What happened while the person was away.
+    pub away: Option<Block>,
 }
 
 impl Shown {
@@ -221,8 +224,17 @@ impl Shown {
         }
     }
 
-    /// The list's item `i`.
+    /// The list's item `i`, with the news of an absence under the last message from before its end.
     pub fn item(&self, i: usize, window: &Window, cx: &mut App) -> AnyElement {
+        let item = self.message(i, window, cx);
+        let under = |b: &&Block| b.after == i + 1;
+        let Some(news) = self.away.as_ref().filter(under).map(|b| b.draw(cx)) else {
+            return item;
+        };
+        v_flex().w_full().child(item).child(news).into_any_element()
+    }
+
+    fn message(&self, i: usize, window: &Window, cx: &mut App) -> AnyElement {
         if let Some(on_oldest) = self.on_oldest.as_ref().filter(|_| i < pages::NEAR) {
             on_oldest(cx);
         }

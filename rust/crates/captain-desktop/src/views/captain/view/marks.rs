@@ -34,7 +34,7 @@ impl CaptainPanel {
         let messages = shown
             .iter()
             .enumerate()
-            .filter(|(i, _)| !on.contains_key(i))
+            .filter(|(i, (line, _))| !on.contains_key(i) && !self.said_by_news(line))
             // What is on its way comes after the newest message, not after old ones.
             .filter(|(i, _)| self.place.visit.is_none() || *i < self.chat.len());
         let from_start = !self.shown_pages().has_older();
