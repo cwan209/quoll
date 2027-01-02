@@ -1,11 +1,12 @@
 {
-  "protocol": "1.122.0",
+  "protocol": "1.124.0",
   "methods": {
     "agents.choose": {
-      "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
+      "summary": "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program. The chat (role chat) changes with the person's next message and runs on Claude or Codex.",
       "examples": [
         "capi agents choose worker codex",
-        "capi agents choose worker auto"
+        "capi agents choose worker auto",
+        "capi agents choose chat codex"
       ],
       "hidden": false
     },

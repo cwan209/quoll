@@ -1,5 +1,6 @@
 //! Starting Captain, switching it between chat and terminal, and bringing it back after a restart.
 
+use captain_adapters::pick::agent_of;
 use captain_adapters::{ReplyLanguage, RunPolicy};
 use captain_core::{Origin, Run, RunRole, RunState};
 use captain_protocol::{CaptainError, ErrorCode};
@@ -83,16 +84,14 @@ impl Captain {
             .and_then(|id| self.runs.get(&id).ok())
             .and_then(|r| r.session_ref);
         let bad = self.lock().bad_session.clone();
-        let resumable = kept.filter(|k| k.session_ref != bad && k.session_ref != rotated_ref);
-        let prime = if resumable.is_none() {
-            self.prime()?
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        } else {
-            String::new()
-        };
+        let model = self.model(latest.as_ref().map(|r| r.model.as_str())).await;
+        // Only the program that wrote a session can open it.
+        let other = latest.as_ref().map(|r| agent_of(&r.model));
+        let other = other.filter(|a| *a != agent_of(&model));
+        let resumable = kept
+            .filter(|k| k.session_ref != bad && k.session_ref != rotated_ref)
+            .filter(|k| other.is_none() && agent_of(&k.model) == agent_of(&model));
+        let prime = self.first_words(resumable.is_some(), other)?;
         let full_brief = if prime.is_empty() || brief.is_empty() {
             brief.to_owned()
         } else {
@@ -104,9 +103,7 @@ impl Captain {
             role: RunRole::Captain,
             purpose: None,
             brief: full_brief,
-            model: latest
-                .as_ref()
-                .map_or_else(|| self.opts.model.clone(), |r| r.model.clone()),
+            model,
             effort: None,
             cwd: Some(self.opts.workspace.clone()),
             policy: Some(policy.clone()),
@@ -291,12 +288,14 @@ impl Captain {
         if cut.is_none() && (latest.session_ref.is_none() || never_ran) {
             return Ok(());
         }
-        // Nothing Claude kept to resume: the next message starts a fresh session instead.
+        // Nothing kept to resume, or another program from now on: the next message starts a fresh
+        // session instead.
         if cut.is_none()
-            && self
-                .store
-                .query(captain_core::Core::captain_resumable_run)?
-                .is_none()
+            && (agent_of(&self.model(Some(&latest.model)).await) != agent_of(&latest.model)
+                || self
+                    .store
+                    .query(captain_core::Core::captain_resumable_run)?
+                    .is_none())
         {
             return Ok(());
         }

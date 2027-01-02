@@ -6,8 +6,11 @@ import { defineMethods, method } from './define.ts';
 export const AgentProgramSchema = z.enum(['claude', 'codex', 'gemini']);
 export type AgentProgram = z.infer<typeof AgentProgramSchema>;
 
-/** The leader also writes the plan, so there is no planner. The chat agent is always Claude. */
-export const ChoosableRoleSchema = z.enum(['leader', 'worker', 'verifier']);
+/**
+ * The leader also writes the plan, so there is no planner. `chat` is Quoll itself, since 1.124; a new
+ * choice for it holds from the person's next message.
+ */
+export const ChoosableRoleSchema = z.enum(['leader', 'worker', 'verifier', 'chat']);
 export type ChoosableRole = z.infer<typeof ChoosableRoleSchema>;
 
 export const AgentProgramStateSchema = z.object({
@@ -51,14 +54,18 @@ export const agentsMethods = defineMethods('agents', {
 
   choose: method({
     summary:
-      "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program.",
+      "Choose the model of a role, and with it Claude, Codex or Gemini: a model's name, claude, codex or gemini for that program's default, or auto to leave it to Quoll. A model on a task wins, and a task that has begun keeps its program. The chat (role chat) changes with the person's next message and runs on Claude or Codex.",
     params: z.object({ role: ChoosableRoleSchema, model: z.string().min(1) }),
     result: AgentsSchema,
     mutates: true,
     perm: USER_ONLY,
     cli: {
       positional: ['role', 'model'],
-      examples: ['capi agents choose worker codex', 'capi agents choose worker auto'],
+      examples: [
+        'capi agents choose worker codex',
+        'capi agents choose worker auto',
+        'capi agents choose chat codex',
+      ],
     },
   }),
 });
