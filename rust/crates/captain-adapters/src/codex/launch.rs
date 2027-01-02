@@ -11,7 +11,8 @@ use super::{hooks, permissions, servers};
 use crate::claude_code::input::as_message;
 use crate::claude_code::launch::build_env;
 use crate::types::{
-    AgentRole, LaunchKind, LaunchPlan, PermissionMode, PlanError, RunPolicy, SetupFile, SpawnSpec,
+    AgentRole, Confine, LaunchKind, LaunchPlan, PermissionMode, PlanError, RunPolicy, SetupFile,
+    SpawnSpec,
 };
 
 /// Copied for Codex itself: where it keeps its settings, and a sign-in that does not live there.
@@ -44,10 +45,12 @@ fn env(spec: &SpawnSpec) -> BTreeMap<String, String> {
 }
 
 /// What decides about a step outside the sandbox.
-fn approvals(p: &RunPolicy) -> [String; 2] {
+fn approvals(p: &RunPolicy, role: AgentRole) -> [String; 2] {
     let (policy, reviewer) = match p.permission_mode {
         // What may not leave the sandbox has nothing to ask.
         _ if p.sandbox_escape == Some(false) => ("never", "user"),
+        // Without the right to small things itself, the chat only looks and runs `capi`.
+        _ if role == AgentRole::Captain && p.confine != Some(Confine::Nothing) => ("never", "user"),
         Some(PermissionMode::Auto) => ("on-request", "auto_review"),
         Some(PermissionMode::DontAsk | PermissionMode::Plan) => ("never", "user"),
         Some(PermissionMode::Default | PermissionMode::AcceptEdits) | None => {
@@ -71,23 +74,30 @@ fn trusted(cwd: &str) -> String {
 }
 
 pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
-    if spec.role == AgentRole::Captain || spec.interactive == Some(false) {
+    // The chat without a terminal is the old dock, which reads Claude's output as it comes.
+    if spec.interactive == Some(false)
+        || (spec.role == AgentRole::Captain && spec.interactive != Some(true))
+    {
         return Err(PlanError(format!(
-            "Codex leads, works and checks only in its terminal so far, and is not the chat's agent; \"{}\" cannot be the model here",
+            "Codex runs only in its terminal so far; \"{}\" cannot be the model here",
             spec.model
         )));
     }
     let p = &spec.policy;
     let deny: Vec<&String> = p.deny_rules.iter().flatten().collect();
-    // Its hook cannot ask, and no auto mode judges the call: outside a worker's hands, only reads.
-    let mcp_reads = p.gate_user_mcp == Some(true)
-        || (p.no_user_mcp == Some(false) && spec.role != AgentRole::Worker);
+    // A leader and a verifier never ask, so nobody judges the call: only reads. Codex's own review
+    // judges a worker's calls, and those of a chat agent that does small things itself.
+    let chat = spec.role == AgentRole::Captain;
+    let free = p.confine == Some(Confine::Nothing);
+    let judged = spec.role == AgentRole::Worker || (chat && free);
+    let mcp_reads = p.gate_user_mcp == Some(true) || (p.no_user_mcp == Some(false) && !judged);
     let servers = servers::servers(spec, mcp_reads);
     let mcp_asks = p.mcp_asks == Some(true);
-    let before = (mcp_reads || mcp_asks || !deny.is_empty()).then(|| hooks::Before {
+    let before = (chat || mcp_reads || mcp_asks || !deny.is_empty()).then(|| hooks::Before {
         deny_file: format!("{}/codex-deny.json", spec.run_dir),
         mcp_reads,
         mcp_asks,
+        chat: chat.then_some(free),
         own: servers.own.clone(),
     });
     let asks = p.sandbox_escape != Some(false)
@@ -121,7 +131,7 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     if let Some(effort) = &spec.effort {
         config.push(format!("model_reasoning_effort={}", string(effort)));
     }
-    config.extend(approvals(p));
+    config.extend(approvals(p, spec.role));
     config.extend(permissions::config(spec));
     config.extend(servers.config);
     config.extend(hooks::config(&spec.cap_path, asks, before.as_ref()));

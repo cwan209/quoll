@@ -16,6 +16,7 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::time::{Instant, sleep};
 
 use super::{Runs, conflict, lock};
+use crate::domains::report::log_in;
 use crate::run_control::AgentEventMsg;
 use crate::supervisor::DeliverResult;
 
@@ -197,6 +198,8 @@ impl Runs {
             paths.extend(adapter.session_log_paths(vars, &real.display().to_string(), session));
         }
         paths.extend(adapter.session_log_paths(vars, &run.cwd, session));
+        let dirs = adapter.session_log_dirs(vars, session);
+        paths.extend(dirs.iter().filter_map(|d| log_in(d, session)));
         for p in paths {
             let Ok(mut f) = tokio::fs::File::open(&p).await else {
                 continue;

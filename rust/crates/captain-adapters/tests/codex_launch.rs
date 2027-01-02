@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use captain_adapters::codex::{is_codex_model, launch::plan};
-use captain_adapters::{AgentRole, LaunchPlan, PermissionMode, Resume, SpawnSpec};
+use captain_adapters::{AgentRole, Confine, LaunchPlan, PermissionMode, Resume, SpawnSpec};
 use serde_json::{Value, json};
 
 fn worker_spec() -> SpawnSpec {
@@ -154,13 +154,36 @@ fn it_starts_with_the_brief_and_goes_on_with_a_note() {
 }
 
 #[test]
-fn codex_works_or_checks_in_its_terminal_and_nothing_else_so_far() {
+fn codex_runs_in_its_terminal_and_nowhere_else() {
     let mut spec = worker_spec();
     spec.interactive = Some(false);
     assert!(plan(&spec).is_err());
     spec.interactive = None;
+    assert!(plan(&spec).is_ok());
     spec.role = AgentRole::Captain;
     assert!(plan(&spec).is_err());
+}
+
+/// Codex's review judges what the chat does itself; without that right the chat only looks.
+#[test]
+fn the_chat_does_small_things_or_only_looks() {
+    let mut spec = worker_spec();
+    spec.role = AgentRole::Captain;
+    spec.interactive = Some(true);
+    spec.policy.no_user_mcp = Some(false);
+    spec.policy.confine = Some(Confine::Nothing);
+    let p = plan(&spec).unwrap();
+    assert_eq!(config(&p, "approvals_reviewer"), Some("\"auto_review\""));
+    let hook = config(&p, "hooks.PreToolUse").unwrap();
+    assert!(hook.contains(" --chat-free") && !hook.contains("--mcp-reads-only"));
+    let told = config(&p, "developer_instructions").unwrap();
+    assert!(told.contains("You are Quoll") && told.contains("escalated permissions"));
+
+    spec.policy.confine = None;
+    let p = plan(&spec).unwrap();
+    assert_eq!(config(&p, "approval_policy"), Some("\"never\""));
+    let hook = config(&p, "hooks.PreToolUse").unwrap();
+    assert!(hook.contains("--mcp-reads-only --chat "), "{hook}");
 }
 
 #[test]

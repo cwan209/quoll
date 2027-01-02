@@ -549,6 +549,11 @@ pub trait Adapter: Send + Sync {
     fn recall_keys(&self) -> Option<RecallKeys> {
         None
     }
+    /// The chat agent's instructions, or a note to it, in this agent's words. They are written for
+    /// Claude Code.
+    fn chat_words(&self, text: String) -> String {
+        text
+    }
     /// Where the newest message with this text is, from the session log (or its tail).
     fn input_state(&self, _log: &str, _text: &str) -> InputState {
         InputState::Unknown

@@ -116,7 +116,7 @@ fn plain(kind: StepKind, start: &str, end: &str, label: &str) -> SessionStep {
     }
 }
 
-fn records(log: &str) -> impl Iterator<Item = (Value, String)> + '_ {
+pub(super) fn records(log: &str) -> impl Iterator<Item = (Value, String)> + '_ {
     log.lines().filter_map(|l| {
         let rec: Value = serde_json::from_str(l).ok()?;
         let ts = rec["timestamp"].as_str()?.to_owned();

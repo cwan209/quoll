@@ -11,17 +11,16 @@ use std::path::{Path, PathBuf};
 use captain_adapters::role_prompt::{
     TaskLanguage, captain_language, role_prompt, with_less_sandbox,
 };
-use captain_adapters::{AgentRole, ReplyLanguage, RunPolicy};
+use captain_adapters::{Adapter, AgentRole, ReplyLanguage, RunPolicy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::checkpoint::hex_prefix;
 use super::lively;
 
-/// The instructions a Captain session started now would get: what launch.rs passes as
-/// `--append-system-prompt` for this policy.
+/// The instructions a session of `agent` started now would get for this policy.
 #[must_use]
-pub fn captain_prompt(p: &RunPolicy) -> String {
+pub fn captain_prompt(agent: &dyn Adapter, p: &RunPolicy) -> String {
     let base = role_prompt(
         AgentRole::Captain,
         None,
@@ -32,10 +31,10 @@ pub fn captain_prompt(p: &RunPolicy) -> String {
         Some(c) => with_less_sandbox(&base, c),
         None => base,
     };
-    match &p.append_prompt {
+    agent.chat_words(match &p.append_prompt {
         Some(extra) => format!("{base}\n\n{extra}"),
         None => base,
-    }
+    })
 }
 
 /// The policy with lively mode on. It stands last, so [`prompt_mark`] can take it off again.
@@ -51,10 +50,10 @@ pub fn with_lively(mut p: RunPolicy) -> RunPolicy {
 /// Which instructions these are: a hash of all but the language and the lively mode chosen in the
 /// app, then those.
 #[must_use]
-pub fn prompt_mark(p: &RunPolicy) -> String {
+pub fn prompt_mark(agent: &dyn Adapter, p: &RunPolicy) -> String {
     let mut plain = p.clone();
     plain.reply_language = p.reply_language.map(|_| ReplyLanguage::En);
-    let text = captain_prompt(&plain);
+    let text = captain_prompt(agent, &plain);
     let calm = text.strip_suffix(lively::ON);
     let hash = hex_prefix(
         &Sha256::digest(calm.map_or(&*text, str::trim_end).as_bytes()),
@@ -85,8 +84,8 @@ fn parts(mark: &str) -> (&str, &str, bool) {
 /// language or of lively mode it holds only that: each one cost a reading of all 40,000
 /// characters (12/24).
 #[must_use]
-pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
-    let mark = prompt_mark(p);
+pub fn changed_note(agent: &dyn Adapter, p: &RunPolicy, seen: Option<&str>) -> String {
+    let mark = prompt_mark(agent, p);
     let (hash, language, lively) = parts(&mark);
     let seen = seen.map(parts);
     if let Some((had, had_language, was_lively)) = seen
@@ -107,7 +106,7 @@ pub fn changed_note(p: &RunPolicy, seen: Option<&str>) -> String {
             new.join("\n\n")
         );
     }
-    let whole = update_note(&captain_prompt(p));
+    let whole = update_note(&captain_prompt(agent, p));
     // The new text says nothing of a mode that is off, and the old one, which the session still
     // has, says that it is on: the chat stayed lively after an upgrade (1/1).
     if !lively && seen.is_some_and(|(_, _, was_lively)| was_lively) {
@@ -170,6 +169,7 @@ pub fn update_note(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use captain_adapters::{ClaudeCode, Codex};
 
     #[tokio::test]
     async fn seen_round_trips_and_tolerates_a_missing_file() {
@@ -185,15 +185,30 @@ mod tests {
     #[test]
     fn prompt_follows_the_policy() {
         let mut p = RunPolicy::default();
-        let plain = captain_prompt(&p);
+        let plain = captain_prompt(&ClaudeCode::new(), &p);
         assert!(plain.starts_with("You are Quoll"));
         assert!(plain.contains("The chat panel renders Markdown"));
         p.append_prompt = Some("EXTRA".to_owned());
-        let with = captain_prompt(&p);
+        let with = captain_prompt(&ClaudeCode::new(), &p);
         assert!(with.ends_with("\n\nEXTRA"));
-        let extra = prompt_mark(&p);
-        assert_ne!(prompt_mark(&RunPolicy::default()), extra);
+        let extra = prompt_mark(&ClaudeCode::new(), &p);
+        assert_ne!(
+            prompt_mark(&ClaudeCode::new(), &RunPolicy::default()),
+            extra
+        );
         assert!(update_note(&with).contains("EXTRA"));
+    }
+
+    #[test]
+    fn codex_reads_them_in_its_own_words() {
+        let p = RunPolicy {
+            append_prompt: Some("read /s with the Read tool".to_owned()),
+            ..RunPolicy::default()
+        };
+        let (claude, codex) = (ClaudeCode::new(), Codex::new());
+        assert!(captain_prompt(&claude, &p).ends_with("with the Read tool"));
+        assert!(!changed_note(&codex, &p, None).contains("Read tool"));
+        assert_ne!(prompt_mark(&claude, &p), prompt_mark(&codex, &p));
     }
 
     #[test]
@@ -203,18 +218,18 @@ mod tests {
             reply_language: Some(ReplyLanguage::En),
             ..RunPolicy::default()
         };
-        let english = prompt_mark(&p);
+        let english = prompt_mark(&ClaudeCode::new(), &p);
         p.reply_language = Some(ReplyLanguage::Zh);
-        assert_ne!(prompt_mark(&p), english);
-        let note = changed_note(&p, Some(&english));
+        assert_ne!(prompt_mark(&ClaudeCode::new(), &p), english);
+        let note = changed_note(&ClaudeCode::new(), &p, Some(&english));
         assert!(note.contains("用中文回复") && !note.contains("EXTRA"));
         assert!(fits_beside(&note));
         // Anything else that changed brings all of it.
         for seen in [None, Some("older"), Some("older-en")] {
-            assert!(changed_note(&p, seen).contains("EXTRA"));
+            assert!(changed_note(&ClaudeCode::new(), &p, seen).contains("EXTRA"));
         }
         p.append_prompt = Some("OTHER".to_owned());
-        assert!(changed_note(&p, Some(&english)).contains("OTHER"));
+        assert!(changed_note(&ClaudeCode::new(), &p, Some(&english)).contains("OTHER"));
     }
 
     #[test]
@@ -226,28 +241,33 @@ mod tests {
                 ..RunPolicy::default()
             };
             let lively = with_lively(calm.clone());
-            assert!(captain_prompt(&lively).ends_with(lively::ON));
-            let (was, is) = (prompt_mark(&calm), prompt_mark(&lively));
+            assert!(captain_prompt(&ClaudeCode::new(), &lively).ends_with(lively::ON));
+            let (was, is) = (
+                prompt_mark(&ClaudeCode::new(), &calm),
+                prompt_mark(&ClaudeCode::new(), &lively),
+            );
             assert_eq!(format!("{was}-lively"), is);
-            let on = changed_note(&lively, Some(&was));
+            let on = changed_note(&ClaudeCode::new(), &lively, Some(&was));
             assert!(on.ends_with(lively::ON) && !on.contains("EXTRA"), "{on}");
             assert!(!on.contains("用中文回复") && fits_beside(&on));
-            let off = changed_note(&calm, Some(&is));
+            let off = changed_note(&ClaudeCode::new(), &calm, Some(&is));
             assert!(off.ends_with(lively::OFF) && !off.contains("EXTRA"));
             // Both at once.
             let mut english = lively.clone();
             english.reply_language = language.map(|_| ReplyLanguage::En);
             if language.is_some() {
-                let both = changed_note(&english, Some(&was));
+                let both = changed_note(&ClaudeCode::new(), &english, Some(&was));
                 assert!(both.contains("English") && both.contains(lively::ON));
             }
             // New instructions come whole, the mode with them.
-            let whole = changed_note(&lively, Some("older-lively"));
+            let whole = changed_note(&ClaudeCode::new(), &lively, Some("older-lively"));
             assert!(whole.contains("EXTRA") && whole.contains(lively::ON));
             // Without the mode they do not mention it, so its end is said.
-            let whole = changed_note(&calm, Some("older-lively"));
+            let whole = changed_note(&ClaudeCode::new(), &calm, Some("older-lively"));
             assert!(whole.contains("EXTRA") && whole.ends_with(lively::OFF));
-            assert!(!changed_note(&calm, Some("older")).contains("Lively mode"));
+            assert!(
+                !changed_note(&ClaudeCode::new(), &calm, Some("older")).contains("Lively mode")
+            );
         }
     }
 }
