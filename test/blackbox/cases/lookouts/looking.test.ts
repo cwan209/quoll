@@ -224,6 +224,17 @@ describe.skipIf(!realDaemonAvailable() || CHROME === null)('looking at a page', 
     expect(await fire('INC1')).toBe(old);
     expect(await fire('INC7')).toBe(first);
 
+    // Over and there again: a new task, which hears of the last one.
+    prints('INC1 | Old one | open');
+    await look(w, id);
+    prints('INC1 | Old one | open\\nINC7 | Checkout fails | open');
+    await look(w, id);
+    const all = (await w.capJson<Looked>`lookout get ${id}`).sightings;
+    const again = all.filter((s) => s.key === 'INC7' && s.taskId !== first);
+    expect(again).toHaveLength(1);
+    const second = await w.capJson<{ task: Task }>`task get ${again[0]?.taskId ?? ''}`;
+    expect(second.task.brief).toContain(`capi task result ${first}`);
+
     await w.capJson`lookout set ${id} --no-on`;
     await expect(fire('INC9')).rejects.toThrow(/off/);
   });
