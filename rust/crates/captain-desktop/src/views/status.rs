@@ -285,7 +285,7 @@ fn working_below(d: &Data, n: &Node) -> bool {
 }
 
 /// The protocol's terminal run states (transitions.ts): an interrupted run has ended too.
-pub(super) fn live(r: &Run) -> bool {
+pub(crate) fn live(r: &Run) -> bool {
     r.ended_at.is_none() && !matches!(r.state.as_str(), "exited" | "killed" | "interrupted")
 }
 

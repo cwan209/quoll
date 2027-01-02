@@ -1,15 +1,31 @@
-//! Posts what `notes` finds as system notifications, follows a click on one, and keeps the Dock
+//! Posts what `notes` finds (cards gathered for a moment, finished tasks once all work is done) as system notifications, follows a click on one, and keeps the Dock
 //! badge at the needs-you count, from the store's pushes (nothing polls).
+
+use std::time::Duration;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Global, SharedString, Subscription, SystemNotification,
+    Task,
 };
 
-use super::{dock, nav, notes};
+use super::notes::{self, Note};
+use super::routes::Route;
+use super::{dock, nav};
 use crate::store::model::Data;
+use crate::views::sidebar::kept;
+
+/// What comes within this time shares a note: three cards in a row rang three times. Also the gap
+/// between one task's end and the next one's start, in which nobody is at work.
+pub const GATHER: Duration = Duration::from_secs(5);
 
 pub struct Notifier {
     seen: Data,
+    /// Cards not told yet.
+    asks: Vec<String>,
+    /// Main tasks that finished, not told yet: they wait until nobody is at work any more, since
+    /// nothing stands still for the person meanwhile.
+    done: Vec<String>,
+    gathering: Option<Task<()>>,
     badge: Option<String>,
     _sub: Subscription,
 }
@@ -35,13 +51,14 @@ impl Notifier {
                 cx.dismiss_system_notification(&tag).detach();
             }
         }
-        for note in notes::changes(&self.seen, &now) {
-            cx.show_system_notification(SystemNotification {
-                tag: SharedString::from(note.tag),
-                title: SharedString::from(note.title),
-                body: SharedString::from(note.body),
-                actions: Vec::new(),
-            });
+        let new = notes::changes(&self.seen, &now);
+        for note in new.failed {
+            show(note, cx);
+        }
+        self.asks.extend(new.asks);
+        self.done.extend(new.done);
+        if !self.asks.is_empty() || (!self.done.is_empty() && !notes::at_work(&now)) {
+            self.gather(cx);
         }
         for tag in notes::settled(&self.seen, &now) {
             cx.dismiss_system_notification(&tag).detach();
@@ -53,6 +70,50 @@ impl Notifier {
         }
         self.seen = now;
     }
+
+    fn gather(&mut self, cx: &mut Context<Self>) {
+        if self.gathering.is_some() {
+            return;
+        }
+        self.gathering = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(GATHER).await;
+            let _ = this.update(cx, |this, cx| {
+                this.gathering = None;
+                this.tell(cx);
+            });
+        }));
+    }
+
+    fn tell(&mut self, cx: &mut Context<Self>) {
+        let asks = std::mem::take(&mut self.asks);
+        // Those answered meanwhile have no card any more.
+        if let Some((note, _)) = notes::waiting(&self.seen, &asks) {
+            show(note, cx);
+        }
+        if notes::at_work(&self.seen) {
+            return;
+        }
+        let mut done = std::mem::take(&mut self.done);
+        done.retain(|id| !kept::is_seen(id, cx) && !is_open(&self.seen, id, cx));
+        if let Some(note) = notes::finished(&self.seen, &done) {
+            show(note, cx);
+        }
+    }
+}
+
+/// Whether the person has the page of the main task `root` before them.
+fn is_open(d: &Data, root: &str, cx: &App) -> bool {
+    let at = nav::navigator(cx).read(cx).current();
+    cx.active_window().is_some() && matches!(at, Route::Task { id, .. } if d.root_of(id) == root)
+}
+
+fn show(note: Note, cx: &App) {
+    cx.show_system_notification(SystemNotification {
+        tag: SharedString::from(note.tag),
+        title: SharedString::from(note.title),
+        body: SharedString::from(note.body),
+        actions: Vec::new(),
+    });
 }
 
 /// Held as a global so the notifier lives as long as the app.
@@ -79,6 +140,9 @@ pub fn start(cx: &mut App) -> Entity<Notifier> {
     });
     let notifier = cx.new(|cx| Notifier {
         seen: Data::default(),
+        asks: Vec::new(),
+        done: Vec::new(),
+        gathering: None,
         badge: None,
         _sub: cx.observe(&store, |this: &mut Notifier, _, cx| this.update(cx)),
     });
