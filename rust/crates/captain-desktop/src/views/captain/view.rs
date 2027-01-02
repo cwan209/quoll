@@ -58,11 +58,13 @@ mod find;
 mod history;
 mod marks;
 mod notice;
+pub(super) mod pr_list;
 mod run;
 mod send;
 mod visit;
 
 use find::Finding;
+use pr_list::PrList;
 use visit::Place;
 
 #[allow(missing_debug_implementations)] // holds entities
@@ -97,6 +99,7 @@ pub struct CaptainPanel {
     /// The cursor an older page on its way was asked at.
     older_reading: Option<String>,
     place: Place,
+    pr_list: PrList,
     /// The calendar a day's line opens.
     days: Entity<DayPick>,
     finding: Finding,
@@ -240,6 +243,7 @@ impl CaptainPanel {
             pages: Pages::default(),
             older_reading: None,
             place: Place::default(),
+            pr_list: PrList::default(),
             days,
             finding: Finding::default(),
             connects: 0,
@@ -495,6 +499,7 @@ impl CaptainPanel {
             on_newest: self.on_newest(cx),
             to_newest,
             days: self.days.clone(),
+            rest: self.rest_of_list(cx),
         })
     }
 
