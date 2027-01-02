@@ -259,10 +259,12 @@ fn with_work_each_time_a_row_leads_to_its_task(cx: &mut TestAppContext) {
             s.answer_with(move |method, _| {
                 Ok(match method {
                     "lookout.get" => json!({"lookout": shown, "sightings": [
-                        {"id": "si_2", "title": "付不了款", "state": "called", "taskId": id,
+                        {"id": "si_2", "key": "#7", "title": "付不了款", "state": "called", "taskId": id,
                             "url": "https://x.example/7", "seenAt": "2027-01-01T00:00:00Z"},
                         {"id": "si_1", "title": "图片慢", "state": "called", "earlier": true,
-                            "seenAt": "2027-01-01T00:00:00Z"}]}),
+                            "seenAt": "2027-01-01T00:00:00Z"},
+                        {"id": "si_0", "key": "#7", "title": "付不了款", "state": "called",
+                            "seenAt": "2026-12-31T00:00:00Z", "overAt": "2026-12-31T01:00:00Z"}]}),
                     _ => json!({"items": []}),
                 })
             });
@@ -274,6 +276,8 @@ fn with_work_each_time_a_row_leads_to_its_task(cx: &mut TestAppContext) {
         assert_eq!(w.find("lookout-stands").label(), Some("开着，1 件正在做"));
         let old = w.find("seen-1").label().unwrap().to_owned();
         assert!(old.contains("没有开始做"), "{old}");
+        assert!(w.find("seen-0").label().unwrap().contains("又来了"));
+        assert!(!w.find("seen-2").label().unwrap().contains("又来了"));
         w.hover("seen-0", cx);
         assert!(w.try_find("teach-0").is_none(), "the script decides");
     });

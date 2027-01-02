@@ -293,7 +293,7 @@ impl LookoutPage {
             .collect()
     }
 
-    fn row(i: usize, s: &Sighting, hands_on: bool, cx: &App) -> AnyElement {
+    fn row(i: usize, s: &Sighting, again: bool, hands_on: bool, cx: &App) -> AnyElement {
         let muted = Tone::Muted.hsla(cx);
         let group = SharedString::from(format!("seen-{i}"));
         let url = s.url.clone();
@@ -311,6 +311,11 @@ impl LookoutPage {
                 Tone::Muted,
             ),
             None => (outcome(s), dot(s)),
+        };
+        let said = if again {
+            tf!("又来了，{said}", "Again: {said}")
+        } else {
+            said
         };
         let opens = task.map(|n| Route::opening(d, &n.id));
         let button = teach(s).filter(|_| !hands_on).map(|(label, call)| {
@@ -407,12 +412,14 @@ impl LookoutPage {
                     .pb_1()
                     .child(section(head, cx)),
             )
-            .children(
-                all.iter()
-                    .take(most)
-                    .enumerate()
-                    .map(|(i, s)| Self::row(i, s, shown.lookout.then.is_some(), cx)),
-            )
+            .children(all.iter().take(most).enumerate().map(|(i, s)| {
+                // Newest first: the same thing further down went on before.
+                let again = all
+                    .iter()
+                    .skip(i + 1)
+                    .any(|o| !s.key.is_empty() && o.key == s.key);
+                Self::row(i, s, again, shown.lookout.then.is_some(), cx)
+            }))
             .when(rest > 0, |d| {
                 let more = tf!("还有 {rest} 件", "{rest} more");
                 let more = parts::quiet("lookout-more", more).text_color(Tone::Muted.hsla(cx));

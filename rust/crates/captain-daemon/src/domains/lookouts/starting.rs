@@ -108,8 +108,23 @@ fn over(s: &Seen, now: &str) -> Seen {
     }
 }
 
+/// The task of the last time that the same thing went on.
+fn last_time<'a>(all: &'a [Sighting], key: &str) -> Option<&'a str> {
+    let same = all
+        .iter()
+        .filter(|s| s.seen.key == key && s.seen.task_id.is_some());
+    (same.max_by(|a, b| a.seen_at.cmp(&b.seen_at))).and_then(|s| s.seen.task_id.as_deref())
+}
+
 /// The task for `s`. Its brief holds words of others, so it says what they are.
-fn task(l: &Lookout, s: &Seen, then: &str, told: &str, notes: Option<&str>) -> TaskCreateParams {
+fn task(
+    l: &Lookout,
+    s: &Seen,
+    then: &str,
+    told: &str,
+    notes: Option<&str>,
+    last: Option<&str>,
+) -> TaskCreateParams {
     let title = if s.title.contains(&s.key) {
         s.title.clone()
     } else {
@@ -132,9 +147,16 @@ fn task(l: &Lookout, s: &Seen, then: &str, told: &str, notes: Option<&str>) -> T
             "\nThat came from `{script}`: read it to see how this computer gets there. You may read more in the same way, never write there unless the lines at the top ask for it.\n"
         );
     }
+    if let Some(last) = last {
+        let _ = write!(
+            brief,
+            "\nIt went on before and was over in between. `capi task result {last}` has what was found then: start from there, and say first whether it is the same again.\n"
+        );
+    }
     brief.push_str(
         "\nA change of code ends in a pull request: nothing is merged or put live. \
-         End with what the person needs to know, in the language of their words, in a few short lines: what it means, the cause and where you read it, what to do next, what you could not find out.",
+         Your last message is the report and all that the person reads: write no file with a longer one unless the lines at the top ask for it. \
+         It says what the person needs to know, in the language of their words, in a few short lines: what it means, the cause and where you read it, what to do next, what you could not find out.",
     );
     TaskCreateParams {
         title: clip(&title, TITLE_CHARS),
@@ -181,7 +203,9 @@ impl Looker {
         // A script that does not know the argument prints its list again.
         let notes = notes.map(|p| p.text).filter(|t| t.trim() != told.trim());
         let then = l.then.as_deref().unwrap_or_default();
-        let p = task(l, s, then, told, notes.as_deref());
+        let all = self.get(&l.id)?.sightings;
+        let last = last_time(&all, &s.key);
+        let p = task(l, s, then, told, notes.as_deref(), last);
         let made = self
             .store
             .command_as("system", |c, ctx| c.task_create(ctx, &p))?
@@ -340,5 +364,17 @@ mod tests {
         assert_eq!(gone.over_at.as_deref(), Some(NOW));
         let again = settle(&[known(gone)], &one, false, NOW).remove(0);
         assert!(waits(&again) && again.task_id.is_none());
+    }
+
+    #[test]
+    fn the_agent_hears_of_the_last_time() {
+        let mut old = known(seen(&hits("INC7 | Checkout fails")[0], false));
+        old.seen.task_id = Some("t_1".into());
+        let mut newer = old.clone();
+        newer.seen.task_id = Some("t_2".into());
+        newer.seen_at = "2027-01-03T08:00:00.000Z".into();
+        let all = [newer, old];
+        assert_eq!(last_time(&all, "INC7"), Some("t_2"));
+        assert_eq!(last_time(&all, "INC8"), None);
     }
 }
