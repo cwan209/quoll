@@ -22,6 +22,7 @@ use super::bubbles::{self, OnLink, Shown, Thinking};
 use super::chat::{self, Line};
 use super::day_pick::DayPick;
 use super::dictate::Dictation;
+use super::first_words::{self, FirstWords};
 use super::input_box;
 use super::links::{self, Links};
 use super::list::{List, Row};
@@ -126,6 +127,7 @@ pub struct CaptainPanel {
     desk: Desk,
     /// The tasks those led to: ✅.
     made: Made,
+    first_words: Entity<FirstWords>,
     on_link: OnLink,
     links: Links,
     /// The store's `connects` when the terminal was last looked at.
@@ -211,7 +213,6 @@ impl CaptainPanel {
         let dictation =
             cx.new(|cx| Dictation::new(store.clone(), input.clone(), picker.clone(), window, cx));
         let quote = cx.new(|_| QuoteBar::default());
-        let covers = cover::covers(cx);
         let days = cx.new(|_| DayPick::new(store.clone()));
         subs.extend([
             cx.observe(&input, |this, _, cx| this.keep_draft(cx)),
@@ -219,7 +220,6 @@ impl CaptainPanel {
             cx.observe(&quote, |this, _, cx| this.keep_draft(cx)),
             // Its button is drawn here.
             cx.observe(&dictation, |_, _, cx| cx.notify()),
-            cx.observe(&covers, |_, _, cx| cx.notify()),
             cx.observe(&days, |_, _, cx| cx.notify()),
             cx.subscribe_in(&days, window, Self::day_picked),
         ]);
@@ -257,6 +257,7 @@ impl CaptainPanel {
             recalled_at: None,
             desk: Desk::default(),
             made: Made::default(),
+            first_words: Self::watch_drawn(&mut subs, cx),
             on_link,
             links: Links::default(),
             _subs: subs,
@@ -267,6 +268,15 @@ impl CaptainPanel {
         // ⌘J or a new task on another page built this one.
         this.take_switch(window, cx);
         this
+    }
+
+    fn watch_drawn(subs: &mut Vec<Subscription>, cx: &mut Context<Self>) -> Entity<FirstWords> {
+        let words = cx.new(FirstWords::new);
+        subs.push(cx.observe(&words, |_, _, cx| cx.notify()));
+        // Drawn here too: the pictures of videos in the chat.
+        let covers = cover::covers(cx);
+        subs.push(cx.observe(&covers, |_, _, cx| cx.notify()));
+        words
     }
 
     fn watch_notes(subs: &mut Vec<Subscription>, cx: &mut Context<Self>) -> Entity<Notes> {
@@ -443,6 +453,15 @@ impl CaptainPanel {
             } else {
                 empty
             };
+            if first_words::never_talked(self.store.read(cx).data())
+                && self.first_words.read(cx).has_any()
+            {
+                return div()
+                    .flex_1()
+                    .p_3()
+                    .child(self.first_words.clone())
+                    .into_any_element();
+            }
             return div()
                 .id("captain-none")
                 .test_support()
