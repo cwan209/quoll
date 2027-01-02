@@ -23,6 +23,7 @@ jsonschema = { version = "0.66", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: JSON keys keep insertion order, as in the TS daemon's output.
+serde-saphyr = { version = "1.3.0", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 # The environment of other processes (supervisor/left_behind.rs); macOS gives it only by sysctl.

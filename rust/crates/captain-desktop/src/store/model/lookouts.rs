@@ -22,6 +22,7 @@ pub struct Lookout {
     pub script: Option<String>,
     /// A job outside Quoll hands in what goes on.
     pub reported: bool,
+    pub interval_sec: u32,
     pub call_when: String,
     pub on: bool,
     pub blind: Option<Blind>,

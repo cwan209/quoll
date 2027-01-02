@@ -4,10 +4,12 @@
 //! `looking` opens the page (`page`), or runs the person's own script (`script`), or takes what a job
 //! outside handed in (`reported`), every few minutes and compares it with the last time (`lines`);
 //! a model (`judging`) hears only of what changed. For what the person wants to be called for, another
-//! finds out more (`triage`) before the card (`calling`).
+//! finds out more (`triage`) before the card (`calling`). `files` keeps lookouts in step with YAML
+//! files that another program wrote.
 
 mod calling;
 mod cards;
+mod files;
 mod judging;
 mod lines;
 mod looking;
@@ -145,14 +147,10 @@ impl Domain for LookoutPost {
         reg.sync("lookout.set", move |mut p: SetParams, call: &Call| {
             p.repo = me.repo(p.repo.as_deref(), call)?;
             p.script = me.script(p.script.as_deref())?;
-            let blind = me.looker.get(&p.id)?.lookout.blind;
+            let before = me.looker.get(&p.id)?.lookout;
             let set = me.store.command(call, |c, ctx| c.lookout_set(ctx, &p))?;
             if !call.opts.dry_run {
-                if let (Some(blind), None) = (blind, &set.lookout.blind) {
-                    me.looker
-                        .close(blind.ask_id.as_deref(), "turned off or changed")?;
-                }
-                me.looker.soon(&set.lookout.id);
+                me.looker.was_set(&before, &set.lookout)?;
             }
             Ok(set)
         })?;
