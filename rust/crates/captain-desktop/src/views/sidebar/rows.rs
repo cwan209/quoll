@@ -6,7 +6,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::rollup::Rollup;
 use crate::store::model::{Data, Node};
+use crate::views::status::Status;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Row<'a> {
@@ -68,6 +70,8 @@ pub struct Rows {
     /// Trees folded by hand while current.
     folded: HashSet<String>,
     pub done: Done,
+    /// The place of each main task's group, by [`Rows::regroup`].
+    groups: HashMap<String, u8>,
 }
 
 impl Rows {
@@ -100,7 +104,7 @@ impl Rows {
         let top = kids.get(&None).into_iter().flatten().copied();
         let (done, going): (Vec<&Node>, Vec<&Node>) =
             top.partition(|n| self.done.ids.contains(&n.id));
-        for n in going {
+        for n in self.grouped(going) {
             walk.task(n, 0);
         }
         let mut done_at = None;
@@ -119,6 +123,32 @@ impl Rows {
             done_at,
             height: walk.y,
         }
+    }
+
+    /// Puts the main tasks that wait for the person first, then those at work, those nobody is on, and
+    /// the finished ones; within each the order stays. Only when the person comes back: rows that move
+    /// with every change of state would have to be looked for each time.
+    pub fn regroup(&mut self, d: &Data) {
+        let below = Rollup::new(d);
+        let group = |n: &Node| match below.kept(d, n) {
+            Status::NeedsYou | Status::Failed | Status::Blocked => 0,
+            Status::Running
+            | Status::Verifying
+            | Status::PlanCheck
+            | Status::Planning
+            | Status::Preparing => 1,
+            Status::Done | Status::Cancelled | Status::Archived => 3,
+            _ => 2,
+        };
+        self.groups = d.top_level().map(|n| (n.id.clone(), group(n))).collect();
+    }
+
+    /// A task made since then stands with those at work: somebody is about to be.
+    fn grouped<'a>(&self, mut tasks: Vec<&'a Node>) -> Vec<&'a Node> {
+        if !self.groups.is_empty() {
+            tasks.sort_by_key(|n| self.groups.get(&n.id).copied().unwrap_or(1));
+        }
+        tasks
     }
 
     /// The selected task, while it is still shown; else the first row.
@@ -205,10 +235,12 @@ impl Rows {
     /// The main task the person is on: the selected task's, or the first before any pick.
     #[must_use]
     pub fn current_root(&self, d: &Data) -> Option<String> {
-        match self.sel.as_deref().filter(|s| d.node(s).is_some()) {
-            Some(s) => Some(d.root_of(s).to_owned()),
-            None => (d.top_level().find(|n| !self.done.ids.contains(&n.id))).map(|n| n.id.clone()),
+        if let Some(s) = self.sel.as_deref().filter(|s| d.node(s).is_some()) {
+            return Some(d.root_of(s).to_owned());
         }
+        let going = d.top_level().filter(|n| !self.done.ids.contains(&n.id));
+        let first = self.grouped(going.collect()).first().copied();
+        first.map(|n| n.id.clone())
     }
 
     pub(super) fn open(&self, d: &Data) -> HashSet<String> {

@@ -18,6 +18,7 @@ use self::tasks::{Pill, Place};
 use super::kept;
 use super::rows::Rows;
 use super::unseen::Unseen;
+use crate::app::here::Here;
 use crate::app::nav::{self, Nav};
 use crate::app::routes::Route;
 use crate::store::Store;
@@ -66,6 +67,8 @@ pub struct Sidebar {
     store: Entity<Store>,
     nav: Entity<Nav>,
     rows: Rows,
+    /// The person came back, and the tasks are not in their new order yet.
+    regroup: bool,
     unseen: Unseen,
     prs: prs::TaskPrs,
     parts: end_pr::TaskParts,
@@ -169,6 +172,11 @@ impl Sidebar {
                 cx.notify();
             }),
             cx.observe_global::<waiting::Waiting>(|_, cx| cx.notify()),
+            cx.observe_global::<Here>(|this, cx| {
+                this.regroup = true;
+                this.sort_done(cx);
+                cx.notify();
+            }),
             cx.subscribe(&nav, |this, _, gone: &nav::Gone, cx| {
                 if let Some(text) = lost_words(gone) {
                     // Stays until it is closed: the only place that still has the words.
@@ -190,6 +198,7 @@ impl Sidebar {
             store,
             nav,
             rows,
+            regroup: cx.has_global::<Here>(),
             unseen,
             prs: prs::TaskPrs::default(),
             parts: end_pr::TaskParts::default(),

@@ -82,6 +82,8 @@ mod first_open_ui;
 mod frame_ui;
 #[path = "held_ui.rs"]
 mod held_ui;
+#[path = "here_ui.rs"]
+mod here_ui;
 #[path = "home_shell_ui.rs"]
 mod home_shell_ui;
 #[path = "home_ui.rs"]

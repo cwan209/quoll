@@ -15,6 +15,7 @@ use gpui_kit::{
     div, px, rems,
 };
 
+use super::here;
 use super::nav::{self, Nav};
 use super::pages;
 use super::routes::Route;
@@ -110,6 +111,11 @@ impl Frame {
                     this.set_tray(this.trayful && this.opens_itself(window, cx), cx);
                 }
             }),
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    here::is_here(cx);
+                }
+            }),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&problems, |_, _, cx| cx.notify()),
             cx.observe_in(&nav, window, |this, _, window, cx| this.show(window, cx)),
@@ -117,6 +123,7 @@ impl Frame {
                 this.rebuild(window, cx);
             }),
         ];
+        here::is_here(cx);
         let sidebar = pages::sidebar(window, cx);
         let safe_mode = cx.new(|_| SafeMode::new(store.clone()));
         let live = store.read(cx).is_live();
@@ -542,6 +549,13 @@ impl Render for Frame {
             .relative()
             .size_full()
             .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(|_, _, cx| here::acts(cx))
+            .capture_any_mouse_down(|_, _, cx| here::acts(cx))
+            .on_mouse_move(|_, window, cx| {
+                if window.is_window_active() {
+                    here::is_here(cx);
+                }
+            })
             .bg(Tone::Background.hsla(cx))
             .text_color(Tone::Text.hsla(cx))
             .child(self.title_bar(cx))

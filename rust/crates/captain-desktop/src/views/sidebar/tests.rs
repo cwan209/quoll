@@ -67,6 +67,25 @@ fn only_the_current_main_task_is_unfolded_and_moving_away_folds_it_back() {
 }
 
 #[test]
+fn what_waits_stands_first_and_moves_only_when_asked_to() {
+    let mut d = data();
+    d.nodes = ["a", "b", "c", "e"].map(|id| node(id, None, "done")).into();
+    d.nodes[2].display_state = "failed".into();
+    d.nodes[3].display_state = "verify".into();
+    let mut r = Rows::default();
+    assert_eq!(shown(&r, &d), ["a", "b", "c", "e"]);
+    r.regroup(&d);
+    assert_eq!(shown(&r, &d), ["c", "e", "a", "b"]);
+    assert_eq!(r.current_root(&d).as_deref(), Some("c"));
+    // While the person is here the rows stay, and a new task comes in among those at work.
+    d.nodes[2].display_state = "done".into();
+    d.nodes.push(node("f", None, "todo"));
+    assert_eq!(shown(&r, &d), ["c", "e", "f", "a", "b"]);
+    r.regroup(&d);
+    assert_eq!(shown(&r, &d), ["e", "f", "a", "b", "c"]);
+}
+
+#[test]
 fn a_task_done_after_the_app_opened_is_new_until_seen() {
     let mut d = data();
     d.nodes[3].display_state = "done".into();
