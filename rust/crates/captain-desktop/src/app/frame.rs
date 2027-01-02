@@ -29,6 +29,7 @@ use crate::views::asks::held;
 use crate::views::asks::tray::{self, Tray};
 use crate::views::between::Between;
 use crate::views::check::watch::Watch;
+use crate::views::first_open::view::FirstOpen;
 use crate::views::home::beside::{self, Beside};
 use crate::views::home::beside_width;
 use crate::views::problems::shelf;
@@ -76,6 +77,7 @@ pub struct Frame {
     _minutes: Task<()>,
     _checks: Option<Entity<Watch>>,
     _between: Entity<Between>,
+    first: Option<Entity<FirstOpen>>,
 }
 
 impl Frame {
@@ -149,9 +151,21 @@ impl Frame {
                 }
             }),
             _checks: checks,
+            first: None,
         };
+        if live {
+            this.first_open(cx);
+        }
         this.show(window, cx);
         this
+    }
+
+    /// Asks whether someone opens Quoll here for the first time: that page then stands in the place
+    /// of everything below the title bar.
+    pub fn first_open(&mut self, cx: &mut Context<Self>) {
+        let first = cx.new(FirstOpen::new);
+        cx.observe(&first, |_, _, cx| cx.notify()).detach();
+        self.first = Some(first);
     }
 
     /// The language changed: placeholders, rendered plans and other text a view built once are in
@@ -513,6 +527,14 @@ impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let over = !self.room_beside(window, cx);
         self.tray.update(cx, |t, _| t.over = over);
+        if let Some(first) = self.first.clone().filter(|f| f.read(cx).shows()) {
+            return tell_cmd(v_flex().id("frame"))
+                .size_full()
+                .bg(Tone::Background.hsla(cx))
+                .text_color(Tone::Text.hsla(cx))
+                .child(TitleBar::new().h(rems(34. / 16.)).min_h(px(34.)))
+                .child(div().flex_1().min_h_0().child(first));
+        }
         let page = self.pages.last().map(|(_, v)| v.clone());
         // That page is the cards already.
         let tray = self.tray_open() && self.slot != Route::NeedsYou.slot();

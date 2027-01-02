@@ -155,6 +155,19 @@ fn code() -> Vec<Row> {
     vec![
         row(
             g,
+            "workspace",
+            [
+                t!("仓库文件夹", "Repositories folder"),
+                t!(
+                    "你放仓库的文件夹。后台重启后生效；安装时给过的，以安装时的为准",
+                    "The folder your repositories are in. Applies once the daemon restarts; one given at the install comes first"
+                ),
+            ],
+            t!("没有", "none"),
+            r#""workspace": "/Users/you/repos""#,
+        ),
+        row(
+            g,
             "git.integration",
             [
                 t!("子任务分支", "Subtask branches"),

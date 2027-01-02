@@ -76,6 +76,8 @@ mod contrast_ui;
 mod demo_ui;
 #[path = "english_ui.rs"]
 mod english_ui;
+#[path = "first_open_ui.rs"]
+mod first_open_ui;
 #[path = "frame_ui.rs"]
 mod frame_ui;
 #[path = "held_ui.rs"]
