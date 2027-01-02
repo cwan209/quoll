@@ -59,6 +59,10 @@ fn a_sign_in_opens_the_way_and_start_keeps_the_folder(cx: &mut TestAppContext) {
     app.window(cx, |w, cx| {
         assert_eq!(w.find("first-title").label(), Some("可以开始了"));
         assert!(w.try_find("first-terminal").is_none(), "it is through");
+        assert!(
+            w.try_find("first-agent-0").is_none(),
+            "what is fine is not listed"
+        );
         w.click("first-start", cx);
     });
     cx.run_until_parked();
@@ -80,7 +84,7 @@ fn without_a_folder_nothing_starts(cx: &mut TestAppContext) {
     app.frame.update(cx, Frame::first_open);
     cx.run_until_parked();
     app.window(cx, |w, cx| {
-        assert_eq!(w.find("first-title").label(), Some("先选仓库文件夹"));
+        assert_eq!(w.find("first-title").label(), Some("先选放仓库的文件夹"));
         w.click("first-start", cx);
     });
     assert!(!app.calls(cx).iter().any(|c| c.method == "setup.choose"));

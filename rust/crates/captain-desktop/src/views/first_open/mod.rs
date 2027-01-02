@@ -29,7 +29,6 @@ pub struct Setup {
     pub programs: Vec<Program>,
     /// What the chat can run on. The daemon says it: the page knows no program by name.
     pub chat: Vec<String>,
-    pub github: String,
     pub restart: bool,
 }
 
@@ -53,14 +52,14 @@ pub enum Mark {
     Done,
     /// Nothing starts without it.
     Needed,
-    /// It starts without it.
-    Later,
+    /// It starts, but likely not as the person meant.
+    Doubt,
 }
 
 /// What a button runs in the page's terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    /// The program it is about, `github` or one of [`PROGRAMS`].
+    /// The program it is about, one of [`PROGRAMS`].
     pub of: String,
     pub button: &'static str,
     pub command: &'static str,
@@ -90,10 +89,6 @@ fn commands(program: &str) -> Option<(&'static str, &'static str)> {
         "claude" => Some((
             r#"curl -fsSL https://claude.ai/install.sh | bash && "$HOME/.local/bin/claude" auth login"#,
             "claude auth login",
-        )),
-        "github" => Some((
-            "brew install gh && gh auth login || echo https://cli.github.com",
-            "gh auth login",
         )),
         _ => None,
     }
@@ -130,83 +125,31 @@ impl Setup {
             .any(|p| matches!(self.state(p), SIGNED_IN | "unknown"))
     }
 
-    /// One line for each program the chat can run on; the others only where they are ready.
+    /// What the chat needs before it can run: nothing once one of its programs is signed in. What
+    /// is fine is not listed, and `gh` is the person's own affair (Luke 1/2).
     #[must_use]
-    pub fn agents(&self) -> Vec<Line> {
-        let able = self.signed_in();
-        let chat = self.chat.iter().map(|p| {
+    pub fn gaps(&self) -> Vec<Line> {
+        if self.signed_in() {
+            return Vec::new();
+        }
+        let line = |p: &String| {
             let state = self.state(p);
-            let note = match state {
-                SIGNED_IN => t!("已登录", "Signed in"),
-                MISSING => t!("还没装", "Not installed yet"),
-                "signed_out" => t!(
+            let note = if state == MISSING {
+                t!("还没装", "Not installed yet")
+            } else {
+                t!(
                     "还没登录。会打开浏览器，用你自己的账号",
                     "Not signed in. Opens the browser, with your own account"
-                ),
-                _ => t!(
-                    "装好了，没说登录没有",
-                    "Installed; it did not say whether you are signed in"
-                ),
+                )
             };
             Line {
-                mark: match state {
-                    SIGNED_IN | "unknown" => Mark::Done,
-                    _ if able => Mark::Later,
-                    _ => Mark::Needed,
-                },
+                mark: Mark::Needed,
                 title: name(p).to_owned(),
                 note: note.to_owned(),
                 step: step(p, state),
             }
-        });
-        let others = self
-            .programs
-            .iter()
-            .filter(|p| !self.chat.contains(&p.program) && p.state == SIGNED_IN)
-            .map(|p| Line {
-                mark: Mark::Done,
-                title: name(&p.program).to_owned(),
-                note: t!(
-                    "已登录，任务可以交给它，在设置里选",
-                    "Signed in. It can take tasks: choose it in Settings"
-                )
-                .to_owned(),
-                step: None,
-            });
-        chat.chain(others).collect()
-    }
-
-    #[must_use]
-    pub fn github(&self) -> Line {
-        let (mark, note) = match self.github.as_str() {
-            SIGNED_IN => (
-                Mark::Done,
-                t!(
-                    "已登录，做完能开 PR",
-                    "Signed in: finished work can become a PR"
-                ),
-            ),
-            MISSING => (
-                Mark::Later,
-                t!(
-                    "没装 gh。可以先不装，只是开不了 PR",
-                    "gh is not installed. You can start without it, but Quoll cannot open PRs"
-                ),
-            ),
-            _ => (
-                Mark::Later,
-                t!(
-                    "没登录。可以先不登，只是开不了 PR",
-                    "Not signed in. You can start without it, but Quoll cannot open PRs"
-                ),
-            ),
         };
-        Line {
-            mark,
-            title: "GitHub".to_owned(),
-            note: note.to_owned(),
-            step: step("github", &self.github),
-        }
+        self.chat.iter().map(line).collect()
     }
 
     /// The folder taken when the person chooses none.
@@ -215,15 +158,10 @@ impl Setup {
         self.workspace.as_ref().or_else(|| self.folders.first())
     }
 
-    /// Whether the program or `github` a terminal was opened for is signed in now.
+    /// Whether the program a terminal was opened for is signed in now.
     #[must_use]
     pub fn done(&self, of: &str) -> bool {
-        let state = if of == "github" {
-            self.github.as_str()
-        } else {
-            self.state(of)
-        };
-        state == SIGNED_IN
+        self.state(of) == SIGNED_IN
     }
 }
 
@@ -244,46 +182,50 @@ pub fn folder_note(path: &str, repos: Option<usize>, home: Option<&Path>) -> Str
     }
 }
 
+/// The folder is one repository, and Quoll then reaches no other: the one above it was meant.
+#[must_use]
+pub fn is_one_repo(path: &str) -> bool {
+    Path::new(path).join(".git").exists()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    fn setup(claude: &str, codex: &str, github: &str) -> Setup {
+    fn setup(claude: &str, codex: &str) -> Setup {
         parse(json!({
             "needed": true, "workspace": null, "fixed": false, "restart": false,
             "folders": [{"path": "/u/repos", "repos": 12}],
             "programs": [{"program": "claude", "state": claude}, {"program": "codex", "state": codex}],
-            "chat": ["claude"], "github": github,
+            "chat": ["claude"], "github": "missing",
         }))
         .unwrap()
     }
 
     #[test]
-    fn only_what_the_chat_runs_on_is_needed() {
-        let s = setup("signed_out", "signed_in", "signed_out");
+    fn only_what_keeps_the_chat_from_running_is_listed() {
+        let s = setup("signed_out", "signed_in");
         assert!(!s.signed_in(), "the chat cannot run on Codex");
-        let marks = |s: &Setup| s.agents().iter().map(|l| l.mark).collect::<Vec<_>>();
-        assert_eq!(marks(&s), [Mark::Needed, Mark::Done]);
-        assert_eq!(s.github().mark, Mark::Later);
+        assert_eq!(s.gaps().len(), 1);
+        assert!(s.done("codex") && !s.done("claude"));
 
         // Once the daemon says the chat runs on either, one is enough.
         let mut both = s;
         both.chat.push("codex".to_owned());
-        assert!(both.signed_in());
-        assert_eq!(marks(&both), [Mark::Later, Mark::Done]);
+        assert!(both.signed_in() && both.gaps().is_empty());
+        assert!(setup("unknown", "missing").gaps().is_empty());
+
+        let install = setup("missing", "missing").gaps().remove(0).step.unwrap();
+        assert!(install.command.contains("claude.ai/install.sh"));
     }
 
     #[test]
-    fn each_gap_has_its_button_and_what_is_there_has_none() {
-        let s = setup("missing", "missing", "signed_in");
-        let agents = s.agents();
-        assert_eq!(agents.len(), 1, "a program nobody has is not named");
-        let install = agents[0].step.as_ref().unwrap();
-        assert!(install.command.contains("claude.ai/install.sh"));
-        assert_eq!(s.github().step, None);
-        assert!(s.done("github") && !s.done("claude"));
-        assert!(setup("unknown", "missing", "missing").signed_in());
+    fn one_repository_is_not_the_folder_of_all() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("shop/.git")).unwrap();
+        assert!(!is_one_repo(&d.path().display().to_string()));
+        assert!(is_one_repo(&d.path().join("shop").display().to_string()));
     }
 
     #[test]

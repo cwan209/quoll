@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use serde_json::{Value, json};
 
-use super::{Folder, Line, Mark, Setup, Step, folder_note, parse};
+use super::{Folder, Line, Mark, Setup, Step, folder_note, is_one_repo, parse};
 use crate::app::nav;
 use crate::store::start;
 use crate::term::pane::{Connect, TermPane};
@@ -215,12 +215,7 @@ impl FirstOpen {
                 .running
                 .as_ref()
                 .is_some_and(|r| r.step.of == step.of && !r.pane.read(cx).ended());
-            let button = if line.mark == Mark::Needed {
-                parts::primary(name, step.button)
-            } else {
-                parts::secondary(name, step.button, cx)
-            };
-            button
+            parts::primary(name, step.button)
                 .disabled(busy)
                 .on_click(cx.listener(move |this, _, window, cx| this.run(&step, window, cx)))
                 .into_any_element()
@@ -231,21 +226,29 @@ impl FirstOpen {
     fn folder_line(&self, fixed: bool, cx: &Context<Self>) -> AnyElement {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let (mark, note) = match self.folder() {
+            Some((path, _)) if !fixed && is_one_repo(&path) => (
+                Mark::Doubt,
+                tf!(
+                    "{}：这是单个仓库，Quoll 就只能进这一个。选它的上一层",
+                    "{}: this is one repository, and Quoll could reach no other. Choose the folder above it",
+                    folder_note(&path, None, home.as_deref())
+                ),
+            ),
             Some((path, repos)) => (Mark::Done, folder_note(&path, repos, home.as_deref())),
             None => (
                 Mark::Needed,
                 t!(
-                    "选你放代码仓库的文件夹",
-                    "Choose the folder you keep your repositories in"
+                    "还没选，比如 ~/repos",
+                    "Not chosen yet, for example ~/repos"
                 )
                 .to_owned(),
             ),
         };
         let button = (!fixed).then(|| {
-            let button = if mark == Mark::Needed {
-                parts::primary("first-folder-do", t!("选文件夹", "Choose"))
-            } else {
+            let button = if mark == Mark::Done {
                 parts::secondary("first-folder-do", t!("换一个", "Change"), cx)
+            } else {
+                parts::primary("first-folder-do", t!("选文件夹", "Choose"))
             };
             button
                 .on_click(cx.listener(|_, _, _, cx| Self::pick(cx)))
@@ -254,7 +257,10 @@ impl FirstOpen {
         row(
             "folder",
             mark,
-            t!("仓库文件夹", "Repositories"),
+            t!(
+                "放所有仓库的文件夹",
+                "The folder all your repositories are in"
+            ),
             &note,
             button,
             cx,
@@ -305,7 +311,7 @@ fn row(
     let (sign, tone) = match mark {
         Mark::Done => ("✓", Tone::Success),
         Mark::Needed => ("●", Tone::Waiting),
-        Mark::Later => ("○", Tone::Muted),
+        Mark::Doubt => ("!", Tone::Caution),
     };
     h_flex()
         .id(SharedString::from(format!("first-{id}")))
@@ -351,18 +357,21 @@ impl Render for FirstOpen {
         let border = Tone::Border.hsla(cx);
         let signed_in = setup.signed_in();
         let ready = signed_in && self.folder().is_some();
-        let agents = setup.agents();
-        let title = match agents.iter().find(|l| l.mark == Mark::Needed) {
-            Some(l) if !signed_in => tf!("先登录 {}", "First, sign in to {}", l.title),
-            _ if !ready => t!("先选仓库文件夹", "First, choose your folder").to_owned(),
-            _ => t!("可以开始了", "Ready to start").to_owned(),
+        let gaps = setup.gaps();
+        let title = match gaps.first() {
+            Some(l) => tf!("先登录 {}", "First, sign in to {}", l.title),
+            None if !ready => t!(
+                "先选放仓库的文件夹",
+                "First, choose your repositories folder"
+            )
+            .to_owned(),
+            None => t!("可以开始了", "Ready to start").to_owned(),
         };
         let mut lines: Vec<AnyElement> = Vec::new();
-        for (i, l) in agents.iter().enumerate() {
+        for (i, l) in gaps.iter().enumerate() {
             lines.push(self.line(&format!("agent-{i}"), l, cx));
         }
         lines.push(self.folder_line(setup.fixed, cx));
-        lines.push(self.line("github", &setup.github(), cx));
         let rows = lines.into_iter().enumerate().map(|(i, l)| {
             div()
                 .when(i > 0, |d| d.border_t_1().border_color(border))
@@ -407,8 +416,8 @@ impl Render for FirstOpen {
                     )
                     .children(self.running.as_ref().map(|r| Self::terminal(r, cx)))
                     .child(div().text_sm().text_color(Tone::Muted.hsla(cx)).child(t!(
-                        "按“开始”，Quoll 和它的 agent 就能在这个文件夹里改文件、跑命令，用的是你这台电脑上的权限。",
-                        "With Start, Quoll and its agents may change files and run commands in this folder, with the rights you have on this computer."
+                        "Quoll 就待在这个文件夹里，里面的每个仓库它都能进。按“开始”，它和它的 agent 就能在这里改文件、跑命令，用的是你这台电脑上的权限。",
+                        "Quoll lives in this folder and can reach every repository in it. With Start, it and its agents may change files and run commands here, with the rights you have on this computer."
                     )))
                     .children(self.error.clone().map(|e| {
                         div()
