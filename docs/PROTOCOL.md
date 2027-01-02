@@ -16,6 +16,8 @@
 
 1.117.0（1/1）：`task.create` 的结果加可选 `hint`：建任务的人可能漏了什么（比如本人在聊天里给过、还没有任务写到的链接）。任务照样建好。
 
+1.123.0（1/2）：`lookout` 加 `then`：每来一件新的事，就派一个 agent 按它去做，不出卡；`script` 或 `reported` 列出来的直接算数，不问模型。`sighting` 加 `taskId`。加 `lookout.fire`：任何程序都能用一个编号和内容触发它。
+
 1.122.0（1/2）：加 `setup.get` 和 `setup.choose`，给第一次打开 Quoll 的人看的那一页用：各个 agent 程序（`programs`，和 `agents.list` 一样）和 GitHub 命令行装没装、登没登录，聊天能跑在哪几个程序上（`chat`，现在只有 Claude），仓库放在哪个文件夹（`folders` 是猜的几个）。`setup.choose` 把文件夹写进 `config.json` 的 `workspace`，并当作本人信任了它；`restart` 说 daemon 要重启才换过去。启动时给了 `CAPTAIN_WORKSPACE` 的，以那个为准。
 
 1.121.0（1/2）：加 `lookout.report`：Quoll 外面的定时任务把“现在有哪些事”报进来，格式和 `script` 印的一样；查不到就给 `failed` 和原因。这种“看着”有 `reported: true`，`intervalSec` 是多久该来报一次。
