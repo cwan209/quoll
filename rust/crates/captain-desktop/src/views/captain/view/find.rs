@@ -65,6 +65,7 @@ impl CaptainPanel {
     ) {
         match what {
             Do::Go(goal) => {
+                self.open_list_for(goal.id(), cx);
                 self.go_to(goal.clone(), cx);
                 self.finding.reveal = Some(goal.id().to_owned());
             }

@@ -162,6 +162,19 @@ describe.skipIf(!realDaemonAvailable())(
       expect(first).toContain(`\n- file: ${join(path, 'REPORT.md')}\n`);
     });
 
+    // Luke, 1/2: what the agent decided by itself stands with the PR, not in a page opened after the merge.
+    test('names what was decided without the person', async () => {
+      const { w, task, look, news } = await delivered(true);
+      const { path } = await w.capJson<{ path: string }>`code dir --task-id ${task.id}`;
+      const changed = ['-C', path, 'diff', '--name-only', 'origin/main...HEAD'];
+      const [file] = execFileSync('git', changed, { encoding: 'utf8' }).split('\n');
+      const choice = `${String(file)}:1 | vouchers never expire | after a year`;
+      await w.capJson`task choices ${task.id} --choices ${choice}`;
+      await look('SUCCESS');
+      await until('the news', async () => (await news()).length > 0);
+      expect((await news())[0]).toContain('"vouchers never expire" (or: "after a year")');
+    });
+
     // Real Claude, 12/29: the answer to "37 那个冲突你解决吧" waited 47 s for other news.
     test('comes after the answer the person waits for', async () => {
       const { w, look, news } = await delivered(true, false, false, 'captain-exec');
