@@ -357,6 +357,8 @@ pub trait CaptainInbox: Send + Sync {
     fn go_on<'a>(&'a self, run_id: &'a str, by: StoppedBy) -> BoxFuture<'a, bool>;
     /// Captain sent a message to an agent of this task.
     fn passed_on(&self, task_id: &str);
+    /// The person's next words should not reach this run: another session of Captain's is due.
+    fn is_replaced<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, bool>;
 }
 
 /// Until the runs domain is plugged in nothing can start.

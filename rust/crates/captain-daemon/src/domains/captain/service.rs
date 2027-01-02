@@ -65,6 +65,7 @@ mod pr_together;
 mod pr_undraft;
 mod pr_when_done;
 mod pr_when_ready;
+mod program;
 mod push_agreed;
 pub(in crate::domains) mod push_second_look;
 pub(in crate::domains) mod push_told;
@@ -574,11 +575,9 @@ impl Captain {
             live = None;
         }
         // The same conversation goes on in the new process: what it was told already counts.
-        let talk = live.clone();
-        if p.origin == Origin::User
-            && let Some(l) = live.take_if(|l| self.wants_new_tools(l))
-        {
-            self.stop_for_switch(Some(&l)).await;
+        let mut talk = live.clone();
+        if p.origin == Origin::User {
+            (live, talk) = self.makes_way(live, talk).await;
         }
         let digest = if p.origin == Origin::User {
             self.digest_update(talk.as_ref().and_then(|r| r.session_ref.as_deref()))

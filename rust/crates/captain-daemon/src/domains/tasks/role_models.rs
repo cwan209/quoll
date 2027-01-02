@@ -28,10 +28,11 @@ pub const ANY_CODEX: &str = "codex";
 pub const ANY_GEMINI: &str = "gemini";
 
 /// The roles the person can choose for, as they are named in the file.
-pub const ROLES: [(&str, RunRole, AgentRole); 3] = [
+pub const ROLES: [(&str, RunRole, AgentRole); 4] = [
     ("leader", RunRole::Leader, AgentRole::Leader),
     ("worker", RunRole::Worker, AgentRole::Worker),
     ("verifier", RunRole::Verifier, AgentRole::Verifier),
+    ("chat", RunRole::Captain, AgentRole::Captain),
 ];
 
 /// What the file says, by role; what is no model's name is left out (`capi doctor` names it).
@@ -66,10 +67,10 @@ pub fn chosen(cfg: &DaemonConfig, found: Programs, role: RunRole) -> Option<Stri
 /// What `role` runs on when nobody chose and Claude is there.
 #[must_use]
 pub fn usual(cfg: &DaemonConfig, role: RunRole) -> String {
-    if role == RunRole::Verifier {
-        verifier_model(cfg)
-    } else {
-        cfg.default_model.clone()
+    match role {
+        RunRole::Verifier => verifier_model(cfg),
+        RunRole::Captain => cfg.captain_model.clone(),
+        RunRole::Leader | RunRole::Worker => cfg.default_model.clone(),
     }
 }
 

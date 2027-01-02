@@ -49,6 +49,13 @@ struct Listed {
     roles: Vec<RoleAgent>,
 }
 
+fn a_role(role: &str) -> String {
+    match role {
+        "chat" => "the chat".to_owned(),
+        other => format!("a {other}"),
+    }
+}
+
 pub(super) const fn state(found: Found) -> &'static str {
     match found {
         Found::SignedIn => "signed_in",
@@ -134,7 +141,7 @@ impl Agents {
                 let agent = called(agent_of(m));
                 return Err(CaptainError::new(
                     ErrorCode::Validation,
-                    format!("{agent} cannot be a {} yet", p.role),
+                    format!("{agent} cannot be {} yet", a_role(&p.role)),
                 )
                 .with_hint("`capi agents list` says what each role can run on"));
             }
@@ -210,6 +217,10 @@ mod tests {
         let p = json!({"role": "leader", "model": "gemini"});
         let no = h.user("agents.choose", p).await.unwrap_err();
         assert!(no.message.contains("Gemini cannot be a leader yet"));
+        let p = json!({"role": "chat", "model": "gemini"});
+        let no = h.user("agents.choose", p).await.unwrap_err();
+        assert!(no.message.contains("Gemini cannot be the chat yet"));
+        assert_eq!(before["roles"][3]["able"], json!(["claude", "codex"]));
         let p = json!({"role": "worker", "model": "auto"});
         assert_eq!(h.ok("agents.choose", p).await, before);
     }
