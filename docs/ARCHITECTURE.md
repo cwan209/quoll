@@ -81,7 +81,8 @@ flowchart LR
 或者由外面的定时任务自己来报（`reported.rs`，`capi lookout report`）：太久没来报也算看不见。只走本机的 socket，不开端口。
 别的程序还可以在 `~/.captain/lookouts/` 放一个 YAML（`files.rs`：`name`、`script` 或 `url`、`every`、`call_when`、`repo`；都不写来源就等它来报），
 结果写在旁边的 `<名字>.status.txt`。新文件先是关着的，改文件不动开关，删文件就关掉。
-页面上的文字只是数据，最多变成一张卡。看不见页面时（要登录、打不开）也出一张卡。测试模式里只有 `CAPTAIN_LOOKOUTS=1` 才自己看。
+页面上的文字只是数据，最多变成一张卡。判断和查原因按人给 worker、leader 选的程序和模型问，没选就是 Claude；
+选的程序没登录就用登录了的那个（`lessons/asking.rs`）。Claude 和 Codex 能答，Gemini 还不能。看不见页面时（要登录、打不开）也出一张卡。测试模式里只有 `CAPTAIN_LOOKOUTS=1` 才自己看。
 
 **经验**（lesson，`domains/lessons/`）默认打开，`config.json` 里 `lessons.enabled: false` 关掉；测试模式和 `CAPTAIN_LESSONS=0` 时不读也不给。任务完成（PR 都合并或关掉）或归档几分钟后，
 daemon 把这棵树的记录交给模型读一次，最多提三条；只有出过错或人说过话的树才读，其余直接记为读过。记下的直接给同仓库以后的任务：第一个 agent 启动前由便宜模型挑（`picking.rs`：对得上这个任务的最多三条，每个任务都适用的最多三条；模型没回答就按字词匹配），之后这个任务的 agent 拿到的都一样，verifier 逐条核对（`verify/service/lessons.rs`）；每周整理一次（`tidy.rs`），人在资料里改或丢掉，agent 不能决定。

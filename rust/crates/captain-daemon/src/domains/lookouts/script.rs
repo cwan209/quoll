@@ -60,6 +60,7 @@ pub fn takes(key: &str) -> bool {
 pub async fn run(path: &str, one: Option<&str>) -> Result<Page, Unseen> {
     let mut env = proc::host_env();
     env.retain(|k, _| !k.starts_with("CAPTAIN_"));
+    let home = env.get("HOME").cloned().unwrap_or_default();
     let done = proc::run(Spec {
         program: path,
         args: one.map(str::to_owned).into_iter().collect(),
@@ -72,13 +73,18 @@ pub async fn run(path: &str, one: Option<&str>) -> Result<Page, Unseen> {
         ..Spec::default()
     })
     .await;
-    read(done)
+    read(done, &home)
 }
 
-fn read(done: Output) -> Result<Page, Unseen> {
+/// Why it failed stands on a card: the person's own folder is `~` there, as everywhere they read it.
+fn read(done: Output, home: &str) -> Result<Page, Unseen> {
     if done.code != 0 {
         let said = done.stderr.lines().map(str::trim).rfind(|l| !l.is_empty());
         return Err(Unseen::not_reached(match said {
+            Some(said) if home.len() > 1 => {
+                let said = said.replace(&format!("{home}/"), "~/");
+                said.chars().take(DETAIL_CHARS).collect()
+            }
             Some(said) => said.chars().take(DETAIL_CHARS).collect(),
             None => format!("exit code {}", done.code),
         }));
@@ -137,6 +143,8 @@ mod tests {
         let out = says("echo INC1; echo 'sign in again' >&2; exit 3", None).await;
         assert_eq!(out.unwrap_err(), "sign in again");
         assert_eq!(says("exit 3", None).await.unwrap_err(), "exit code 3");
+        let home = says("echo \"读不到 $HOME/jobs\" >&2; exit 1", None).await;
+        assert_eq!(home.unwrap_err(), "读不到 ~/jobs");
         let long = says("yes INC1 | head -n 20000", None).await.unwrap_err();
         assert!(long.contains("more than"), "{long}");
     }

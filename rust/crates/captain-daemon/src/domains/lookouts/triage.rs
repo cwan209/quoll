@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use captain_adapters::ReplyLanguage;
+use captain_core::RunRole;
 use captain_core::domains::lookouts::{Lookout, Sighting};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,8 @@ use super::looking::Looker;
 use super::page::{self, Page, Unseen};
 use super::script;
 
-const MODEL: &str = "opus";
+/// When nobody chose a model for what needs thought.
+const USUAL: &str = "opus";
 const MAX_COST_USD: f64 = 3.0;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(8 * 60);
 const PAGE_CHARS: usize = 30_000;
@@ -31,7 +33,7 @@ const MAX_POINTS: usize = 200;
 
 const SYSTEM: &str = r##"Something on a page that you watch for a person needs them. Find out about it first, so that they do not have to, then tell them in as few words as you can. They read this on a card, between other work.
 
-You get the page, what was merged lately, and, when there is a repository, its files: read them with Read, Grep and Glob. You can change nothing.
+You get the page, what was merged lately, and, when there is a repository, its files: read and search them. You can change nothing.
 
 Answer with JSON only. Leave out every field you have nothing certain or useful for; only headline must be there.
 {"headline":"...","cause":"...","evidence":"...","suggest":"...","unsure":"...",
@@ -258,10 +260,11 @@ impl Looker {
         };
         let lang = answer_in(&l.asked, app_language(&self.rt.config.home));
         let now = self.rt.clock.now_iso();
+        let chosen = asking::model_for(&self.rt, RunRole::Leader).await;
         let asked = Asked {
             system: SYSTEM,
             prompt: prompt(l, s, &pages, merged.as_deref(), &now, lang),
-            model: MODEL,
+            model: chosen.as_deref().unwrap_or(USUAL),
             max_cost_usd: MAX_COST_USD,
             within: ANSWERS_WITHIN,
             reads: repo.as_deref(),

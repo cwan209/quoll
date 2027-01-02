@@ -8,11 +8,11 @@ use serde::Deserialize;
 use super::launch::host_env;
 use crate::types::{Answer, NoAnswer, Question, QuestionPlan};
 
-/// How Claude says that nothing gets an answer now (texts of 2.1.358). What it says when only this
+/// How an agent says that nothing gets an answer now (texts of Claude Code 2.1.358 and Codex 0.180.0). What it says when only this
 /// question gets none ("violates our Usage Policy", a prompt too long) must not be in here.
-static PASSES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(crate) static PASSES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)hit your .*limit|usage limit|rate.?limit|\b(?:401|403|429|5\d\d)\b|overloaded|not logged in|/login|authenticat|credit balance|connection|connect to",
+        r"(?i)hit your .*limit|usage limit|rate.?limit|\b(?:401|403|429|5\d\d)\b|overloaded|not logged in|/login|authenticat|codex login|credit balance|connection|connect to",
     )
     .ok()
 });
