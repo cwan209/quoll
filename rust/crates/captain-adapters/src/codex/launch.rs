@@ -82,8 +82,14 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     // Its hook cannot ask, and no auto mode judges the call: outside a worker's hands, only reads.
     let mcp_reads = p.gate_user_mcp == Some(true)
         || (p.no_user_mcp == Some(false) && spec.role != AgentRole::Worker);
-    let deny_file =
-        (mcp_reads || !deny.is_empty()).then(|| format!("{}/codex-deny.json", spec.run_dir));
+    let servers = servers::servers(spec, mcp_reads);
+    let mcp_asks = p.mcp_asks == Some(true);
+    let before = (mcp_reads || mcp_asks || !deny.is_empty()).then(|| hooks::Before {
+        deny_file: format!("{}/codex-deny.json", spec.run_dir),
+        mcp_reads,
+        mcp_asks,
+        own: servers.own.clone(),
+    });
     let asks = p.sandbox_escape != Some(false)
         && !matches!(
             p.permission_mode,
@@ -117,13 +123,8 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
     }
     config.extend(approvals(p));
     config.extend(permissions::config(spec));
-    config.extend(servers::config(spec));
-    config.extend(hooks::config(
-        &spec.cap_path,
-        asks,
-        deny_file.as_deref(),
-        mcp_reads,
-    ));
+    config.extend(servers.config);
+    config.extend(hooks::config(&spec.cap_path, asks, before.as_ref()));
 
     let mut args: Vec<String> = Vec::new();
     if spec.resume.is_some() {
@@ -145,19 +146,19 @@ pub fn plan(spec: &SpawnSpec) -> Result<LaunchPlan, PlanError> {
         args.extend(["--".to_owned(), as_message(&first)]);
     }
 
-    let setup_files = deny_file
-        .map(|path| SetupFile {
-            path,
-            content: format!("{}\n", json!(deny)),
-            mode: Some(0o600),
-        })
-        .into_iter()
-        .collect();
+    let mut setup_files = servers.files;
+    setup_files.extend(before.map(|b| SetupFile {
+        path: b.deny_file,
+        content: format!("{}\n", json!(deny)),
+        mode: Some(0o600),
+    }));
+    let mut env = env(spec);
+    env.extend(servers.env);
     Ok(LaunchPlan {
         kind: LaunchKind::Pty,
         file: spec.agent_path.clone().unwrap_or_else(|| "codex".into()),
         args,
-        env: env(spec),
+        env,
         cwd: spec.cwd.clone(),
         session_ref: spec.session_ref.clone(),
         inbox_path: None,

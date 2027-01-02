@@ -16,7 +16,7 @@ mod home_keys;
 pub(crate) mod input;
 mod jq_read;
 pub mod launch;
-mod mcp_write;
+pub(crate) mod mcp_write;
 pub mod models;
 mod own_wait;
 pub(crate) mod question;

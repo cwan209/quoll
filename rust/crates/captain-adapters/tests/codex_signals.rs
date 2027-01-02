@@ -256,3 +256,22 @@ fn a_turn_that_failed_is_read_in_the_log() {
     // A hook told it already.
     assert_eq!(told(&log, RunState::Errored, &plan(false)), []);
 }
+
+/// Every call passes the same hook, and only one that waits may become a card.
+#[test]
+fn a_change_through_an_mcp_tool_is_the_persons_to_allow() {
+    use captain_adapters::outside_writes::WriteStage;
+    let codex = Codex::new();
+    let call = |own: Option<bool>| {
+        let mut payload =
+            json!({ "tool_name": "mcp__quoll_jira__create_issue", "tool_input": {"s": "x"} });
+        if let Some(own) = own {
+            payload[captain_protocol::HOOK_OWN_SERVER] = json!(own);
+        }
+        codex.outside_write("PreToolUse", &payload)
+    };
+    assert_eq!(call(None), None);
+    let write = call(Some(true)).unwrap();
+    assert_eq!(write.stage, WriteStage::Wants);
+    assert_eq!(write.server, "jira");
+}

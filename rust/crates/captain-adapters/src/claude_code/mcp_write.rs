@@ -33,7 +33,7 @@ fn adds_hard_rules(now: &str, built_in: &str) -> Option<Vec<String>> {
     )
 }
 
-pub(super) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
+pub(crate) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
     let stage = match signal {
         "PreToolUse" => WriteStage::Wants,
         "PermissionDenied" => WriteStage::Refused,
@@ -55,7 +55,7 @@ pub(super) fn seen(signal: &str, payload: &Value) -> Option<OutsideWrite> {
     })
 }
 
-pub(super) fn reply(stage: WriteStage, decision: &ApprovalDecision) -> String {
+pub(crate) fn reply(stage: WriteStage, decision: &ApprovalDecision) -> String {
     match stage {
         WriteStage::NeedsYes => approval_reply(decision),
         WriteStage::Refused => json!({ "hookSpecificOutput": {
