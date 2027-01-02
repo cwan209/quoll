@@ -177,7 +177,7 @@ fn it_says_when_macos_does_not_let_captain_notify(cx: &mut TestAppContext) {
 fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let role = |role: &str, chosen: Option<&str>, model: &str, program: &str| {
-        let able = if role == "worker" {
+        let able = if matches!(role, "worker" | "chat") {
             vec!["claude", "codex"]
         } else {
             vec!["claude"]
@@ -190,6 +190,7 @@ fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
             role("leader", None, "opus", "claude"),
             role("worker", Some("gpt-6.2-sol"), "gpt-6.2-sol", "codex"),
             role("verifier", None, "haiku", "claude"),
+            role("chat", None, "codex", "codex"),
         ],
     }))
     .unwrap();
@@ -217,9 +218,11 @@ fn the_roles_and_what_does_not_work_are_shown(cx: &mut TestAppContext) {
         );
         assert_eq!(
             w.find("agents-missing").label(),
-            Some(
-                "Claude 现在用不了，这些做不了：计划和带队、验收、聊天。在终端运行 claude auth login。"
-            )
+            Some("Claude 现在用不了，这些做不了：计划和带队、验收。在终端运行 claude auth login。")
+        );
+        assert_eq!(
+            w.find("agent-chat-now").label(),
+            Some("自动：现在用 Codex（它的默认模型）")
         );
         assert!(w.try_find("agent-worker-model-gpt-6.2-sol").is_some());
         assert!(w.try_find("agent-leader-model-opus").is_none());

@@ -62,6 +62,7 @@ impl RoleAgent {
         match self.role.as_str() {
             "leader" => t!("计划和带队", "Planning and leading"),
             "worker" => t!("干活", "Doing the work"),
+            "chat" => t!("聊天", "The chat"),
             _ => t!("验收", "Checking the result"),
         }
     }
@@ -158,7 +159,8 @@ impl Agents {
                 .filter(|r| r.program == id)
                 .map(RoleAgent::label)
                 .collect();
-            if id == "claude" {
+            // An older daemon has the chat on Claude, and does not list it.
+            if id == "claude" && self.roles.iter().all(|r| r.role != "chat") {
                 stuck.push(t!("聊天", "The chat"));
             }
             if stuck.is_empty() {
@@ -228,6 +230,14 @@ mod tests {
         );
         assert_eq!(a.roles[1].now(), "自动：现在用 Codex（它的默认模型）");
         assert_eq!(a.programs()[0], ("Claude：没登录".to_owned(), false));
+        // The chat stands with the other roles now, and goes where the person can sign in.
+        let mut listed = a.clone();
+        let chat = role("chat", None, "codex", "codex");
+        listed.roles.push(serde_json::from_value(chat).unwrap());
+        assert_eq!(
+            listed.missing(),
+            ["Claude 现在用不了，这些做不了：计划和带队、验收。在终端运行 claude auth login。"]
+        );
         let all = agents(
             "signed_in",
             "missing",
